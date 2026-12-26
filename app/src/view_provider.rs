@@ -1,12 +1,8 @@
-use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, AppContext, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, IntoElement, KeyDownEvent, MouseDownEvent, ParentElement, Point, ScrollHandle, ScrollStrategy, SharedString, Styled, Subscription,
-    UniformListScrollHandle, Window, canvas, div, point, prelude::*, px, uniform_list,
-};
+use gpui::{AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ParentElement, Pixels, Point, ScrollStrategy, SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
 
 use crate::app::VouyApp;
 use crate::config::{self, CustomProvider, Kind, PROTOCOLS, Provider};
@@ -14,15 +10,10 @@ use crate::i18n::tr;
 use crate::model_catalog::{self, Live};
 use crate::theme::Theme;
 use crate::ui::text_input::{InputEvent, PickDown, PickEnter, PickUp, TextInput};
-use crate::ui::{button, field, icon, menu_row, model_icon, pick_box, pill, spacer, spinner, toggle};
-use crate::view_tides::sheet;
+use crate::ui::{button, field, icon, menu_row, pick_box, spacer, spinner, toggle};
 
 const ROW: f32 = 28.;
-const FEW_ROWS: f32 = 2.5;
-const MOST_ROWS: f32 = 5.5;
-const FIELD: f32 = 36.;
-const AROUND_LIST: f32 = 541.;
-const NAME_FIELD: f32 = 74.;
+const MOST_ROWS: f32 = 6.5;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
@@ -172,6 +163,7 @@ struct Before {
     protocol: usize,
     needs_key: bool,
     key_from_env: bool,
+    key_hint: Option<String>,
     address: String,
     models: Vec<String>,
 }
@@ -188,26 +180,21 @@ pub struct Form {
     checking: Option<Check>,
     round: u64,
     status: Option<(bool, String)>,
+    connected: bool,
     limits: Vec<(String, &'static str)>,
     enter_held: bool,
-    fresh: Rc<Cell<bool>>,
-    room: f32,
-    body: ScrollHandle,
-    upper: FocusHandle,
-    lower: FocusHandle,
-    follow: bool,
+    place: Option<Point<Pixels>>,
     list: UniformListScrollHandle,
     name: Entity<TextInput>,
     url: Entity<TextInput>,
     key: Entity<TextInput>,
     model: Entity<TextInput>,
-    landing: Rc<RefCell<Option<String>>>,
 }
 
 impl Form {
     pub fn new(cx: &mut Context<VouyApp>) -> (Self, Vec<Subscription>) {
-        let name = cx.new(|cx| TextInput::new("my-provider", cx).tab_stop().submits_empty());
-        let url = cx.new(|cx| TextInput::new("https://api.example.com/v1", cx).tab_stop().submits_empty());
+        let name = cx.new(|cx| TextInput::new("openrouter", cx).tab_stop().submits_empty());
+        let url = cx.new(|cx| TextInput::new("http(s)://api.example.com/v1", cx).tab_stop().submits_empty());
         let key = cx.new(|cx| TextInput::new("Paste API key", cx).translated().masked().tab_stop().submits_empty());
         let model = cx.new(|cx| TextInput::new("Search or type a model ID", cx).translated().tab_stop());
         let subs = vec![
@@ -225,6 +212,7 @@ impl Form {
                     if this.prefs.form.address != typed {
                         this.prefs.form.address = typed;
                         this.forget_found_models(cx);
+                        this.hint_at_key(cx);
                     }
                     cx.notify();
                 }
@@ -254,20 +242,15 @@ impl Form {
             checking: None,
             round: 0,
             status: None,
+            connected: false,
             limits: vec![],
             enter_held: false,
-            fresh: Rc::default(),
-            room: 0.,
-            body: ScrollHandle::new(),
-            upper: cx.focus_handle(),
-            lower: cx.focus_handle(),
-            follow: false,
+            place: None,
             list: UniformListScrollHandle::new(),
             name,
             url,
             key,
             model,
-            landing: Rc::default(),
         };
         (form, subs)
     }
@@ -276,6 +259,15 @@ impl Form {
         self.round += 1;
         self.checking = None;
         self.status = None;
+        self.connected = false;
+    }
+
+    pub(crate) fn edits(&self, name: &str) -> bool {
+        self.open && self.editing.as_deref() == Some(name)
+    }
+
+    fn keeps_server(&self) -> bool {
+        self.editing.as_deref().is_some_and(|name| config::same_server(name, &self.address))
     }
 
     fn cuts_off_chats(&self, new_key: bool) -> bool {
@@ -286,11 +278,6 @@ impl Form {
 
     fn same_models(&self) -> bool {
         self.before.as_ref().is_some_and(|before| before.models.len() == self.models.chosen.len() && before.models.iter().all(|id| self.models.has(id)))
-    }
-
-    fn list_height(&self) -> f32 {
-        let around = AROUND_LIST + if self.editing.is_none() { NAME_FIELD } else { 0. };
-        (self.room - around).clamp(FEW_ROWS * ROW, MOST_ROWS * ROW) + if self.needs_key { 0. } else { FIELD }
     }
 }
 
@@ -317,20 +304,20 @@ fn with_the_one_in_use(mut models: Vec<String>, in_use: Option<&String>) -> Vec<
     models
 }
 
-fn reachable(el: gpui::Stateful<gpui::Div>, t: &Theme) -> gpui::Stateful<gpui::Div> {
-    let ring = t.accent;
-    el.border_1().border_color(gpui::transparent_black()).tab_index(0).focus_visible(move |s| s.border_color(ring))
+fn reachable(el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    el.tab_index(0).focus_visible(|s| s.opacity(0.7))
 }
 
 impl VouyApp {
     pub(crate) fn open_provider_form(&mut self, saved: Option<&Provider>, cx: &mut Context<Self>) {
         let f = &mut self.prefs.form;
         f.stop_check();
+        if !f.open {
+            f.place = saved.map(|_| self.prefs.scroll.offset());
+        }
         f.open = true;
         f.limits.clear();
         f.enter_held = false;
-        f.fresh.set(true);
-        f.follow = false;
         f.editing = saved.map(|p| p.name.clone());
         f.in_use = saved.and_then(|p| p.model.clone());
         f.protocol = saved.and_then(|p| PROTOCOLS.iter().position(|x| Some(x.0) == p.protocol.as_deref())).unwrap_or(0);
@@ -341,6 +328,7 @@ impl VouyApp {
             protocol: f.protocol,
             needs_key: f.needs_key,
             key_from_env: p.kind == Kind::Key && p.connected && p.key_hint.is_none(),
+            key_hint: p.key_hint.clone(),
             address: f.address.clone(),
             models: with_the_one_in_use(config::declared_models(&p.name), p.model.as_ref()),
         });
@@ -348,22 +336,25 @@ impl VouyApp {
             f.models.add(&before.models);
         }
         f.list.scroll_to_item(0, ScrollStrategy::Top);
-        f.body.set_offset(Point::default());
-        if saved.is_some() {
-            f.body.scroll_to_bottom();
-        }
-        let hint = saved.and_then(|p| p.key_hint.as_ref()).map_or_else(|| "Paste API key".into(), |hint| crate::tf!("Saved key {hint}", hint = hint));
         let address = f.address.clone();
         f.name.update(cx, |i, cx| i.clear(cx));
         f.url.update(cx, |i, cx| i.set_text(address, cx));
         f.model.update(cx, |i, cx| i.clear(cx));
-        f.key.update(cx, |i, cx| {
-            i.clear(cx);
-            i.set_placeholder(hint, cx);
-        });
+        f.key.update(cx, |i, cx| i.clear(cx));
         let first = if saved.is_some() { &f.model } else { &f.name };
         focus_later(first.focus_handle(cx), cx);
+        self.prefs.key_for = None;
+        self.prefs.status = None;
+        self.hint_at_key(cx);
+        self.prefs.scroll.scroll_to_bottom();
         cx.notify();
+    }
+
+    fn hint_at_key(&mut self, cx: &mut Context<Self>) {
+        let f = &self.prefs.form;
+        let saved = f.before.as_ref().and_then(|before| before.key_hint.as_ref()).filter(|_| f.keeps_server());
+        let hint = saved.map_or_else(|| "Paste API key".into(), |hint| crate::tf!("Saved key {hint}", hint = hint));
+        f.key.clone().update(cx, |i, cx| i.set_placeholder(hint, cx));
     }
 
     pub(crate) fn close_provider_form(&mut self, cx: &mut Context<Self>) {
@@ -371,21 +362,16 @@ impl VouyApp {
         f.stop_check();
         f.open = false;
         f.key.update(cx, |i, cx| i.clear(cx));
+        if let Some(place) = f.place.take() {
+            self.prefs.scroll.set_offset(place);
+        }
         focus_later(self.root_focus.clone(), cx);
         cx.notify();
     }
 
-    pub(crate) fn provider_form_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let f = &mut self.prefs.form;
-        if !f.open || !self.settings_open || self.extras.covers() {
-            return;
-        }
-        f.follow = ev.keystroke.key == "tab";
+    fn provider_form_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let f = &self.prefs.form;
         match ev.keystroke.key.as_str() {
-            "escape" if self.shortcuts_open => {
-                self.shortcuts_open = false;
-                cx.notify();
-            }
             "escape" if f.model.focus_handle(cx).is_focused(window) && !f.model.read(cx).is_empty() => self.clear_typed_model(cx),
             "escape" => self.close_provider_form(cx),
             "tab" if ev.keystroke.modifiers.shift => window.focus_prev(cx),
@@ -393,23 +379,6 @@ impl VouyApp {
             _ => return,
         }
         cx.stop_propagation();
-    }
-
-    pub(crate) fn provider_form_key_up(&mut self) {
-        self.prefs.form.enter_held = false;
-    }
-
-    pub(crate) fn follow_provider_form(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let f = &mut self.prefs.form;
-        f.room = window.viewport_size().height.into();
-        if !std::mem::take(&mut f.follow) {
-            return;
-        }
-        if f.lower.contains_focused(window, cx) {
-            f.body.scroll_to_bottom();
-        } else if f.upper.contains_focused(window, cx) {
-            f.body.set_offset(Point::default());
-        }
     }
 
     fn clear_typed_model(&mut self, cx: &mut Context<Self>) {
@@ -468,7 +437,6 @@ impl VouyApp {
         let typed = f.model.read(cx).text().to_string();
         if let Some(at) = f.models.step(&typed, down) {
             f.list.scroll_to_item(at, ScrollStrategy::Nearest);
-            f.body.scroll_to_bottom();
         }
         cx.notify();
     }
@@ -486,7 +454,6 @@ impl VouyApp {
         self.prefs.form.stop_check();
         self.prefs.form.status = Some((false, tr(text)));
         if let Some(at) = at {
-            self.prefs.form.follow = true;
             focus_later(at.focus_handle(cx), cx);
         }
         cx.notify();
@@ -508,7 +475,8 @@ impl VouyApp {
         };
         let secret = if f.needs_key {
             let typed = Some(key.read(cx).text().trim().to_string()).filter(|k| !k.is_empty());
-            let Some(secret) = typed.or_else(|| f.editing.as_deref().and_then(config::saved_key)) else {
+            let saved = || f.editing.as_deref().filter(|name| config::same_server(name, &base)).and_then(config::saved_key);
+            let Some(secret) = typed.or_else(saved) else {
                 return self.provider_problem("Enter the API key first", Some(key), cx);
             };
             if let Err(e) = config::check_key(&secret) {
@@ -546,26 +514,21 @@ impl VouyApp {
                     return;
                 }
                 f.checking = None;
-                f.status = Some(match (found, asked) {
+                match (found, asked) {
                     (Ok((_, limit)), Some(model)) => {
                         f.limits.retain(|(tested, _)| *tested != model);
-                        f.limits.extend(limit.map(|limit| (model.clone(), limit)));
-                        (true, crate::tf!("Connected. {model} replied.", model = model))
+                        f.limits.extend(limit.map(|limit| (model, limit)));
+                        f.connected = true;
                     }
                     (Ok((ids, _)), None) => {
-                        let n = ids.len();
+                        f.status = ids.is_empty().then(|| (true, tr("Connected, but no chat models were listed.")));
                         f.models.found = ids;
                         f.models.settle();
                         f.list.scroll_to_item(0, ScrollStrategy::Top);
-                        let words = match n {
-                            0 => tr("Connected, but no chat models were listed."),
-                            1 => tr("Found 1 model."),
-                            _ => crate::tf!("Found {n} models.", n = n),
-                        };
-                        (true, words)
+                        app.prefs.scroll.scroll_to_bottom();
                     }
-                    (Err(e), _) => (false, tr(&e)),
-                });
+                    (Err(e), _) => f.status = Some((false, tr(&e))),
+                }
                 cx.notify();
             });
         })
@@ -595,30 +558,27 @@ impl VouyApp {
         if new_key && let Err(e) = config::check_key(&key) {
             return self.provider_problem(&e, Some(f.key.clone()), cx);
         }
+        if needs_key && !new_key && editing.as_deref().is_some_and(|name| config::saved_key(name).is_some() && !config::same_server(name, &base_url)) {
+            return self.provider_problem("Enter the API key first", Some(f.key.clone()), cx);
+        }
         let same_models = f.same_models();
         if models.is_empty() && !same_models {
             return self.provider_problem("Add at least one model", Some(f.model.clone()), cx);
         }
         let limits: Vec<_> = f.limits.iter().filter(|(model, _)| f.models.has(model)).map(|(model, limit)| (model.as_str(), *limit)).collect();
         let provider = CustomProvider { name: &name, base_url: &base_url, protocol, models: (!same_models).then_some(models.as_slice()), needs_key, limits: &limits };
-        let written = if editing.is_some() { config::edit_custom_provider(&provider) } else { config::add_custom_provider(&provider) };
-        if let Err(e) = written {
+        if let Err(e) = config::save_custom_provider(&provider, editing.is_some(), new_key.then_some(key.as_str())) {
             return self.provider_problem(&e, None, cx);
         }
         self.catalog_at = None;
         self.prefs.key_for.take_if(|asked| *asked == name);
-        if new_key && let Err(e) = config::save_key(&name, &key) {
-            self.done(Ok(()), "", true, cx);
-            let f = &mut self.prefs.form;
-            f.before = Some(Before { protocol: f.protocol, needs_key, key_from_env: false, address: base_url, models });
-            f.editing = Some(name);
-            let at = f.key.clone();
-            return self.provider_problem(&crate::tf!("Could not save: {error}", error = e), Some(at), cx);
-        }
-        config::use_if_default_cannot_start(&name, self.needs_provider);
+        let started = config::use_if_default_cannot_start(&name, self.needs_provider);
         self.close_provider_form(cx);
         let word = if editing.is_some() { crate::tf!("Saved {name}", name = name) } else { tr("Provider added") };
         self.done(Ok(()), &word, true, cx);
+        if let Err(e) = started {
+            self.prefs.status = Some((false, e));
+        }
         let Some(p) = self.prefs.providers.iter().find(|p| p.name == name) else { return };
         let picked = p.connected.then(|| p.models.clone()).unwrap_or_default();
         cx.update_global::<Live, _>(|live, _| live.replace(&name, picked));
@@ -629,42 +589,21 @@ impl VouyApp {
                 focus_later(self.prefs.key.focus_handle(cx), cx);
             }
             self.prefs.provider_search.update(cx, |i, cx| i.clear(cx));
-            *self.prefs.form.landing.borrow_mut() = Some(name);
+            self.prefs.scroll.set_offset(Default::default());
         }
         cx.notify();
-    }
-
-    pub(crate) fn bring_landed(&self, name: &str) -> Option<impl IntoElement + use<>> {
-        let landing = self.prefs.form.landing.clone();
-        let scroll: ScrollHandle = self.prefs.scroll.clone();
-        let here = landing.borrow().as_deref() == Some(name);
-        here.then(move || {
-            canvas(
-                move |row, window, _| {
-                    if landing.borrow_mut().take().is_some() {
-                        let below = row.center().y - scroll.bounds().center().y;
-                        scroll.set_offset(point(px(0.), (scroll.offset().y - below).min(px(0.))));
-                        window.request_animation_frame();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full()
-        })
     }
 
     fn model_rows(&self, rows: &[Row], aim: Option<usize>, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = *Theme::get(cx);
         let f = &self.prefs.form;
-        let provider = f.editing.clone().unwrap_or_else(|| f.name.read(cx).text().trim().to_string());
         range
             .filter_map(|i| Some((i, rows.get(i)?.clone())))
             .map(|(i, row)| {
                 let (id, on, lead, label) = match &row {
                     Row::Model(id) => {
                         let on = f.models.has(id);
-                        (SharedString::from(format!("provider-model-{id}")), on, div().flex().flex_none().items_center().gap(px(8.)).child(pick_box(on, cx)).child(model_icon(&provider, id, on, cx)), id.clone())
+                        (SharedString::from(format!("provider-model-{id}")), on, div().flex_none().child(pick_box(on, cx)), id.clone())
                     }
                     Row::Add(ids) => ("provider-add-model".into(), false, div().w(px(17.)).flex().flex_none().justify_center().child(icon("plus", 14., t.muted)), crate::tf!("Add {name}", name = ids.join(", "))),
                 };
@@ -673,169 +612,127 @@ impl VouyApp {
                         this.pick_model(&row, cx);
                     }
                 }));
-                div().px(px(5.)).child(line).into_any_element()
+                line.w_full().into_any_element()
             })
             .collect()
     }
 
-    fn render_models(&self, find: impl IntoElement, cx: &mut Context<Self>) -> (AnyElement, bool) {
+    fn model_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = *Theme::get(cx);
         let f = &self.prefs.form;
         let typed = f.model.read(cx).text().to_string();
         let rows = Rc::new(f.models.rows(&typed));
-        let aim = f.models.aim(&rows, &typed);
-        let empty = rows.is_empty();
-        let list = if empty {
-            div().size_full().flex().items_center().justify_center().pb(px(FIELD / 2.)).child(find).into_any_element()
-        } else {
-            let shown = rows.clone();
-            uniform_list("provider-models", rows.len(), cx.processor(move |this, range: Range<usize>, _, cx| this.model_rows(&shown, aim, range, cx))).track_scroll(&f.list).size_full().into_any_element()
-        };
-        let inner = f.list.0.borrow().base_handle.clone();
-        let drawn_at = inner.offset();
-        let card = div()
-            .key_context("Picker")
-            .on_action(cx.listener(|this, _: &PickUp, _, cx| this.step_model(false, cx)))
-            .on_action(cx.listener(|this, _: &PickDown, _, cx| this.step_model(true, cx)))
-            .on_action(cx.listener(|this, _: &PickEnter, _, cx| this.enter_model(cx)))
-            .pb(px(5.))
-            .rounded(px(15.))
-            .bg(t.hover)
-            .child(div().h(px(FIELD)).px(px(14.)).flex().items_center().child(f.model.clone()))
-            .child(div().h(px(f.list_height())).on_scroll(move |_, _, cx| if inner.offset() != drawn_at { cx.stop_propagation() }).child(list));
-        (card.into_any_element(), empty)
-    }
-
-    pub(crate) fn render_provider_form(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let f = &self.prefs.form;
-        if !f.open {
+        if rows.is_empty() {
             return None;
         }
+        let aim = f.models.aim(&rows, &typed);
+        let height = (rows.len() as f32).min(MOST_ROWS) * ROW;
+        let list = uniform_list("provider-models", rows.len(), cx.processor(move |this, range: Range<usize>, _, cx| this.model_rows(&rows, aim, range, cx))).track_scroll(&f.list).size_full();
+        let inner = f.list.0.borrow().base_handle.clone();
+        let drawn_at = inner.offset();
+        let list = div()
+            .id("provider-model-list")
+            .h(px(height))
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_scroll(move |_, _, cx| {
+                if inner.offset() != drawn_at {
+                    cx.stop_propagation();
+                }
+            })
+            .child(list);
+        Some(div().p(px(5.)).rounded(px(14.)).bg(t.field).child(list).into_any_element())
+    }
+
+    pub(crate) fn render_provider_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = *Theme::get(cx);
-        let head = |text: &str| div().h(px(38.)).pt(px(12.)).pb(px(6.)).flex().items_center().gap(px(7.)).child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(tr(text)));
-        let formats = PROTOCOLS.iter().enumerate().map(|(i, (_, name))| {
+        let f = &self.prefs.form;
+        let label = |text: &str| div().text_size(px(12.)).text_color(t.muted).child(tr(text));
+        let labeled = |text: &str, input: &Entity<TextInput>, cx: &Context<Self>| div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label(text)).child(field(input, cx));
+        let mut formats = div().flex().p(px(3.)).gap(px(2.)).rounded(px(16.)).bg(t.field);
+        for (i, (_, name)) in PROTOCOLS.iter().enumerate() {
             let on = f.protocol == i;
             let choice = div()
                 .id(("provider-format", i))
+                .flex_1()
                 .h(px(28.))
-                .px(px(11.))
                 .flex()
-                .flex_none()
                 .items_center()
-                .rounded_full()
+                .justify_center()
+                .rounded(px(8.))
                 .cursor_pointer()
                 .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { t.text } else { t.muted })
                 .when(on, |d| d.bg(t.selected))
-                .when(!on, |d| d.hover(|s| s.bg(t.hover).text_color(t.text)))
+                .when(!on, |d| d.hover(|s| s.text_color(t.text)))
                 .child(tr(name));
-            reachable(choice, &t).on_click(cx.listener(move |this, _, _, cx| {
+            formats = formats.child(reachable(choice).on_click(cx.listener(move |this, _, _, cx| {
                 if this.prefs.form.protocol != i {
                     this.prefs.form.protocol = i;
                     this.forget_found_models(cx);
                 }
-            }))
-        });
-        let formats: Vec<_> = formats.collect();
-        let flip = cx.listener(|this, _, window, cx| {
-            cx.stop_propagation();
+            })));
+        }
+        let find = reachable(div().id("provider-find").cursor_pointer().text_size(px(12.)).text_color(t.soft).hover(|s| s.text_color(t.text)).child(tr("Find models"))).on_click(cx.listener(|this, _, window, cx| {
+            window.focus(&this.prefs.form.model.focus_handle(cx), cx);
+            this.check_provider(Check::Find, cx);
+        }));
+        let find = working(find, "provider-finding", f.checking == Some(Check::Find), &t);
+        let models = div()
+            .key_context("Picker")
+            .on_action(cx.listener(|this, _: &PickUp, _, cx| this.step_model(false, cx)))
+            .on_action(cx.listener(|this, _: &PickDown, _, cx| this.step_model(true, cx)))
+            .on_action(cx.listener(|this, _: &PickEnter, _, cx| this.enter_model(cx)))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(div().flex().items_center().child(label("Models")).child(spacer()).child(find))
+            .child(field(&f.model, cx))
+            .children(self.model_list(cx));
+        let line = |text: String, color| div().text_size(px(12.5)).line_height(px(18.)).text_color(color).child(text);
+        let new_key = !f.key.read(cx).text().trim().is_empty();
+        let warning = f.cuts_off_chats(new_key).then(|| line(tr("Older chats with this provider cannot continue after this change. New tasks will use it."), t.muted));
+        let status = f.status.as_ref().map(|(ok, words)| line(words.clone(), if *ok { t.muted } else { t.danger }));
+        let test = reachable(button("provider-test", tr(if f.connected { "Connected" } else { "Test" }), false, cx)).on_click(cx.listener(|this, _, _, cx| this.check_provider(Check::Test, cx)));
+        let switch = reachable(toggle("needs-key", f.needs_key, cx)).on_click(cx.listener(|this, _, window, cx| {
             let f = &mut this.prefs.form;
             f.needs_key = !f.needs_key;
             if !f.needs_key && f.key.focus_handle(cx).is_focused(window) {
                 window.focus(&f.model.focus_handle(cx), cx);
             }
             this.forget_found_models(cx);
-        });
-        let flip = Rc::new(flip);
-        let flip_row = flip.clone();
-        let switch = reachable(div().id("provider-key-switch").p(px(1.)).rounded_full(), &t).child(toggle("provider-key-toggle", f.needs_key, cx)).on_click(move |ev, window, cx| flip(ev, window, cx));
-        let needs_key = head("Needs an API key").id("provider-needs-key").cursor_pointer().child(spacer()).child(switch).on_click(move |ev, window, cx| flip_row(ev, window, cx));
-        let find = reachable(button("provider-find", tr("Find models"), false, cx), &t).on_click(cx.listener(|this, _, window, cx| {
-            window.focus(&this.prefs.form.model.focus_handle(cx), cx);
-            this.check_provider(Check::Find, cx);
         }));
-        let finding = f.checking == Some(Check::Find);
-        let (models, empty) = self.render_models(working(find, "provider-finding", finding, &t), cx);
-        let again = (!empty).then(|| {
-            let link = reachable(self.link("provider-find-again", tr("Find models"), false, cx), &t).rounded(px(9.)).on_click(cx.listener(|this, _, window, cx| {
-                window.focus(&this.prefs.form.model.focus_handle(cx), cx);
-                this.check_provider(Check::Find, cx);
-            }));
-            div().mr(px(-8.)).child(working(link, "provider-finding-again", finding, &t))
-        });
-        let count = f.models.chosen.len();
-        let upper = div()
-            .track_focus(&f.upper)
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
+        let foot = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.))
+            .child(switch)
+            .child(div().text_size(px(13.)).text_color(t.soft).child(tr("Needs an API key")))
+            .child(spacer())
+            .child(working(test, "provider-testing", f.checking == Some(Check::Test), &t))
+            .child(reachable(button("provider-cancel", tr("Cancel"), false, cx)).on_click(cx.listener(|this, _, _, cx| this.close_provider_form(cx))))
+            .child(reachable(button("provider-save", tr(if f.editing.is_some() { "Save changes" } else { "Add provider" }), true, cx)).on_click(cx.listener(|this, _, _, cx| this.save_provider_form(cx))));
+        let title = f.editing.as_ref().map_or_else(|| tr("Add a provider"), |name| crate::tf!("Edit {name}", name = name));
+        div()
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.provider_form_key(ev, window, cx)))
+            .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| {
+                if ev.keystroke.key == "enter" {
+                    this.prefs.form.enter_held = false;
+                }
+            }))
             .flex()
             .flex_col()
-            .child(head("Format"))
-            .child(div().flex().flex_wrap().items_center().gap(px(4.)).children(formats))
-            .when(f.editing.is_none(), |d| d.child(head("Name")).child(field(&f.name, cx).bg(t.hover)))
-            .child(head("Base URL"))
-            .child(field(&f.url, cx).bg(t.hover))
-            .child(needs_key)
-            .when(f.needs_key, |d| d.child(field(&f.key, cx).bg(t.hover)));
-        let lower = div()
-            .track_focus(&f.lower)
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
-            .flex()
-            .flex_col()
-            .child(head("Models").when(count > 0, |d| d.child(pill(None, count.to_string(), cx))).child(spacer()).children(again))
-            .child(models);
-        let fresh = f.fresh.clone();
-        let one_click = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture || !fresh.get() {
-                        return;
-                    }
-                    if ev.click_count > 1 {
-                        cx.stop_propagation();
-                    } else {
-                        fresh.set(false);
-                    }
-                });
-            },
-        );
-        let body = div().relative().flex().flex_col().child(one_click.absolute().size_0()).child(upper).child(lower);
-        let new_key = !f.key.read(cx).text().trim().is_empty();
-        let (mark, ink, words) = match &f.status {
-            Some((true, words)) => (Some(icon("check-circle", 14., t.good)), t.muted, words.clone()),
-            Some((false, words)) => (Some(icon("alert", 14., t.danger)), t.danger, words.clone()),
-            None if f.cuts_off_chats(new_key) => (Some(icon("info", 14., t.muted)), t.muted, tr("Older chats with this provider cannot continue after this change. New tasks will use it.")),
-            None => (None, t.muted, tr("Type a model ID and press Enter. Add as many as you like.")),
-        };
-        let line = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .gap(px(7.))
-            .text_size(px(12.5))
-            .line_height(px(18.))
-            .text_color(ink)
-            .children(mark.map(|mark| div().h(px(18.)).flex().flex_none().items_center().child(mark)))
-            .child(div().flex_1().min_w_0().child(words));
-        let status = div().min_h(px(36.)).flex().items_center().child(line);
-        let test = reachable(button("provider-test", tr("Test"), false, cx), &t).on_click(cx.listener(|this, _, _, cx| this.check_provider(Check::Test, cx)));
-        let save = button("provider-save", tr(if f.editing.is_some() { "Save changes" } else { "Add provider" }), true, cx);
-        let save = reachable(div().id("provider-save-ring").m(px(-3.)).p(px(2.)).rounded_full(), &t).child(save).on_click(cx.listener(|this, _, _, cx| this.save_provider_form(cx)));
-        let foot = div().flex().flex_col().gap(px(6.)).child(status).child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap(px(8.))
-                .child(working(test, "provider-testing", f.checking == Some(Check::Test), &t))
-                .child(spacer())
-                .child(reachable(button("provider-cancel", tr("Cancel"), false, cx), &t).on_click(cx.listener(|this, _, _, cx| this.close_provider_form(cx))))
-                .child(save),
-        );
-        let title = f.editing.as_ref().map_or_else(|| tr("Add a custom provider"), |name| crate::tf!("Edit {name}", name = name));
-        Some(sheet("provider-sheet", title, Some(&f.body), body, foot, |this, cx| this.close_provider_form(cx), cx))
+            .gap(px(12.))
+            .pb(px(26.))
+            .child(div().text_size(px(14.)).text_color(t.text).child(title))
+            .child(div().flex().flex_col().gap(px(6.)).child(label("Format")).child(formats))
+            .child(div().flex().gap(px(10.)).when(f.editing.is_none(), |d| d.child(labeled("Name", &f.name, cx))).child(labeled("Base URL", &f.url, cx)))
+            .when(f.needs_key, |d| d.child(labeled("API key", &f.key, cx)))
+            .child(models)
+            .children(status)
+            .children(warning)
+            .child(foot)
+            .into_any_element()
     }
 }
 

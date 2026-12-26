@@ -118,6 +118,7 @@
   "Model": "मॉडल",
   "Base URL": "बेस URL",
   "OpenAI compatible": "OpenAI संगत",
+  "Add a provider": "प्रदाता जोड़ें",
   "Needs an API key": "API कुंजी चाहिए",
   "Add provider": "जोड़ें",
   "Pick the service that runs your threads. Keys stay on this device.": "वह सेवा चुनें जो आपके थ्रेड चलाती है। कुंजियाँ इसी डिवाइस पर रहती हैं।",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "यह सर्वर उस URL पर मॉडल सूची नहीं देता। बेस URL जाँचें।",
   "A provider with that name already exists": "इस नाम का प्रदाता पहले से मौजूद है",
   "Enter the API key first": "पहले API कुंजी दर्ज करें",
-  "Connected. {model} replied.": "कनेक्ट हो गया। {model} ने जवाब दिया।",
   "Connected, but no chat models were listed.": "कनेक्ट हो गया, लेकिन कोई चैट मॉडल सूचीबद्ध नहीं था।",
-  "Found {n} models.": "{n} मॉडल मिले।",
   "Find models": "मॉडल खोजें",
   "Test": "जाँचें",
   "Models": "मॉडल",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "इस चैट का प्रदाता बदल दिया गया है। उसे पहले जैसा करें या नया कार्य शुरू करें।",
   "This chat's provider was removed. Add it back or start a new task.": "इस चैट का प्रदाता हटा दिया गया है। उसे फिर से जोड़ें या नया कार्य शुरू करें।",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "इस बदलाव के बाद इस प्रदाता वाली पुरानी चैट जारी नहीं रह पाएँगी। नए कार्य इसका उपयोग करेंगे।",
-  "Found 1 model.": "1 मॉडल मिला।",
   "The server answered, but not like a chat model. Check the base URL.": "सर्वर ने जवाब दिया, लेकिन चैट मॉडल की तरह नहीं। बेस URL जाँचें।",
   "The API key has a space or special character in it. Copy it again.": "API कुंजी में खाली जगह या विशेष अक्षर है। उसे फिर से कॉपी करें।",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json फ़ाइल में गलती है। उसे ठीक करें और फिर कोशिश करें।",
-  "Edit menu": "संपादन"
+  "Edit menu": "संपादन",
+  "API key": "API कुंजी"
 }

@@ -525,8 +525,12 @@ fn provider_model_profile(name: &str, protocol: &str) -> (Value, Map<String, Val
                 meta.insert(m.into(), model(1_000_000, claude_reasoning_efforts(&["low", "medium", "high", "max"])));
             }
             // The last one that needs a budget.
+            let mut levels = thinking_budgets(64000);
+            if let Some(levels) = levels.as_object_mut() {
+                levels.remove("none");
+            }
             for m in ["claude-haiku-4-5", "claude-haiku-4-5-20251001"] {
-                meta.insert(m.into(), model(200_000, thinking_budgets(64000)));
+                meta.insert(m.into(), model(200_000, levels.clone()));
             }
             (model(200_000, claude_reasoning_efforts(&all)), meta)
         }
@@ -681,6 +685,15 @@ pub fn picked_models(provider: &Value) -> Option<Vec<String>> {
 pub fn saved_key(name: &str) -> Option<String> {
     let env = settings()["providers"][name]["auth"]["env"].as_str().map(str::to_string).unwrap_or_else(|| provider_key_env(name));
     keys().get(name).and_then(Value::as_str).map(str::to_string).or_else(|| std::env::var(env).ok()).filter(|k| !k.trim().is_empty())
+}
+
+fn origin_of(url: &str) -> String {
+    let (scheme, rest) = url.trim().split_once("://").unwrap_or(("", url));
+    format!("{scheme}://{}", rest.split('/').next().unwrap_or_default()).to_ascii_lowercase()
+}
+
+pub fn same_server(name: &str, base_url: &str) -> bool {
+    settings()["providers"][name]["base_url"].as_str().is_some_and(|saved| origin_of(saved) == origin_of(base_url))
 }
 
 fn valid_base_url(url: &str) -> bool {
@@ -934,6 +947,38 @@ pub struct CustomProvider<'a> {
     pub limits: &'a [(&'a str, &'a str)],
 }
 
+fn put_key(name: &str, key: Option<Value>) -> Result<(), String> {
+    let mut k = keys();
+    match key {
+        Some(key) => k.insert(name.into(), key),
+        None => k.remove(name),
+    };
+    save_keys(k)
+}
+
+/// The old key is set aside first, so it never sits next to a new address, and
+/// everything goes back when one of the two files cannot be written.
+pub fn save_custom_provider(p: &CustomProvider, editing: bool, key: Option<&str>) -> Result<(), String> {
+    let write_provider = || if editing { edit_custom_provider(p) } else { add_custom_provider(p) };
+    let Some(key) = key else { return write_provider() };
+    check_key(key)?;
+    let before = settings_to_change()?;
+    let old_key = keys().get(p.name).cloned();
+    if old_key.is_some() {
+        put_key(p.name, None)?;
+    }
+    let saved = write_provider().and_then(|()| {
+        save_key(p.name, key).map_err(|e| {
+            let _ = save_settings(&before);
+            crate::tf!("Could not save: {error}", error = e)
+        })
+    });
+    if saved.is_err() && old_key.is_some() && settings() == before {
+        put_key(p.name, old_key)?;
+    }
+    saved
+}
+
 pub fn add_custom_provider(p: &CustomProvider) -> Result<(), String> {
     check_custom_name(p.name)?;
     let mut s = settings_to_change()?;
@@ -1165,7 +1210,7 @@ pub fn migrate_legacy_model() {
                     }
                 }
             }
-            if repair_thinking(cfg) {
+            if (name != "anthropic" || picked) && repair_thinking(cfg) {
                 repaired = true;
             }
         }
@@ -1187,15 +1232,19 @@ pub fn migrate_legacy_model() {
 }
 
 pub fn set_default_model(value: &str) {
-    let Some((provider, model)) = value.split_once('/') else { return };
-    let Ok(mut s) = settings_to_change() else { return };
+    let _ = save_default_model(value);
+}
+
+fn save_default_model(value: &str) -> Result<(), String> {
+    let Some((provider, model)) = value.split_once('/') else { return Ok(()) };
+    let mut s = settings_to_change()?;
     if !s["providers"].get(provider).is_some() && !BUILTIN.iter().any(|b| b.0 == provider) {
-        return;
+        return Err("unknown provider".into());
     }
     s["provider"] = json!(provider);
     s["model"] = json!(model);
     obj(&mut s, "models").insert(provider.to_string(), json!(model));
-    let _ = save_settings(&s);
+    save_settings(&s)
 }
 
 /// The first connected provider with a model, when no default was ever chosen.
@@ -1234,11 +1283,12 @@ fn default_instead(s: &Value, gateway_refused: bool, list: &[Provider], name: &s
     (!works).then(|| format!("{name}/{model}"))
 }
 
-pub fn use_if_default_cannot_start(name: &str, gateway_refused: bool) {
+pub fn use_if_default_cannot_start(name: &str, gateway_refused: bool) -> Result<(), String> {
     if let Some(value) = default_instead(&settings(), gateway_refused, &providers().1, name) {
-        set_default_model(&value);
+        save_default_model(&value).map_err(|e| crate::tf!("Could not save: {error}", error = e))?;
         let _ = crate::db::set_pref("last_model", json!(value));
     }
+    Ok(())
 }
 
 pub fn set_model_meta(provider: &str, model: &str, context_window: u64, max_output: u64) -> Result<(), String> {
@@ -2051,6 +2101,23 @@ mod tests {
         let saved = json!({"protocol": "anthropic-messages", "base_url": "https://odd.example.com"});
         assert_eq!(kept_or_clean_url(&saved, "https://odd.example.com ", "anthropic-messages").as_deref(), Ok("https://odd.example.com"));
         assert_eq!(kept_or_clean_url(&saved, "https://new.example.com", "anthropic-messages").as_deref(), Ok("https://new.example.com/v1"));
+    }
+
+    #[test]
+    fn a_saved_key_belongs_to_one_server() {
+        let same = |a: &str, b: &str| origin_of(a) == origin_of(b);
+        assert!(same("https://api.acme.test/v1", "https://API.acme.test/v2/chat"));
+        for other in ["http://api.acme.test/v1", "https://api.acme.test:8443/v1", "https://api.acme.test.evil.example/v1", "https://evil.example/api.acme.test", ""] {
+            assert!(!same("https://api.acme.test/v1", other), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_built_in_anthropic_levels_stay_as_they_were() {
+        let (_, known) = provider_model_profile("anthropic", MESSAGES);
+        let levels: Vec<_> = known["claude-haiku-4-5"]["reasoning_efforts"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(levels.len(), 4);
+        assert!(!levels.contains(&"none".to_string()));
     }
 
     fn custom<'a>(models: &'a [String], protocol: &'a str, needs_key: bool) -> CustomProvider<'a> {

@@ -118,6 +118,7 @@
   "Model": "Модель",
   "Base URL": "Базовый URL",
   "OpenAI compatible": "Совместимый с OpenAI",
+  "Add a provider": "Добавить провайдера",
   "Needs an API key": "Нужен API-ключ",
   "Add provider": "Добавить",
   "Pick the service that runs your threads. Keys stay on this device.": "Выберите сервис, который выполняет ваши темы. Ключи остаются на этом устройстве.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Этот сервер не показывает модели по этому URL. Проверьте базовый URL.",
   "A provider with that name already exists": "Провайдер с таким именем уже существует",
   "Enter the API key first": "Сначала введите API-ключ",
-  "Connected. {model} replied.": "Подключено. {model} отвечает.",
   "Connected, but no chat models were listed.": "Подключено, но чат-моделей в списке нет.",
-  "Found {n} models.": "Найдено моделей: {n}.",
   "Find models": "Найти модели",
   "Test": "Проверить",
   "Models": "Модели",
@@ -1907,10 +1906,10 @@
   "Saved key {hint}": "Сохранённый ключ {hint}",
   "This chat's provider was changed. Change it back or start a new task.": "Провайдер этого чата изменён. Верните прежние настройки или начните новую задачу.",
   "This chat's provider was removed. Add it back or start a new task.": "Провайдер этого чата удалён. Добавьте его снова или начните новую задачу.",
-  "Older chats with this provider cannot continue after this change. New tasks will use it.": "После этого изменения старые чаты с этим провайдером нельзя будет продолжить. Новые задачи будут работать.",
-  "Found 1 model.": "Найдена 1 модель.",
+  "Older chats with this provider cannot continue after this change. New tasks will use it.": "После этого изменения старые чаты с этим провайдером нельзя будет продолжить. Новые задачи будут использовать изменённые настройки.",
   "The server answered, but not like a chat model. Check the base URL.": "Сервер ответил, но не как чат-модель. Проверьте базовый URL.",
   "The API key has a space or special character in it. Copy it again.": "В API-ключе есть пробел или особый символ. Скопируйте его ещё раз.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "В файле settings.json есть ошибка. Исправьте её и попробуйте снова.",
-  "Edit menu": "Правка"
+  "Edit menu": "Правка",
+  "API key": "Ключ API"
 }

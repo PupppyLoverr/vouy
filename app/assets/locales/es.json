@@ -118,6 +118,7 @@
   "Model": "Modelo",
   "Base URL": "URL base",
   "OpenAI compatible": "Compatible con OpenAI",
+  "Add a provider": "Añadir un proveedor",
   "Needs an API key": "Necesita una clave de API",
   "Add provider": "Añadir",
   "Pick the service that runs your threads. Keys stay on this device.": "Elige el servicio que ejecuta tus hilos. Las claves se quedan en este dispositivo.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Este servidor no lista modelos en esa URL. Revisa la URL base.",
   "A provider with that name already exists": "Ya existe un proveedor con ese nombre",
   "Enter the API key first": "Introduce primero la clave API",
-  "Connected. {model} replied.": "Conectado. {model} respondió.",
   "Connected, but no chat models were listed.": "Conectado, pero no se listó ningún modelo de chat.",
-  "Found {n} models.": "{n} modelos encontrados.",
   "Find models": "Buscar modelos",
   "Test": "Probar",
   "Models": "Modelos",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "El proveedor de este chat ha cambiado. Deshaz el cambio o inicia una tarea nueva.",
   "This chat's provider was removed. Add it back or start a new task.": "El proveedor de este chat se ha eliminado. Vuelve a añadirlo o inicia una tarea nueva.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Los chats anteriores con este proveedor no podrán continuar tras este cambio. Las tareas nuevas sí lo usarán.",
-  "Found 1 model.": "1 modelo encontrado.",
   "The server answered, but not like a chat model. Check the base URL.": "El servidor respondió, pero no como un modelo de chat. Revisa la URL base.",
   "The API key has a space or special character in it. Copy it again.": "La clave API contiene un espacio o un carácter especial. Cópiala de nuevo.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "El archivo settings.json tiene un error. Corrígelo e inténtalo de nuevo.",
-  "Edit menu": "Edición"
+  "Edit menu": "Edición",
+  "API key": "Clave de API"
 }

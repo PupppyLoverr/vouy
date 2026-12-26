@@ -141,6 +141,9 @@ impl Prefs {
 impl VouyApp {
     pub fn show_settings(&mut self, section: Section, cx: &mut Context<Self>) {
         self.remember_place();
+        if self.prefs.form.open {
+            self.close_provider_form(cx);
+        }
         if !self.settings_open || self.ext.open || self.prefs.section != section {
             self.prefs.scroll = gpui::ScrollHandle::new();
         }
@@ -154,9 +157,6 @@ impl VouyApp {
         self.menu = None;
         self.prefs.section = section;
         self.prefs.status = None;
-        if self.prefs.form.open {
-            self.close_provider_form(cx);
-        }
         if section == Section::Import && !self.prefs.importing {
             self.prefs.scans = None;
             self.prefs.importing = true;
@@ -229,8 +229,8 @@ impl VouyApp {
             self.prefs.key_for = None;
             self.prefs.key.update(cx, |i, cx| i.clear(cx));
             self.catalog_at = None;
-            config::use_if_default_cannot_start(&name, self.needs_provider);
         }
+        let res = res.and_then(|()| config::use_if_default_cannot_start(&name, self.needs_provider));
         self.done(res, "Key saved on this device", true, cx);
     }
 
@@ -523,7 +523,7 @@ impl VouyApp {
             .child(right)
     }
 
-    pub(crate) fn link(&self, id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, strong: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn link(&self, id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, strong: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let t = *Theme::get(cx);
         div()
             .id(id)
@@ -593,6 +593,9 @@ impl VouyApp {
             Kind::Key => {
                 let n2 = n.clone();
                 right = right.child(self.link(SharedString::from(format!("key-{n}")), tr(if p.key_hint.is_some() { "Change key" } else { "Add key" }), p.key_hint.is_none() && !p.connected, cx).on_click(cx.listener(move |this, _, window, cx| {
+                    if this.prefs.form.open {
+                        this.close_provider_form(cx);
+                    }
                     this.prefs.key_for = Some(n2.clone());
                     this.prefs.key.update(cx, |i, cx| i.clear(cx));
                     window.focus(&this.prefs.key.focus_handle(cx), cx);
@@ -608,6 +611,9 @@ impl VouyApp {
                 if res.is_ok() {
                     this.catalog_at = None;
                     this.prefs.key_for.take_if(|name| *name == n3);
+                    if this.prefs.form.edits(&n3) {
+                        this.close_provider_form(cx);
+                    }
                     cx.update_global::<Live, _>(|live, _| live.replace(&n3, vec![]));
                 }
                 this.done(res, "Provider removed", true, cx);
@@ -618,10 +624,8 @@ impl VouyApp {
         let label = if p.builtin { p.label.clone() } else { config::PRESETS.iter().find(|x| x.name == p.name).map(|x| x.label.to_string()).unwrap_or_else(|| p.label.clone()) };
         let row = self.row(label, sub, right.into_any_element(), cx);
         div()
-            .relative()
             .flex()
             .flex_col()
-            .children(self.bring_landed(&p.name))
             .child(div().w_full().min_w_0().flex().items_center().gap(px(12.)).child(lead).child(row.flex_1().min_w_0()))
             .when(editing, |d| {
                 d.when_some(config::provider_console(&p.name), |d,url| {
@@ -925,7 +929,15 @@ impl VouyApp {
         if !rows.is_empty() {
             out.push(self.group("API keys", rows, cx));
         }
-        out.push(div().flex().child(self.link("add-provider", tr("Add a custom provider"), false, cx).on_click(cx.listener(|this, _, _, cx| this.open_provider_form(None, cx)))).into_any_element());
+        if self.prefs.form.open {
+            out.push(self.render_provider_form(cx));
+        } else {
+            out.push(
+                div()
+                    .child(self.link("add-provider", tr("Add a custom provider"), false, cx).on_click(cx.listener(|this, _, _, cx| this.open_provider_form(None, cx))))
+                    .into_any_element(),
+            );
+        }
         out
     }
 
@@ -2788,10 +2800,9 @@ impl VouyApp {
         };
         let body = crate::ui::appear(SharedString::from(format!("set-{:?}", self.prefs.section)), div().flex().flex_col().children(body), 6.).into_any_element();
         let status = self.prefs.status.clone();
-        let page = div()
+        div()
             .id("settings")
             .flex_1()
-            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.prefs.scroll)
             .child(
@@ -2816,20 +2827,7 @@ impl VouyApp {
                             .child(msg)
                     }))
                     .child(body),
-            );
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, _| {
-                if ev.keystroke.key == "enter" {
-                    this.provider_form_key_up();
-                }
-            }))
-            .child(page)
-            .children(self.render_provider_form(cx))
+            )
             .into_any_element()
     }
 }

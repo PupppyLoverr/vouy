@@ -118,6 +118,7 @@
   "Model": "Model",
   "Base URL": "Temel URL",
   "OpenAI compatible": "OpenAI uyumlu",
+  "Add a provider": "Sağlayıcı ekle",
   "Needs an API key": "API anahtarı gerekir",
   "Add provider": "Ekle",
   "Pick the service that runs your threads. Keys stay on this device.": "Konuşmalarını çalıştıran hizmeti seç. Anahtarlar bu cihazda kalır.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Bu sunucu o URL’de model listelemiyor. Temel URL’yi kontrol et.",
   "A provider with that name already exists": "Bu ada sahip bir sağlayıcı zaten var",
   "Enter the API key first": "Önce API anahtarını gir",
-  "Connected. {model} replied.": "Bağlandı. {model} yanıt verdi.",
   "Connected, but no chat models were listed.": "Bağlandı, ancak hiç sohbet modeli listelenmedi.",
-  "Found {n} models.": "{n} model bulundu.",
   "Find models": "Model bul",
   "Test": "Test et",
   "Models": "Modeller",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Bu sohbetin sağlayıcısı değiştirildi. Değişikliği geri al veya yeni bir görev başlat.",
   "This chat's provider was removed. Add it back or start a new task.": "Bu sohbetin sağlayıcısı kaldırıldı. Yeniden ekle veya yeni bir görev başlat.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Bu değişiklikten sonra bu sağlayıcıyı kullanan eski sohbetler sürdürülemez. Yeni görevler değişikliği kullanır.",
-  "Found 1 model.": "1 model bulundu.",
   "The server answered, but not like a chat model. Check the base URL.": "Sunucu yanıt verdi, ancak bir sohbet modeli gibi değil. Temel URL’yi kontrol et.",
   "The API key has a space or special character in it. Copy it again.": "API anahtarında boşluk veya özel karakter var. Yeniden kopyala.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json dosyasında bir hata var. Düzeltip tekrar dene.",
-  "Edit menu": "Düzen"
+  "Edit menu": "Düzen",
+  "API key": "API anahtarı"
 }

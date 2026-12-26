@@ -118,6 +118,7 @@
   "Model": "モデル",
   "Base URL": "ベースURL",
   "OpenAI compatible": "OpenAI互換",
+  "Add a provider": "プロバイダを追加",
   "Needs an API key": "APIキーが必要",
   "Add provider": "追加",
   "Pick the service that runs your threads. Keys stay on this device.": "スレッドを実行するサービスを選びます。キーはこのデバイスに保存されます。",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "このサーバーはその URL でモデル一覧を提供していません。ベース URL を確認してください。",
   "A provider with that name already exists": "同じ名前のプロバイダがすでに存在します",
   "Enter the API key first": "先に API キーを入力してください",
-  "Connected. {model} replied.": "接続しました。{model} が応答しました。",
   "Connected, but no chat models were listed.": "接続しましたが、チャットモデルは一覧にありませんでした。",
-  "Found {n} models.": "{n} 個のモデルが見つかりました。",
   "Find models": "モデルを検索",
   "Test": "テスト",
   "Models": "モデル",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "このチャットのプロバイダが変更されました。元に戻すか、新しいタスクを始めてください。",
   "This chat's provider was removed. Add it back or start a new task.": "このチャットのプロバイダは削除されました。もう一度追加するか、新しいタスクを始めてください。",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "変更すると、このプロバイダを使う以前のチャットは続けられません。新しいタスクでは新しい設定が使われます。",
-  "Found 1 model.": "1 個のモデルが見つかりました。",
   "The server answered, but not like a chat model. Check the base URL.": "サーバーは応答しましたが、チャットモデルの応答ではありません。ベース URL を確認してください。",
   "The API key has a space or special character in it. Copy it again.": "API キーに空白または特殊文字が含まれています。もう一度コピーしてください。",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json ファイルに誤りがあります。修正してからもう一度お試しください。",
-  "Edit menu": "編集"
+  "Edit menu": "編集",
+  "API key": "API キー"
 }

@@ -118,6 +118,7 @@
   "Model": "Mô hình",
   "Base URL": "URL gốc",
   "OpenAI compatible": "Tương thích OpenAI",
+  "Add a provider": "Thêm nhà cung cấp",
   "Needs an API key": "Cần khóa API",
   "Add provider": "Thêm",
   "Pick the service that runs your threads. Keys stay on this device.": "Chọn dịch vụ chạy các cuộc trò chuyện của bạn. Khóa ở lại trên thiết bị này.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Máy chủ này không liệt kê mô hình tại URL đó. Hãy kiểm tra URL gốc.",
   "A provider with that name already exists": "Đã có nhà cung cấp với tên đó",
   "Enter the API key first": "Hãy nhập khóa API trước",
-  "Connected. {model} replied.": "Đã kết nối. {model} đã trả lời.",
   "Connected, but no chat models were listed.": "Đã kết nối, nhưng không có mô hình trò chuyện nào được liệt kê.",
-  "Found {n} models.": "Tìm thấy {n} mô hình.",
   "Find models": "Tìm mô hình",
   "Test": "Kiểm tra",
   "Models": "Mô hình",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Nhà cung cấp của cuộc trò chuyện này đã được thay đổi. Hãy đổi lại như cũ hoặc bắt đầu tác vụ mới.",
   "This chat's provider was removed. Add it back or start a new task.": "Nhà cung cấp của cuộc trò chuyện này đã bị gỡ. Hãy thêm lại hoặc bắt đầu tác vụ mới.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Các cuộc trò chuyện cũ với nhà cung cấp này không thể tiếp tục sau thay đổi này. Tác vụ mới sẽ dùng thay đổi này.",
-  "Found 1 model.": "Tìm thấy 1 mô hình.",
   "The server answered, but not like a chat model. Check the base URL.": "Máy chủ đã trả lời, nhưng không giống mô hình trò chuyện. Hãy kiểm tra URL gốc.",
   "The API key has a space or special character in it. Copy it again.": "Khóa API có dấu cách hoặc ký tự đặc biệt. Hãy sao chép lại.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Tệp settings.json có lỗi. Hãy sửa lỗi rồi thử lại.",
-  "Edit menu": "Sửa"
+  "Edit menu": "Sửa",
+  "API key": "Khóa API"
 }

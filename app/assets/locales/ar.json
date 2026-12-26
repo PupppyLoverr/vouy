@@ -118,6 +118,7 @@
   "Model": "النموذج",
   "Base URL": "عنوان URL الأساسي",
   "OpenAI compatible": "متوافق مع OpenAI",
+  "Add a provider": "إضافة مزوّد",
   "Needs an API key": "يحتاج مفتاح API",
   "Add provider": "إضافة",
   "Pick the service that runs your threads. Keys stay on this device.": "اختر الخدمة التي تشغّل محادثاتك. تبقى المفاتيح على هذا الجهاز.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "لا يعرض هذا الخادم النماذج على هذا العنوان. تحقق من عنوان URL الأساسي.",
   "A provider with that name already exists": "يوجد مزوّد بهذا الاسم بالفعل",
   "Enter the API key first": "أدخل مفتاح API أولاً",
-  "Connected. {model} replied.": "تم الاتصال. ردّ {model}.",
   "Connected, but no chat models were listed.": "تم الاتصال، لكن لم تُعرض أي نماذج محادثة.",
-  "Found {n} models.": "عدد النماذج التي تم العثور عليها: {n}.",
   "Find models": "البحث عن نماذج",
   "Test": "اختبار",
   "Models": "النماذج",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "تم تغيير مزوّد هذه المحادثة. أعده كما كان أو ابدأ مهمة جديدة.",
   "This chat's provider was removed. Add it back or start a new task.": "تمت إزالة مزوّد هذه المحادثة. أضفه من جديد أو ابدأ مهمة جديدة.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "لن تستمر المحادثات القديمة مع هذا المزوّد بعد هذا التغيير. ستستخدمه المهام الجديدة.",
-  "Found 1 model.": "تم العثور على نموذج واحد.",
   "The server answered, but not like a chat model. Check the base URL.": "رد الخادم، لكن ليس كنموذج محادثة. تحقق من عنوان URL الأساسي.",
   "The API key has a space or special character in it. Copy it again.": "يحتوي مفتاح API على مسافة أو رمز خاص. انسخه مرة أخرى.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "يحتوي الملف settings.json على خطأ. أصلحه ثم حاول مرة أخرى.",
-  "Edit menu": "تحرير"
+  "Edit menu": "تحرير",
+  "API key": "مفتاح API"
 }

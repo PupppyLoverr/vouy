@@ -118,6 +118,7 @@
   "Model": "Model",
   "Base URL": "Basis-URL",
   "OpenAI compatible": "OpenAI-compatibel",
+  "Add a provider": "Een aanbieder toevoegen",
   "Needs an API key": "Heeft een API-sleutel nodig",
   "Add provider": "Toevoegen",
   "Pick the service that runs your threads. Keys stay on this device.": "Kies de dienst die je threads uitvoert. Sleutels blijven op dit apparaat.",
@@ -234,7 +235,7 @@
   "Add": "Toevoegen",
   "Could not sign in to {name}": "Aanmelden bij {name} is mislukt",
   "This build cannot sign in with Google. Paste a Google AI Studio key instead.": "Deze build kan niet inloggen met Google. Plak in plaats daarvan een Google AI Studio-sleutel.",
-  "Add a custom provider": "Aangepaste aanbieder toevoegen",
+  "Add a custom provider": "Aangepaste provider toevoegen",
   "Delete?": "Verwijderen?",
   "Unpin": "Losmaken",
   "Pin to top": "Bovenaan vastzetten",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Deze server toont geen modellen op die URL. Controleer de basis-URL.",
   "A provider with that name already exists": "Er bestaat al een aanbieder met die naam",
   "Enter the API key first": "Voer eerst de API-sleutel in",
-  "Connected. {model} replied.": "Verbonden. {model} heeft geantwoord.",
   "Connected, but no chat models were listed.": "Verbonden, maar er werden geen chatmodellen getoond.",
-  "Found {n} models.": "{n} modellen gevonden.",
   "Find models": "Modellen zoeken",
   "Test": "Testen",
   "Models": "Modellen",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "De aanbieder van deze chat is gewijzigd. Maak de wijziging ongedaan of start een nieuwe taak.",
   "This chat's provider was removed. Add it back or start a new task.": "De aanbieder van deze chat is verwijderd. Voeg hem opnieuw toe of start een nieuwe taak.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Oudere chats met deze aanbieder kunnen na deze wijziging niet verder. Nieuwe taken gebruiken de wijziging.",
-  "Found 1 model.": "1 model gevonden.",
   "The server answered, but not like a chat model. Check the base URL.": "De server antwoordde, maar niet als een chatmodel. Controleer de basis-URL.",
   "The API key has a space or special character in it. Copy it again.": "De API-sleutel bevat een spatie of speciaal teken. Kopieer hem opnieuw.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Het bestand settings.json bevat een fout. Herstel die en probeer het opnieuw.",
-  "Edit menu": "Wijzig"
+  "Edit menu": "Wijzig",
+  "API key": "API-sleutel"
 }

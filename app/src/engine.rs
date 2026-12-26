@@ -33,6 +33,10 @@ pub struct Engine {
 
 static KEYS: AtomicU64 = AtomicU64::new(1);
 
+pub fn says_provider_lost(text: &str) -> bool {
+    ["ConfiguredProviderChanged", "ConfiguredProviderRemoved"].iter().any(|code| worded(code) == text)
+}
+
 fn worded(error: &str) -> String {
     let says = |code: &str, sentence: &str| error == code || error.starts_with(sentence);
     if says("ConfiguredProviderChanged", "This session's custom connection changed") {

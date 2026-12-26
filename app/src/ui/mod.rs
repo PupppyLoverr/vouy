@@ -193,12 +193,6 @@ pub fn menu_row(id: impl Into<ElementId>, lead: Option<AnyElement>, label: impl 
         .when(selected, |d| d.bg(t.selected))
 }
 
-pub fn model_icon(provider: &str, model: &str, strong: bool, cx: &App) -> gpui::Svg {
-    let t = *Theme::get(cx);
-    let path = crate::brand::provider_icon(provider, model).map_or_else(|| "cube".into(), crate::brand::icon_path);
-    icon(&path, 14., if strong { t.text } else { t.muted })
-}
-
 pub fn pick_box(on: bool, cx: &App) -> gpui::Div {
     let t = *Theme::get(cx);
     div().size(px(17.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).bg(if on { t.selected } else { t.hover }).when(on, |d| d.child(icon("check", 12., t.text)))

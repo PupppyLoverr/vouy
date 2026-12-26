@@ -118,6 +118,7 @@
   "Model": "مدل",
   "Base URL": "نشانی پایه",
   "OpenAI compatible": "سازگار با OpenAI",
+  "Add a provider": "افزودن ارائه‌دهنده",
   "Needs an API key": "به کلید API نیاز دارد",
   "Add provider": "افزودن",
   "Pick the service that runs your threads. Keys stay on this device.": "سرویسی را که گفتگوهایتان را اجرا می‌کند انتخاب کنید. کلیدها روی این دستگاه می‌مانند.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "این سرور در این نشانی فهرست مدل ندارد. نشانی پایه را بررسی کنید.",
   "A provider with that name already exists": "ارائه‌دهنده‌ای با این نام از قبل وجود دارد",
   "Enter the API key first": "ابتدا کلید API را وارد کنید",
-  "Connected. {model} replied.": "متصل شد. {model} پاسخ داد.",
   "Connected, but no chat models were listed.": "متصل شد، اما هیچ مدل گفتگویی فهرست نشد.",
-  "Found {n} models.": "{n} مدل پیدا شد.",
   "Find models": "یافتن مدل‌ها",
   "Test": "آزمایش",
   "Models": "مدل‌ها",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "ارائه‌دهنده این گفتگو تغییر کرده است. آن را به حالت قبل برگردانید یا وظیفه تازه‌ای شروع کنید.",
   "This chat's provider was removed. Add it back or start a new task.": "ارائه‌دهنده این گفتگو حذف شده است. دوباره اضافه‌اش کنید یا وظیفه تازه‌ای شروع کنید.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "گفتگوهای قبلی با این ارائه‌دهنده پس از این تغییر ادامه نمی‌یابند. وظیفه‌های تازه از آن استفاده می‌کنند.",
-  "Found 1 model.": "1 مدل پیدا شد.",
   "The server answered, but not like a chat model. Check the base URL.": "سرور پاسخ داد، اما نه مانند یک مدل گفتگو. نشانی پایه را بررسی کنید.",
   "The API key has a space or special character in it. Copy it again.": "کلید API فاصله یا نویسه ویژه دارد. دوباره آن را کپی کنید.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "فایل settings.json خطا دارد. آن را درست کنید و دوباره امتحان کنید.",
-  "Edit menu": "ویرایش"
+  "Edit menu": "ویرایش",
+  "API key": "کلید API"
 }

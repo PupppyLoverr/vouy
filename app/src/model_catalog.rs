@@ -285,8 +285,8 @@ fn headers(protocol: &str, key: Option<&str>, json: bool) -> String {
 }
 
 fn server_message(body: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    let msg = v["error"]["message"].as_str().or_else(|| v["message"].as_str()).or_else(|| v["error"].as_str())?;
+    let v: Value = if is_stream(body) { stream_events(body).into_iter().find(is_error)? } else { serde_json::from_str(body).ok()? };
+    let msg = [&v["error"]["message"], &v["response"]["error"]["message"], &v["message"], &v["error"]].into_iter().find_map(Value::as_str)?;
     Some(shortened(msg)).filter(|msg| !msg.is_empty())
 }
 
@@ -328,20 +328,58 @@ fn chat_url(base: &str, protocol: &str) -> String {
     format!("{}/{end}", base.trim_end_matches('/'))
 }
 
-fn chat_body(protocol: &str, model: &str, token_field: &str) -> String {
+const SHORT_ANSWER: u32 = 16;
+const ROOM_TO_THINK: u32 = 4096;
+
+fn chat_body(protocol: &str, model: &str, token_field: &str, room: u32) -> String {
     let hi = serde_json::json!([{"role": "user", "content": "hi"}]);
     match protocol {
         "anthropic-messages" => serde_json::json!({"model": model, "max_tokens": 1, "messages": hi}),
-        "openai-responses" => serde_json::json!({"model": model, "max_output_tokens": 16, "stream": false, "input": "hi"}),
-        _ => serde_json::json!({"model": model, token_field: 16, "stream": false, "messages": hi}),
+        "openai-responses" => serde_json::json!({"model": model, "max_output_tokens": room, "stream": false, "input": "hi"}),
+        _ => serde_json::json!({"model": model, token_field: room, "stream": false, "messages": hi}),
     }
     .to_string()
 }
 
+fn is_stream(body: &str) -> bool {
+    ["data:", "event:", "id:", "retry:", ":"].iter().any(|start| body.trim_start().starts_with(start))
+}
+
+fn stream_events(body: &str) -> Vec<Value> {
+    let mut failed = false;
+    let mut events = vec![];
+    for line in body.lines() {
+        if let Some(name) = line.strip_prefix("event:") {
+            failed = name.trim() == "error";
+        } else if let Some(data) = line.strip_prefix("data:") {
+            let event = serde_json::from_str(data.trim()).unwrap_or(Value::Null);
+            events.push(if failed && !is_error(&event) { serde_json::json!({"error": event}) } else { event });
+        }
+    }
+    if failed && !events.iter().any(is_error) {
+        events.push(serde_json::json!({"error": {}}));
+    }
+    events
+}
+
+fn is_error(event: &Value) -> bool {
+    !event["error"].is_null() || matches!(event["type"].as_str(), Some("error" | "response.failed"))
+}
+
+fn is_answer(protocol: &str, event: &Value) -> bool {
+    let kind = event["type"].as_str().unwrap_or_default();
+    match protocol {
+        "anthropic-messages" => kind.starts_with("message_") || kind.starts_with("content_block"),
+        "openai-responses" => kind.starts_with("response."),
+        _ => event["choices"].is_array(),
+    }
+}
+
 fn answered(protocol: &str, body: &str) -> bool {
     let text = body.trim_start();
-    if text.starts_with("data:") || text.starts_with("event:") {
-        return true;
+    if is_stream(text) {
+        let events = stream_events(text);
+        return !events.iter().any(is_error) && events.iter().any(|event| is_answer(protocol, event));
     }
     let answer = match protocol {
         "anthropic-messages" => "content",
@@ -356,19 +394,21 @@ fn ran_out_of_room(reply: &Reply) -> bool {
 }
 
 pub fn try_model(base: &str, protocol: &str, key: Option<&str>, model: &str, limit: &'static str) -> Result<&'static str, String> {
-    let ask = |field| send("POST", &chat_url(base, protocol), protocol, key, Some(&chat_body(protocol, model, field)), SECONDS_TO_ANSWER);
+    let ask = |field, room| send("POST", &chat_url(base, protocol), protocol, key, Some(&chat_body(protocol, model, field, room)), SECONDS_TO_ANSWER);
     let mut limit = limit;
-    let mut reply = ask(limit)?;
+    let mut reply = ask(limit, SHORT_ANSWER)?;
     let other = if limit == OLD_LIMIT { NEW_LIMIT } else { OLD_LIMIT };
     let about_the_limit = !ran_out_of_room(&reply) && [limit, other].iter().any(|field| reply.body.contains(field));
     if matches!(reply.status, 400 | 422) && protocol == "openai-chat-completions" && about_the_limit {
-        let second = ask(other)?;
+        let second = ask(other, SHORT_ANSWER)?;
         if (200..=299).contains(&second.status) || ran_out_of_room(&second) || reply.body.contains(other) {
             (limit, reply) = (other, second);
         }
     }
+    if ran_out_of_room(&reply) {
+        reply = ask(limit, ROOM_TO_THINK)?;
+    }
     match reply.status {
-        _ if ran_out_of_room(&reply) => Ok(limit),
         200..=299 if answered(protocol, &reply.body) => Ok(limit),
         200..=299 => Err(server_message(&reply.body).unwrap_or_else(|| "The server answered, but not like a chat model. Check the base URL.".into())),
         404 => Err(server_message(&reply.body).unwrap_or_else(|| "The provider did not find that model. Check the model and base URL.".into())),
@@ -385,8 +425,12 @@ pub fn find_models(base: &str, protocol: &str, key: Option<&str>) -> Result<Vec<
             let parsed: Value = serde_json::from_str(&reply.body).map_err(|_| no_list())?;
             let mut ids = parse_ids(&parsed);
             if ids.is_empty() && is_local(base) {
-                let tags = send("GET", &format!("{}/api/tags", base.trim_end_matches("/v1")), "", None, None, 6);
-                ids = tags.ok().and_then(|t| serde_json::from_str(&t.body).ok()).map(|v| parse_ids(&v)).unwrap_or_default();
+                let tags = send("GET", &format!("{}/api/tags", base.trim_end_matches("/v1")), "", None, None, 6)?;
+                match tags.status {
+                    200..=299 => ids = serde_json::from_str(&tags.body).map(|v| parse_ids(&v)).unwrap_or_default(),
+                    404 | 405 => {}
+                    status => return Err(failure(status, &tags.body)),
+                }
             } else if ids.is_empty() && !parsed["data"].is_array() && !parsed["models"].is_array() {
                 return Err(no_list());
             }
@@ -459,7 +503,7 @@ mod tests {
 
     #[test]
     fn builds_a_small_question_per_format() {
-        let body = |protocol, field| serde_json::from_str::<serde_json::Value>(&super::chat_body(protocol, "org/\"m\"", field)).unwrap();
+        let body = |protocol, field| serde_json::from_str::<serde_json::Value>(&super::chat_body(protocol, "org/\"m\"", field, super::SHORT_ANSWER)).unwrap();
         let chat = body("openai-chat-completions", "max_completion_tokens");
         assert_eq!((&chat["model"], &chat["max_completion_tokens"], &chat["stream"]), (&"org/\"m\"".into(), &16.into(), &false.into()));
         assert!(chat.get("max_tokens").is_none());
@@ -486,7 +530,7 @@ mod tests {
                     _ if !good => ("401 Unauthorized", r#"{"error":{"message":"bad key"}}"#),
                     ["GET", "/v1/models"] => ("200 OK", r#"{"data":[{"id":"m-one"},{"id":"m-two"},{"id":"text-embed"},{"id":"m-one"},{"id":" m-bad"}]}"#),
                     ["POST", "/v1/chat/completions"] if req.contains("m-new") && req.contains("\"max_tokens\"") => ("400 Bad Request", r#"{"error":{"message":"Use max_completion_tokens instead"}}"#),
-                    ["POST", "/v1/chat/completions"] if req.contains("m-new-thinks") => ("400 Bad Request", r#"{"error":{"message":"Could not finish the message because max_tokens or model output limit was reached."}}"#),
+                    ["POST", "/v1/chat/completions"] if req.contains("m-new-thinks") && !req.contains(":4096") => ("400 Bad Request", r#"{"error":{"message":"Could not finish the message because max_tokens or model output limit was reached."}}"#),
                     ["POST", "/v1/chat/completions"] if req.contains("m-gone") => ("404 Not Found", r#"{"error":{"message":"no such model"}}"#),
                     ["POST", "/v1/chat/completions"] if req.contains("m-old") && req.contains("max_completion_tokens") => ("422 Unprocessable Entity", r#"{"message":"Extra inputs are not permitted: max_completion_tokens"}"#),
                     ["POST", "/v1/chat/completions"] if req.contains("m-broke") => ("200 OK", r#"{"error":{"message":"no credit left"}}"#),
@@ -516,13 +560,56 @@ mod tests {
     #[test]
     fn a_streamed_answer_counts_too() {
         let chat = "openai-chat-completions";
-        assert!(super::answered(chat, "data: {\"choices\":[]}\n") && super::answered("anthropic-messages", "event: message_start\n"));
+        assert!(super::answered(chat, "data: {\"choices\":[]}\n\ndata: [DONE]\n"));
+        assert!(super::answered("anthropic-messages", "event: message_start\ndata: {\"type\":\"message_start\"}\n"));
+        assert!(super::answered("openai-responses", "event: response.created\ndata: {\"type\":\"response.created\"}\n"));
         assert!(!super::answered(chat, "{\"content\":[]}") && !super::answered(chat, "<html>") && !super::answered(chat, ""));
     }
 
     #[test]
+    fn a_stream_that_only_fails_is_not_an_answer() {
+        let chat = "openai-chat-completions";
+        let failed = [
+            (chat, "event: error\ndata: {\"message\":\"no credit\"}\n"),
+            (chat, "data: {\"error\":{\"message\":\"no credit\"}}\n"),
+            (chat, "data: {\"choices\":[]}\n\ndata: {\"error\":{\"message\":\"no credit\"}}\n"),
+            ("anthropic-messages", "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"no credit\"}}\n"),
+            ("openai-responses", "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"no credit\"}}}\n"),
+        ];
+        for (protocol, body) in failed {
+            assert!(!super::answered(protocol, body), "{body}");
+            assert_eq!(super::server_message(body).as_deref(), Some("no credit"), "{body}");
+        }
+        assert!(!super::answered(chat, "event: error\n") && !super::answered(chat, "data: [DONE]\n"));
+    }
+
+    fn empty_list_then(status: &'static str, body: &'static str) -> Result<Vec<String>, String> {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            for (status, body) in [("200 OK", r#"{"data":[]}"#), (status, body)] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            }
+        });
+        let found = super::find_models(&base, "openai-chat-completions", None);
+        server.join().unwrap();
+        found
+    }
+
+    #[test]
+    fn a_failed_second_list_is_reported() {
+        assert_eq!(empty_list_then("200 OK", r#"{"models":[{"name":"qwen3:8b"}]}"#).unwrap(), ["qwen3:8b"]);
+        assert_eq!(empty_list_then("404 Not Found", "{}"), Ok(vec![]));
+        assert!(empty_list_then("403 Forbidden", r#"{"error":"no"}"#).unwrap_err().contains("refused"));
+        assert!(empty_list_then("500 Oops", r#"{"error":"no"}"#).unwrap_err().contains("server error"));
+    }
+
+    #[test]
     fn finds_and_tries_models_on_a_local_server() {
-        let (base, server) = mock(16);
+        let (base, server) = mock(18);
         let chat = "openai-chat-completions";
         let test = |protocol, model, limit| super::try_model(&base, protocol, Some("sk-good"), model, limit);
         assert_eq!(super::find_models(&base, chat, Some("sk-good")).unwrap(), ["m-one", "m-two"]);
@@ -540,6 +627,6 @@ mod tests {
         assert_eq!(test(chat, "m-new-thinks", NEW_LIMIT), Ok(NEW_LIMIT));
         let seen = server.join().unwrap();
         assert!(seen[5].contains("max_completion_tokens"));
-        assert!(seen[9].starts_with("POST /v1/messages") && seen[9].contains("anthropic-version: 2023-06-01"));
+        assert!(seen[10].starts_with("POST /v1/messages") && seen[10].contains("anthropic-version: 2023-06-01"));
     }
 }
