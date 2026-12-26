@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use gpui::{Focusable, Anchor, AnimationExt, AnyElement, ClipboardItem, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px};
 
 use crate::app::VouyApp;
@@ -1679,14 +1681,15 @@ impl Render for VouyApp {
         let show_sky = background.is_none() && !self.settings_open && !self.attention_open
             && !self.tides.open && !self.crew.open && !self.glide.open
             && self.is_empty_thread() && crate::theme::dither_backdrop();
+        let sky_recently_touched = self.last_input.elapsed() < std::time::Duration::from_secs(6);
         self.pixel_active = window.is_window_active() && !cx.reduce_motion() && !crate::config::reduced_motion_enabled()
             && (self.onboarding.is_some() || (show_sky && self.menu.is_none()
-                && self.media_viewer.is_none() && crate::theme::idle_pixel()));
+                && self.media_viewer.is_none() && crate::theme::idle_pixel() && sky_recently_touched));
         if self.sky_cache_key.is_some() && self.onboarding.is_none() && !show_sky {
             self.sky_cache_key = None;
             crate::backdrop::release_sky(cx);
         }
-        if !self.pixel_active {
+        if !self.pixel_active || !sky_recently_touched {
             self.sky_tick = None;
         } else if self.sky_tick.is_none() {
             let touched = self.sky_hover.is_some_and(|p| p.2.elapsed().as_secs_f32() < 0.7) || self.sky_wave.is_some_and(|p| p.2.elapsed().as_secs_f32() < 1.2);
@@ -1865,6 +1868,24 @@ impl Render for VouyApp {
                 fallbacks: Some(crate::assets::emoji_fallbacks()),
                 ..gpui::font("Geist")
             })
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
             .when(self.right_resizing, |d| {
                 let max_right = (win_w - 260.).clamp(760., 1600.);
                 d.on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {

@@ -2,19 +2,20 @@ use super::*;
 
 /// A pretend computer. Pressing `Next` or opening an app changes the screen.
 #[derive(Default)]
-struct Fake {
-    scene: Scene,
-    after: Vec<(&'static str, Scene)>,
-    did: Vec<String>,
-    mouse: (f64, f64),
-    picture: bool,
+pub(crate) struct Fake {
+    pub(crate) scene: Scene,
+    pub(crate) after: Vec<(&'static str, Scene)>,
+    pub(crate) did: Vec<String>,
+    pub(crate) mouse: (f64, f64),
+    pub(crate) picture: bool,
+    pub(crate) failures_remaining: usize,
 }
 
-fn control(role: &str, name: &str, x: f64) -> Control {
+pub(crate) fn control(role: &str, name: &str, x: f64) -> Control {
     Control { role: role.into(), name: name.into(), x, y: 10.0, ..Default::default() }
 }
 
-fn screen(app: &str, controls: Vec<Control>) -> Scene {
+pub(crate) fn screen(app: &str, controls: Vec<Control>) -> Scene {
     Scene { app: app.into(), title: String::new(), controls }
 }
 
@@ -23,6 +24,10 @@ impl Desk for Fake {
         Ok(self.scene.clone())
     }
     fn act(&mut self, action: &str, input: Value) -> Result<(), String> {
+        if self.failures_remaining > 0 {
+            self.failures_remaining -= 1;
+            return Err("injected failure".into());
+        }
         let what = ["label", "app", "url", "text", "combo"].iter().find_map(|k| input[*k].as_str()).unwrap_or_default();
         let line = format!("{action} {what}").trim().to_string();
         if let Some(i) = self.after.iter().position(|(k, _)| *k == line) {
@@ -48,20 +53,37 @@ impl Desk for Fake {
 
 /// Gives prepared plans and keeps what it was asked.
 #[derive(Default)]
-struct Script {
-    plans: Vec<&'static str>,
-    asked: Vec<String>,
-    pictures: usize,
+pub(crate) struct Script {
+    pub(crate) plans: Vec<&'static str>,
+    pub(crate) asked: Vec<String>,
+    pub(crate) systems: Vec<String>,
+    pub(crate) pictures: usize,
+    pub(crate) escalation_calls: usize,
+    pub(crate) escalate: bool,
+    pub(crate) observe_path: Option<std::path::PathBuf>,
+    pub(crate) observed_saved_steps: Vec<usize>,
 }
 
 impl Mind for Script {
-    fn plan(&mut self, _: &str, prompt: &str, picture: Option<&str>, line: &mut dyn FnMut(&str) -> bool) -> Result<(u64, u64), String> {
+    fn escalate(&mut self) -> bool {
+        self.escalation_calls += 1;
+        self.escalate
+    }
+
+    fn plan(&mut self, system: &str, prompt: &str, picture: Option<&str>, line: &mut dyn FnMut(&str) -> bool) -> Result<(u64, u64), String> {
         self.asked.push(prompt.to_string());
+        self.systems.push(system.to_string());
         self.pictures += picture.is_some() as usize;
         if self.plans.is_empty() {
             return Err("no more plans".into());
         }
         for l in self.plans.remove(0).lines() {
+            if let Some(path) = &self.observe_path
+                && let Ok(data) = std::fs::read(path)
+                && let Ok(saved) = serde_json::from_slice::<SavedTask>(&data)
+            {
+                self.observed_saved_steps.push(saved.steps.len());
+            }
             if !line(l) {
                 break;
             }
@@ -70,7 +92,7 @@ impl Mind for Script {
     }
 }
 
-fn run(desk: &mut Fake, mind: &mut Script, task: &str, yes: bool) -> (Outcome, Vec<String>) {
+pub(crate) fn run(desk: &mut Fake, mind: &mut Script, task: &str, yes: bool) -> (Outcome, Vec<String>) {
     let stop = AtomicBool::new(false);
     let mut asked = Vec::new();
     let out = Run::new(desk, &stop, &mut |_| {}, &mut |q| {
@@ -81,20 +103,229 @@ fn run(desk: &mut Fake, mind: &mut Script, task: &str, yes: bool) -> (Outcome, V
     (out, asked)
 }
 
+fn storage_paths(label: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let root = std::env::temp_dir().join(format!("vouy-glide-{label}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&root).unwrap();
+    (root.join("task.json"), root.join("recipes.json"), root)
+}
+
 #[test]
 fn reads_steps_the_way_models_write_them() {
-    assert_eq!(parse("click 12"), Some(Step::Click("click", Target::Number(12))));
-    assert_eq!(parse("1. click [3]"), Some(Step::Click("click", Target::Number(3))));
-    assert_eq!(parse("- click \"Sign in\""), Some(Step::Click("click", Target::Named("Sign in".into()))));
-    assert_eq!(parse("click 4 \"Next\""), Some(Step::Click("click", Target::Number(4))));
-    assert_eq!(parse("click 0.42 0.31"), Some(Step::Click("click", Target::Place(0.42, 0.31))));
-    assert_eq!(parse("click \"2026\""), Some(Step::Click("click", Target::Named("2026".into()))));
+    assert_eq!(parse("click 12"), Some(Step::Click("click".into(), Target::Number(12))));
+    assert_eq!(parse("1. click [3]"), Some(Step::Click("click".into(), Target::Number(3))));
+    assert_eq!(parse("- click \"Sign in\""), Some(Step::Click("click".into(), Target::Named("Sign in".into()))));
+    assert_eq!(parse("click 4 \"Next\""), Some(Step::Click("click".into(), Target::Number(4))));
+    assert_eq!(parse("click 0.42 0.31"), Some(Step::Click("click".into(), Target::Place(0.42, 0.31))));
+    assert_eq!(parse("click \"2026\""), Some(Step::Click("click".into(), Target::Named("2026".into()))));
     assert_eq!(parse("type \"hi\\nthere\""), Some(Step::Type("hi\nthere".into())));
     assert_eq!(parse("key Cmd + T"), Some(Step::Key("cmd+t".into())));
     assert_eq!(parse("scroll up 3"), Some(Step::Scroll(3)));
+    assert_eq!(parse("note still compare the options"), Some(Step::Note("still compare the options".into())));
     assert_eq!(parse("drag 2 to 5"), Some(Step::Drag(Target::Number(2), Target::Number(5))));
     assert_eq!(parse("Sure, I will do that"), None);
     assert_eq!(parse("click"), None);
+}
+
+#[test]
+fn notes_are_kept_to_the_last_six_and_saved_after_each_step() {
+    let (task_path, recipes_path, root) = storage_paths("notes");
+    let mut desk = Fake::default();
+    let mut mind = Script {
+        plans: vec!["note n1\nnote n2\nnote n3\nnote n4\nnote n5\nnote n6\nnote n7\nlook", "say Done.\ndone"],
+        observe_path: Some(task_path.clone()),
+        ..Default::default()
+    };
+    let stop = AtomicBool::new(false);
+    let out = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path)
+        .go("organize the project", "", &mut mind);
+    assert_eq!(out.say, "Done.");
+    assert!(mind.systems[0].contains("For a long task, first write note lines with the parts still to do; write a note when a part is done."));
+    assert!(mind.asked[1].contains("Your notes: n2; n3; n4; n5; n6; n7"));
+    assert!(mind.observed_saved_steps.contains(&7));
+    assert!(!task_path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn folding_uses_the_shortening_prompt_and_waits_twenty_steps() {
+    let (task_path, recipes_path, root) = storage_paths("fold");
+    let mut desk = Fake::default();
+    let stop = AtomicBool::new(false);
+    let mut emit = |_| {};
+    let mut confirm = |_: &str| true;
+    let mut run = Run::new(&mut desk, &stop, &mut emit, &mut confirm).with_storage_paths(task_path, recipes_path);
+    run.log = (0..25).map(|i| format!("entry{i}")).collect();
+    run.steps = (0..19).map(|_| Step::Scroll(-1)).collect();
+    run.notes = vec!["finish the draft".into()];
+    let mut mind = Script { plans: vec!["summary one", "summary two"], ..Default::default() };
+    run.fold_log(&mut mind);
+    assert!(mind.asked.is_empty());
+    run.steps.push(Step::Scroll(-1));
+    run.fold_log(&mut mind);
+    assert_eq!(run.log.len(), 12);
+    assert_eq!(run.summary, "summary one");
+    assert_eq!(mind.systems.len(), 1);
+    assert_eq!(mind.systems[0], SHORTEN_PROMPT);
+    assert!(mind.asked[0].contains("Already done: entry0; entry1"));
+    assert!(mind.asked[0].contains("Your notes: finish the draft"));
+    run.log.extend((0..19).map(|i| format!("later{i}")));
+    run.steps.extend((0..19).map(|_| Step::Scroll(-1)));
+    run.fold_log(&mut mind);
+    assert_eq!(mind.asked.len(), 1);
+    run.log.push("later19".into());
+    run.steps.push(Step::Scroll(-1));
+    run.fold_log(&mut mind);
+    assert_eq!(mind.asked.len(), 2);
+    assert_eq!(run.summary, "summary two");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn resuming_keeps_progress_and_notes_in_the_next_plan() {
+    let (task_path, recipes_path, root) = storage_paths("resume");
+    let saved = SavedTask {
+        task: "finish the notes".into(),
+        past: "Earlier conversation.".into(),
+        log: vec!["clicked New Note".into()],
+        summary: "prepared the document".into(),
+        notes: vec!["write the conclusion".into()],
+        steps: vec![Step::Click("click".into(), Target::Named("New Note".into()))],
+        rounds: 8,
+        started: now_ms(),
+        updated: now_ms(),
+    };
+    write_json(&task_path, &saved);
+    let mut desk = Fake::default();
+    let mut mind = Script { plans: vec!["say Finished.\ndone"], ..Default::default() };
+    let stop = AtomicBool::new(false);
+    let out = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path)
+        .resume(saved)
+        .go("continue", "", &mut mind);
+    assert_eq!(out.say, "Finished.");
+    assert!(mind.asked[0].contains("Earlier conversation."));
+    assert!(mind.asked[0].contains("Progress so far: prepared the document"));
+    assert!(mind.asked[0].contains("Already done: clicked New Note"));
+    assert!(mind.asked[0].contains("Your notes: write the conclusion"));
+    assert!(!task_path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn every_budget_returns_the_exact_message_and_keeps_saved_state() {
+    for budget in ["steps", "rounds", "time"] {
+        let (task_path, recipes_path, root) = storage_paths(budget);
+        let mut desk = Fake::default();
+        let stop = AtomicBool::new(false);
+        let mut emit = |_| {};
+        let mut confirm = |_: &str| true;
+        let mut run = Run::new(&mut desk, &stop, &mut emit, &mut confirm)
+            .with_storage_paths(task_path.clone(), recipes_path);
+        match budget {
+            "steps" => run.out.steps = MAX_STEPS,
+            "rounds" => run.out.rounds = MAX_ROUNDS,
+            "time" => run.segment_started = Instant::now() - MAX_TIME,
+            _ => unreachable!(),
+        }
+        let mut mind = Script { plans: vec!["scroll down"], ..Default::default() };
+        let out = run.go("inspect the page", "", &mut mind);
+        assert_eq!(out.error.as_deref(), Some("Glide reached its step limit. Say continue to keep going."));
+        assert!(task_path.exists(), "{budget} budget discarded its task state");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn stopping_deletes_the_saved_task() {
+    let (task_path, recipes_path, root) = storage_paths("stop");
+    let mut desk = Fake::default();
+    let stop = AtomicBool::new(true);
+    let mut mind = Script::default();
+    let out = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path)
+        .go("inspect the page", "", &mut mind);
+    assert_eq!(out.say, "Stopped");
+    assert!(!task_path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn successful_tasks_replay_recipes_without_a_model_call() {
+    let (task_path, recipes_path, root) = storage_paths("recipe");
+    let task = "Prepare the history page!";
+    let mut seed_desk = Fake::default();
+    let mut seed_mind = Script { plans: vec!["scroll down\ndone"], ..Default::default() };
+    let stop = AtomicBool::new(false);
+    let seeded = Run::new(&mut seed_desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path.clone())
+        .go(task, "", &mut seed_mind);
+    assert!(seeded.error.is_none());
+    assert_eq!(read_recipes(&recipes_path).len(), 1);
+
+    let mut replay_desk = Fake::default();
+    let mut replay_mind = Script::default();
+    let replay = Run::new(&mut replay_desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path, recipes_path.clone())
+        .go("prepare the history page.", "", &mut replay_mind);
+    assert!(replay.error.is_none());
+    assert_eq!(replay.rounds, 0);
+    assert_eq!(replay_desk.did, vec!["scroll".to_string()]);
+    assert!(replay_mind.asked.is_empty());
+    assert_eq!(read_recipes(&recipes_path)[0].task, "prepare the history page");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_failed_recipe_is_discarded_and_the_model_gets_the_problem() {
+    let (task_path, recipes_path, root) = storage_paths("recipe-failure");
+    let mut desk = Fake::default();
+    let stop = AtomicBool::new(false);
+    let mut seed = Script { plans: vec!["scroll down\ndone"], ..Default::default() };
+    Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path.clone())
+        .go("scroll through the report", "", &mut seed);
+    let mut broken_desk = Fake { failures_remaining: 1, ..Default::default() };
+    let mut mind = Script { plans: vec!["say Recovered.\ndone"], ..Default::default() };
+    let out = Run::new(&mut broken_desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path, recipes_path.clone())
+        .go("scroll through the report", "", &mut mind);
+    assert_eq!(out.say, "Recovered.");
+    assert!(mind.asked[0].contains("Problem: injected failure."));
+    assert!(read_recipes(&recipes_path).is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn recipes_are_limited_to_two_hundred_and_skip_confirmed_steps() {
+    let (task_path, recipes_path, root) = storage_paths("recipe-lru");
+    let mut recipes: Vec<Recipe> = (0..200)
+        .map(|i| Recipe { task: format!("task{i}"), steps: vec![Step::Scroll(-1)] })
+        .collect();
+    write_json(&recipes_path, &recipes);
+    let mut desk = Fake::default();
+    let mut mind = Script { plans: vec!["scroll down\ndone"], ..Default::default() };
+    let stop = AtomicBool::new(false);
+    Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path.clone(), recipes_path.clone())
+        .go("task 200", "", &mut mind);
+    recipes = read_recipes(&recipes_path);
+    assert_eq!(recipes.len(), 200);
+    assert_eq!(recipes.first().map(|recipe| recipe.task.as_str()), Some("task1"));
+    assert_eq!(recipes.last().map(|recipe| recipe.task.as_str()), Some("task 200"));
+
+    let mut mail = Fake { scene: screen("Mail", vec![control("AXButton", "Send", 1.0)]), ..Default::default() };
+    let mut confirmation = Script { plans: vec!["click \"Send\"\ndone"], ..Default::default() };
+    Run::new(&mut mail, &stop, &mut |_| {}, &mut |_| true)
+        .with_storage_paths(task_path, recipes_path.clone())
+        .go("send the message", "", &mut confirmation);
+    assert_eq!(confirmation.asked.len(), 1);
+    assert!(!read_recipes(&recipes_path).iter().any(|recipe| recipe.task == "send the message"));
+    assert!(recipe_step_allowed(&Step::Type("x".repeat(200))));
+    assert!(!recipe_step_allowed(&Step::Type("x".repeat(201))));
+    assert!(!recipe_step_allowed(&Step::Click("click".into(), Target::Number(1))));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -125,6 +356,31 @@ fn plain_requests_need_no_model() {
     let mut desk = Fake { after: vec![("open_app Safari", screen("Safari", vec![control("AXButton", "Back", 1.0)]))], ..Default::default() };
     let (out, _) = run(&mut desk, &mut mind, "open Safari", true);
     assert_eq!((out.error, out.rounds, desk.did), (None, 0, vec!["open_app Safari".to_string()]));
+}
+
+#[test]
+fn instant_browser_commands_have_platform_shortcuts() {
+    let ctrl = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    let history = if cfg!(target_os = "macos") { "cmd" } else { "alt" };
+    let quit = if cfg!(target_os = "macos") { "cmd+q" } else { "alt+f4" };
+    let cases = [
+        ("go back", vec![Step::Key(format!("{history}+["))]),
+        ("back", vec![Step::Key(format!("{history}+["))]),
+        ("go forward", vec![Step::Key(format!("{history}+]"))]),
+        ("refresh", vec![Step::Key(format!("{ctrl}+r"))]),
+        ("reload", vec![Step::Key(format!("{ctrl}+r"))]),
+        ("find cats", vec![Step::Key(format!("{ctrl}+f")), Step::Type("cats".into())]),
+        ("new window", vec![Step::Key(format!("{ctrl}+n"))]),
+        ("close window", vec![Step::Key(format!("{ctrl}+w"))]),
+        ("zoom in", vec![Step::Key(format!("{ctrl}+="))]),
+        ("zoom out", vec![Step::Key(format!("{ctrl}+-"))]),
+        ("quit Notes", vec![Step::Open("Notes".into()), Step::Key(quit.into())]),
+        ("minimize", vec![Step::Key(if cfg!(target_os = "macos") { "cmd+m".into() } else if cfg!(target_os = "windows") { "win+down".into() } else { "alt+f9".into() })]),
+    ];
+    for (task, expected) in cases {
+        assert_eq!(instant(task, &mut Fake::default()), Some(expected), "{task}");
+    }
+    assert_eq!(instant("quit Mail", &mut Fake::default()), None);
 }
 
 #[test]
@@ -161,17 +417,34 @@ fn a_failed_step_goes_back_to_the_model_once() {
 #[test]
 fn it_gives_up_on_a_screen_that_never_changes() {
     let mut desk = Fake { scene: screen("App", vec![control("AXButton", "One", 1.0)]), ..Default::default() };
-    let mut mind = Script { plans: vec!["click 9"; 12], ..Default::default() };
-    let (out, _) = run(&mut desk, &mut mind, "press it", true);
-    assert!(out.error.is_some() && out.rounds <= 4, "{out:?}");
+    let mut mind = Script { plans: vec!["click 9"; 3], ..Default::default() };
+    let (out, asked) = run(&mut desk, &mut mind, "press it", false);
+    assert_eq!(asked, vec!["I'm stuck on App: there is no 9 on the screen. Keep trying?".to_string()]);
+    assert_eq!(out.say, "there is no 9 on the screen");
 }
 
 #[test]
 fn it_stops_looking_at_the_same_screen() {
     let mut desk = Fake { scene: screen("App", vec![control("AXButton", "One", 1.0)]), ..Default::default() };
-    let mut mind = Script { plans: vec!["look"; 12], ..Default::default() };
-    let (out, _) = run(&mut desk, &mut mind, "what is there?", true);
-    assert!(out.rounds <= 4 && mind.asked[1].contains("same screen"), "{out:?}");
+    let mut mind = Script { plans: vec!["look"; 4], ..Default::default() };
+    let (out, asked) = run(&mut desk, &mut mind, "what is there?", false);
+    assert_eq!(out.rounds, 3);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].starts_with("I'm stuck on App: looking again shows the same screen."));
+}
+
+#[test]
+fn failures_escalate_and_a_yes_restarts_the_recovery_count() {
+    let mut desk = Fake { scene: screen("App", vec![control("AXButton", "One", 1.0)]), failures_remaining: 3, ..Default::default() };
+    let mut mind = Script {
+        plans: vec!["scroll down", "scroll down", "scroll down", "scroll down\nsay Recovered.\ndone"],
+        ..Default::default()
+    };
+    let (out, asked) = run(&mut desk, &mut mind, "continue the work", true);
+    assert_eq!(asked, vec!["I'm stuck on App: injected failure. Keep trying?".to_string()]);
+    assert_eq!(mind.escalation_calls, 1);
+    assert_eq!(out.say, "Recovered.");
+    assert!(out.error.is_none());
 }
 
 #[test]
@@ -319,11 +592,49 @@ fn a_long_chat_stays_short_and_keeps_the_newest() {
 
 #[test]
 fn it_picks_the_quick_model_of_the_same_provider() {
-    let all: Vec<String> = ["grok/grok-4.7", "grok/grok-4.7-build-fast", "anthropic/claude-haiku-5-5", "openai/gpt-5-mini"].map(String::from).into();
+    let all: Vec<String> = [
+        "grok/grok-4.7",
+        "grok/grok-4.7-build-fast",
+        "anthropic/claude-haiku-5-5",
+        "openai/gpt-5-mini",
+        "claude-code/sonnet-fast",
+    ]
+    .map(String::from)
+    .into();
     assert_eq!(quick("grok/grok-4.7", &all).as_deref(), Some("grok/grok-4.7-build-fast"));
     assert_eq!(quick("grok/grok-4.7-build-fast", &all), None);
     assert_eq!(quick("zai/glm-4.6", &all), None);
     assert_eq!(quick("anthropic/claude-opus-5-6", &all).as_deref(), Some("anthropic/claude-haiku-5-5"));
+    assert_eq!(quick("claude-code/sonnet", &all), None);
+}
+
+#[test]
+fn escalation_changes_only_the_quick_pick_and_thinks_for_three_rounds() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut quick = Model::new("grok/grok-4.7-build-fast".into(), false, stop.clone())
+        .with_escalation_models(Some("grok/grok-4.7-build-fast".into()), Some("grok/grok-4.7".into()));
+    assert!(quick.escalate());
+    assert_eq!(quick.id, "grok/grok-4.7");
+    assert!(!quick.thinking_for_round(true));
+    assert_eq!(quick.escalation_thinking, 3);
+    assert!(quick.thinking_for_round(false));
+    assert!(quick.thinking_for_round(false));
+    assert!(quick.thinking_for_round(false));
+    assert!(!quick.thinking_for_round(false));
+
+    let mut other = Model::new("grok/grok-4.7".into(), false, stop.clone())
+        .with_escalation_models(Some("grok/grok-4.7-build-fast".into()), Some("grok/grok-4.7".into()));
+    assert!(!other.escalate());
+    let mut harness_main = Model::new("grok/grok-4.7-build-fast".into(), false, stop)
+        .with_escalation_models(Some("grok/grok-4.7-build-fast".into()), Some("claude-code/sonnet".into()));
+    assert!(!harness_main.escalate());
+}
+
+#[test]
+fn harness_models_are_rejected_before_glide_can_call_an_engine() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut model = Model::new("claude-code/default".into(), false, stop);
+    assert!(model.plan("system", "prompt", None, &mut |_| true).is_err());
 }
 
 #[test]
@@ -384,7 +695,7 @@ fn glide_with_real_models() {
                 },
                 &mut |_| true,
             )
-            .go(task, "", &mut Model { id: id.into(), think: false, stop: stop.clone(), fallback_from: None });
+            .go(task, "", &mut Model::new(id.into(), false, stop.clone()));
             let pass = good(&desk, &out);
             println!("{} {id} | {task}\n   first step {} ms, all {} ms, {} rounds, {read} in, {wrote} out | {:?} | {:?} {:?}", if pass { "PASS" } else { "FAIL" }, first.unwrap_or(0), start.elapsed().as_millis(), out.rounds, desk.did, out.say, out.error);
         }

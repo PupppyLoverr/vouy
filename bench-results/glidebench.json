@@ -1,0 +1,281 @@
+[
+  {
+    "task": "instant-01",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-02",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-03",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-04",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-05",
+    "kind": "instant",
+    "wall_ms": 0,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-06",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-07",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-08",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-09",
+    "kind": "instant",
+    "wall_ms": 1,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "instant-10",
+    "kind": "instant",
+    "wall_ms": 63,
+    "rounds": 0,
+    "steps": 2,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-01",
+    "kind": "recipe replay",
+    "wall_ms": 17,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-02",
+    "kind": "recipe replay",
+    "wall_ms": 20,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-03",
+    "kind": "recipe replay",
+    "wall_ms": 23,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-04",
+    "kind": "recipe replay",
+    "wall_ms": 24,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-05",
+    "kind": "recipe replay",
+    "wall_ms": 30,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-06",
+    "kind": "recipe replay",
+    "wall_ms": 23,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-07",
+    "kind": "recipe replay",
+    "wall_ms": 23,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-08",
+    "kind": "recipe replay",
+    "wall_ms": 19,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-09",
+    "kind": "recipe replay",
+    "wall_ms": 18,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "recipe-10",
+    "kind": "recipe replay",
+    "wall_ms": 23,
+    "rounds": 0,
+    "steps": 1,
+    "model_calls": 0,
+    "success": true
+  },
+  {
+    "task": "model-01",
+    "kind": "multi-round model",
+    "wall_ms": 2,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-02",
+    "kind": "multi-round model",
+    "wall_ms": 0,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-03",
+    "kind": "multi-round model",
+    "wall_ms": 1,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-04",
+    "kind": "multi-round model",
+    "wall_ms": 20,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-05",
+    "kind": "multi-round model",
+    "wall_ms": 25,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-06",
+    "kind": "multi-round model",
+    "wall_ms": 18,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-07",
+    "kind": "multi-round model",
+    "wall_ms": 23,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-08",
+    "kind": "multi-round model",
+    "wall_ms": 24,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-09",
+    "kind": "multi-round model",
+    "wall_ms": 23,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "model-10",
+    "kind": "multi-round model",
+    "wall_ms": 21,
+    "rounds": 2,
+    "steps": 1,
+    "model_calls": 2,
+    "success": true
+  },
+  {
+    "task": "long-120-step",
+    "kind": "long task",
+    "wall_ms": 51,
+    "rounds": 1,
+    "steps": 120,
+    "model_calls": 2,
+    "success": true
+  }
+]

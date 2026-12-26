@@ -85,6 +85,7 @@ pub struct VouyApp {
     pub sky_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     pub sky_hover: Option<(f32, f32, Instant)>,
     pub sky_wave: Option<(f32, f32, Instant)>,
+    pub last_input: Instant,
     pub glyph_cache: crate::backdrop::GlyphCache,
     pub setup_langs: bool,
     pub wave_clock: Instant,
@@ -363,28 +364,33 @@ impl VouyApp {
         })
         .detach();
         let input = cx.new(|cx| TextInput::new("Ask anything, / for commands", cx).translated().multiline().colored(crate::commands::ranges));
-        let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| match ev {
-            InputEvent::Submit(text) => this.send(text.clone(), cx),
-            InputEvent::PastedImage(path) => {
-                let p = path.display().to_string();
-                if !this.attachments.contains(&p) {
-                    this.attachments.push(p);
-                }
-                cx.notify();
-            }
-            InputEvent::Changed => {
-                if this.dictation.active && this.input.read(cx).text() != this.dictation.rendered {
-                    this.finish_dictation(false, cx);
-                }
-                let text = this.input.read(cx).text();
-                let chrome = composer_chrome(text);
-                if this.is_empty_thread() && !this.restoring && !this.dictation.active {
-                    this.save_draft(text.to_string());
-                }
-                if this.composer_chrome != chrome || cfg!(debug_assertions) && std::env::var_os("VOUY_COMPACT_COMPOSER").is_some() {
-                    this.composer_chrome = chrome;
-                    this.popup_index = 0;
+        let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
+            this.last_input = Instant::now();
+            match ev {
+                InputEvent::Submit(text) => this.send(text.clone(), cx),
+                InputEvent::PastedImage(path) => {
+                    let p = path.display().to_string();
+                    if !this.attachments.contains(&p) {
+                        this.attachments.push(p);
+                    }
                     cx.notify();
+                }
+                InputEvent::Changed => {
+                    if this.dictation.active && this.input.read(cx).text() != this.dictation.rendered {
+                        this.finish_dictation(false, cx);
+                    }
+                    let text = this.input.read(cx).text();
+                    let chrome = composer_chrome(text);
+                    if this.is_empty_thread() && !this.restoring && !this.dictation.active {
+                        this.save_draft(text.to_string());
+                    }
+                    if this.composer_chrome != chrome || cfg!(debug_assertions) && std::env::var_os("VOUY_COMPACT_COMPOSER").is_some() {
+                        this.composer_chrome = chrome;
+                        this.popup_index = 0;
+                        cx.notify();
+                    } else if this.sky_tick.is_none() {
+                        cx.notify();
+                    }
                 }
             }
         });
@@ -524,6 +530,7 @@ impl VouyApp {
             sky_origin: Default::default(),
             sky_hover: None,
             sky_wave: None,
+            last_input: Instant::now(),
             glyph_cache: Default::default(),
             setup_langs: false,
             wave_clock: Instant::now(),

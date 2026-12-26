@@ -366,6 +366,8 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
     private var chat: NSScrollView?
     private var page: TopDown?
     private var go: NSButton?
+    private var resumeButton: NSButton?
+    private var dismissResumeButton: NSButton?
     private var labels = [String: String]()
     private var models = [String]()
     private var selectedModel = ""
@@ -379,6 +381,7 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
     private var thinking = false
     private var tall: CGFloat = 0
     private var folded = false
+    private var resumeTask = ""
     private var escMonitors: [Any] = []
     private var lastEsc: TimeInterval = 0
 
@@ -569,6 +572,27 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
 
         let inside = TopDown(frame: NSRect(x: 0, y: 0, width: w, height: h))
 
+        let resume = NSButton(frame: NSRect(x: 10, y: 4, width: w - 48, height: 24))
+        round(resume, NSColor.white.withAlphaComponent(0.12))
+        resume.alignment = .left
+        resume.contentTintColor = .white
+        resume.cell?.lineBreakMode = .byTruncatingTail
+        resume.target = self
+        resume.action = #selector(resumeSavedTask)
+        resume.isHidden = true
+        inside.addSubview(resume)
+
+        let dismissResume = NSButton(frame: NSRect(x: w - 34, y: 4, width: 24, height: 24))
+        round(dismissResume, NSColor.white.withAlphaComponent(0.12))
+        dismissResume.imagePosition = .imageOnly
+        dismissResume.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Dismiss resume task")
+        dismissResume.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+        dismissResume.contentTintColor = NSColor.white.withAlphaComponent(0.75)
+        dismissResume.target = self
+        dismissResume.action = #selector(dismissSavedTask)
+        dismissResume.isHidden = true
+        inside.addSubview(dismissResume)
+
         let wave = GlideWave(frame: NSRect(x: 8, y: 8, width: 30, height: 30))
         wave.press = { [weak self] in self?.pushEvent(["type": "toggle_voice"]) }
         inside.addSubview(wave)
@@ -623,7 +647,8 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
         inside.addSubview(go)
 
         p.contentView = surface(inside)
-        (panel, self.field, self.more, self.wave, self.main, self.chat, self.page, self.go) = (p, field, more, wave, main, chat, page, go)
+        (panel, self.field, self.more, self.wave, self.main, self.chat, self.page, self.go, self.resumeButton, self.dismissResumeButton) =
+            (p, field, more, wave, main, chat, page, go, resume, dismissResume)
     }
 
     /// Draws the turns. What was said last is in view.
@@ -667,18 +692,33 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
         let empty = turns.isEmpty && question.isEmpty
         let shown = empty || (folded && question.isEmpty) ? 0 : min(tall, Self.most)
         let foot: CGFloat = action.isEmpty ? 0 : 42
+        let resumeHeight: CGFloat = resumeTask.isEmpty ? 0 : 32
+        resumeButton?.isHidden = resumeTask.isEmpty
+        dismissResumeButton?.isHidden = resumeTask.isEmpty
+        if !resumeTask.isEmpty {
+            resumeButton?.attributedTitle = NSAttributedString(
+                string: "Resume: \(resumeTask)",
+                attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white]
+            )
+            resumeButton?.frame = NSRect(x: 10, y: 4, width: Self.width - 48, height: 24)
+            dismissResumeButton?.frame = NSRect(x: Self.width - 34, y: 4, width: 24, height: 24)
+        }
+        wave?.setFrameOrigin(NSPoint(x: wave?.frame.origin.x ?? 8, y: resumeHeight + 8))
+        field?.setFrameOrigin(NSPoint(x: field?.frame.origin.x ?? 44, y: resumeHeight + 13.5))
+        more?.setFrameOrigin(NSPoint(x: more?.frame.origin.x ?? Self.width - 72, y: resumeHeight + 9))
+        main?.setFrameOrigin(NSPoint(x: main?.frame.origin.x ?? Self.width - 38, y: resumeHeight + 8))
         // The chat has its full size at once, and the growing window uncovers it.
         chat.isHidden = shown == 0
         chat.hasVerticalScroller = false
-        chat.frame = NSRect(x: 0, y: Self.bar, width: Self.width, height: shown)
+        chat.frame = NSRect(x: 0, y: resumeHeight + Self.bar, width: Self.width, height: shown)
         chat.contentView.scroll(to: NSPoint(x: 0, y: max(0, tall - shown)))
         go.isHidden = action.isEmpty
         if !action.isEmpty {
             go.attributedTitle = NSAttributedString(string: action, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.black])
             let gw = ceil(go.attributedTitle.size().width) + 30
-            go.frame = NSRect(x: Self.width - gw - 12, y: Self.bar + shown, width: gw, height: 30)
+            go.frame = NSRect(x: Self.width - gw - 12, y: resumeHeight + Self.bar + shown, width: gw, height: 30)
         }
-        let height = Self.bar + shown + foot
+        let height = resumeHeight + Self.bar + shown + foot
         var frame = panel.frame
         guard abs(frame.height - height) > 0.5 else { return }
         frame.origin.y = frame.maxY - height
@@ -737,19 +777,6 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
             }
             // Ready to type at once.
             panel.makeFirstResponder(self.field)
-            guard self.escMonitors.isEmpty else { return }
-            let esc: (NSEvent) -> Void = { ev in
-                guard ev.keyCode == 53 else { return }
-                let now = ev.timestamp
-                if now - self.lastEsc < 1 {
-                    self.lastEsc = 0
-                    self.pushEvent(["type": "stop"])
-                } else {
-                    self.lastEsc = now
-                }
-            }
-            if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: esc) { self.escMonitors.append(m) }
-            if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { esc($0); return $0 }) { self.escMonitors.append(m) }
         }
     }
 
@@ -757,8 +784,6 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
         setOpen(false)
         DispatchQueue.main.async {
             GlideAnnotationOverlay.shared.clear()
-            self.escMonitors.forEach(NSEvent.removeMonitor)
-            self.escMonitors = []
             guard let panel = self.panel, panel.isVisible else { return }
             NSAnimationContext.runAnimationGroup({ how in
                 how.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
@@ -770,12 +795,41 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    func startEscapeMonitor() {
+        DispatchQueue.main.async {
+            self.escMonitors.forEach(NSEvent.removeMonitor)
+            self.escMonitors = []
+            self.lastEsc = 0
+            let esc: (NSEvent) -> Void = { ev in
+                guard ev.keyCode == 53 else { return }
+                let now = ev.timestamp
+                if self.lastEsc > 0 && now - self.lastEsc <= 0.5 {
+                    self.lastEsc = 0
+                    self.pushEvent(["type": "stop"])
+                } else {
+                    self.lastEsc = now
+                }
+            }
+            if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: esc) { self.escMonitors.append(m) }
+            if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { esc($0); return $0 }) { self.escMonitors.append(m) }
+        }
+    }
+
+    func stopEscapeMonitor() {
+        DispatchQueue.main.async {
+            self.escMonitors.forEach(NSEvent.removeMonitor)
+            self.escMonitors = []
+            self.lastEsc = 0
+        }
+    }
+
     private func updateModels(modelsJson: String, selected: String) {
         guard let data = modelsJson.data(using: .utf8), let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         models = info["models"] as? [String] ?? []
         labels = info["labels"] as? [String: String] ?? [:]
         selectedModel = selected
         thinking = info["thinking"] as? Bool ?? false
+        updateResume(info["resumeTask"] as? String ?? "")
         dictating = false
         field?.isEditable = true
         more?.toolTip = label("More")
@@ -784,12 +838,19 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
         wave?.setAccessibilityLabel(label("Voice"))
     }
 
+    private func updateResume(_ task: String) {
+        guard task != resumeTask else { return }
+        resumeTask = task
+        layout(animated: true)
+    }
+
     /// `state` is JSON: the grey hint, the turns and an open question. The turns
     /// are only there when they changed.
     func setState(state: String, transcript: String, flags: Int32, level: Float) {
         guard let info = (try? JSONSerialization.jsonObject(with: Data(state.utf8))) as? [String: Any] else { return }
         DispatchQueue.main.async {
             guard let field = self.field else { return }
+            self.updateResume(info["resumeTask"] as? String ?? "")
             self.flags = flags
             if self.dictating && !transcript.isEmpty {
                 field.stringValue = transcript
@@ -836,6 +897,8 @@ private final class GlideHUDController: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func allow() { pushEvent(["type": "confirm", "yes": true]) }
+    @objc private func resumeSavedTask() { pushEvent(["type": "resume"]) }
+    @objc private func dismissSavedTask() { pushEvent(["type": "dismiss_resume"]) }
 
     @objc private func pressMain() {
         if shownIcon == "arrow.up" {
@@ -947,6 +1010,16 @@ public func vouyGlideHudShow(_ modelsJson: UnsafePointer<CChar>?, _ selected: Un
 @_cdecl("vouy_glide_hud_hide")
 public func vouyGlideHudHide() {
     GlideHUDController.shared.hide()
+}
+
+@_cdecl("vouy_glide_hud_start_escape_monitor")
+public func vouyGlideHudStartEscapeMonitor() {
+    GlideHUDController.shared.startEscapeMonitor()
+}
+
+@_cdecl("vouy_glide_hud_stop_escape_monitor")
+public func vouyGlideHudStopEscapeMonitor() {
+    GlideHUDController.shared.stopEscapeMonitor()
 }
 
 @_cdecl("vouy_glide_hud_is_open")

@@ -785,8 +785,6 @@ struct Plan {
     folder: PathBuf,
     access: Option<Access>,
     resume_session: Option<String>,
-    /// No-tools generation is reserved for chat-title requests.
-    words_only: bool,
 }
 
 fn arguments(plan: &Plan) -> Vec<String> {
@@ -815,9 +813,6 @@ fn arguments(plan: &Plan) -> Vec<String> {
             Some(Access::Ask) => args.extend(["--permission-mode".into(), "default".into()]),
             Some(Access::Auto | Access::Full) => args.extend(["--permission-mode".into(), "auto".into()]),
             None => {}
-        }
-        if plan.words_only {
-            args.extend(["--tools".into(), String::new()]);
         }
         return args;
     }
@@ -1501,13 +1496,13 @@ fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
     match end {
         End::Done => {
             let _ = reply.done(live.driver.usage());
-            if plan.cli == Cli::Claude && !plan.words_only
+            if plan.cli == Cli::Claude
                 && let Some(session) = live.driver.session_id()
             {
                 let history = mix(turn.all, "assistant", &format!("{} 0 ", reply.text));
                 remember_claude_session(session_key(plan, &turn.notes, history), session.to_string());
             }
-            if !plan.words_only && matches!(live.running.child.try_wait(), Ok(None)) {
+            if matches!(live.running.child.try_wait(), Ok(None)) {
                 keep_warm(Warm { key: key_of(plan, &turn.notes), knows: mix(turn.all, "assistant", &format!("{} 0 ", reply.text)), since: Instant::now(), live });
             }
         }
@@ -1664,14 +1659,32 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_pur
     if model.is_empty() || model.starts_with('-') || model.chars().any(char::is_control) {
         return bad(stream, "model_not_found", format!("Pick a {} model first.", cli.label()));
     }
+    let title_request = matches!(cli, Cli::Claude | Cli::Agy) && is_harness_title_request(harness_purpose, &req);
+    if title_request {
+        let title = local_harness_title(&req);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let mut reply = Reply {
+            stream,
+            id: format!("chatcmpl-cli-{}", random_hex(8).unwrap_or_else(|| now.to_string())),
+            now,
+            model: asked,
+            streaming: req["stream"] == true,
+            include_usage: req["stream_options"]["include_usage"] == true,
+            open: false,
+            wrote: Instant::now(),
+            text: String::new(),
+            steps: 0,
+        };
+        let _ = reply.send(&Event::Text(title));
+        let _ = reply.done(None);
+        return;
+    }
+    if !harness_request_allowed(cli, harness_purpose, &req) {
+        return bad(stream, "harness_chat_only", "Claude Code and Antigravity are only available for chat turns, not background model work.".into());
+    }
     let Some(bin) = cached_binary(cli.binary()) else {
         return bad(stream, "cli_not_installed", format!("{} isn't installed on this computer. Install it from Settings, Providers, then send again.", cli.label()));
     };
-    let title_request = matches!(cli, Cli::Claude | Cli::Agy) && is_harness_title_request(harness_purpose, &req);
-    let words_only = cli == Cli::Claude && title_request;
-    if !harness_request_allowed(cli, harness_purpose, &req) {
-        return bad(stream, "harness_chat_only", "Claude Code and Antigravity are only available for chat turns and chat titles, not background model work.".into());
-    }
     let turn = match build_turn(req["messages"].as_array().map(Vec::as_slice).unwrap_or(&[])) {
         Ok(t) => t,
         Err(e) => return bad(stream, "invalid_request_error", e),
@@ -1686,7 +1699,6 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_pur
         folder,
         access: turn.access,
         effort: req["reasoning_effort"].as_str().and_then(|e| effort_for(cli, &model, e)),
-        words_only,
         resume_session: None,
         model,
     };
@@ -1710,10 +1722,25 @@ fn is_harness_title_request(purpose: Option<&str>, req: &Value) -> bool {
     purpose == Some("title") && req["tools"].as_array().is_none_or(Vec::is_empty) && is_title_generation_request(req)
 }
 
-fn harness_request_allowed(cli: Cli, purpose: Option<&str>, req: &Value) -> bool {
-    !matches!(cli, Cli::Claude | Cli::Agy)
-        || purpose == Some("agent")
-        || is_harness_title_request(purpose, req)
+fn local_harness_title(req: &Value) -> String {
+    let first = req["messages"]
+        .as_array()
+        .and_then(|messages| messages.iter().find(|message| message["role"] == "user"))
+        .map(|message| text_of(&message["content"]))
+        .and_then(|text| text.lines().next().map(|line| line.trim().to_string()))
+        .filter(|line| !line.is_empty())
+        .unwrap_or_else(|| "New conversation".into());
+    let chars: Vec<char> = first.chars().collect();
+    if chars.len() <= 48 {
+        return first;
+    }
+    let prefix: String = chars[..48].iter().collect();
+    let clipped = prefix.rfind(char::is_whitespace).filter(|at| *at > 0).map_or_else(|| prefix.clone(), |at| prefix[..at].to_string());
+    clipped.trim_end().to_string()
+}
+
+fn harness_request_allowed(cli: Cli, purpose: Option<&str>, _req: &Value) -> bool {
+    !matches!(cli, Cli::Claude | Cli::Agy) || purpose == Some("agent")
 }
 
 type AcpCatalog = HashMap<&'static str, Vec<(String, String)>>;
@@ -1962,7 +1989,10 @@ mod tests {
         let turn_with_tools = json!({"tools": [{"type": "function"}]});
         let title = json!({
             "tools": [],
-            "messages": [{"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."}]
+            "messages": [
+                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
+                {"role": "user", "content": "A useful title starts here\nand this line is ignored."}
+            ]
         });
         let title_with_tools = json!({
             "tools": [{"type": "function"}],
@@ -1970,7 +2000,8 @@ mod tests {
         });
 
         assert!(harness_request_allowed(Cli::Claude, Some("agent"), &turn_with_tools));
-        assert!(harness_request_allowed(Cli::Agy, Some("title"), &title));
+        assert!(is_harness_title_request(Some("title"), &title));
+        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title));
         assert!(!is_harness_title_request(Some("agent"), &title));
         assert!(!harness_request_allowed(Cli::Claude, Some("compaction"), &turn_with_tools));
         assert!(!harness_request_allowed(Cli::Agy, Some("compaction"), &title));
@@ -1978,6 +2009,24 @@ mod tests {
         assert!(!harness_request_allowed(Cli::Claude, None, &turn_with_tools));
         assert!(!harness_request_allowed(Cli::Agy, Some("auxiliary"), &turn_with_tools));
         assert!(harness_request_allowed(Cli::Devin, Some("auxiliary"), &turn_with_tools));
+    }
+
+    #[test]
+    fn harness_titles_use_the_first_user_line_and_clip_at_a_word_boundary() {
+        let first_line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+        let title = json!({
+            "messages": [
+                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
+                {"role": "user", "content": format!("{first_line}\nThis line is ignored.")}
+            ]
+        });
+        let generated = local_harness_title(&title);
+        assert!(generated.chars().count() <= 48);
+        assert!(first_line.starts_with(&generated));
+        assert!(first_line[generated.len()..].starts_with(char::is_whitespace));
+
+        let short = json!({"messages": [{"role": "user", "content": "Fix the edge case"}]});
+        assert_eq!(local_harness_title(&short), "Fix the edge case");
     }
 
     /// A private folder, gone when the test is over.
@@ -2086,11 +2135,11 @@ mod tests {
     }
 
     fn plan(cli: Cli, access: Option<Access>) -> Plan {
-        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, resume_session: None, words_only: false }
+        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, resume_session: None }
     }
 
     #[test]
-    fn claude_arguments_use_stream_json_and_reserve_empty_tools_for_titles() {
+    fn claude_arguments_use_stream_json_without_a_raw_title_mode() {
         let mut plan = plan(Cli::Claude, Some(Access::Ask));
         plan.model = "sonnet".into();
         plan.effort = Some("high".into());
@@ -2118,10 +2167,6 @@ mod tests {
         }
         assert!(!chat.iter().any(|value| matches!(value.as_str(), "--no-session-persistence" | "--tools")));
 
-        plan.words_only = true;
-        let title = arguments(&plan);
-        assert_eq!(title[title.len() - 2].as_str(), "--tools");
-        assert!(title.last().is_some_and(|arg| arg.is_empty()));
     }
 
     #[test]

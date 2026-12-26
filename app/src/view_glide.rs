@@ -41,6 +41,7 @@ pub struct Panel {
     /// The button under the note. Empty without one.
     pub button: String,
     pub heard: String,
+    pub resume_task: Option<String>,
 }
 
 /// Wakes the panel's loop, so it needs no fast polling.
@@ -74,6 +75,7 @@ pub struct GlideState {
     pub selected_model: String,
     pub model_label: String,
     pub model_notice: Option<String>,
+    pub resume_task: Option<crate::glide::SavedTask>,
     pub turns: Vec<Said>,
     /// The older turns in a few lines, and how many of them that covers.
     brief: String,
@@ -125,6 +127,7 @@ impl GlideState {
                 selected_model: String::new(),
                 model_label: "Instant · Local / Active".into(),
                 model_notice: None,
+                resume_task: None,
                 turns: Vec::new(),
                 brief: String::new(),
                 folded: 0,
@@ -304,6 +307,7 @@ impl VouyApp {
             self.close_glide_hud(cx);
             return;
         }
+        self.glide.resume_task = crate::glide::load_saved_task();
         {
             let (models, current, _) = self.glide_model_list();
             if models.is_empty() {
@@ -366,7 +370,8 @@ impl VouyApp {
         let names: Vec<&String> = models.iter().map(|(_, name)| name).collect();
         let words = ["Model", "Copy", "More", "Voice", "Dictation", "Thinking", "New chat", "Show chat", "Hide chat", "Send", "Stop", "Close"];
         let words: std::collections::BTreeMap<_, _> = words.into_iter().map(|key| (key, tr(key))).collect();
-        let info = serde_json::json!({"models": names, "labels": words, "thinking": self.glide.thinking_mode});
+        let resume_task = self.glide.resume_task.as_ref().map(|saved| crate::glide::clip(&saved.task, 40)).unwrap_or_default();
+        let info = serde_json::json!({"models": names, "labels": words, "thinking": self.glide.thinking_mode, "resumeTask": resume_task});
         preview::glide_hud_show(&info.to_string(), &self.glide.model_label);
     }
 
@@ -424,6 +429,7 @@ impl VouyApp {
     }
 
     pub fn show_glide_page(&mut self, cx: &mut Context<Self>) {
+        self.glide.resume_task = crate::glide::load_saved_task();
         self.settings_open = false;
         self.tides.open = false;
         self.crew.open = false;
@@ -473,7 +479,18 @@ impl VouyApp {
         } else {
             (String::new(), String::new())
         };
-        Panel { busy: g.busy, asking: g.asking.is_some(), listening: g.voice_live, speaking: g.speaking, level: g.voice_level, hint, note, button, heard: g.live_transcript.clone() }
+        Panel {
+            busy: g.busy,
+            asking: g.asking.is_some(),
+            listening: g.voice_live,
+            speaking: g.speaking,
+            level: g.voice_level,
+            hint,
+            note,
+            button,
+            heard: g.live_transcript.clone(),
+            resume_task: g.resume_task.as_ref().map(|saved| crate::glide::clip(&saved.task, 40)),
+        }
     }
 
     /// The button under the note.
@@ -561,6 +578,17 @@ impl VouyApp {
                     self.halt_glide();
                     cx.notify();
                 }
+                "resume" => {
+                    if let Some(saved) = self.glide.resume_task.clone().or_else(crate::glide::load_saved_task) {
+                        let task = saved.task.clone();
+                        self.send_glide_run(task, false, Some(saved), cx);
+                    }
+                }
+                "dismiss_resume" => {
+                    self.glide.resume_task = None;
+                    crate::glide::delete_saved_task();
+                    cx.notify();
+                }
                 "confirm" => self.press_glide_button(cx),
                 "new_chat" => self.new_glide_chat(cx),
                 "toggle_voice" => self.switch_glide_voice(cx),
@@ -635,7 +663,12 @@ impl VouyApp {
         let (new_panel, new_chat) = (panel != shown.0, chat != (shown.1, shown.2, shown.3));
         if new_panel || new_chat {
             if cfg!(vouy_preview) && self.glide.hud_open {
-                let mut state = serde_json::json!({"hint": panel.hint, "ask": panel.note, "button": panel.button});
+                let mut state = serde_json::json!({
+                    "hint": panel.hint,
+                    "ask": panel.note,
+                    "button": panel.button,
+                    "resumeTask": panel.resume_task.as_deref().unwrap_or_default()
+                });
                 if new_chat {
                     let from = self.glide.turns.len().saturating_sub(30);
                     state["turns"] = self.glide.turns[from..].iter().map(|t| serde_json::json!({"user": t.user, "text": plain(&t.text)})).collect();
@@ -801,6 +834,17 @@ impl VouyApp {
     /// Starts on a request. New words while it works change what it does: the
     /// running step ends, and the new run knows what was done so far.
     fn send_glide_text(&mut self, text: String, speak_reply: bool, cx: &mut Context<Self>) {
+        if text.trim().eq_ignore_ascii_case("continue")
+            && let Some(saved) = self.glide.resume_task.clone().or_else(crate::glide::load_saved_task)
+        {
+            let task = saved.task.clone();
+            self.send_glide_run(task, speak_reply, Some(saved), cx);
+            return;
+        }
+        self.send_glide_run(text, speak_reply, None, cx);
+    }
+
+    fn send_glide_run(&mut self, text: String, speak_reply: bool, resume: Option<crate::glide::SavedTask>, cx: &mut Context<Self>) {
         if text.trim().is_empty() {
             return;
         }
@@ -810,6 +854,7 @@ impl VouyApp {
             cx.notify();
             return;
         }
+        self.glide.resume_task = None;
         self.halt_glide();
         let past = crate::glide::memory(&self.glide.brief, &self.glide.turns[self.glide.folded..]);
         let asked = self.glide.turns.len();
@@ -822,6 +867,14 @@ impl VouyApp {
         let stop = Arc::new(AtomicBool::new(false));
         self.glide.stop = stop.clone();
         self.glide.used = (0, 0);
+        let (models, _, _) = self.glide_model_list();
+        let ids: Vec<String> = models.into_iter().map(|(id, _)| id).collect();
+        let main_model = self
+            .config("model")
+            .map(|config| config.current.clone())
+            .filter(|id| !crate::cli_bridge::selected_model_is_harness_only(Some(id)))
+            .unwrap_or_else(|| model.clone());
+        let quick_model = crate::glide::quick(&main_model, &ids);
 
         enum Note {
             Event(Event),
@@ -832,23 +885,30 @@ impl VouyApp {
             // The run before this one lets go of the mouse and keys first.
             static ONE: Mutex<()> = Mutex::new(());
             let _alone = ONE.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(target_os = "macos")]
+            preview::glide_hud_start_escape_monitor();
             let mut computer = Computer;
-            let mut mind = Model { id: model, think, stop: stop.clone(), fallback_from: None };
+            let mut mind = Model::new(model, think, stop.clone()).with_escalation_models(quick_model, Some(main_model));
             let ask = tell.clone();
-            let out = Run::new(
+            let mut emit = |e| {
+                let _ = tell.unbounded_send(Note::Event(e));
+            };
+            let mut confirm = |q: &str| {
+                let (reply, answer) = mpsc::channel();
+                let _ = ask.unbounded_send(Note::Ask(q.to_string(), reply));
+                // Dropped on Stop, which counts as no.
+                answer.recv().unwrap_or(false)
+            };
+            let run = Run::new(
                 &mut computer,
                 &stop,
-                &mut |e| {
-                    let _ = tell.unbounded_send(Note::Event(e));
-                },
-                &mut |q| {
-                    let (reply, answer) = mpsc::channel();
-                    let _ = ask.unbounded_send(Note::Ask(q.to_string(), reply));
-                    // Dropped on Stop, which counts as no.
-                    answer.recv().unwrap_or(false)
-                },
-            )
-            .go(&text, &past, &mut mind);
+                &mut emit,
+                &mut confirm,
+            );
+            let run = if let Some(state) = resume { run.resume(state) } else { run };
+            let out = run.go(&text, &past, &mut mind);
+            #[cfg(target_os = "macos")]
+            preview::glide_hud_stop_escape_monitor();
             #[cfg(target_os = "macos")]
             preview::glide_clear_annotations();
             #[cfg(not(target_os = "macos"))]
@@ -912,6 +972,7 @@ impl VouyApp {
                 app.glide.paused = false;
                 app.glide.doing.clear();
                 let failed = out.error.is_some();
+                app.glide.resume_task = if failed { crate::glide::load_saved_task() } else { None };
                 let said = out.error.unwrap_or(out.say);
                 match answer {
                     Some(at) if !failed => app.glide.turns[at].text = said,
@@ -929,7 +990,19 @@ impl VouyApp {
     }
 
     fn glide_model(&self) -> String {
-        if self.glide.selected_model.trim().is_empty() { self.config("model").map(|c| c.current.clone()).unwrap_or_default() } else { self.glide.selected_model.clone() }
+        let selected = if self.glide.selected_model.trim().is_empty() {
+            self.config("model").map(|config| config.current.clone()).unwrap_or_default()
+        } else {
+            self.glide.selected_model.clone()
+        };
+        if crate::cli_bridge::selected_model_is_harness_only(Some(&selected)) {
+            self.config("model")
+                .map(|config| config.current.clone())
+                .filter(|id| !crate::cli_bridge::selected_model_is_harness_only(Some(id)))
+                .unwrap_or_default()
+        } else {
+            selected
+        }
     }
 
     /// Makes the older part of a long chat short. This runs after an answer, so
@@ -942,7 +1015,7 @@ impl VouyApp {
         }
         self.glide.folding = true;
         let (old, brief, chat) = (turns[..count].to_vec(), self.glide.brief.clone(), self.glide.chat_gen);
-        let mut mind = Model { id: self.glide_model(), think: false, stop: Arc::default(), fallback_from: None };
+        let mut mind = Model::new(self.glide_model(), false, Arc::default());
         let work = cx.background_executor().spawn(async move { crate::glide::shorten(&brief, &old, &mut mind) });
         cx.spawn(async move |this, cx| {
             let short = work.await;
@@ -1360,6 +1433,51 @@ impl VouyApp {
             }));
 
         let model_pick = self.model_selector(cx);
+        let resume_chip = s.resume_task.as_ref().map(|saved| {
+            let label = crate::glide::clip(&saved.task, 40);
+            div()
+                .w_full()
+                .px(px(13.))
+                .py(px(8.))
+                .rounded(px(12.))
+                .bg(t.field)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("glide-resume-action")
+                        .flex_1()
+                        .min_w_0()
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .text_color(t.text)
+                        .child(format!("Resume: {label}"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(saved) = this.glide.resume_task.clone() {
+                                let task = saved.task.clone();
+                                this.send_glide_run(task, false, Some(saved), cx);
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .id("glide-resume-dismiss")
+                        .size(px(24.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_color(t.muted)
+                        .child("×")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.glide.resume_task = None;
+                            crate::glide::delete_saved_task();
+                            cx.notify();
+                        })),
+                )
+        });
         let pill = div()
             .w_full()
             .max_w(px(720.))
@@ -1397,7 +1515,7 @@ impl VouyApp {
                 linear_color_stop(canvas_clear, 0.0),
                 linear_color_stop(canvas_solid, 0.42),
             ))
-            .child(pill);
+            .child(div().flex().flex_col().gap(px(8.)).children(resume_chip).child(pill));
 
         div()
             .id("glide-view")

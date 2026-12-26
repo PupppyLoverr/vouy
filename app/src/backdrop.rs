@@ -186,13 +186,17 @@ impl VouyApp {
                 .opacity(*opacity*if dark {0.39}else{0.24}).child(line.clone()));
         let scene=div().id("pixel-landscape").absolute().top_0().left_0().right_0()
             .h(gpui::relative(0.90)).overflow_hidden()
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|app,e: &gpui::MouseDownEvent,_,_| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|app,e: &gpui::MouseDownEvent,_,cx| {
                 let pos=e.position-app.sky_origin.get();
+                app.last_input=std::time::Instant::now();
                 app.sky_wave=Some((pos.x.into(),pos.y.into(),std::time::Instant::now()));
+                if app.sky_tick.is_none() { cx.notify(); }
             }))
-            .on_mouse_move(cx.listener(|app,e: &gpui::MouseMoveEvent,_,_| {
+            .on_mouse_move(cx.listener(|app,e: &gpui::MouseMoveEvent,_,cx| {
                 let pos=e.position-app.sky_origin.get();
+                app.last_input=std::time::Instant::now();
                 app.sky_hover=Some((pos.x.into(),pos.y.into(),std::time::Instant::now()));
+                if app.sky_tick.is_none() { cx.notify(); }
             }))
             .child(gpui::img(horizon(dark,step)).opacity(outgoing).absolute().inset_0().size_full().rounded_tl(radii.0).rounded_tr(radii.1).object_fit(gpui::ObjectFit::Fill))
             .when(swell > 0., |d| d.child(gpui::img(horizon(dark,(step+1)%WAVE_STEPS)).absolute().inset_0().size_full().rounded_tl(radii.0).rounded_tr(radii.1).object_fit(gpui::ObjectFit::Fill).opacity(swell)))
