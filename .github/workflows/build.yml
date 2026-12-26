@@ -212,7 +212,7 @@ jobs:
           ditto --norsrc --noextattr --noacl app/dist/Vouy.app "$DMG_SRC/Vouy.app"
           for attempt in 1 2 3; do
             rm -f app/dist/Vouy-macos-arm64.dmg
-            if hdiutil create -volname "Vouy" -srcfolder "$DMG_SRC" -ov -format UDZO app/dist/Vouy-macos-arm64.dmg; then
+            if hdiutil create -size 512m -volname "Vouy" -srcfolder "$DMG_SRC" -ov -format UDZO app/dist/Vouy-macos-arm64.dmg; then
               exit 0
             fi
             echo "hdiutil attempt $attempt failed, retrying in 5s..."
