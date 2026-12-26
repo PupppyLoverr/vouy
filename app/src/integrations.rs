@@ -13,21 +13,31 @@ pub struct Client {
     pub hint: &'static str,
 }
 
-pub const CLIENTS: [Client; 8] = [
-    Client { name: "Claude Code", binary: "claude", command: "claude auth login", install_url: "https://docs.anthropic.com/en/docs/claude-code", hint: "Connect with the official Claude Code CLI" },
-    Client { name: "Antigravity", binary: "agy", command: "agy login", install_url: "https://antigravity.google", hint: "Install and connect with the official Antigravity CLI" },
+pub const CLIENTS: [Client; 11] = [
     Client { name: "OpenCode", binary: "opencode", command: "opencode auth login", install_url: "https://opencode.ai/docs", hint: "Connect with the official OpenCode CLI" },
     Client { name: "Gemini CLI", binary: "gemini", command: "gemini", install_url: "https://github.com/google-gemini/gemini-cli", hint: "Sign in with Gemini CLI in your terminal" },
     Client { name: "Codex ACP", binary: "codex-acp", command: "codex login", install_url: "https://github.com/agentclientprotocol/codex-acp", hint: "Install the ACP adapter and sign in using Codex CLI" },
     Client { name: "Copilot CLI", binary: "copilot", command: "copilot", install_url: "https://docs.github.com/en/copilot/how-tos/copilot-cli", hint: "Sign in with Copilot CLI in your terminal" },
     Client { name: "Custom ACP", binary: "vouy-acp", command: "vouy-acp", install_url: "https://agentclientprotocol.com/get-started/agents", hint: "Set VOUY_ACP_BIN to an absolute ACP executable path" },
     Client { name: "Muse Code", binary: "muse", command: "muse auth set", install_url: "https://dev.meta.ai", hint: "Connect with the official Muse Code CLI" },
+    Client { name: "Cursor", binary: "cursor-agent", command: "cursor-agent login", install_url: "https://cursor.com/cli", hint: "Install Cursor CLI and sign in with cursor-agent login" },
+    Client { name: "Devin", binary: "devin", command: "devin auth login", install_url: "https://docs.devin.ai/cli", hint: "Connect with the official Devin CLI" },
+    Client { name: "Grok", binary: "grok", command: "grok", install_url: "https://x.ai", hint: "Install the Grok CLI and sign in with grok" },
+    Client { name: "Hermes", binary: "hermes", command: "hermes", install_url: "https://hermes-agent.nousresearch.com", hint: "Install the Hermes agent CLI" },
+    Client { name: "Pi", binary: "pi-acp", command: "pi-acp", install_url: "https://www.npmjs.com/package/pi-acp", hint: "Install the Pi ACP adapter with npm" },
 ];
 
 pub fn resolve_binary(binary: &str) -> Option<std::path::PathBuf> {
     if binary == "vouy-acp" {
-        let path = std::path::PathBuf::from(std::env::var_os("VOUY_ACP_BIN")?);
-        return (path.is_absolute() && is_program(&path)).then_some(path);
+        if let Some(path) = std::env::var_os("VOUY_ACP_BIN").map(std::path::PathBuf::from)
+            && path.is_absolute() && is_program(&path)
+        {
+            return Some(path);
+        }
+        // An app opened from the desktop has no shell environment, so also look
+        // where the wrapper lives by convention.
+        let fallback = dirs::home_dir()?.join(".local/bin/vouy-acp");
+        return is_program(&fallback).then_some(fallback);
     }
     #[cfg(windows)]
     let candidates = [
@@ -48,10 +58,7 @@ pub fn resolve_binary(binary: &str) -> Option<std::path::PathBuf> {
     if let Some(home) = dirs::home_dir() {
         for rel in [
             ".local/bin",
-            ".claude/local",
             ".bun/bin",
-            ".antigravity/antigravity/bin",
-            ".antigravity/bin",
             ".npm-global/bin",
             ".opencode/bin",
             ".muse/bin",
@@ -135,25 +142,6 @@ pub fn check_status(binary: &str) -> (bool, String) {
         return (false, String::new());
     };
     match binary {
-        "claude" => {
-            if let Ok(out) = crate::engine::silent_cmd(bin).args(["auth", "status"]).stdin(Stdio::null()).stderr(Stdio::null()).output()
-                && let Ok(v) = serde_json::from_slice::<Value>(&out.stdout)
-                && v["loggedIn"] == true
-            {
-                let sub = v["subscriptionType"].as_str().unwrap_or("");
-                let detail = if sub.is_empty() { "Connected".to_string() } else { format!("Connected · {sub}") };
-                return (true, detail);
-            }
-            (false, "CLI ready".into())
-        }
-        "agy" => {
-            let models = crate::cli_bridge::agy_models();
-            if !models.is_empty() {
-                (true, format!("Connected · {} models", models.len()))
-            } else {
-                (false, "CLI ready".into())
-            }
-        }
         "opencode" => {
             let authed = opencode_has_auth(&bin);
             let models = crate::cli_bridge::opencode_models();

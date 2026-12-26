@@ -662,42 +662,47 @@ impl VouyApp {
             let query = self.model_search.read(cx).text().trim().to_lowercase();
             let options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
             const HARNESSES: &[(&str, &str, &str)] = &[
-                ("vouy", "Vouy", ""), ("claude-code", "Claude", "claude"),
+                ("vouy", "Vouy", ""),
                 ("codex-acp", "Codex", "openai"), ("gemini-cli", "Gemini", "gemini"),
                 ("opencode", "OpenCode", "opencode"), ("copilot-acp", "Copilot", "githubcopilot"),
-                ("antigravity", "Antigravity", "gemini"), ("custom-acp", "ACP", ""),
+                ("custom-acp", "ACP", ""),
+                ("cursor", "Cursor", "cursor"), ("devin", "Devin", "devin"),
+                ("grok-cli", "Grok", "grok"), ("hermes", "Hermes", "hermes"), ("pi", "Pi", "pi"),
             ];
             let group_for = |value: &str| {
                 let provider = value.split_once('/').map(|v| v.0).unwrap_or("");
                 HARNESSES.iter().find(|h| h.0 == provider).map_or("vouy", |h| h.0)
             };
-            let mut tabs = div().flex().flex_wrap().gap(px(3.)).pb(px(5.));
-            for &(id, label, logo) in HARNESSES {
+            // Harnesses as an icon-only vertical pill beside the list. Only
+            // harnesses with a live model show up in the picker at all.
+            let mut rail = div().flex().flex_col().items_center().gap(px(3.)).py(px(7.)).px(px(5.)).rounded_full().bg(t.menu).border_1().border_color(t.line_strong);
+            let mut any_rail = false;
+            for &(id, _label, logo) in HARNESSES {
                 let selected = self.model_harness == Some(id);
                 let available = options.iter().any(|c| group_for(&c.value) == id);
-                let ink = if selected { t.text } else if available { t.soft } else { t.faint };
+                if !available {
+                    continue;
+                }
+                any_rail = true;
+                let ink = if selected { t.text } else { t.soft };
                 let glyph = match id {
-                    "vouy" => crate::ui::mark(17., ink),
+                    "vouy" => crate::ui::mark(15., ink),
                     "custom-acp" => icon("terminal", 13., ink),
                     _ => icon(&crate::brand::icon_path(logo), 13., ink),
                 };
-                tabs = tabs.child(div().id(SharedString::from(format!("harness-{id}")))
-                    .flex().items_center().gap(px(4.)).rounded(px(8.)).px(px(7.)).py(px(5.))
-                    .text_size(px(11.5)).text_color(ink).cursor_pointer()
-                    .when(selected, |d| d.bg(t.selected)).hover(|d| d.bg(t.hover))
-                    .child(glyph).child(label)
+                rail = rail.child(div().id(SharedString::from(format!("harness-{id}")))
+                    .size(px(30.)).flex().items_center().justify_center().rounded_full()
+                    .text_color(ink).cursor_pointer()
+                    .when(selected, |d| d.bg(t.selected))
+                    .hover(|d| d.bg(t.hover))
+                    .child(glyph)
                     .on_click(cx.listener(move |app, _, _, cx| {
-                        if !available {
-                            app.menu = None;
-                            app.show_settings(Section::Providers, cx);
-                            return;
-                        }
                         app.model_harness = (!selected).then_some(id);
                         app.model_search.update(cx, |i, cx| i.clear(cx));
                         cx.notify();
                     })));
             }
-            left.push(tabs.into_any_element());
+            let rail = any_rail.then(|| rail.into_any_element());
             let total = options.len();
             let options: Vec<_> = options.into_iter().filter(|c| {
                 self.model_harness.is_none_or(|h| group_for(&c.value) == h)
@@ -777,6 +782,23 @@ impl VouyApp {
                 .flex_col()
                 .rounded(px(16.))
                 .bg(t.menu)
+                .child(
+                    div()
+                        .id("model-col")
+                        .w_full()
+                        .max_h(px(if below {232.} else {360.}))
+                        .overflow_y_scroll()
+                        .p(px(5.))
+                        .children(left),
+                )
+                .children(slider);
+            let wrapper = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .children(rail)
+                .child(panel)
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.menu = None;
@@ -784,17 +806,8 @@ impl VouyApp {
                     this.hover_model = None;
                     this.pending_composer_focus = true;
                     cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("model-col")
-                        .max_h(px(if below {232.} else {360.}))
-                        .overflow_y_scroll()
-                        .p(px(5.))
-                        .children(left),
-                )
-                .children(slider);
-            Some(deferred(anchored().anchor(if below {Anchor::TopLeft} else {Anchor::BottomLeft}).snap_to_window_with_margin(px(8.)).child(div().when(below,|d|d.pt(px(10.))).when(!below,|d|d.pb(px(35.))).child(crate::ui::appear("pop-model", panel, if below {-4.} else {4.})))).priority(1).into_any_element())
+                }));
+            Some(deferred(anchored().anchor(if below {Anchor::TopLeft} else {Anchor::BottomLeft}).snap_to_window_with_margin(px(8.)).child(div().when(below,|d|d.pt(px(10.))).when(!below,|d|d.pb(px(35.))).child(crate::ui::appear("pop-model", wrapper, if below {-4.} else {4.})))).priority(1).into_any_element())
         } else {
             None
         };

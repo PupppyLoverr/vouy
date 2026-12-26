@@ -299,6 +299,7 @@ fn main() {
         assets::load_fonts(cx);
         config::leave_apple_default();
         config::migrate_legacy_model();
+        config::drop_retired_providers();
         config::share_saved_keys();
         i18n::init();
         apple_fm::start();
@@ -413,4 +414,3 @@ fn open_main(cx: &mut App) {
     )
     .detach_and_log_err(cx);
 }
-

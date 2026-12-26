@@ -771,15 +771,16 @@ impl VouyApp {
             "codex-acp" => ("codex-acp", "default".to_string()),
             "copilot" => ("copilot-acp", "default".to_string()),
             "vouy-acp" => ("custom-acp", "default".to_string()),
-            "agy" => {
-                let first = crate::cli_bridge::agy_models().into_iter().next().map(|(id, _)| id).unwrap_or_default();
-                (crate::cli_bridge::AGY_PROVIDER, first)
-            }
             "opencode" => {
                 let first = "default".to_string();
                 (crate::cli_bridge::OPENCODE_PROVIDER, first)
             }
-            _ => (crate::cli_bridge::CLAUDE_PROVIDER, crate::cli_bridge::CLAUDE_DEFAULT_MODEL.to_string()),
+            "cursor-agent" => (crate::cli_bridge::CURSOR_PROVIDER, "default".to_string()),
+            "devin" => (crate::cli_bridge::DEVIN_PROVIDER, "default".to_string()),
+            "grok" => (crate::cli_bridge::GROK_PROVIDER, "default".to_string()),
+            "hermes" => (crate::cli_bridge::HERMES_PROVIDER, "default".to_string()),
+            "pi-acp" => (crate::cli_bridge::PI_PROVIDER, "default".to_string()),
+            _ => return,
         };
         let Some(url) = crate::cli_bridge::base_url_for(name) else {
             self.engine_error = Some(tr("Local model bridge is unavailable"));
@@ -788,6 +789,9 @@ impl VouyApp {
         };
         match config::add_provider(name, &url, "openai-chat-completions", &default_model, false) {
             Ok(()) => {
+                if config::providers().0.is_none() && !default_model.is_empty() {
+                    config::set_default_model(&format!("{name}/{default_model}"));
+                }
                 let (active, providers) = config::providers();
                 self.prefs.active = active;
                 self.prefs.providers = providers;
@@ -809,9 +813,13 @@ impl VouyApp {
             "codex-acp" => "codex-acp",
             "copilot" => "copilot-acp",
             "vouy-acp" => "custom-acp",
-            "agy" => crate::cli_bridge::AGY_PROVIDER,
             "opencode" => crate::cli_bridge::OPENCODE_PROVIDER,
-            _ => crate::cli_bridge::CLAUDE_PROVIDER,
+            "cursor-agent" => crate::cli_bridge::CURSOR_PROVIDER,
+            "devin" => crate::cli_bridge::DEVIN_PROVIDER,
+            "grok" => crate::cli_bridge::GROK_PROVIDER,
+            "hermes" => crate::cli_bridge::HERMES_PROVIDER,
+            "pi-acp" => crate::cli_bridge::PI_PROVIDER,
+            _ => return,
         };
         match config::remove_provider(name) {
             Ok(()) => {
@@ -842,7 +850,7 @@ impl VouyApp {
                 if status.0 {
                     let _ = this.update(cx, |app, cx| {
                         app.prefs.cli_status.insert(binary.to_string(), status);
-                        if matches!(binary, "claude" | "agy" | "opencode") {
+                        if binary == "opencode" {
                             app.connect_cli_provider(binary, cx);
                         } else {
                             cx.notify();
@@ -889,13 +897,16 @@ impl VouyApp {
             let status_entry = self.prefs.cli_status.get(c.binary);
             let connected = status_entry.is_some_and(|(ok, _)| *ok);
             let provider_id = match c.binary {
-                "claude" => Some(crate::cli_bridge::CLAUDE_PROVIDER),
                 "gemini" => Some("gemini-cli"),
                 "codex-acp" => Some("codex-acp"),
                 "copilot" => Some("copilot-acp"),
                 "vouy-acp" => Some("custom-acp"),
-                "agy" => Some(crate::cli_bridge::AGY_PROVIDER),
                 "opencode" => Some(crate::cli_bridge::OPENCODE_PROVIDER),
+                "cursor-agent" => Some(crate::cli_bridge::CURSOR_PROVIDER),
+                "devin" => Some(crate::cli_bridge::DEVIN_PROVIDER),
+                "grok" => Some(crate::cli_bridge::GROK_PROVIDER),
+                "hermes" => Some(crate::cli_bridge::HERMES_PROVIDER),
+                "pi-acp" => Some(crate::cli_bridge::PI_PROVIDER),
                 _ => None,
             };
             let in_picker = provider_id.is_some_and(|pid| self.prefs.providers.iter().any(|p| p.name == pid));
@@ -909,7 +920,7 @@ impl VouyApp {
             let command = c.command;
             let install_url = c.install_url;
             let binary = c.binary;
-            let acp = matches!(binary, "gemini" | "codex-acp" | "copilot" | "vouy-acp");
+            let acp = matches!(binary, "gemini" | "codex-acp" | "copilot" | "vouy-acp" | "cursor-agent" | "devin" | "grok" | "hermes" | "pi-acp");
             let action = if in_picker {
                 div()
                     .flex()

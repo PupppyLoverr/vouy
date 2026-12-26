@@ -540,7 +540,7 @@ fn provider_model_profile(name: &str, protocol: &str) -> (Value, Map<String, Val
             });
             (defaults, meta)
         }
-        "claude-code" | "antigravity" | "opencode" | "gemini-cli" | "codex-acp" | "copilot-acp" | "custom-acp" => {
+        "opencode" | "gemini-cli" | "codex-acp" | "copilot-acp" | "custom-acp" | "cursor" | "devin" | "grok-cli" | "hermes" | "pi" => {
             let defaults = json!({
                 "context_window": 200000,
                 "max_output_tokens": 16384,
@@ -633,6 +633,62 @@ pub fn leave_apple_default() {
     }
 }
 
+fn remaining_default_model(s: &Value) -> Option<String> {
+    let has_provider = |name: &str| {
+        s["providers"].get(name).is_some()
+            || PRESETS.iter().any(|p| p.name == name)
+            || BUILTIN.iter().any(|b| b.0 == name)
+    };
+    let value = |name: &str| {
+        let model = s["models"][name].as_str()?.trim();
+        (!model.is_empty() && has_provider(name)).then(|| {
+            let prefix = format!("{name}/");
+            format!("{name}/{}", model.strip_prefix(&prefix).unwrap_or(model))
+        })
+    };
+    for name in ["devin", "custom-acp"] {
+        if let Some(model) = value(name) {
+            return Some(model);
+        }
+    }
+    s["models"]
+        .as_object()?
+        .keys()
+        .filter(|name| *name != "claude-code" && *name != "antigravity")
+        .find_map(|name| value(name))
+}
+
+pub fn drop_retired_providers() {
+    let mut s = settings();
+    let mut changed = false;
+    for name in ["claude-code", "antigravity"] {
+        if s["providers"].as_object_mut().is_some_and(|providers| providers.remove(name).is_some()) {
+            changed = true;
+        }
+        if s["models"].as_object_mut().is_some_and(|models| models.remove(name).is_some()) {
+            changed = true;
+        }
+    }
+    let retired_default = s["provider"].as_str().is_some_and(|name| matches!(name, "claude-code" | "antigravity"));
+    if retired_default {
+        if let Some(model) = remaining_default_model(&s) {
+            if changed {
+                let _ = save_settings(&s);
+            }
+            set_default_model(&model);
+            return;
+        }
+        if let Some(settings) = s.as_object_mut() {
+            settings.remove("provider");
+            settings.remove("model");
+        }
+        changed = true;
+    }
+    if changed {
+        let _ = save_settings(&s);
+    }
+}
+
 pub fn migrate_legacy_model() {
     let mut s = settings();
     let mut repaired = false;
@@ -642,7 +698,7 @@ pub fn migrate_legacy_model() {
                 cfg["protocol"] = json!("openai-chat-completions");
                 repaired = true;
             }
-            if (name == "antigravity" || name == "claude-code" || name == "opencode")
+            if name == "opencode"
                 && let Some(u) = cfg["base_url"].as_str().map(str::to_string)
                 && u.starts_with("http://127.0.0.1:")
                 && u.ends_with("/v1")
@@ -1489,6 +1545,21 @@ mod tests {
             assert!(p.protocol < PROTOCOLS.len());
             assert!(!BUILTIN.iter().any(|b| b.0 == p.name));
         }
+    }
+
+    #[test]
+    fn retired_provider_defaults_prefer_devin_then_other_configured_models() {
+        let s = json!({
+            "providers": {"devin": {}, "custom-acp": {}, "local": {}},
+            "models": {"claude-code": "haiku", "antigravity": "gemini", "custom-acp": "default", "devin": "devin/sonnet", "local": "qwen"}
+        });
+        assert_eq!(remaining_default_model(&s).as_deref(), Some("devin/sonnet"));
+
+        let s = json!({"providers": {"custom-acp": {}, "local": {}}, "models": {"custom-acp": "default", "local": "qwen"}});
+        assert_eq!(remaining_default_model(&s).as_deref(), Some("custom-acp/default"));
+
+        let s = json!({"providers": {"local": {}}, "models": {"local": "qwen"}});
+        assert_eq!(remaining_default_model(&s).as_deref(), Some("local/qwen"));
     }
 
     #[test]

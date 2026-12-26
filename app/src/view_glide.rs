@@ -1124,7 +1124,7 @@ impl VouyApp {
                                 .flex_col()
                                 .gap(px(2.))
                                 .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(tr("Desktop control permission")))
-                                .child(div().text_size(px(12.5)).text_color(t.muted).child(tr("Allow Glide to open apps, capture your screen, and control your Linux desktop."))),
+                                .child(div().text_size(px(12.5)).text_color(t.muted).child(tr("Allow Glide to open apps, capture your screen, and control this computer."))),
                         )
                         .child(
                             button("glide-enable-cu", tr("Allow control"), true, cx)
