@@ -170,6 +170,7 @@ pub struct VouyApp {
     pub(crate) reload: Option<crate::reload::Reload>,
     pub(crate) modes_before: HashMap<String, String>,
     pub(crate) mode_picks_waiting: usize,
+    pub(crate) draft_round: u64,
     pub search: Entity<TextInput>,
     pub rename_input: Entity<TextInput>,
     pub renaming: Option<String>,
@@ -617,6 +618,7 @@ impl VouyApp {
             reload: None,
             modes_before: HashMap::new(),
             mode_picks_waiting: 0,
+            draft_round: 0,
             search,
             searching: false,
             settings_open: false,
@@ -793,6 +795,7 @@ impl VouyApp {
         // Identity distinguishes even A → B → A and resets in the same folder.
         let request = Arc::new(cwd.clone());
         self.starting = Some(request.clone());
+        self.draft_round += 1;
         let startup = self.spawn_engine(cx);
         cx.spawn(async move |this, cx| {
             let res = async {
@@ -1226,7 +1229,7 @@ impl VouyApp {
                         {
                             s.items.append(&mut shown.items);
                         }
-                        s.items.push(Item::Error(format!("{e} · {}", crate::i18n::tr("Read only. Reopen the task to retry."))));
+                        s.items.push(Item::Error(if crate::engine::says_provider_lost(&e) { e } else { format!("{e} · {}", crate::i18n::tr("Read only. Reopen the task to retry.")) }));
                     }
                 }
                 let ready = s.loaded;
@@ -1305,6 +1308,13 @@ impl VouyApp {
                 self.open(&t, cx);
             }
             self.engine_error = Some(crate::i18n::tr("Reconnecting. Send again in a moment."));
+            cx.notify();
+            return;
+        }
+
+        if self.modes_before.contains_key(&id) && self.sessions.get(&id).is_some_and(|s| s.loaded) {
+            self.engine_error = Some(crate::i18n::tr("Reconnecting. Send again in a moment."));
+            self.restore_mode(&id, cx);
             cx.notify();
             return;
         }
@@ -2699,6 +2709,9 @@ impl VouyApp {
         }
         let engine = s.engine.clone();
         let sid = s.id.clone();
+        if mode_pick == 1 {
+            self.modes_before.remove(&sid);
+        }
         self.mode_picks_waiting += mode_pick;
         let reply = engine.call("session/set_config_option", json!({"sessionId": sid, "configId": config_id, "value": value}));
         cx.spawn(async move |this, cx| {

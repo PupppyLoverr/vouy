@@ -890,6 +890,7 @@
   "no key yet": "ingen nyckel än",
   "no key needed": "ingen nyckel behövs",
   "Connect": "Anslut",
+  "Add a provider": "Lägg till en leverantör",
   "Needs an API key": "Kräver en API-nyckel",
   "Add provider": "Lägg till leverantör",
   "Add a custom provider": "Lägg till en egen leverantör",
@@ -1908,9 +1909,7 @@
   "This server does not list models at that URL. Check the base URL.": "Servern listar inga modeller på den URL:en. Kontrollera bas-URL:en.",
   "A provider with that name already exists": "Det finns redan en leverantör med det namnet",
   "Enter the API key first": "Ange API-nyckeln först",
-  "Connected. {model} replied.": "Ansluten. {model} svarade.",
   "Connected, but no chat models were listed.": "Ansluten, men inga chattmodeller listades.",
-  "Found {n} models.": "{n} modeller hittades.",
   "Find models": "Hitta modeller",
   "Test": "Testa",
   "Models": "Modeller",
@@ -1928,9 +1927,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Leverantören för den här chatten har ändrats. Ändra tillbaka eller starta en ny uppgift.",
   "This chat's provider was removed. Add it back or start a new task.": "Leverantören för den här chatten har tagits bort. Lägg till den igen eller starta en ny uppgift.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Äldre chattar med den här leverantören kan inte fortsätta efter ändringen. Nya uppgifter använder den.",
-  "Found 1 model.": "1 modell hittades.",
   "The server answered, but not like a chat model. Check the base URL.": "Servern svarade, men inte som en chattmodell. Kontrollera bas-URL:en.",
   "The API key has a space or special character in it. Copy it again.": "API-nyckeln innehåller ett mellanslag eller specialtecken. Kopiera den igen.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Filen settings.json innehåller ett fel. Rätta det och försök igen.",
-  "Edit menu": "Redigera"
+  "Edit menu": "Redigera",
+  "API key": "API-nyckel"
 }

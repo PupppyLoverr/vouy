@@ -118,6 +118,7 @@
   "Model": "模型",
   "Base URL": "基礎 URL",
   "OpenAI compatible": "相容 OpenAI",
+  "Add a provider": "新增模型服務",
   "Needs an API key": "需要 API 金鑰",
   "Add provider": "新增",
   "Pick the service that runs your threads. Keys stay on this device.": "選擇執行對話的服務。金鑰保留在此裝置。",
@@ -234,7 +235,7 @@
   "Add": "新增",
   "Could not sign in to {name}": "無法登入 {name}",
   "This build cannot sign in with Google. Paste a Google AI Studio key instead.": "此版本無法使用 Google 登入。請改為貼上 Google AI Studio 金鑰。",
-  "Add a custom provider": "新增自訂模型服務",
+  "Add a custom provider": "新增自訂供應商",
   "Delete?": "刪除？",
   "Unpin": "取消釘選",
   "Pin to top": "釘選到頂端",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "此伺服器在該 URL 不提供模型清單。請檢查基礎 URL。",
   "A provider with that name already exists": "已有同名的模型服務",
   "Enter the API key first": "請先輸入 API 金鑰",
-  "Connected. {model} replied.": "已連線。{model} 已回覆。",
   "Connected, but no chat models were listed.": "已連線，但未列出任何聊天模型。",
-  "Found {n} models.": "找到 {n} 個模型。",
   "Find models": "尋找模型",
   "Test": "測試",
   "Models": "模型",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "這個聊天使用的模型服務已變更。請改回原設定或開始新工作。",
   "This chat's provider was removed. Add it back or start a new task.": "這個聊天使用的模型服務已移除。請重新新增或開始新工作。",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "變更後，使用此模型服務的舊聊天將無法繼續。新工作會使用新設定。",
-  "Found 1 model.": "找到 1 個模型。",
   "The server answered, but not like a chat model. Check the base URL.": "伺服器有回應，但不是聊天模型的回應。請檢查基礎 URL。",
   "The API key has a space or special character in it. Copy it again.": "API 金鑰中有空格或特殊字元。請重新複製。",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json 檔案中有錯誤。請修正後再試一次。",
-  "Edit menu": "編輯"
+  "Edit menu": "編輯",
+  "API key": "API 金鑰"
 }

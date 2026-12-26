@@ -118,6 +118,7 @@
   "Model": "Modell",
   "Base URL": "Basis-URL",
   "OpenAI compatible": "OpenAI-kompatibel",
+  "Add a provider": "Anbieter hinzufügen",
   "Needs an API key": "Braucht einen API-Schlüssel",
   "Add provider": "Hinzufügen",
   "Pick the service that runs your threads. Keys stay on this device.": "Wähle den Dienst, der deine Threads ausführt. Schlüssel bleiben auf diesem Gerät.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Dieser Server listet unter dieser URL keine Modelle auf. Prüfe die Basis-URL.",
   "A provider with that name already exists": "Ein Anbieter mit diesem Namen existiert bereits",
   "Enter the API key first": "Gib zuerst den API-Schlüssel ein",
-  "Connected. {model} replied.": "Verbunden. {model} hat geantwortet.",
   "Connected, but no chat models were listed.": "Verbunden, aber es wurden keine Chat-Modelle aufgelistet.",
-  "Found {n} models.": "{n} Modelle gefunden.",
   "Find models": "Modelle suchen",
   "Test": "Testen",
   "Models": "Modelle",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Der Anbieter dieses Chats wurde geändert. Mach die Änderung rückgängig oder starte eine neue Aufgabe.",
   "This chat's provider was removed. Add it back or start a new task.": "Der Anbieter dieses Chats wurde entfernt. Füge ihn wieder hinzu oder starte eine neue Aufgabe.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Ältere Chats mit diesem Anbieter lassen sich danach nicht fortsetzen. Neue Aufgaben nutzen die Änderung.",
-  "Found 1 model.": "1 Modell gefunden.",
   "The server answered, but not like a chat model. Check the base URL.": "Der Server hat geantwortet, aber nicht wie ein Chat-Modell. Prüfe die Basis-URL.",
   "The API key has a space or special character in it. Copy it again.": "Der API-Schlüssel enthält ein Leerzeichen oder Sonderzeichen. Kopiere ihn noch einmal.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Die Datei settings.json enthält einen Fehler. Behebe ihn und versuche es noch einmal.",
-  "Edit menu": "Bearbeiten"
+  "Edit menu": "Bearbeiten",
+  "API key": "API-Schlüssel"
 }

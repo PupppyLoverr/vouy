@@ -14,6 +14,7 @@ pub struct Reload {
     chat: Option<String>,
     title: Option<String>,
     cwd: String,
+    round: u64,
     mode: Option<String>,
     model: Option<String>,
     picked: Vec<(String, String)>,
@@ -38,7 +39,7 @@ impl VouyApp {
     fn reloading(&self) -> Option<&Reload> {
         self.reload.as_ref().filter(|r| match &r.chat {
             Some(id) => self.active.as_ref() == Some(id),
-            None => self.cwd == r.cwd && (self.active.is_none() || self.session().is_some_and(|s| s.draft)),
+            None => self.cwd == r.cwd && self.draft_round == r.round && (self.active.is_none() || self.session().is_some_and(|s| s.draft)),
         })
     }
 
@@ -159,7 +160,7 @@ impl VouyApp {
             }
             let _ = this.update(cx, |app, cx| app.stop_reload(cx));
         });
-        self.reload = Some(Reload { chat: (!draft).then(|| id.to_string()), title, cwd: self.cwd.clone(), mode, model: None, picked: vec![], message: None, holds_messages: true, then: Box::new(then), _task: task });
+        self.reload = Some(Reload { chat: (!draft).then(|| id.to_string()), title, cwd: self.cwd.clone(), round: self.draft_round, mode, model: None, picked: vec![], message: None, holds_messages: true, then: Box::new(then), _task: task });
         true
     }
 
@@ -175,7 +176,7 @@ impl VouyApp {
         if !self.session().is_some_and(|s| s.loaded) {
             return Step::Wait;
         }
-        if let Some(mode) = self.reload.as_mut().and_then(|r| r.mode.take())
+        if let Some(mode) = self.reload.as_ref().and_then(|r| r.mode.clone())
             && let Some(id) = self.active.clone()
             && let Some(change) = self.back_to_stricter_mode(&id, mode, cx)
         {
@@ -224,10 +225,12 @@ impl VouyApp {
         if reloads || !self.sessions.get(id).is_some_and(|s| s.loaded) {
             return;
         }
-        if let Some(mode) = self.modes_before.remove(id)
-            && let Some(change) = self.back_to_stricter_mode(id, mode, cx)
-        {
-            change.detach();
+        let Some(mode) = self.modes_before.get(id).cloned() else { return };
+        match self.back_to_stricter_mode(id, mode, cx) {
+            Some(change) => change.detach(),
+            None => {
+                self.modes_before.remove(id);
+            }
         }
     }
 
@@ -252,19 +255,23 @@ impl VouyApp {
         Some(cx.spawn(async move |this, cx| {
             let reply = reply.await.unwrap_or_else(|_| Err(tr("Session disconnected")));
             this.update(cx, |app, cx| {
-                let changed = reply.is_ok();
+                let accepted = reply.is_ok();
                 match (reply, app.sessions.get_mut(&id)) {
                     (Ok(v), Some(s)) => {
                         if let Some(options) = v["configOptions"].as_array().filter(|options| !options.is_empty()) {
                             s.config = options.iter().map(ConfigOption::parse).collect();
                         } else if let Some(mode) = s.config.iter_mut().find(|c| c.id == option) {
-                            mode.current = before;
+                            mode.current = before.clone();
                         }
                     }
                     (Err(e), _) if app.active.as_ref() == Some(&id) => app.engine_error = Some(e),
                     _ => {}
                 }
+                let changed = accepted && app.sessions.get(&id).is_some_and(|s| !s.config.iter().any(|c| c.category == "mode" && allows_more(&c.current, &before)));
                 if changed {
+                    if app.modes_before.get(&id) == Some(&before) {
+                        app.modes_before.remove(&id);
+                    }
                     app.keep_mode_of_new_tasks();
                 }
                 cx.notify();

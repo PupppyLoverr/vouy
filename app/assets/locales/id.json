@@ -118,6 +118,7 @@
   "Model": "Model",
   "Base URL": "URL dasar",
   "OpenAI compatible": "Kompatibel dengan OpenAI",
+  "Add a provider": "Tambah penyedia",
   "Needs an API key": "Perlu kunci API",
   "Add provider": "Tambah",
   "Pick the service that runs your threads. Keys stay on this device.": "Pilih layanan yang menjalankan utas Anda. Kunci tetap di perangkat ini.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Server ini tidak mencantumkan model di URL itu. Periksa URL dasar.",
   "A provider with that name already exists": "Penyedia dengan nama itu sudah ada",
   "Enter the API key first": "Masukkan kunci API terlebih dahulu",
-  "Connected. {model} replied.": "Terhubung. {model} membalas.",
   "Connected, but no chat models were listed.": "Terhubung, tetapi tidak ada model obrolan yang tercantum.",
-  "Found {n} models.": "{n} model ditemukan.",
   "Find models": "Cari model",
   "Test": "Uji",
   "Models": "Model",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Penyedia chat ini telah diubah. Kembalikan seperti semula atau mulai tugas baru.",
   "This chat's provider was removed. Add it back or start a new task.": "Penyedia chat ini telah dihapus. Tambahkan lagi atau mulai tugas baru.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Chat lama dengan penyedia ini tidak bisa dilanjutkan setelah perubahan ini. Tugas baru akan memakainya.",
-  "Found 1 model.": "1 model ditemukan.",
   "The server answered, but not like a chat model. Check the base URL.": "Server menjawab, tetapi tidak seperti model obrolan. Periksa URL dasar.",
   "The API key has a space or special character in it. Copy it again.": "Kunci API berisi spasi atau karakter khusus. Salin lagi.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "File settings.json berisi kesalahan. Perbaiki lalu coba lagi.",
-  "Edit menu": "Edit"
+  "Edit menu": "Edit",
+  "API key": "Kunci API"
 }

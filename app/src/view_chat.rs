@@ -1,7 +1,6 @@
 use gpui::{Focusable, Anchor, AnimationExt, AnyElement, ClipboardItem, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px};
 
 use crate::app::VouyApp;
-use crate::brand::last_part;
 use crate::i18n::tr;
 use crate::markdown;
 use crate::session::{Item, ToolCall};
@@ -349,7 +348,7 @@ impl VouyApp {
                 .text_size(px(13.5))
                 .line_height(px(20.))
                 .text_color(t.text)
-                .child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger)))
+                .when(!crate::engine::says_provider_lost(e), |d| d.child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger))))
                 .child(div().flex_1().min_w_0().child(tr(e)))
                 .into_any_element(),
         }
@@ -657,8 +656,7 @@ impl VouyApp {
             None => (String::new(), model.current.clone()),
         };
         let raw = model.options.iter().find(|o| o.value == model.current).map(|o| o.name.clone()).unwrap_or(current_id.clone());
-        let twin = model.options.iter().any(|o| o.value != model.current && o.value.split_once('/').is_some_and(|(p, _)| p == provider) && last_part(&o.name) == last_part(&raw));
-        let name = if twin { raw.clone() } else { crate::brand::model_name(&raw) };
+        let name = crate::brand::model_name(&raw);
         let brand = crate::brand::provider_icon(&provider, &raw);
         let effort = self.config("thought_level").filter(|e| !self.crew.open && !self.glide.open && e.options.len()>1
             && model.options.iter().find(|c|c.value==model.current).and_then(|c|c.efforts.as_ref()).is_none_or(|levels|!levels.is_empty()));
@@ -671,10 +669,6 @@ impl VouyApp {
             if options.is_empty() {
                 left.push(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(t.faint).child(if total == 0 { tr("No models yet") } else { tr("No matching models") }).into_any_element());
             }
-            let mut same_end: std::collections::HashMap<(&Option<String>, &str), usize> = Default::default();
-            for c in &options {
-                *same_end.entry((&c.group, last_part(&c.name))).or_default() += 1;
-            }
             let mut group: Option<Option<String>> = None;
             for c in &options {
                 if group.as_ref() != Some(&c.group) {
@@ -685,10 +679,24 @@ impl VouyApp {
                 let prov = c.value.split_once('/').map(|x| x.0.to_string()).unwrap_or_default();
                 let selected = c.value == model.current;
                 let v2 = c.value.clone();
-                let lead = crate::ui::model_icon(&prov, &c.name, selected, cx);
-                let name = if same_end[&(&c.group, last_part(&c.name))] > 1 { c.name.clone() } else { crate::brand::model_name(&c.name) };
+                let ic = crate::brand::provider_icon(&prov, &c.name);
                 left.push(
-                    crate::ui::menu_row(SharedString::from(format!("mm-{}", c.value)), Some(lead.into_any_element()), name, selected, cx)
+                    div()
+                        .id(SharedString::from(format!("mm-{}", c.value)))
+                        .h(px(28.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(px(10.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover))
+                        .child(match ic {
+                            Some(i) => icon(&crate::brand::icon_path(i), 14., if selected { t.text } else { t.muted }).into_any_element(),
+                            None => div().size(px(14.)).into_any_element(),
+                        })
+                        .child(div().flex_1().truncate().text_size(px(13.)).text_color(if selected { t.text } else { t.soft }).child(crate::brand::model_name(&c.name)))
+                        .when(selected, |d| d.bg(t.selected))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.pending_composer_focus = true;
                             this.set_model_effort(v2.clone(), None, cx);
@@ -1688,7 +1696,6 @@ impl Render for VouyApp {
         let empty = self.is_empty_thread();
         let err = self.engine_error.clone();
         let main: AnyElement = if self.settings_open {
-            self.follow_provider_form(window, cx);
             self.render_settings(cx)
         } else if self.attention_open {
             self.attention.clone().into_any_element()
@@ -1811,7 +1818,6 @@ impl Render for VouyApp {
                 }))
             })
             .map(|d| self.extras_actions(d, cx))
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| this.provider_form_key(ev, window, cx)))
             .on_action(cx.listener(|this, _: &NewThread, _, cx| this.new_thread(cx)))
             .on_action(cx.listener(|this, _: &GoBack, _, cx| this.go_back(cx)))
             .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go_forward(cx)))
@@ -1952,7 +1958,6 @@ impl VouyApp {
             .items_center()
             .justify_center()
             .bg(gpui::black().opacity(0.35))
-            .occlude()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.shortcuts_open = false;
                 cx.notify();

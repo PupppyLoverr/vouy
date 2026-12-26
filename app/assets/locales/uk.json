@@ -118,6 +118,7 @@
   "Model": "Модель",
   "Base URL": "Базовий URL",
   "OpenAI compatible": "Сумісний з OpenAI",
+  "Add a provider": "Додати провайдера",
   "Needs an API key": "Потрібен API-ключ",
   "Add provider": "Додати",
   "Pick the service that runs your threads. Keys stay on this device.": "Виберіть сервіс, який виконує ваші теми. Ключі залишаються на цьому пристрої.",
@@ -1888,9 +1889,7 @@
   "This server does not list models at that URL. Check the base URL.": "Цей сервер не показує моделі за цим URL. Перевірте базовий URL.",
   "A provider with that name already exists": "Провайдер із такою назвою вже існує",
   "Enter the API key first": "Спочатку введіть API-ключ",
-  "Connected. {model} replied.": "Під’єднано. {model} відповідає.",
   "Connected, but no chat models were listed.": "Під’єднано, але чат-моделей у списку немає.",
-  "Found {n} models.": "Знайдено моделей: {n}.",
   "Find models": "Знайти моделі",
   "Test": "Перевірити",
   "Models": "Моделі",
@@ -1908,9 +1907,9 @@
   "This chat's provider was changed. Change it back or start a new task.": "Провайдера цього чату змінено. Поверніть попередні налаштування або почніть нове завдання.",
   "This chat's provider was removed. Add it back or start a new task.": "Провайдера цього чату видалено. Додайте його знову або почніть нове завдання.",
   "Older chats with this provider cannot continue after this change. New tasks will use it.": "Після цієї зміни старі чати з цим провайдером не можна буде продовжити. Нові завдання працюватимуть.",
-  "Found 1 model.": "Знайдено 1 модель.",
   "The server answered, but not like a chat model. Check the base URL.": "Сервер відповів, але не як чат-модель. Перевірте базовий URL.",
   "The API key has a space or special character in it. Copy it again.": "API-ключ містить пробіл або спеціальний символ. Скопіюйте його ще раз.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "У файлі settings.json є помилка. Виправте її та спробуйте ще раз.",
-  "Edit menu": "Редагування"
+  "Edit menu": "Редагування",
+  "API key": "Ключ API"
 }
