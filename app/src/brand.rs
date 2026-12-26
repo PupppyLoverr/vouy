@@ -1,6 +1,12 @@
 pub fn provider_icon(provider: &str, model: &str) -> Option<&'static str> {
     let p = provider.to_lowercase();
     let m = model.to_lowercase();
+    if p == "claude-code" {
+        return Some("claude");
+    }
+    if p == "antigravity" {
+        return Some("antigravity");
+    }
     let pick = |s: &str| -> Option<&'static str> {
         Some(match s {
             // Not Meta's, and it has no logo here.

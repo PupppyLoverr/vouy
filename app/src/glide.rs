@@ -438,6 +438,9 @@ pub fn shorten(brief: &str, turns: &[Said], mind: &mut dyn Mind) -> Option<Strin
 
 /// The quickest model of the same provider. Glide needs speed more than depth.
 pub fn quick(current: &str, all: &[String]) -> Option<String> {
+    if crate::cli_bridge::selected_model_is_harness_only(Some(current)) {
+        return None;
+    }
     let provider = current.split_once('/').map(|(p, _)| p);
     let rank = |id: &str| {
         let low = id.to_lowercase();
@@ -447,7 +450,12 @@ pub fn quick(current: &str, all: &[String]) -> Option<String> {
     if rank(current).is_some() {
         return None;
     }
-    all.iter().filter(|id| id.split_once('/').map(|(p, _)| p) == provider).filter_map(|id| Some((rank(id)?, id))).min_by_key(|(at, _)| *at).map(|(_, id)| id.clone())
+    all.iter()
+        .filter(|id| !crate::cli_bridge::selected_model_is_harness_only(Some(id)))
+        .filter(|id| id.split_once('/').map(|(p, _)| p) == provider)
+        .filter_map(|id| Some((rank(id)?, id)))
+        .min_by_key(|(at, _)| *at)
+        .map(|(_, id)| id.clone())
 }
 
 /// Plain requests that need no model at all.
@@ -1171,6 +1179,9 @@ impl Model {
 
 impl Mind for Model {
     fn plan(&mut self, system: &str, prompt: &str, picture: Option<&str>, line: &mut dyn FnMut(&str) -> bool) -> Result<(u64, u64), String> {
+        if crate::cli_bridge::selected_model_is_harness_only(Some(&self.id)) {
+            return Err(tr("Glide cannot use Claude Code or Antigravity. Connect a standard model in Settings."));
+        }
         let mut lines = Lines { rest: String::new(), seen: 0, open: true, line };
         let mut picture = picture;
         let mut prompt_owned: Option<String> = None;

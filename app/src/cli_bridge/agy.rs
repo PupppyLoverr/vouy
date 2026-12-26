@@ -10,11 +10,12 @@ use serde_json::{Value, json};
 
 use super::asks::Ask;
 use super::frames;
-use super::{Cli, Event, Usage, Words, explain, text_of};
+use super::{Access, Cli, Event, Usage, Words, explain, text_of};
 
 const INIT: u64 = 1;
 const NEW: u64 = 2;
 const MODEL: u64 = 3;
+const EFFORT: u64 = 4;
 const MODE: u64 = 5;
 
 struct Call {
@@ -25,6 +26,8 @@ struct Call {
 pub struct Reader {
     cli: Cli,
     model: String,
+    effort: Option<String>,
+    access: Option<Access>,
     folder: String,
     words: Words,
     session: String,
@@ -80,10 +83,12 @@ fn diffs(content: &Value) -> Vec<Value> {
 }
 
 impl Reader {
-    pub fn new(cli: Cli, model: &str, folder: &str) -> Self {
+    pub fn new(cli: Cli, model: &str, effort: Option<String>, access: Option<Access>, folder: &str) -> Self {
         Self {
             cli,
             model: model.into(),
+            effort,
+            access,
             folder: folder.into(),
             words: Words::default(),
             session: String::new(),
@@ -178,9 +183,11 @@ impl Reader {
                 }
                 return;
             }
-            let kind = if id == MODEL { "model_not_found" } else { "" };
-            let detail = e["data"].as_str().or_else(|| e["data"]["details"].as_str()).unwrap_or("");
-            out.push(Event::Failed(explain(self.cli, &self.model, kind, &format!("{} {detail}", e["message"].as_str().unwrap_or("")))));
+            if id != EFFORT {
+                let kind = if id == MODEL { "model_not_found" } else { "" };
+                let detail = e["data"].as_str().or_else(|| e["data"]["details"].as_str()).unwrap_or("");
+                out.push(Event::Failed(explain(self.cli, &self.model, kind, &format!("{} {detail}", e["message"].as_str().unwrap_or("")))));
+            }
             return;
         }
         match id {
@@ -190,6 +197,15 @@ impl Reader {
                 let s = &self.session;
                 if s.is_empty() {
                     out.push(Event::Failed(explain(self.cli, &self.model, "", "ACP did not return a session ID")));
+                    return;
+                }
+                if self.cli == Cli::Agy {
+                    out.push(Event::Send(request(MODEL, "session/set_model", json!({"sessionId": s, "modelId": self.model}))));
+                    if let Some(e) = &self.effort {
+                        out.push(Event::Send(request(EFFORT, "session/set_config_option", json!({"sessionId": s, "configId": "thought_level", "value": e}))));
+                    }
+                    let mode = if matches!(self.access, Some(Access::Auto | Access::Full)) { "auto" } else { "default" };
+                    out.push(Event::Send(request(MODE, "session/set_mode", json!({"sessionId": s, "modeId": mode}))));
                     return;
                 }
                 super::remember_models(self.cli, &v["result"]);
@@ -202,7 +218,7 @@ impl Reader {
                 }
                 return;
             }
-            MODEL => self.reply(&json!({"id": MODE, "result": {}}), out),
+            MODEL if self.cli != Cli::Agy => self.reply(&json!({"id": MODE, "result": {}}), out),
             MODE => {
                 if let Some(content) = self.first.take() {
                     out.push(Event::Step(json!({"sessionUpdate": "cli_info", "name": self.cli.label(), "model": self.model})));
@@ -283,7 +299,7 @@ mod acp_tests {
 
     #[test]
     fn opencode_waits_for_model_selection_before_prompting() {
-        let mut reader = Reader::new(Cli::OpenCode, "local/one", "/tmp");
+        let mut reader = Reader::new(Cli::OpenCode, "local/one", None, None, "/tmp");
         reader.start(vec![]);
         let events = reader.read(&json!({"id": NEW, "result": {"sessionId": "a", "configOptions": [{"id":"model_key","category":"model"}]}}));
         assert!(matches!(events.as_slice(), [Event::Send(v)] if v["method"] == "session/set_config_option" && v["params"]["configId"] == "model_key"));
@@ -293,8 +309,8 @@ mod acp_tests {
 
     #[test]
     fn acp_default_starts_after_session_setup() {
-        for cli in [Cli::Gemini, Cli::Codex, Cli::Copilot, Cli::Custom, Cli::OpenCode, Cli::Cursor, Cli::Devin, Cli::Grok, Cli::Hermes, Cli::Pi] {
-            let mut reader = Reader::new(cli, "default", "/tmp");
+        for cli in [Cli::Gemini, Cli::Codex, Cli::Copilot, Cli::Custom, Cli::OpenCode, Cli::Cursor, Cli::Devin, Cli::Grok, Cli::Hermes, Cli::Pi, Cli::Fx] {
+            let mut reader = Reader::new(cli, "default", None, None, "/tmp");
             reader.start(vec![]);
             let sent = reader.read(&json!({"id": NEW, "result": {"sessionId": "a"}}));
             assert!(matches!(sent.as_slice(), [Event::Step(_), Event::Send(v)] if v["method"] == "session/prompt"));
@@ -303,7 +319,7 @@ mod acp_tests {
 
     #[test]
     fn acp_turns_stream_text_steps_permissions_and_usage() {
-        let mut reader = Reader::new(Cli::Devin, "default", "/tmp");
+        let mut reader = Reader::new(Cli::Devin, "default", None, None, "/tmp");
         assert_eq!(reader.start(vec![])["method"], "initialize");
         reader.read(&json!({"id": INIT, "result": {}}));
         let setup = reader.read(&json!({"id": NEW, "result": {"sessionId": "s"}}));

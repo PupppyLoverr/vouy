@@ -775,11 +775,14 @@ impl VouyApp {
                 let first = "default".to_string();
                 (crate::cli_bridge::OPENCODE_PROVIDER, first)
             }
+            "claude" => (crate::cli_bridge::CLAUDE_PROVIDER, "default".to_string()),
+            "antigravity" => (crate::cli_bridge::AGY_PROVIDER, "default".to_string()),
             "cursor-agent" => (crate::cli_bridge::CURSOR_PROVIDER, "default".to_string()),
             "devin" => (crate::cli_bridge::DEVIN_PROVIDER, "default".to_string()),
             "grok" => (crate::cli_bridge::GROK_PROVIDER, "default".to_string()),
             "hermes" => (crate::cli_bridge::HERMES_PROVIDER, "default".to_string()),
             "pi-acp" => (crate::cli_bridge::PI_PROVIDER, "default".to_string()),
+            "fx" => (crate::cli_bridge::FX_PROVIDER, "default".to_string()),
             _ => return,
         };
         let Some(url) = crate::cli_bridge::base_url_for(name) else {
@@ -814,11 +817,14 @@ impl VouyApp {
             "copilot" => "copilot-acp",
             "vouy-acp" => "custom-acp",
             "opencode" => crate::cli_bridge::OPENCODE_PROVIDER,
+            "claude" => crate::cli_bridge::CLAUDE_PROVIDER,
+            "antigravity" => crate::cli_bridge::AGY_PROVIDER,
             "cursor-agent" => crate::cli_bridge::CURSOR_PROVIDER,
             "devin" => crate::cli_bridge::DEVIN_PROVIDER,
             "grok" => crate::cli_bridge::GROK_PROVIDER,
             "hermes" => crate::cli_bridge::HERMES_PROVIDER,
             "pi-acp" => crate::cli_bridge::PI_PROVIDER,
+            "fx" => crate::cli_bridge::FX_PROVIDER,
             _ => return,
         };
         match config::remove_provider(name) {
@@ -850,7 +856,7 @@ impl VouyApp {
                 if status.0 {
                     let _ = this.update(cx, |app, cx| {
                         app.prefs.cli_status.insert(binary.to_string(), status);
-                        if binary == "opencode" {
+                        if matches!(binary, "opencode" | "claude" | "antigravity") {
                             app.connect_cli_provider(binary, cx);
                         } else {
                             cx.notify();
@@ -902,11 +908,14 @@ impl VouyApp {
                 "copilot" => Some("copilot-acp"),
                 "vouy-acp" => Some("custom-acp"),
                 "opencode" => Some(crate::cli_bridge::OPENCODE_PROVIDER),
+                "claude" => Some(crate::cli_bridge::CLAUDE_PROVIDER),
+                "antigravity" => Some(crate::cli_bridge::AGY_PROVIDER),
                 "cursor-agent" => Some(crate::cli_bridge::CURSOR_PROVIDER),
                 "devin" => Some(crate::cli_bridge::DEVIN_PROVIDER),
                 "grok" => Some(crate::cli_bridge::GROK_PROVIDER),
                 "hermes" => Some(crate::cli_bridge::HERMES_PROVIDER),
                 "pi-acp" => Some(crate::cli_bridge::PI_PROVIDER),
+                "fx" => Some(crate::cli_bridge::FX_PROVIDER),
                 _ => None,
             };
             let in_picker = provider_id.is_some_and(|pid| self.prefs.providers.iter().any(|p| p.name == pid));
@@ -920,7 +929,7 @@ impl VouyApp {
             let command = c.command;
             let install_url = c.install_url;
             let binary = c.binary;
-            let acp = matches!(binary, "gemini" | "codex-acp" | "copilot" | "vouy-acp" | "cursor-agent" | "devin" | "grok" | "hermes" | "pi-acp");
+            let acp = matches!(binary, "gemini" | "codex-acp" | "copilot" | "vouy-acp" | "cursor-agent" | "devin" | "grok" | "hermes" | "pi-acp" | "fx");
             let action = if in_picker {
                 div()
                     .flex()
@@ -966,6 +975,7 @@ impl VouyApp {
             };
             let brand = match c.binary {
                 "agy" => "gemini",
+                "antigravity" => "antigravity",
                 "codex-acp" => "openai",
                 "muse" => "meta",
                 other => other,

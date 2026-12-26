@@ -660,7 +660,10 @@ impl VouyApp {
         let menu = if open {
             let mut left: Vec<AnyElement> = vec![div().px(px(4.)).pt(px(2.)).pb(px(6.)).child(self.model_search.clone()).into_any_element()];
             let query = self.model_search.read(cx).text().trim().to_lowercase();
-            let options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
+            let mut options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
+            if self.crew.open {
+                options.retain(|choice| !crate::cli_bridge::selected_model_is_harness_only(Some(&choice.value)));
+            }
             const HARNESSES: &[(&str, &str, &str)] = &[
                 ("vouy", "Vouy", ""),
                 ("codex-acp", "Codex", "openai"), ("gemini-cli", "Gemini", "gemini"),
@@ -668,6 +671,8 @@ impl VouyApp {
                 ("custom-acp", "ACP", ""),
                 ("cursor", "Cursor", "cursor"), ("devin", "Devin", "devin"),
                 ("grok-cli", "Grok", "grok"), ("hermes", "Hermes", "hermes"), ("pi", "Pi", "pi"),
+                ("claude-code", "Claude Code", "claude"), ("antigravity", "Antigravity", "antigravity"),
+                ("fx", "fx", ""), ("meta-muse", "Muse", "meta"),
             ];
             let group_for = |value: &str| {
                 let provider = value.split_once('/').map(|v| v.0).unwrap_or("");
@@ -687,7 +692,7 @@ impl VouyApp {
                 let ink = if selected { t.text } else { t.soft };
                 let glyph = match id {
                     "vouy" => crate::ui::mark(15., ink),
-                    "custom-acp" => icon("terminal", 13., ink),
+                    "custom-acp" | "fx" => icon("terminal", 13., ink),
                     _ => icon(&crate::brand::icon_path(logo), 13., ink),
                 };
                 rail = rail.child(div().id(SharedString::from(format!("harness-{id}")))

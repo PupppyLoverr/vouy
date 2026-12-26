@@ -21,7 +21,9 @@
 //! - The address holds a secret, and a request from a web page is refused.
 
 mod agy;
+mod antigravity_eligibility;
 mod asks;
+mod claude;
 mod frames;
 
 pub use asks::{answer as answer_ask, seen as ask_seen};
@@ -71,14 +73,40 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 static SECRET: OnceLock<String> = OnceLock::new();
 
 pub const OPENCODE_PROVIDER: &str = "opencode";
+pub const CLAUDE_PROVIDER: &str = "claude-code";
+pub const AGY_PROVIDER: &str = "antigravity";
 pub const CURSOR_PROVIDER: &str = "cursor";
 pub const DEVIN_PROVIDER: &str = "devin";
 pub const GROK_PROVIDER: &str = "grok-cli";
 pub const HERMES_PROVIDER: &str = "hermes";
 pub const PI_PROVIDER: &str = "pi";
+pub const FX_PROVIDER: &str = "fx";
+
+pub fn is_harness_only_model(model: &str) -> bool {
+    matches!(model.split_once('/').map_or(model, |(provider, _)| provider), CLAUDE_PROVIDER | AGY_PROVIDER)
+}
+
+pub fn selected_model_is_harness_only(model: Option<&str>) -> bool {
+    let model = model.filter(|model| !model.trim().is_empty());
+    if model.is_some_and(|model| is_harness_only_model(model) || model.contains('/')) {
+        return model.is_some_and(is_harness_only_model);
+    }
+    let provider = crate::config::providers().0;
+    selected_model_is_harness_only_for(model, provider.as_deref())
+}
+
+fn selected_model_is_harness_only_for(model: Option<&str>, default_provider: Option<&str>) -> bool {
+    match model.filter(|model| !model.trim().is_empty()) {
+        Some(model) if is_harness_only_model(model) => true,
+        Some(model) if model.contains('/') => false,
+        Some(_) | None => default_provider.is_some_and(is_harness_only_model),
+    }
+}
 
 /// Every bridge CLI as (provider id, variant), in one place so the tables stay in step.
 pub const CLIS: &[(&str, Cli)] = &[
+    (CLAUDE_PROVIDER, Cli::Claude),
+    (AGY_PROVIDER, Cli::Agy),
     ("gemini-cli", Cli::Gemini),
     ("codex-acp", Cli::Codex),
     ("copilot-acp", Cli::Copilot),
@@ -89,6 +117,7 @@ pub const CLIS: &[(&str, Cli)] = &[
     (GROK_PROVIDER, Cli::Grok),
     (HERMES_PROVIDER, Cli::Hermes),
     (PI_PROVIDER, Cli::Pi),
+    (FX_PROVIDER, Cli::Fx),
 ];
 
 static BIN_CACHE: OnceLock<Mutex<HashMap<String, (Instant, Option<PathBuf>)>>> = OnceLock::new();
@@ -209,6 +238,12 @@ pub fn clear_models_cache(binary: &str) {
     {
         guard.updated_at = None;
         guard.models.clear();
+    }
+    if binary == "antigravity"
+        && let Some(cache) = ACP_MODELS.get()
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.remove(binary);
     }
 }
 
@@ -346,6 +381,7 @@ struct Request {
     method: String,
     path: String,
     host: String,
+    harness_purpose: Option<String>,
     /// A page in a browser sent this. Nothing Vouy runs does.
     from_browser: bool,
     body: Vec<u8>,
@@ -364,7 +400,7 @@ fn read_http(stream: &TcpStream) -> Result<Request, ReadError> {
     head.read_line(&mut first).map_err(closed)?;
     let mut parts = first.split_whitespace();
     let (Some(method), Some(path)) = (parts.next(), parts.next()) else { return Err(ReadError::Closed) };
-    let mut req = Request { method: method.into(), path: path.into(), host: String::new(), from_browser: false, body: vec![] };
+    let mut req = Request { method: method.into(), path: path.into(), host: String::new(), harness_purpose: None, from_browser: false, body: vec![] };
     let mut len = 0usize;
     let mut chunked = false;
     loop {
@@ -381,6 +417,13 @@ fn read_http(stream: &TcpStream) -> Result<Request, ReadError> {
             "content-length" => len = v.parse().map_err(|_| ReadError::Closed)?,
             "transfer-encoding" => chunked = v.to_ascii_lowercase().contains("chunked"),
             "host" => req.host = v.to_ascii_lowercase(),
+            "x-vouy-model-purpose" => {
+                if req.harness_purpose.is_some() {
+                    req.harness_purpose = Some(String::new());
+                } else {
+                    req.harness_purpose = Some(v.to_ascii_lowercase());
+                }
+            }
             "origin" | "referer" | "sec-fetch-site" | "sec-fetch-mode" => req.from_browser = true,
             _ => {}
         }
@@ -435,6 +478,8 @@ fn respond(stream: &mut TcpStream, status: &str, body: &Value) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cli {
+    Claude,
+    Agy,
     Gemini,
     Codex,
     Copilot,
@@ -445,11 +490,14 @@ enum Cli {
     Grok,
     Hermes,
     Pi,
+    Fx,
 }
 
 impl Cli {
     fn binary(self) -> &'static str {
         match self {
+            Cli::Claude => "claude",
+            Cli::Agy => "antigravity",
             Cli::OpenCode => "opencode",
             Cli::Custom => "vouy-acp",
             Cli::Copilot => "copilot",
@@ -460,11 +508,14 @@ impl Cli {
             Cli::Grok => "grok",
             Cli::Hermes => "hermes",
             Cli::Pi => "pi-acp",
+            Cli::Fx => "fx",
         }
     }
 
     fn label(self) -> &'static str {
         match self {
+            Cli::Claude => "Claude Code",
+            Cli::Agy => "Antigravity",
             Cli::OpenCode => "OpenCode",
             Cli::Custom => "Custom ACP",
             Cli::Copilot => "Copilot CLI",
@@ -475,11 +526,14 @@ impl Cli {
             Cli::Grok => "Grok",
             Cli::Hermes => "Hermes",
             Cli::Pi => "Pi",
+            Cli::Fx => "fx",
         }
     }
 
     fn sign_in(self) -> &'static str {
         match self {
+            Cli::Claude => "Run `claude` once in a terminal to sign in, then send again.",
+            Cli::Agy => "Use Settings → Providers to sign in to Antigravity, then send again.",
             Cli::OpenCode => "Run `opencode auth login` in a terminal to sign in, then send again.",
             Cli::Custom => "Set up Custom ACP in your terminal before sending again.",
             Cli::Copilot => "Set up Copilot CLI in your terminal before sending again.",
@@ -490,6 +544,7 @@ impl Cli {
             Cli::Grok => "Run `grok` once in a terminal to sign in, then send again.",
             Cli::Hermes => "Set up Hermes in your terminal before sending again.",
             Cli::Pi => "Set up Pi in your terminal before sending again.",
+            Cli::Fx => "Set up fx in your terminal before sending again.",
         }
     }
 }
@@ -726,18 +781,55 @@ struct Plan {
     cli: Cli,
     bin: PathBuf,
     model: String,
+    effort: Option<String>,
     folder: PathBuf,
     access: Option<Access>,
-    /// The engine offered no tools, so it wants words only, as when it compacts.
+    resume_session: Option<String>,
+    /// No-tools generation is reserved for chat-title requests.
     words_only: bool,
 }
 
 fn arguments(plan: &Plan) -> Vec<String> {
+    if plan.cli == Cli::Claude {
+        let mut args = vec![
+            "--print".into(),
+            "--input-format".into(),
+            "stream-json".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+            "--verbose".into(),
+            "--include-partial-messages".into(),
+            "--replay-user-messages".into(),
+            "--thinking-display".into(),
+            "summarized".into(),
+            "--permission-prompt-tool".into(),
+            "stdio".into(),
+        ];
+        if !plan.model.is_empty() && plan.model != "default" {
+            args.extend(["--model".into(), plan.model.clone()]);
+        }
+        if let Some(effort) = &plan.effort {
+            args.extend(["--effort".into(), effort.clone()]);
+        }
+        match plan.access {
+            Some(Access::Ask) => args.extend(["--permission-mode".into(), "default".into()]),
+            Some(Access::Auto | Access::Full) => args.extend(["--permission-mode".into(), "auto".into()]),
+            None => {}
+        }
+        if plan.words_only {
+            args.extend(["--tools".into(), String::new()]);
+        }
+        return args;
+    }
+    if plan.cli == Cli::Agy {
+        return antigravity_launch_args(&plan.bin);
+    }
     match plan.cli {
         Cli::Gemini => return vec!["--acp".into()],
         Cli::Copilot => return vec!["--acp".into(), "--stdio".into()],
         Cli::Codex | Cli::Custom | Cli::Pi => return vec![],
         Cli::Grok => return vec!["--no-auto-update".into(), "agent".into(), "--no-leader".into(), "stdio".into()],
+        Cli::Fx => return vec!["acp".into()],
         _ => {}
     }
     if matches!(plan.cli, Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes) {
@@ -746,11 +838,103 @@ fn arguments(plan: &Plan) -> Vec<String> {
     vec![]
 }
 
-fn blocks(parts: &[Part]) -> Vec<Value> {
+pub(crate) const ANTIGRAVITY_SSH_FILE_STORAGE_VALUE: &str = "127.0.0.1 0 127.0.0.1 0";
+
+pub(crate) fn is_unified_antigravity_cli(bin: &Path) -> bool {
+    let Some(name) = bin.file_name().and_then(|s| s.to_str()) else { return false };
+    let name = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name).to_ascii_lowercase();
+    name == "antigravity" || name.starts_with("cli_")
+}
+
+pub(crate) fn antigravity_home() -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_default();
+    let Some(configured) = std::env::var_os("GEMINI_HOME") else {
+        return home.join(".gemini");
+    };
+    let configured = PathBuf::from(configured);
+    if configured.is_absolute() {
+        return configured;
+    }
+    if configured == Path::new("~") {
+        return home;
+    }
+    if let Ok(path) = configured.strip_prefix("~/") {
+        return home.join(path);
+    }
+    home.join(configured)
+}
+
+fn antigravity_launch_args(bin: &Path) -> Vec<String> {
+    if !is_unified_antigravity_cli(bin) {
+        let name = bin.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        return if name.starts_with("agy_acp_server") { vec![] } else { vec!["acp".into()] };
+    }
+    vec![
+        "acp".into(),
+        "--disable-telemetry".into(),
+        "--gemini-dir".into(),
+        antigravity_home().to_string_lossy().into_owned(),
+        "--app-data-dir".into(),
+        "antigravity-acp".into(),
+    ]
+}
+
+fn configure_cli_environment(cmd: &mut std::process::Command, cli: Cli, bin: &Path) {
+    if cli == Cli::Claude {
+        cmd.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1")
+            .env("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1");
+    }
+    if cli == Cli::Agy {
+        let home = antigravity_home();
+        configure_antigravity_environment(cmd, bin, &home);
+    }
+}
+
+fn configure_antigravity_environment(cmd: &mut std::process::Command, bin: &Path, home: &Path) {
+    cmd.env("GEMINI_HOME", home);
+    if is_unified_antigravity_cli(bin) {
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
+        if home.join("antigravity-acp/antigravity-oauth-token").is_file() {
+            cmd.env("SSH_CONNECTION", ANTIGRAVITY_SSH_FILE_STORAGE_VALUE);
+        }
+    }
+}
+
+fn resume_args(session: &str) -> Vec<String> {
+    vec!["--resume".into(), session.into()]
+}
+
+fn effort_for(cli: Cli, model: &str, effort: &str) -> Option<String> {
+    if cli == Cli::Agy && ["-low", "-medium", "-high", "-xhigh", "-max"].iter().any(|s| model.ends_with(s)) {
+        return None;
+    }
+    let level = match effort {
+        "none" | "minimal" => "low",
+        "low" | "medium" | "high" | "xhigh" | "max" => effort,
+        _ => return None,
+    };
+    Some(level.to_string())
+}
+
+fn is_title_generation_request(req: &Value) -> bool {
+    req["messages"].as_array().is_some_and(|messages| {
+        messages.iter().any(|message| {
+            matches!(message["role"].as_str(), Some("system" | "developer"))
+                && message["content"].as_str().is_some_and(|text| {
+                    let text = text.to_ascii_lowercase();
+                    text.contains("generate a short title for a conversation that begins with the user message below.")
+                        || text.contains("generate a short title for the conversation below, from its most recent messages.")
+                })
+        })
+    })
+}
+
+fn blocks(parts: &[Part], cli: Cli) -> Vec<Value> {
     parts
         .iter()
         .map(|p| match p {
             Part::Text(t) => json!({"type": "text", "text": t}),
+            Part::Image { mime, data } if cli == Cli::Claude => json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}),
             Part::Image { mime, data } => json!({"type": "image", "mimeType": mime, "data": data}),
         })
         .collect()
@@ -778,6 +962,7 @@ enum Event {
     Step(Value),
     /// A line for the CLI.
     Send(Value),
+    Withdrawn,
     Done,
     Failed(Failure),
 }
@@ -864,36 +1049,73 @@ fn target(input: &Value) -> String {
     clip(found.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), 120)
 }
 
-/// Reads one ACP CLI's output and says what to write to it.
-struct Driver(agy::Reader);
+enum Driver {
+    Acp { cli: Cli, reader: agy::Reader },
+    Claude(claude::Reader),
+}
 
 impl Driver {
     fn new(plan: &Plan) -> Self {
-        Self(agy::Reader::new(plan.cli, &plan.model, &plan.folder.to_string_lossy()))
+        if plan.cli == Cli::Claude {
+            Self::Claude(claude::Reader::new(&plan.model, plan.access))
+        } else {
+            Self::Acp {
+                cli: plan.cli,
+                reader: agy::Reader::new(plan.cli, &plan.model, plan.effort.clone(), plan.access, &plan.folder.to_string_lossy()),
+            }
+        }
     }
 
     fn start(&mut self, parts: &[Part]) -> Value {
-        self.0.start(blocks(parts))
+        match self {
+            Self::Acp { cli, reader } => reader.start(blocks(parts, *cli)),
+            Self::Claude(reader) => {
+                reader.next_turn();
+                reader.prompt(blocks(parts, Cli::Claude))
+            }
+        }
     }
 
     fn read(&mut self, v: &Value) -> Vec<Event> {
-        self.0.read(v)
+        match self {
+            Self::Acp { reader, .. } => reader.read(v),
+            Self::Claude(reader) => reader.read(v),
+        }
     }
 
     fn ask(&self) -> Option<asks::Ask> {
-        self.0.ask()
+        match self {
+            Self::Acp { reader, .. } => reader.ask(),
+            Self::Claude(reader) => reader.ask(),
+        }
     }
 
     fn answered(&mut self, choice: Option<String>) -> Vec<Event> {
-        self.0.answered(choice)
+        match self {
+            Self::Acp { reader, .. } => reader.answered(choice),
+            Self::Claude(reader) => reader.answered(choice),
+        }
     }
 
     fn usage(&self) -> Option<Usage> {
-        self.0.usage()
+        match self {
+            Self::Acp { reader, .. } => reader.usage(),
+            Self::Claude(reader) => reader.usage(),
+        }
     }
 
     fn cancel(&self) -> Option<Value> {
-        self.0.cancel()
+        match self {
+            Self::Acp { reader, .. } => reader.cancel(),
+            Self::Claude(_) => None,
+        }
+    }
+
+    fn session_id(&self) -> Option<&str> {
+        match self {
+            Self::Acp { .. } => None,
+            Self::Claude(reader) => reader.session_id(),
+        }
     }
 }
 
@@ -1068,6 +1290,10 @@ fn read_lines(out: std::process::ChildStdout) -> std::sync::mpsc::Receiver<Vec<u
 fn spawn(plan: &Plan) -> Result<Running, Failure> {
     let mut cmd = crate::engine::silent_cmd(&plan.bin);
     cmd.args(arguments(plan));
+    if let Some(session) = &plan.resume_session {
+        cmd.args(resume_args(session));
+    }
+    configure_cli_environment(&mut cmd, plan.cli, &plan.bin);
     // An app opened from the desktop has a short PATH, and an npm install needs
     // the `node` that sits next to it.
     let mut path: Vec<PathBuf> = plan.bin.parent().map(Path::to_path_buf).into_iter().collect();
@@ -1115,6 +1341,9 @@ impl Live {
                 }
             }
         });
+        if plan.cli == Cli::Claude {
+            let _ = to.send(json!({"type": "control_request", "request_id": "vouy", "request": {"subtype": "initialize"}}));
+        }
         Ok(Self { running, driver: Driver::new(plan), to, lines: read_lines(out), stderr: collect_stderr(err) })
     }
 
@@ -1144,6 +1373,7 @@ struct Warm {
 }
 
 static WARM: Mutex<Vec<Warm>> = Mutex::new(Vec::new());
+static CLAUDE_SESSIONS: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
 
 fn warm() -> std::sync::MutexGuard<'static, Vec<Warm>> {
     WARM.lock().unwrap_or_else(|e| e.into_inner())
@@ -1185,6 +1415,29 @@ fn key_of(plan: &Plan, notes: &str) -> u64 {
     what.iter().fold(0, |h, w| mix(h, "", w))
 }
 
+fn session_key(plan: &Plan, notes: &str, history: u64) -> u64 {
+    mix(key_of(plan, notes), "claude-session", &history.to_string())
+}
+
+fn claude_session(history_key: u64) -> Option<String> {
+    CLAUDE_SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner()).remove(&history_key)
+}
+
+fn remember_claude_session(history_key: u64, session: String) {
+    let mut sessions = CLAUDE_SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if sessions.len() >= 100
+        && let Some(oldest) = sessions.keys().next().copied()
+    {
+        sessions.remove(&oldest);
+    }
+    sessions.insert(history_key, session);
+}
+
+fn resume_rejected(failure: &Failure) -> bool {
+    let message = failure.message.to_ascii_lowercase();
+    failure.code == "cli_failed" && ["resume", "session", "conversation"].iter().any(|word| message.contains(word))
+}
+
 enum End {
     Done,
     Gone,
@@ -1193,18 +1446,67 @@ enum End {
 
 fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
     let key = key_of(plan, &turn.notes);
-    let known = turn.before.filter(|_| !turn.fresh.is_empty()).and_then(|b| take_warm(key, b));
+    let before = turn.before.filter(|_| !turn.fresh.is_empty());
+    let known = before.and_then(|b| take_warm(key, b));
+    if plan.cli == Cli::Claude
+        && let Some(before) = before
+    {
+        let session_key = session_key(plan, &turn.notes, before);
+        plan.resume_session = if known.is_some() {
+            let _ = claude_session(session_key);
+            None
+        } else {
+            claude_session(session_key)
+        };
+    }
     let (mut live, parts) = match known {
         Some(live) => (live, &turn.fresh),
-        None => match Live::start(plan) {
-            Ok(live) => (live, &turn.parts),
-            Err(f) => return reply.fail(&f),
-        },
+        None => {
+            let parts = if plan.resume_session.is_some() { &turn.fresh } else { &turn.parts };
+            match Live::start(plan) {
+                Ok(live) => (live, parts),
+                Err(_) if plan.resume_session.is_some() => {
+                    plan.resume_session = None;
+                    match Live::start(plan) {
+                        Ok(live) => (live, &turn.parts),
+                        Err(f) => return reply.fail(&f),
+                    }
+                }
+                Err(f) => return reply.fail(&f),
+            }
+        }
     };
-    let end = answer(plan, &mut live, parts, reply, limits);
+    let mut end = answer(plan, &mut live, parts, reply, limits);
+    if matches!(&end, End::Failed(f) if plan.resume_session.is_some() && reply.text.is_empty() && resume_rejected(f)) {
+        live.running.stop();
+        plan.resume_session = None;
+        match Live::start(plan) {
+            Ok(mut replay) => {
+                end = answer(plan, &mut replay, &turn.parts, reply, limits);
+                live = replay;
+            }
+            Err(f) => {
+                reply.fail(&f);
+                return;
+            }
+        }
+    }
+    if plan.cli == Cli::Agy
+        && (reply.text.contains("Verify your account to continue")
+            || matches!(&end, End::Failed(f) if f.message.contains("Verify your account to continue")))
+        && let Some(message) = antigravity_eligibility::explain_refusal()
+    {
+        end = End::Failed(explain(plan.cli, &plan.model, "", &message));
+    }
     match end {
         End::Done => {
             let _ = reply.done(live.driver.usage());
+            if plan.cli == Cli::Claude && !plan.words_only
+                && let Some(session) = live.driver.session_id()
+            {
+                let history = mix(turn.all, "assistant", &format!("{} 0 ", reply.text));
+                remember_claude_session(session_key(plan, &turn.notes, history), session.to_string());
+            }
             if !plan.words_only && matches!(live.running.child.try_wait(), Ok(None)) {
                 keep_warm(Warm { key: key_of(plan, &turn.notes), knows: mix(turn.all, "assistant", &format!("{} 0 ", reply.text)), since: Instant::now(), live });
             }
@@ -1301,6 +1603,13 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
         }
         for event in events {
             match event {
+                Event::Withdrawn => {
+                    if let Some((ask, _)) = open.take() {
+                        if reply.send(&over(ask.id())).is_err() {
+                            return End::Gone;
+                        }
+                    }
+                }
                 Event::Done => done = true,
                 Event::Failed(f) => return End::Failed(f),
                 Event::Send(v) => {
@@ -1340,7 +1649,7 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
     }
 }
 
-fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
+fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_purpose: Option<&str>) {
     let bad = |stream: &mut TcpStream, code: &str, message: String| respond(stream, "400 Bad Request", &json!({"error": {"message": message, "type": "cli_error", "code": code}}));
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return bad(stream, "invalid_request_error", "The request isn't valid JSON.".into()) };
     let asked = req["model"].as_str().unwrap_or("").to_string();
@@ -1358,6 +1667,11 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
     let Some(bin) = cached_binary(cli.binary()) else {
         return bad(stream, "cli_not_installed", format!("{} isn't installed on this computer. Install it from Settings, Providers, then send again.", cli.label()));
     };
+    let title_request = matches!(cli, Cli::Claude | Cli::Agy) && is_harness_title_request(harness_purpose, &req);
+    let words_only = cli == Cli::Claude && title_request;
+    if !harness_request_allowed(cli, harness_purpose, &req) {
+        return bad(stream, "harness_chat_only", "Claude Code and Antigravity are only available for chat turns and chat titles, not background model work.".into());
+    }
     let turn = match build_turn(req["messages"].as_array().map(Vec::as_slice).unwrap_or(&[])) {
         Ok(t) => t,
         Err(e) => return bad(stream, "invalid_request_error", e),
@@ -1371,7 +1685,9 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
         bin,
         folder,
         access: turn.access,
-        words_only: req["tools"].as_array().is_none_or(Vec::is_empty),
+        effort: req["reasoning_effort"].as_str().and_then(|e| effort_for(cli, &model, e)),
+        words_only,
+        resume_session: None,
         model,
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -1390,17 +1706,30 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
     run(&mut plan, &turn, &mut reply, LIMITS);
 }
 
+fn is_harness_title_request(purpose: Option<&str>, req: &Value) -> bool {
+    purpose == Some("title") && req["tools"].as_array().is_none_or(Vec::is_empty) && is_title_generation_request(req)
+}
+
+fn harness_request_allowed(cli: Cli, purpose: Option<&str>, req: &Value) -> bool {
+    !matches!(cli, Cli::Claude | Cli::Agy)
+        || purpose == Some("agent")
+        || is_harness_title_request(purpose, req)
+}
+
 type AcpCatalog = HashMap<&'static str, Vec<(String, String)>>;
 static ACP_MODELS: OnceLock<Mutex<AcpCatalog>> = OnceLock::new();
 
 /// The arguments that put an ACP CLI in its serving mode, mirrored from
 /// `arguments` so the prober launches exactly what a turn would.
-fn acp_launch_args(cli: Cli) -> Vec<String> {
+fn acp_launch_args(cli: Cli, bin: &Path) -> Vec<String> {
+    if cli == Cli::Agy {
+        return antigravity_launch_args(bin);
+    }
     match cli {
         Cli::Gemini => vec!["--acp".into()],
         Cli::Copilot => vec!["--acp".into(), "--stdio".into()],
         Cli::Grok => vec!["--no-auto-update".into(), "agent".into(), "--no-leader".into(), "stdio".into()],
-        Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes => vec!["acp".into()],
+        Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes | Cli::Fx => vec!["acp".into()],
         _ => vec![],
     }
 }
@@ -1429,7 +1758,8 @@ fn extract_models(session: &Value) -> Vec<(String, String)> {
 fn probe_acp_models(cli: Cli) -> Vec<(String, String)> {
     let Some(bin) = cached_binary(cli.binary()) else { return vec![] };
     let mut cmd = crate::engine::silent_cmd(&bin);
-    cmd.args(acp_launch_args(cli));
+    cmd.args(acp_launch_args(cli, &bin));
+    configure_cli_environment(&mut cmd, cli, &bin);
     let mut path: Vec<PathBuf> = bin.parent().map(Path::to_path_buf).into_iter().collect();
     path.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
     #[cfg(unix)]
@@ -1515,7 +1845,7 @@ fn probe_acp_models_all() {
     let clis: Vec<Cli> = CLIS
         .iter()
         .map(|(_, cli)| *cli)
-        .filter(|cli| !matches!(cli, Cli::OpenCode) && cached_binary(cli.binary()).is_some())
+        .filter(|cli| !matches!(cli, Cli::OpenCode | Cli::Claude) && cached_binary(cli.binary()).is_some())
         .collect();
     std::thread::scope(|scope| {
         for cli in clis {
@@ -1589,7 +1919,7 @@ fn serve(mut stream: TcpStream, secret: &str) {
     match (req.method.as_str(), sub.strip_prefix("v1/").unwrap_or(sub)) {
         ("GET", "ping") => respond(&mut stream, "200 OK", &json!({"service": "vouy-cli-bridge"})),
         ("GET", "models") => respond(&mut stream, "200 OK", &models(route)),
-        ("POST", "chat/completions") => complete(&mut stream, route, &req.body),
+        ("POST", "chat/completions") => complete(&mut stream, route, &req.body, req.harness_purpose.as_deref()),
         _ => refuse(&mut stream, "404 Not Found", "Not found"),
     }
 }
@@ -1597,6 +1927,58 @@ fn serve(mut stream: TcpStream, secret: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harness_only_models_are_chat_providers_and_titles_match_engine_instructions() {
+        assert!(is_harness_only_model("claude-code/default"));
+        assert!(is_harness_only_model("antigravity/gemini-3-pro"));
+        assert!(selected_model_is_harness_only(Some("claude-code/default")));
+        assert!(selected_model_is_harness_only(Some("antigravity/gemini-3-pro")));
+        assert!(selected_model_is_harness_only_for(Some("default"), Some(CLAUDE_PROVIDER)));
+        assert!(selected_model_is_harness_only_for(None, Some(AGY_PROVIDER)));
+        assert!(!selected_model_is_harness_only_for(Some("anthropic/claude-sonnet-4-5"), Some(AGY_PROVIDER)));
+        assert!(!is_harness_only_model("anthropic/claude-sonnet-4-5"));
+        assert!(!is_harness_only_model("google/gemini-3-pro"));
+        assert!(!selected_model_is_harness_only(Some("anthropic/claude-sonnet-4-5")));
+
+        for instruction in [
+            "Generate a short title for a conversation that begins with the user message below.",
+            "Generate a short title for the conversation below, from its most recent messages.",
+        ] {
+            assert!(is_title_generation_request(&json!({
+                "messages": [{"role": "system", "content": instruction}]
+            })));
+        }
+        assert!(!is_title_generation_request(&json!({
+            "messages": [{"role": "system", "content": "Summarize what happened in this conversation."}]
+        })));
+        assert!(!is_title_generation_request(&json!({
+            "messages": [{"role": "user", "content": "Generate a short title for a conversation that begins with the user message below."}]
+        })));
+    }
+
+    #[test]
+    fn harness_requests_are_limited_to_main_turns_and_chat_titles() {
+        let turn_with_tools = json!({"tools": [{"type": "function"}]});
+        let title = json!({
+            "tools": [],
+            "messages": [{"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."}]
+        });
+        let title_with_tools = json!({
+            "tools": [{"type": "function"}],
+            "messages": [{"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."}]
+        });
+
+        assert!(harness_request_allowed(Cli::Claude, Some("agent"), &turn_with_tools));
+        assert!(harness_request_allowed(Cli::Agy, Some("title"), &title));
+        assert!(!is_harness_title_request(Some("agent"), &title));
+        assert!(!harness_request_allowed(Cli::Claude, Some("compaction"), &turn_with_tools));
+        assert!(!harness_request_allowed(Cli::Agy, Some("compaction"), &title));
+        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title_with_tools));
+        assert!(!harness_request_allowed(Cli::Claude, None, &turn_with_tools));
+        assert!(!harness_request_allowed(Cli::Agy, Some("auxiliary"), &turn_with_tools));
+        assert!(harness_request_allowed(Cli::Devin, Some("auxiliary"), &turn_with_tools));
+    }
 
     /// A private folder, gone when the test is over.
     struct TempDir(PathBuf);
@@ -1697,19 +2079,116 @@ mod tests {
         let text: String = t.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.as_str()) } else { None }).collect();
         assert!(text.starts_with("[Note from Vouy]") && text.ends_with("[The user]\n/clear") && text.len() < 8000);
         assert!(text.contains("Read /p/a") && !text.contains("hm"));
-        assert_eq!(blocks(&t.parts).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
+        assert_eq!(blocks(&t.parts, Cli::Devin).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
 
         assert!(build_turn(&[json!({"role": "system", "content": "x"})]).is_err());
         assert!(build_turn(&[json!({"role": "user", "content": [{"image_url": {"url": "data:image/svg+xml;base64,AA"}}]})]).is_err());
     }
 
     fn plan(cli: Cli, access: Option<Access>) -> Plan {
-        Plan { cli, bin: "x".into(), model: "m".into(), folder: std::env::temp_dir(), access, words_only: false }
+        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, resume_session: None, words_only: false }
+    }
+
+    #[test]
+    fn claude_arguments_use_stream_json_and_reserve_empty_tools_for_titles() {
+        let mut plan = plan(Cli::Claude, Some(Access::Ask));
+        plan.model = "sonnet".into();
+        plan.effort = Some("high".into());
+        let chat = arguments(&plan);
+        for arg in [
+            "--print",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "--verbose",
+            "--include-partial-messages",
+            "--replay-user-messages",
+            "--thinking-display",
+            "summarized",
+            "--permission-prompt-tool",
+            "stdio",
+            "--model",
+            "sonnet",
+            "--effort",
+            "high",
+            "--permission-mode",
+            "default",
+        ] {
+            assert!(chat.iter().any(|value| value.as_str() == arg), "missing {arg}: {chat:?}");
+        }
+        assert!(!chat.iter().any(|value| matches!(value.as_str(), "--no-session-persistence" | "--tools")));
+
+        plan.words_only = true;
+        let title = arguments(&plan);
+        assert_eq!(title[title.len() - 2].as_str(), "--tools");
+        assert!(title.last().is_some_and(|arg| arg.is_empty()));
+    }
+
+    #[test]
+    fn antigravity_arguments_distinguish_unified_cli_from_legacy_server() {
+        let mut unified = plan(Cli::Agy, None);
+        unified.bin = "/opt/antigravity".into();
+        let args = arguments(&unified);
+        assert_eq!(args.first().map(String::as_str), Some("acp"));
+        assert_eq!(args.get(1).map(String::as_str), Some("--disable-telemetry"));
+        assert_eq!(args.get(2).map(String::as_str), Some("--gemini-dir"));
+        assert!(args.iter().any(|arg| arg.as_str() == "--app-data-dir"));
+
+        let mut legacy_cli = plan(Cli::Agy, None);
+        legacy_cli.bin = "/opt/agy".into();
+        assert_eq!(arguments(&legacy_cli), vec!["acp"]);
+
+        let mut legacy = plan(Cli::Agy, None);
+        legacy.bin = "/opt/agy_acp_server.par".into();
+        assert!(arguments(&legacy).is_empty());
+    }
+
+    #[test]
+    fn fx_uses_its_native_acp_subcommand() {
+        let plan = plan(Cli::Fx, None);
+        let args = arguments(&plan);
+        assert_eq!(args.len(), 1);
+        assert_eq!(args[0].as_str(), "acp");
+        let acp_args = acp_launch_args(Cli::Fx, Path::new("/usr/local/bin/fx"));
+        assert_eq!(acp_args.first().map(String::as_str), Some("acp"));
+    }
+
+    #[test]
+    fn cli_environment_adds_harness_settings_without_credentials() {
+        let mut claude = std::process::Command::new("claude");
+        configure_cli_environment(&mut claude, Cli::Claude, Path::new("/usr/local/bin/claude"));
+        let claude_env = claude.get_envs().collect::<Vec<_>>();
+        assert!(claude_env.iter().any(|(key, value)| {
+            key.to_str() == Some("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(claude_env.iter().any(|(key, value)| {
+            key.to_str() == Some("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(!claude_env.iter().any(|(key, _)| key.to_str() == Some("ANTHROPIC_API_KEY")));
+
+        let home = TempDir::new();
+        let mut antigravity = std::process::Command::new("antigravity");
+        configure_antigravity_environment(&mut antigravity, Path::new("/usr/local/bin/antigravity"), &home.0);
+        let agy_env = antigravity.get_envs().collect::<Vec<_>>();
+        assert!(agy_env.iter().any(|(key, value)| {
+            key.to_str() == Some("AGY_CLI_DISABLE_AUTO_UPDATE") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(!agy_env.iter().any(|(key, _)| key.to_str() == Some("SSH_CONNECTION")));
+        assert!(agy_env.iter().any(|(key, _)| key.to_str() == Some("GEMINI_HOME")));
+
+        let token = home.0.join("antigravity-acp/antigravity-oauth-token");
+        std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+        std::fs::write(&token, "{}").unwrap();
+        let mut file_storage = std::process::Command::new("antigravity");
+        configure_antigravity_environment(&mut file_storage, Path::new("/usr/local/bin/antigravity"), &home.0);
+        assert!(file_storage.get_envs().any(|(key, value)| {
+            key.to_str() == Some("SSH_CONNECTION") && value.is_some_and(|value| value.to_str() == Some(ANTIGRAVITY_SSH_FILE_STORAGE_VALUE))
+        }));
     }
 
     #[test]
     fn an_error_is_never_an_answer() {
-        let mut r = agy::Reader::new(Cli::Devin, "m", "/p");
+        let mut r = agy::Reader::new(Cli::Devin, "m", None, Some(Access::Ask), "/p");
         r.start(vec![]);
         let out = r.read(&json!({"id": 1, "error": {"code": -32000, "message": "RESOURCE_EXHAUSTED: weekly quota"}}));
         assert!(matches!(&out[..], [Event::Failed(f)] if f.code == "cli_usage_limit"), "{out:?}");

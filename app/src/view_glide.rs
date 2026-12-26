@@ -261,27 +261,33 @@ fn capture_desktop_frame() -> Option<(Arc<gpui::Image>, String)> {
 impl VouyApp {
     fn glide_model_list(&self) -> (Vec<(String, String)>, String, String) {
         let mut models: Vec<(String, String)> = Vec::new();
-        let mut active = self.glide.selected_model.clone();
+        let mut active = if crate::cli_bridge::selected_model_is_harness_only(Some(&self.glide.selected_model)) { String::new() } else { self.glide.selected_model.clone() };
         if let Some(cfg) = self.config("model") {
-            if active.is_empty() && !cfg.current.trim().is_empty() {
+            if active.is_empty() && !cfg.current.trim().is_empty() && !crate::cli_bridge::selected_model_is_harness_only(Some(&cfg.current)) {
                 active = cfg.current.clone();
             }
             for opt in &cfg.options {
-                if !opt.value.trim().is_empty() && !models.iter().any(|(v, _)| v == &opt.value) {
+                if !opt.value.trim().is_empty()
+                    && !crate::cli_bridge::selected_model_is_harness_only(Some(&opt.value))
+                    && !models.iter().any(|(v, _)| v == &opt.value)
+                {
                     let label = crate::brand::model_name(&opt.value);
                     models.push((opt.value.clone(), label));
                 }
             }
         }
-        if !active.is_empty() && !models.iter().any(|(v, _)| v == &active) {
+        if !active.is_empty()
+            && !crate::cli_bridge::selected_model_is_harness_only(Some(&active))
+            && !models.iter().any(|(v, _)| v == &active)
+        {
             let label = crate::brand::model_name(&active);
             models.insert(0, (active.clone(), label));
         }
         if models.is_empty() {
-            let fallback = if active.is_empty() { "Active model".to_string() } else { active.clone() };
-            let label = crate::brand::model_name(&fallback);
-            models.push((fallback.clone(), label.clone()));
-            active = fallback;
+            return (models, String::new(), tr("Connect a standard model for Glide"));
+        }
+        if active.is_empty() {
+            active = models[0].0.clone();
         }
         let active_label = models
             .iter()
@@ -298,11 +304,18 @@ impl VouyApp {
             self.close_glide_hud(cx);
             return;
         }
-        if self.glide.selected_model.is_empty() {
+        {
             let (models, current, _) = self.glide_model_list();
+            if models.is_empty() {
+                self.glide.model_notice = Some(tr("Glide cannot use Claude Code or Antigravity. Connect a standard model in Settings."));
+                cx.notify();
+                return;
+            }
             let ids: Vec<String> = models.into_iter().map(|(id, _)| id).collect();
-            let saved = crate::db::pref("glide_model").and_then(|v| v.as_str().map(str::to_string)).filter(|m| ids.contains(m));
-            self.glide.selected_model = saved.or_else(|| crate::glide::quick(&current, &ids)).unwrap_or(current);
+            if !ids.contains(&self.glide.selected_model) {
+                let saved = crate::db::pref("glide_model").and_then(|v| v.as_str().map(str::to_string)).filter(|m| ids.contains(m));
+                self.glide.selected_model = saved.or_else(|| crate::glide::quick(&current, &ids)).unwrap_or(current);
+            }
         }
         self.glide.model_label = crate::brand::model_name(&self.glide.selected_model);
 
@@ -791,6 +804,12 @@ impl VouyApp {
         if text.trim().is_empty() {
             return;
         }
+        let model = self.glide_model();
+        if model.trim().is_empty() || crate::cli_bridge::selected_model_is_harness_only(Some(&model)) {
+            self.glide.model_notice = Some(tr("Glide cannot use Claude Code or Antigravity. Connect a standard model in Settings."));
+            cx.notify();
+            return;
+        }
         self.halt_glide();
         let past = crate::glide::memory(&self.glide.brief, &self.glide.turns[self.glide.folded..]);
         let asked = self.glide.turns.len();
@@ -799,7 +818,6 @@ impl VouyApp {
         self.glide.voice_error = None;
         let req_gen = self.glide.req_gen;
 
-        let model = self.glide_model();
         let think = self.glide.thinking_mode;
         let stop = Arc::new(AtomicBool::new(false));
         self.glide.stop = stop.clone();
