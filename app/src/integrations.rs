@@ -332,7 +332,7 @@ pub fn launch(command: &str) -> std::io::Result<()> {
         for (term, prefix) in terminals {
             let Some(term_path) = resolve_binary(term) else { continue };
             let mut cmd = Command::new(term_path);
-            prepend_binary_dir_to_path(&mut cmd, command);
+            prepend_binary_dir_to_path(&mut cmd, &command);
             match cmd.args(prefix).arg(&shell_cmd).spawn() {
                 Ok(c) => {
                     spawned = Some(c);

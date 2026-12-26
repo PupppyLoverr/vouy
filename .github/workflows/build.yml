@@ -203,6 +203,7 @@ jobs:
           bash app/bundle.sh
           codesign --verify --deep --strict app/dist/Vouy.app
           node scripts/check-release.mjs app/dist/Vouy.app
+          rm -rf app/target/release
       - name: Package DMG
         run: |
           set -euo pipefail
