@@ -1,0 +1,17 @@
+{
+  "fixture": "app/assets/dictation/test.wav",
+  "models": [
+    {
+      "model": "nemotron-3.5-160ms",
+      "first_partial_latency_ms": 939.536417,
+      "real_time_factor": 0.1934103367315952,
+      "audio_seconds": 2.881375
+    },
+    {
+      "model": "nemotron-3.5-320ms",
+      "first_partial_latency_ms": 1097.761125,
+      "real_time_factor": 0.13357722649776582,
+      "audio_seconds": 2.881375
+    }
+  ]
+}

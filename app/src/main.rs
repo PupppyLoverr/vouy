@@ -299,6 +299,8 @@ fn main() {
         assets::load_fonts(cx);
         config::leave_apple_default();
         config::migrate_legacy_model();
+        #[cfg(target_os = "linux")]
+        config::migrate_linux_secrets();
         config::share_saved_keys();
         i18n::init();
         apple_fm::start();

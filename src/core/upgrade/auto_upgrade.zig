@@ -3,6 +3,7 @@ const fmt_rt = @import("../shared/fmt_rt.zig");
 const io_mod = @import("../shared/io.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
 const net_proxy = @import("../shared/net_proxy.zig");
+const offline = @import("../shared/offline.zig");
 const helpers = @import("upgrade_helpers.zig");
 const update_target = @import("update_target.zig");
 
@@ -181,6 +182,7 @@ pub const AutoUpgrade = struct {
         alloc: Allocator,
         current: update_target.CurrentBuild,
     ) void {
+        if (offline.enabled()) return;
         self.setPreviousRevision(current.revision);
         self.thread = std.Thread.spawn(.{}, runLoop, .{ self, alloc, current }) catch return;
     }

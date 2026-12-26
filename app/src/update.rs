@@ -80,10 +80,13 @@ pub fn pick(manifest: &Value, platform: &str, current: &str) -> Option<Release> 
 }
 
 pub fn auto() -> bool {
-    crate::db::pref("auto_update").and_then(|v| v.as_bool()).unwrap_or(true)
+    !crate::config::offline_enabled() && crate::db::pref("auto_update").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
 pub fn check() -> Result<Option<Release>, String> {
+    if crate::config::offline_enabled() {
+        return Ok(None);
+    }
     let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let url = format!("{}/latest.json?t={ts}", site());
     let out = crate::engine::silent_cmd("curl")

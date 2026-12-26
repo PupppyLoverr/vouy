@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "linux")]
+use std::{io::Write, process::{Command, Stdio}};
 
 use serde_json::{Map, Value, json};
 
@@ -245,12 +247,26 @@ pub fn providers() -> (Option<String>, Vec<Provider>) {
             let env_set = p["auth"]["env"].as_str().is_some_and(|e| std::env::var(e).is_ok());
             let key = k.get(name).and_then(Value::as_str);
             let oauth = crate::oauth::supports(name);
+            let secret_service = {
+                #[cfg(target_os = "linux")]
+                {
+                    auth == "command"
+                        && p["auth"]["command"]
+                            .as_array()
+                            .is_some_and(|command| command.first().and_then(Value::as_str) == Some("secret-tool"))
+                        && secret_tool_lookup(name).is_some()
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    false
+                }
+            };
             out.push(Provider {
                 name: name.clone(),
                 label: if name == "apple" { "Apple Intelligence".into() } else { name.clone() },
                 builtin: false,
                 kind: if oauth { Kind::Account } else if auth == "none" { Kind::Local } else { Kind::Key },
-                connected: if oauth { key.is_some() } else { auth == "none" || key.is_some() || env_set },
+                connected: if oauth { key.is_some() } else { auth == "none" || key.is_some() || env_set || secret_service },
                 key_hint: key.map(|k| {
                     let tail: String = k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
                     format!("…{tail}")
@@ -266,21 +282,233 @@ pub fn providers() -> (Option<String>, Vec<Provider>) {
     (s["provider"].as_str().map(str::to_string), out)
 }
 
+pub fn offline_enabled() -> bool {
+    std::env::var("VOUY_OFFLINE").is_ok_and(|value| value == "1")
+}
+
+pub fn offline_local_providers() -> std::collections::HashSet<String> {
+    providers()
+        .1
+        .into_iter()
+        .filter(|provider| provider.base_url.as_deref().is_some_and(is_local_model_url))
+        .map(|provider| provider.name)
+        .collect()
+}
+
+pub fn is_local_model_url(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    if let Some(address) = authority.strip_prefix('[') {
+        let Some((host, suffix)) = address.split_once(']') else { return false };
+        return (suffix.is_empty() || suffix.starts_with(':')) && host == "::1";
+    }
+    let host = authority.split(':').next().unwrap_or_default();
+    matches!(host, "localhost" | "127.0.0.1")
+}
+
 pub fn save_key(name: &str, key: &str) -> Result<(), String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("The key is empty".into());
     }
+    #[cfg(target_os = "linux")]
+    if should_use_secret_service(name) {
+        let mut runner = |args: &[String], input: Option<&[u8]>| secret_tool_call(args, input);
+        if store_verified_secret(&mut runner, name, key) {
+            let mut s = settings();
+            if let Some(provider) = s["providers"].get_mut(name) {
+                provider["auth"] = secret_tool_auth(name);
+                save_settings(&s)?;
+                let mut k = keys();
+                k.remove(name);
+                save_keys(k)?;
+                return Ok(());
+            }
+        }
+        warn_secret_service_unavailable();
+    }
     let mut k = keys();
     k.insert(name.into(), json!(key));
     save_keys(k)?;
+    #[cfg(target_os = "linux")]
+    if should_use_secret_service(name)
+        && settings()["providers"][name]["auth"]["command"]
+            .as_array()
+            .is_some_and(|command| command.first().and_then(Value::as_str) == Some("secret-tool"))
+    {
+        let mut s = settings();
+        s["providers"][name]["auth"] = json!({
+            "type": "command",
+            "command": [auth_helper_executable(), "provider-key", name]
+        });
+        save_settings(&s)?;
+    }
     share_key_with_cli(name);
     Ok(())
 }
 
 pub fn shared_auth(name: &str) -> Value {
+    #[cfg(target_os = "linux")]
+    if should_use_secret_service(name) {
+        if secret_tool_lookup(name).is_some() {
+            return secret_tool_auth(name);
+        }
+    }
     let exe = auth_helper_executable();
     json!({"type": "command", "command": [exe, "provider-key", name]})
+}
+
+pub fn provider_key(name: &str) -> Option<String> {
+    if let Some(key) = keys().get(name).and_then(Value::as_str).filter(|key| !key.trim().is_empty() && *key != "signed-in") {
+        return Some(key.to_string());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return secret_tool_lookup(name);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn migrate_linux_secrets() {
+    let mut key_map = keys();
+    let mut s = settings();
+    if key_map.is_empty() {
+        return;
+    }
+    let mut runner = |args: &[String], input: Option<&[u8]>| secret_tool_call(args, input);
+    let (changed, failed) = migrate_keys_with_runner(&mut key_map, &mut s, &mut runner);
+    if changed {
+        if save_settings(&s).is_ok() {
+            let _ = save_keys(key_map);
+        } else {
+            warn_secret_service_unavailable();
+        }
+    }
+    if failed {
+        warn_secret_service_unavailable();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn should_use_secret_service(name: &str) -> bool {
+    !crate::oauth::supports(name) && settings()["providers"].get(name).is_some()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn secret_tool_auth(name: &str) -> Value {
+    json!({"type": "command", "command": secret_lookup_args(name)})
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn secret_lookup_args(name: &str) -> Vec<String> {
+    ["secret-tool", "lookup", "service", "vouy", "provider", name].into_iter().map(str::to_owned).collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn secret_clear_args(name: &str) -> Vec<String> {
+    ["secret-tool", "clear", "service", "vouy", "provider", name].into_iter().map(str::to_owned).collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn secret_store_args(name: &str) -> Vec<String> {
+    vec![
+        "secret-tool".into(),
+        "store".into(),
+        "--label".into(),
+        format!("Vouy {name}"),
+        "service".into(),
+        "vouy".into(),
+        "provider".into(),
+        name.into(),
+    ]
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn store_verified_secret(
+    runner: &mut impl FnMut(&[String], Option<&[u8]>) -> Result<Vec<u8>, ()>,
+    name: &str,
+    key: &str,
+) -> bool {
+    let store_args = secret_store_args(name);
+    if runner(&store_args, Some(key.as_bytes())).is_err() {
+        return false;
+    }
+    let lookup_args = secret_lookup_args(name);
+    let Ok(stored) = runner(&lookup_args, None) else { return false };
+    std::str::from_utf8(&stored).is_ok_and(|stored| stored.trim_end_matches(['\r', '\n']) == key)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn migrate_keys_with_runner(
+    keys: &mut Map<String, Value>,
+    settings: &mut Value,
+    runner: &mut impl FnMut(&[String], Option<&[u8]>) -> Result<Vec<u8>, ()>,
+) -> (bool, bool) {
+    let candidates: Vec<(String, String)> = keys
+        .iter()
+        .filter_map(|(name, key)| {
+            let key = key.as_str()?;
+            if key.is_empty() || key == "signed-in" || crate::oauth::supports(name) {
+                return None;
+            }
+            let auth = &settings["providers"][name]["auth"];
+            let auth_type = auth["type"].as_str()?;
+            let eligible = auth_type == "bearer"
+                || (auth_type == "command" && auth["command"].get(1).and_then(Value::as_str) == Some("provider-key"));
+            eligible.then(|| (name.clone(), key.to_string()))
+        })
+        .collect();
+    let mut changed = false;
+    let mut failed = false;
+    for (name, key) in candidates {
+        if !store_verified_secret(runner, &name, &key) {
+            failed = true;
+            continue;
+        }
+        settings["providers"][name.as_str()]["auth"] = secret_tool_auth(&name);
+        keys.remove(&name);
+        changed = true;
+    }
+    (changed, failed)
+}
+
+#[cfg(target_os = "linux")]
+fn secret_tool_call(args: &[String], input: Option<&[u8]>) -> Result<Vec<u8>, ()> {
+    let mut child = Command::new(&args[0])
+        .args(&args[1..])
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| ())?;
+    if let Some(input) = input {
+        let mut stdin = child.stdin.take().ok_or(())?;
+        stdin.write_all(input).map_err(|_| ())?;
+        stdin.write_all(b"\n").map_err(|_| ())?;
+    }
+    let output = child.wait_with_output().map_err(|_| ())?;
+    output.status.success().then_some(output.stdout).ok_or(())
+}
+
+#[cfg(target_os = "linux")]
+fn secret_tool_lookup(name: &str) -> Option<String> {
+    let output = secret_tool_call(&secret_lookup_args(name), None).ok()?;
+    String::from_utf8(output).ok().map(|value| value.trim_end_matches(['\r', '\n']).to_string()).filter(|value| !value.is_empty())
+}
+
+#[cfg(target_os = "linux")]
+fn warn_secret_service_unavailable() {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("Vouy: Linux Secret Service unavailable; provider keys remain in ~/.vouy/keys.json.");
+    }
 }
 
 pub fn auth_helper_executable() -> String {
@@ -351,6 +579,14 @@ pub fn remove_key(name: &str) -> Result<(), String> {
     }
     if name == crate::copilot::NAME {
         let _ = std::fs::remove_file(dir().join("copilot-token.json"));
+    }
+    #[cfg(target_os = "linux")]
+    if settings()["providers"][name]["auth"]["command"]
+        .as_array()
+        .is_some_and(|command| command.first().and_then(Value::as_str) == Some("secret-tool"))
+        && secret_tool_call(&secret_clear_args(name), None).is_err()
+    {
+        warn_secret_service_unavailable();
     }
     let mut k = keys();
     k.remove(name);
@@ -1489,6 +1725,58 @@ mod tests {
             assert!(p.protocol < PROTOCOLS.len());
             assert!(!BUILTIN.iter().any(|b| b.0 == p.name));
         }
+    }
+
+    #[test]
+    fn offline_local_provider_hosts_are_exact() {
+        assert!(is_local_model_url("http://localhost:11434/v1"));
+        assert!(is_local_model_url("http://127.0.0.1:9000/v1"));
+        assert!(is_local_model_url("http://[::1]:9000/v1"));
+        assert!(!is_local_model_url("http://localhost.example:11434/v1"));
+        assert!(!is_local_model_url("http://0.0.0.0:11434/v1"));
+        assert!(!is_local_model_url("http://user@localhost:11434/v1"));
+    }
+
+    #[test]
+    fn secret_service_migration_verifies_storage_and_keeps_keys_out_of_argv() {
+        let mut keys = Map::new();
+        keys.insert("good".into(), json!("do-not-log-good"));
+        keys.insert("bad".into(), json!("do-not-log-bad"));
+        let mut settings = json!({
+            "providers": {
+                "good": {"auth": {"type": "bearer", "env": "GOOD_API_KEY"}},
+                "bad": {"auth": {"type": "bearer", "env": "BAD_API_KEY"}}
+            }
+        });
+        let mut stored = std::collections::HashMap::<String, String>::new();
+        let mut calls = Vec::<(Vec<String>, Option<Vec<u8>>)>::new();
+        let mut runner = |args: &[String], input: Option<&[u8]>| {
+            calls.push((args.to_vec(), input.map(|bytes| bytes.to_vec())));
+            if args.get(1).map(String::as_str) == Some("store") {
+                if let Some(input) = input {
+                    stored.insert(args.last().unwrap().clone(), String::from_utf8_lossy(input).to_string());
+                }
+                return Ok(Vec::new());
+            }
+            let name = args.last().unwrap();
+            let value = if name == "bad" { "not-the-secret" } else { stored.get(name).map(String::as_str).unwrap_or("") };
+            Ok(format!("{value}\n").into_bytes())
+        };
+
+        let (changed, failed) = migrate_keys_with_runner(&mut keys, &mut settings, &mut runner);
+
+        assert!(changed);
+        assert!(failed);
+        assert!(!keys.contains_key("good"));
+        assert_eq!(keys["bad"], "do-not-log-bad");
+        assert_eq!(settings["providers"]["good"]["auth"]["type"], "command");
+        assert_eq!(settings["providers"]["good"]["auth"]["command"], json!(["secret-tool", "lookup", "service", "vouy", "provider", "good"]));
+        assert_eq!(settings["providers"]["bad"]["auth"]["type"], "bearer");
+        let store = calls.iter().find(|(args, _)| args.get(1).map(String::as_str) == Some("store")).unwrap();
+        assert_eq!(store.0, secret_store_args("good"));
+        assert_eq!(store.1.as_deref(), Some(b"do-not-log-good".as_slice()));
+        assert!(!calls.iter().any(|(args, _)| args.iter().any(|arg| arg.contains("do-not-log"))));
+        assert_eq!(secret_lookup_args("good"), vec!["secret-tool", "lookup", "service", "vouy", "provider", "good"]);
     }
 
     #[test]

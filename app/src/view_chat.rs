@@ -2149,6 +2149,8 @@ fn inferred_efforts_for_model(id: &str) -> Option<Vec<(String, String)>> {
 
 fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
     let prov_of = |v: &str| v.split_once('/').map(|x| x.0.to_string()).unwrap_or_default();
+    let offline = crate::config::offline_enabled();
+    let local_providers = crate::config::offline_local_providers();
     let effort_lookup = |full_value: &str, id: &str| -> Option<Vec<(String, String)>> {
         options
             .iter()
@@ -2160,6 +2162,9 @@ fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog
     let mut seen_prov: Vec<String> = vec![];
     for c in options {
         let prov = prov_of(&c.value);
+        if offline && !local_providers.contains(&prov) {
+            continue;
+        }
         if live.offline.contains(&prov) && c.value != current {
             continue;
         }
@@ -2183,7 +2188,7 @@ fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog
         }
         out.push(c.clone());
     }
-    let mut extra: Vec<(&String, &Vec<String>)> = live.models.iter().filter(|(p, _)| !seen_prov.contains(p) && !options.iter().any(|c| prov_of(&c.value) == **p)).collect();
+    let mut extra: Vec<(&String, &Vec<String>)> = live.models.iter().filter(|(p, _)| (!offline || local_providers.contains(*p)) && !seen_prov.contains(p) && !options.iter().any(|c| prov_of(&c.value) == **p)).collect();
     extra.sort_by(|a, b| a.0.cmp(b.0));
     for (prov, ids) in extra {
         out.extend(ids.iter().map(|id| {

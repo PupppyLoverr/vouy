@@ -1645,6 +1645,9 @@ impl VouyApp {
     }
 
     pub fn check_update(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        if crate::config::offline_enabled() {
+            return;
+        }
         if matches!(self.update, crate::update::State::Checking | crate::update::State::Installing) {
             return;
         }
@@ -1797,6 +1800,9 @@ impl VouyApp {
     }
 
     pub fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        if crate::config::offline_enabled() {
+            return;
+        }
         if self.catalog_at.is_some_and(|t| t.elapsed().as_secs() < 60) {
             return;
         }

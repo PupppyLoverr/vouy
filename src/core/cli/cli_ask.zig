@@ -91,6 +91,7 @@ const subagent_child_state = @import("../subagent/child_state.zig");
 const subagent_model_contract = @import("../subagent/model_contract.zig");
 const subagent_usage = @import("../subagent/usage_ledger.zig");
 const text_utils = @import("../shared/text_utils.zig");
+const offline = @import("../shared/offline.zig");
 const local_time = @import("../shared/local_time.zig");
 const ask_tool_call_json = @import("ask_tool_call_json.zig");
 const test_builtin_gateway = if (std_builtin.is_test)
@@ -552,6 +553,7 @@ const AskOptions = struct {
     /// Only `--system` and the prompt reach the model.
     bare: bool = false,
     no_color: bool = false,
+    offline: bool = false,
     /// `--config key=value` values in order; a later one for a key wins. They
     /// borrow from the arguments.
     settings_overrides: std.ArrayList(config_runtime.SettingOverride) = .empty,
@@ -1607,6 +1609,12 @@ fn traceDroppedStreamResult(stream_events: bool, err: anyerror) void {
 
 fn writeAskPlainErrorMessage(alloc: Allocator, deps: RunDeps, err: anyerror) !void {
     debug_trace.logf("cli_ask", "ask error err={s}", .{@errorName(err)});
+    if (err == error.OfflineRemoteProvider) {
+        try deps.write_stderr(deps.stderr_ctx, "vouy: ");
+        try deps.write_stderr(deps.stderr_ctx, offline.remote_provider_message);
+        try deps.write_stderr(deps.stderr_ctx, "\n");
+        return;
+    }
     if (config_runtime.configuredProviderMessage(alloc, err) catch null) |message| {
         defer alloc.free(message);
         try deps.write_stderr(deps.stderr_ctx, "vouy ask: ");
@@ -1621,6 +1629,89 @@ fn writeAskPlainErrorMessage(alloc: Allocator, deps: RunDeps, err: anyerror) !vo
         config_runtime.modelNotSelectedMessage(err) orelse types.plainErrorText(@errorName(err), &words),
     );
     try deps.write_stderr(deps.stderr_ctx, "\n");
+}
+
+const HeadlessStderr = struct {
+    alloc: Allocator,
+    bytes: std.ArrayList(u8) = .empty,
+    mutex: std.Io.Mutex = .init,
+
+    fn deinit(self: *HeadlessStderr) void {
+        self.bytes.deinit(self.alloc);
+    }
+
+    fn write(raw_ctx: ?*anyopaque, text: []const u8) !void {
+        const self: *HeadlessStderr = @ptrCast(@alignCast(raw_ctx.?));
+        self.mutex.lockUncancelable(io_mod.getIo());
+        defer self.mutex.unlock(io_mod.getIo());
+        try self.bytes.appendSlice(self.alloc, text);
+    }
+
+    fn firstMessage(self: *HeadlessStderr, failed: bool) ?[]const u8 {
+        self.mutex.lockUncancelable(io_mod.getIo());
+        defer self.mutex.unlock(io_mod.getIo());
+
+        var lines = std.mem.splitScalar(u8, self.bytes.items, '\n');
+        while (lines.next()) |raw_line| {
+            var line = std.mem.trim(u8, raw_line, " \t\r");
+            if (std.mem.startsWith(u8, line, "vouy ask: ")) {
+                line = line["vouy ask: ".len..];
+            } else if (std.mem.startsWith(u8, line, "vouy: ")) {
+                line = line["vouy: ".len..];
+            }
+            if (line.len == 0 or std.mem.startsWith(u8, line, "usage:") or
+                std.mem.startsWith(u8, line, "warning:") or
+                std.mem.startsWith(u8, line, "note:"))
+            {
+                continue;
+            }
+            if (failed or isHeadlessPermissionNotice(line)) return line;
+        }
+        return null;
+    }
+
+    fn finish(self: *HeadlessStderr, deps: RunDeps, exit_code: u8, fallback: ?[]const u8) !void {
+        const message = self.firstMessage(exit_code != 0) orelse if (exit_code != 0)
+            fallback orelse "request failed"
+        else
+            return;
+        var safe_message: std.Io.Writer.Allocating = .init(self.alloc);
+        defer safe_message.deinit();
+        try safe_message.writer.print("{f}", .{text_utils.terminalSafe(message)});
+        try deps.write_stderr(deps.stderr_ctx, "vouy: ");
+        try deps.write_stderr(deps.stderr_ctx, safe_message.written());
+        try deps.write_stderr(deps.stderr_ctx, "\n");
+    }
+};
+
+fn isHeadlessPermissionNotice(line: []const u8) bool {
+    return std.mem.indexOf(u8, line, "can't ask you") != null or
+        std.mem.indexOf(u8, line, "blocked action") != null or
+        std.mem.indexOf(u8, line, "permission rule asks") != null or
+        std.mem.indexOf(u8, line, "needs your approval") != null;
+}
+
+fn isHeadlessTextAsk(args: []const [:0]const u8) bool {
+    var quiet = false;
+    var json_output = false;
+    var stream_events = false;
+    for (args) |arg| {
+        if (std.mem.eql(u8, arg, "--")) break;
+        if (std.mem.eql(u8, arg, "--quiet")) {
+            quiet = true;
+        } else if (std.mem.eql(u8, arg, "--json")) {
+            json_output = true;
+            stream_events = false;
+        } else if (std.mem.eql(u8, arg, "--stream-events")) {
+            stream_events = true;
+            json_output = false;
+        }
+    }
+    return quiet and !json_output and !stream_events;
+}
+
+fn headlessStdinIsNotTty(_: ?*anyopaque) bool {
+    return false;
 }
 
 fn handleParseAskError(
@@ -1781,21 +1872,55 @@ fn askErrorNotice(err: anyerror) ?[]const u8 {
 }
 
 fn runWithDeps(alloc: Allocator, args: []const [:0]const u8, cfg: Config, deps: RunDeps) !u8 {
-    var interrupt_scope = try headless_interrupt.Scope.install(
-        deps.install_headless_interrupt,
-    );
+    const headless = isHeadlessTextAsk(args);
+    var headless_stderr = HeadlessStderr{ .alloc = alloc };
+    defer headless_stderr.deinit();
+
+    var run_deps = deps;
+    if (headless) {
+        run_deps.stderr_ctx = &headless_stderr;
+        run_deps.write_stderr = HeadlessStderr.write;
+        run_deps.stdin_is_tty = headlessStdinIsNotTty;
+        run_deps.stdin_source = .tty;
+    }
+
+    var interrupt_scope = headless_interrupt.Scope.install(
+        run_deps.install_headless_interrupt,
+    ) catch |err| {
+        if (!headless) return err;
+        try writeAskPlainErrorMessage(alloc, run_deps, err);
+        try headless_stderr.finish(deps, 1, null);
+        return 1;
+    };
     defer interrupt_scope.restoreAndRedeliver();
 
     var problem: AskUsageProblem = .none;
-    var options = parseAskOptions(alloc, args, deps.stdin_source, &problem) catch |err| {
-        return handleParseAskError(alloc, args, cfg, deps, problem, err);
+    var options = parseAskOptions(alloc, args, run_deps.stdin_source, &problem) catch |err| {
+        const code = handleParseAskError(alloc, args, cfg, run_deps, problem, err) catch |handle_err| {
+            if (!headless) return handle_err;
+            try writeAskPlainErrorMessage(alloc, run_deps, handle_err);
+            try headless_stderr.finish(deps, 1, null);
+            return 1;
+        };
+        if (headless) try headless_stderr.finish(deps, code, null);
+        return code;
     };
     defer options.deinit(alloc);
+    offline.clearCommandLineFlag();
+    offline.setFromFlag(options.offline);
+    defer offline.clearCommandLineFlag();
 
-    return runWithParsedOptions(alloc, &options, cfg, deps, &interrupt_scope) catch |err| {
+    const code = runWithParsedOptions(alloc, &options, cfg, run_deps, &interrupt_scope) catch |err| {
         traceDroppedStreamResult(options.stream_events, err);
+        if (headless) {
+            try writeAskPlainErrorMessage(alloc, run_deps, err);
+            try headless_stderr.finish(deps, 1, null);
+            return 1;
+        }
         return err;
     };
+    if (headless) try headless_stderr.finish(deps, code, null);
+    return code;
 }
 
 /// Makes the session `id` last worked in this process's folder, before the
@@ -4504,8 +4629,8 @@ fn pushText(raw_ctx: *anyopaque, emission: agent_runtime.TextEmission) !void {
             .terminal, .terminal_no_color => try ctx.presenter.?.pushText(text),
         },
         .assistant_source => |text| switch (ctx.output_mode) {
-            .raw, .json, .stream_events => try pushRawAssistantText(ctx, text),
-            .quiet, .terminal, .terminal_no_color => {},
+            .raw, .json, .stream_events, .quiet => try pushRawAssistantText(ctx, text),
+            .terminal, .terminal_no_color => {},
         },
         .assistant_rendered => |text| switch (ctx.output_mode) {
             .terminal, .terminal_no_color => try ctx.presenter.?.pushText(text),
@@ -4586,7 +4711,7 @@ fn writeRawAssistantBytes(ctx: *AskContext, text: []const u8) !void {
         try ctx.assistant_output.appendSlice(ctx.alloc, text);
         if (hasNonWhitespaceByte(text)) ctx.has_model_output = true;
     }
-    if (ctx.output_mode == .raw) try ctx.writeStdout(text);
+    if (ctx.output_mode == .raw or ctx.output_mode == .quiet) try ctx.writeStdout(text);
     if (ctx.output_mode == .stream_events and ctx.bare and text.len > 0) {
         const line = try std.fmt.allocPrint(ctx.alloc, "{f}\n", .{std.json.fmt(.{ .type = "text", .text = text }, .{})});
         defer ctx.alloc.free(line);
@@ -5594,6 +5719,7 @@ const AskFlag = enum {
     no_save,
     bare,
     no_color,
+    offline,
     @"resume",
     resume_id,
 };
@@ -5653,6 +5779,7 @@ fn parseAskOptions(alloc: Allocator, args: []const [:0]const u8, stdin: StdinSou
                 opts.json_output = false;
             },
             .quiet => opts.quiet = true,
+            .offline => opts.offline = true,
             .prompt_permissions => opts.prompt_permissions = true,
             .timeout => opts.timeout_ms = parseTimeoutMs(value) orelse
                 return invalidAskValue(problem, match, value, null),
@@ -11686,7 +11813,7 @@ test "default vouy ask preserves project context gathering error mappings" {
     }
 }
 
-test "quiet suppresses streaming while quiet json captures final output" {
+test "quiet streams plain assistant text while quiet json captures final output" {
     const alloc = std.testing.allocator;
     var stdout_capture: TestCapture = .{};
     defer stdout_capture.deinit(alloc);
@@ -11695,7 +11822,7 @@ test "quiet suppresses streaming while quiet json captures final output" {
 
     const quiet_exit = try runWithDeps(alloc, &.{ "--quiet", "hello" }, testConfig(), testPromptRunDeps(&stdout_capture, &stderr_capture, testPresentKeyStartup));
     try std.testing.expectEqual(@as(u8, 0), quiet_exit);
-    try std.testing.expectEqualStrings("", stdout_capture.bytes.items);
+    try std.testing.expectEqualStrings("assistant text", stdout_capture.bytes.items);
 
     stdout_capture.bytes.clearRetainingCapacity();
     stderr_capture.bytes.clearRetainingCapacity();
@@ -11705,6 +11832,88 @@ test "quiet suppresses streaming while quiet json captures final output" {
     try std.testing.expect(std.mem.startsWith(u8, stdout_capture.bytes.items, "{\"output\":\"assistant text\",\"final_output\":\"\",\"exit_code\":0,\"model\":\"model\",\"resolved_provider\":null,\"session_id\":\""));
     try std.testing.expect(std.mem.endsWith(u8, stdout_capture.bytes.items, "\",\"steps\":0,\"tool_calls\":[],\"usage\":{\"input_tokens\":null,\"output_tokens\":null},\"notices\":[]}\n"));
     try std.testing.expectEqualStrings("", stderr_capture.bytes.items);
+}
+
+test "headless quiet ask uses one error line and does not read stdin" {
+    const alloc = std.testing.allocator;
+    var stdout_capture: TestCapture = .{};
+    defer stdout_capture.deinit(alloc);
+    var stderr_capture: TestCapture = .{};
+    defer stderr_capture.deinit(alloc);
+    var deps = testPromptRunDeps(&stdout_capture, &stderr_capture, testPresentKeyStartup);
+    deps.stdin_source = .read_error;
+    deps.stdin_is_tty = TestTty.yes;
+
+    const exit_code = try runWithDeps(alloc, &.{"--quiet"}, testConfig(), deps);
+    try std.testing.expect(exit_code != 0);
+    try std.testing.expectEqualStrings("", stdout_capture.bytes.items);
+    try std.testing.expectEqualStrings("vouy: missing prompt\n", stderr_capture.bytes.items);
+
+    stdout_capture.bytes.clearRetainingCapacity();
+    stderr_capture.bytes.clearRetainingCapacity();
+    const bad_flag = try runWithDeps(
+        alloc,
+        &.{ "--quiet", "--not-a-vouy-option", "--", "hello" },
+        testConfig(),
+        deps,
+    );
+    try std.testing.expect(bad_flag != 0);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, stderr_capture.bytes.items, "\n"));
+    try std.testing.expect(std.mem.startsWith(u8, stderr_capture.bytes.items, "vouy: "));
+    try std.testing.expect(std.mem.indexOf(u8, stderr_capture.bytes.items, "usage:") == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, stderr_capture.bytes.items, '\x1b') == null);
+}
+
+test "headless quiet ask reports one permission note after a denied tool" {
+    const alloc = std.testing.allocator;
+    var stderr_capture: TestCapture = .{};
+    defer stderr_capture.deinit(alloc);
+    var sink = HeadlessStderr{ .alloc = alloc };
+    defer sink.deinit();
+    try HeadlessStderr.write(
+        &sink,
+        "vouy ask: this action needs your approval, and vouy ask can't ask you\n" ++
+            "vouy ask: blocked action: shell command\n" ++
+            "vouy ask: rerun with --auto to let the safety review check this exact action\n",
+    );
+
+    try sink.finish(.{
+        .stderr_ctx = &stderr_capture,
+        .write_stderr = TestCapture.write,
+        .context_registry = test_no_context_registry,
+        .tool_set = builtin_tools.advertisement_set,
+    }, 0, null);
+    try std.testing.expectEqualStrings(
+        "vouy: this action needs your approval, and vouy ask can't ask you\n",
+        stderr_capture.bytes.items,
+    );
+}
+
+test "headless ask flags parse before the prompt separator" {
+    const alloc = std.testing.allocator;
+    const efforts = [_][:0]const u8{ "low", "medium", "high" };
+    for (efforts) |effort| {
+        var options = try parseOptionsWithStdin(alloc, &.{
+            "--quiet",
+            "--no-color",
+            "--effort",
+            effort,
+            "--model",
+            "mock",
+            "--auto",
+            "--",
+            "hello",
+        }, .tty);
+        defer options.deinit(alloc);
+        try std.testing.expect(options.quiet and options.no_color);
+        try std.testing.expectEqual(@as(?PermissionMode, .auto), options.agent.permission);
+        try std.testing.expectEqualStrings("mock", options.agent.model.?);
+        try std.testing.expect(options.agent.effort != null);
+        try std.testing.expectEqualStrings("hello", options.prompt);
+    }
+    try std.testing.expect(isHeadlessTextAsk(&.{ "--quiet", "--no-color", "--ask", "--", "hello" }));
+    try std.testing.expect(!isHeadlessTextAsk(&.{ "--quiet", "--json", "--", "hello" }));
+    try std.testing.expect(!isHeadlessTextAsk(&.{ "--", "--quiet" }));
 }
 
 test "vouy ask JSON recovery keeps stdout structured and reports progress on stderr" {

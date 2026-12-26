@@ -312,6 +312,9 @@ pub fn needs_model() -> Option<bool> {
 }
 
 pub fn install(_: &str) {
+    if crate::config::offline_enabled() {
+        return;
+    }
     install_files::start(super::tell);
 }
 

@@ -14,6 +14,26 @@ private func vouy_objc_try(
     _ errCap: Int
 ) -> Int32
 
+@_silgen_name("vouy_sherpa_available")
+private func vouy_sherpa_available() -> Int32
+
+@_silgen_name("vouy_sherpa_start")
+private func vouy_sherpa_start(_ language: UnsafePointer<CChar>?) -> Int32
+
+@_silgen_name("vouy_sherpa_feed")
+private func vouy_sherpa_feed(
+    _ samples: UnsafePointer<Float>?,
+    _ count: Int,
+    _ output: UnsafeMutablePointer<CChar>?,
+    _ capacity: Int
+) -> Int
+
+@_silgen_name("vouy_sherpa_flush")
+private func vouy_sherpa_flush(_ output: UnsafeMutablePointer<CChar>?, _ capacity: Int) -> Int
+
+@_silgen_name("vouy_sherpa_stop")
+private func vouy_sherpa_stop()
+
 private final class ObjCTryBox {
     let body: () -> Void
     init(_ body: @escaping () -> Void) { self.body = body }
@@ -379,6 +399,73 @@ final class ClassicEar: VoiceEar {
     }
 }
 
+/// Sherpa receives mono 16 kHz frames from the existing local microphone path.
+private final class SherpaEar: VoiceEar {
+    private let onText: (String) -> Void
+    private let outputFormat = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+    private var inputFormat: AVAudioFormat?
+    private var converter: AVAudioConverter?
+
+    init?(language: String, onText: @escaping (String) -> Void) {
+        self.onText = onText
+        guard language.withCString({ vouy_sherpa_start($0) }) != 0 else { return nil }
+    }
+
+    func feed(_ buffer: AVAudioPCMBuffer) {
+        guard buffer.frameLength > 0 else { return }
+        if buffer.format.sampleRate == 16000,
+           buffer.format.channelCount == 1,
+           let samples = buffer.floatChannelData?[0] {
+            consume(samples, Int(buffer.frameLength))
+            return
+        }
+        if inputFormat != buffer.format {
+            inputFormat = buffer.format
+            converter = AVAudioConverter(from: buffer.format, to: outputFormat)
+            converter?.primeMethod = .none
+        }
+        guard let converter else { return }
+        let frames = AVAudioFrameCount(Double(buffer.frameLength) * outputFormat.sampleRate / buffer.format.sampleRate + 32)
+        guard let converted = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: frames) else { return }
+        var supplied = false
+        var error: NSError?
+        let status = converter.convert(to: converted, error: &error) { _, inputStatus in
+            if supplied {
+                inputStatus.pointee = .noDataNow
+                return nil
+            }
+            supplied = true
+            inputStatus.pointee = .haveData
+            return buffer
+        }
+        guard status != .error, let samples = converted.floatChannelData?[0] else { return }
+        consume(samples, Int(converted.frameLength))
+    }
+
+    func flush(_ done: @escaping (String) -> Void) {
+        var output = [CChar](repeating: 0, count: 8192)
+        let count = output.withUnsafeMutableBufferPointer {
+            vouy_sherpa_flush($0.baseAddress, $0.count)
+        }
+        done(count > 0 ? String(cString: output) : "")
+    }
+
+    func stop() {
+        vouy_sherpa_stop()
+    }
+
+    private func consume(_ samples: UnsafePointer<Float>, _ count: Int) {
+        var output = [CChar](repeating: 0, count: 8192)
+        let used = output.withUnsafeMutableBufferPointer {
+            vouy_sherpa_feed(samples, count, $0.baseAddress, $0.count)
+        }
+        if used > 0 {
+            let text = String(cString: output)
+            if !text.isEmpty { onText(text) }
+        }
+    }
+}
+
 private let voiceNames = ["Vouy", "Glide", "GitHub", "Xcode", "SwiftUI", "TypeScript", "macOS", "Codex"]
 
 func voiceConvert(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) -> AVAudioPCMBuffer? {
@@ -584,8 +671,7 @@ private final class GlideVoiceHost {
 
     func setEvents(_ f: VoiceEvent?) { lock.withLock { onEvent = f } }
 
-    /// `live` is Glide: echo cancelled, and never sent to a server. Otherwise
-    /// it is dictation, where macOS decides for languages it has no model for.
+    /// Sherpa runs locally after install; Apple Speech is the pre-install fallback.
     func start(_ language: String, live: Bool, epoch wanted: UInt64?) {
         let e: UInt64 = lock.withLock {
             epoch = wanted ?? (epoch &+ 1)
@@ -599,12 +685,8 @@ private final class GlideVoiceHost {
             return epoch
         }
         mouth.language = language
-        SFSpeechRecognizer.requestAuthorization { status in
+        let microphone = {
             guard self.current(e) else { return }
-            if status != .authorized {
-                self.fail(e, "Enable Speech Recognition for Vouy in System Settings.")
-                return
-            }
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 guard self.current(e) else { return }
                 if !granted {
@@ -619,6 +701,18 @@ private final class GlideVoiceHost {
                     if let problem = self.openMic(live, e) { self.fail(e, problem) }
                 }
                 Task { await self.openEar(language, live, e) }
+            }
+        }
+        if vouy_sherpa_available() != 0 {
+            microphone()
+        } else {
+            SFSpeechRecognizer.requestAuthorization { status in
+                guard self.current(e) else { return }
+                if status != .authorized {
+                    self.fail(e, "Enable Speech Recognition for Vouy in System Settings.")
+                    return
+                }
+                microphone()
             }
         }
     }
@@ -661,12 +755,21 @@ private final class GlideVoiceHost {
         }
         let onFail: (String) -> Void = { [weak self] in self?.fail(e, $0) }
         var made: VoiceEar?
-        if #available(macOS 26.0, *), let module = await AnalyzerEar.module(language), await AnalyzerEar.installed(module) {
-            made = await AnalyzerEar(module, onText: onText, onFail: onFail)
+        made = SherpaEar(language: language, onText: onText)
+        if made == nil {
+            if #available(macOS 26.0, *),
+               let module = await AnalyzerEar.module(language), await AnalyzerEar.installed(module) {
+                made = await AnalyzerEar(module, onText: onText, onFail: onFail)
+            }
         }
-        if made == nil, let r = SFSpeechRecognizer(locale: Locale(identifier: language)), r.isAvailable {
-            if r.supportsOnDeviceRecognition || !live {
-                made = ClassicEar(r, onDevice: r.supportsOnDeviceRecognition, onText: onText, onFail: onFail)
+        if made == nil {
+            let authorized: Bool = await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0 == .authorized) }
+            }
+            if authorized, let r = SFSpeechRecognizer(locale: Locale(identifier: language)), r.isAvailable {
+                if r.supportsOnDeviceRecognition || !live {
+                    made = ClassicEar(r, onDevice: r.supportsOnDeviceRecognition, onText: onText, onFail: onFail)
+                }
             }
         }
         guard let made else {

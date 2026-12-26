@@ -32,6 +32,9 @@ pub fn install_status() -> InstallStatus {
 }
 
 pub fn start_install_models() {
+    if crate::config::offline_enabled() {
+        return;
+    }
     engine::install("");
 }
 

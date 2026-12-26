@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
 const io_mod = @import("../shared/io.zig");
+const offline = @import("../shared/offline.zig");
 const terminal_env = @import("../shared/terminal_env.zig");
 const i18n = @import("../i18n/i18n.zig");
 const startup_state = @import("../config/startup_state.zig");
@@ -574,6 +575,7 @@ const SessionForkOptions = struct {
 const AcpOptions = struct {
     agent: agent_run_flags.Overrides = .{},
     log_file: ?[]const u8 = null,
+    offline: bool = false,
 
     fn deinit(self: *AcpOptions, alloc: Allocator) void {
         self.agent.deinit(alloc);
@@ -2534,6 +2536,9 @@ fn runNonInteractiveWithDeps(
                 },
             };
             defer acp_opts.deinit(alloc);
+            offline.clearCommandLineFlag();
+            offline.setFromFlag(acp_opts.offline);
+            defer offline.clearCommandLineFlag();
             // `--log-file` wins over VOUY_TRACE, VOUY_TRACE_LOG and VOUY_TRACE_STDERR:
             // the server opens it, and the trace can be set up only once.
             if (acp_opts.log_file == null) configureCommandTrace(alloc);
@@ -6397,7 +6402,7 @@ fn globalLaunchErrorMessage(err: anyerror) ?[]const u8 {
     };
 }
 
-const AcpFlag = enum { permission_mode, ask, auto, full_access, yolo, provider, model, effort, fast, no_fast, ultrafast, no_ultrafast, log_file };
+const AcpFlag = enum { permission_mode, ask, auto, full_access, yolo, provider, model, effort, fast, no_fast, ultrafast, no_ultrafast, log_file, offline };
 const acp_flag_ids = cli_flags.idTable(AcpFlag, builtin_commands.acp_options);
 
 fn parseAcpArgs(alloc: Allocator, args: []const [:0]const u8, bad: *?BadAgentValue) !AcpOptions {
@@ -6414,6 +6419,7 @@ fn parseAcpArgs(alloc: Allocator, args: []const [:0]const u8, bad: *?BadAgentVal
             }
             switch (id) {
                 .log_file => opts.log_file = match.value.?,
+                .offline => opts.offline = true,
                 else => unreachable,
             }
         },

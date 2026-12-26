@@ -34,7 +34,12 @@ pub fn binary() -> PathBuf {
     if let Ok(p) = std::env::var("VOUY_BIN") {
         return PathBuf::from(p);
     }
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vouy-app"))
+    let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vouy-app"));
+    #[cfg(target_os = "linux")]
+    if current.starts_with("/usr/lib/vouy") && PathBuf::from("/usr/bin/vouy").is_file() {
+        return PathBuf::from("/usr/bin/vouy");
+    }
+    current
 }
 
 /// The app runs git in any folder as soon as it opens, before the person looked

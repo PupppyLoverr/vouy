@@ -7,13 +7,17 @@ on:
         type: choice
         default: all
         options: [all, windows, macos, linux]
+      release:
+        type: boolean
+        description: Create a codex-fixes prerelease
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   linux:
-    if: inputs.platform == 'all' || inputs.platform == 'linux'
+    if: inputs.release == true || inputs.platform == 'all' || inputs.platform == 'linux'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +28,7 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev pkg-config cmake clang libfuse2t64
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev pkg-config cmake clang libfuse2t64 zip
       - name: Build
         working-directory: app
         run: cargo build --release --locked
@@ -54,6 +58,7 @@ jobs:
           for arch in x86_64 aarch64; do
             zig build -Dtarget=$arch-linux-musl -Doptimize=ReleaseFast --prefix "cli/$arch"
             tar -czf "vouy-linux-$arch.tar.gz" -C "cli/$arch/bin" vouy
+            (cd "cli/$arch/bin" && zip -q "../../../vouy-linux-$arch.zip" vouy)
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -63,9 +68,11 @@ jobs:
             Vouy-x86_64.AppImage
             vouy-linux-x86_64.tar.gz
             vouy-linux-aarch64.tar.gz
+            vouy-linux-x86_64.zip
+            vouy-linux-aarch64.zip
 
   windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    if: inputs.release == true || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -156,7 +163,7 @@ jobs:
             vouy-windows-x86_64.zip
 
   macos:
-    if: inputs.platform == 'all' || inputs.platform == 'macos'
+    if: inputs.release == true || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -219,6 +226,7 @@ jobs:
           for arch in aarch64 x86_64; do
             zig build -Dtarget=$arch-macos -Doptimize=ReleaseFast --prefix "cli/$arch"
             tar -czf "app/dist/vouy-macos-$arch.tar.gz" -C "cli/$arch/bin" vouy
+            (cd "cli/$arch/bin" && zip -q "../../../app/dist/vouy-macos-$arch.zip" vouy)
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -228,3 +236,65 @@ jobs:
             app/dist/Vouy-macos-arm64.dmg
             app/dist/vouy-macos-aarch64.tar.gz
             app/dist/vouy-macos-x86_64.tar.gz
+            app/dist/vouy-macos-aarch64.zip
+            app/dist/vouy-macos-x86_64.zip
+
+  debian:
+    if: inputs.release == true || inputs.platform == 'all' || inputs.platform == 'linux'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl git build-essential libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev pkg-config cmake clang
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build engine and desktop
+        run: |
+          bash scripts/build-deb.sh "${{ matrix.arch }}"
+          cd app
+          cargo build --release --locked
+          cd ..
+          bash scripts/build-desktop-deb.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          if-no-files-found: error
+          name: Vouy-debian-${{ matrix.arch }}
+          path: dist/deb/*.deb
+
+  release:
+    if: inputs.release == true
+    needs: [linux, windows, macos, debian]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="codex-fixes-${GITHUB_SHA:0:7}"
+          mapfile -t assets < <(find artifacts -type f \( -name '*.dmg' -o -name 'VouySetup.exe' -o -name '*.AppImage' -o -name 'vouy_*.deb' -o -name 'vouy-desktop_*.deb' -o -name 'vouy-*.zip' \) | sort)
+          test "${#assets[@]}" -gt 0
+          test "$(find artifacts -type f -name '*.dmg' | wc -l)" -eq 1
+          test "$(find artifacts -type f -name 'VouySetup.exe' | wc -l)" -eq 1
+          test "$(find artifacts -type f -name '*.AppImage' | wc -l)" -eq 1
+          test "$(find artifacts -type f \( -name 'vouy_*.deb' -o -name 'vouy-desktop_*.deb' \) | wc -l)" -eq 4
+          test "$(find artifacts -type f -name 'vouy-*.zip' | wc -l)" -ge 5
+          gh release create "$tag" "${assets[@]}" --prerelease --target "$GITHUB_SHA" --title "$tag" --notes "Codex fixes prerelease."

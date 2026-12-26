@@ -18,6 +18,7 @@ const html_to_markdown = @import("html_to_markdown.zig");
 const http_fetch = @import("http_fetch.zig");
 const url_policy = @import("url_policy.zig");
 const testing_allocator = @import("../../core/shared/testing_allocator.zig");
+const offline = @import("../../core/shared/offline.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -30,6 +31,7 @@ pub const readsOnly = fetch_args.readsOnly;
 pub const isIrreversible = fetch_args.isIrreversible;
 
 pub fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) tool_dispatch.DispatchError!tool_dispatch.ToolResult {
+    if (offline.enabled()) return .{ .failure = try ctx.allocator.dupe(u8, "web_fetch is disabled while offline") };
     return callWithTransport(ctx, erased, http_fetch.defaultTransport());
 }
 

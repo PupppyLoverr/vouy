@@ -8,6 +8,7 @@ const io_mod = @import("../shared/io.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const sort_utils = @import("../shared/sort_utils.zig");
 const types = @import("../shared/types.zig");
+const offline = @import("../shared/offline.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -184,6 +185,7 @@ pub const Provider = struct {
 
     /// Returns owned catalog entries; the caller frees them with `freeModelCatalog`.
     pub fn fetch(self: Provider, alloc: Allocator, input: FetchInput) Allocator.Error!ProviderResult {
+        if (offline.enabled()) return .{ .failure = .{ .category = .runtime } };
         return self.fetch_fn(self.context, alloc, input);
     }
 
