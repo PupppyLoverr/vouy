@@ -21,7 +21,7 @@
 //! Absent or unloadable, the fast path silently disables itself — Glide is
 //! exactly as capable as before, just slower per step.
 
-use crate::glide::{Control, Scene};
+use crate::glide::Scene;
 use std::sync::OnceLock;
 
 /// Below this top-candidate probability the decision is treated as unsure
@@ -40,7 +40,8 @@ fn model() -> Option<&'static nexi_s2::Model> {
         .as_ref()
 }
 
-/// Is the fast path available at all?
+/// Is the fast path available at all? Public API surface for settings UI.
+#[allow(dead_code)]
 pub fn available() -> bool {
     model().is_some()
 }
@@ -110,6 +111,8 @@ pub struct FastPick {
     pub number: usize,
     pub action: String,
     pub label: String,
+    /// surfaced for future UI display of decision confidence
+    #[allow(dead_code)]
     pub confidence: f32,
 }
 
@@ -149,6 +152,7 @@ pub fn pick(task: &str, log: &[String], scene: &Scene) -> Option<FastPick> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glide::Control;
 
     fn control(role: &str, name: &str) -> Control {
         Control { role: role.into(), name: name.into(), ..Default::default() }
