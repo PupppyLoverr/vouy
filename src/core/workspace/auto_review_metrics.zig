@@ -163,6 +163,8 @@ pub const Counts = struct {
     unavailable: u64 = 0,
     held: u64 = 0,
     @"error": u64 = 0,
+    /// Requests the reviews sent; a review that tried again sent more than one.
+    sends: u64 = 0,
 };
 
 fn Ring(comptime capacity: usize) type {
@@ -249,6 +251,7 @@ pub fn record(input: Record) void {
         return;
     }
     counts.reviews += 1;
+    counts.sends += input.attempts.len + input.attempts_omitted;
     switch (input.outcome) {
         .clear => counts.clear += 1,
         .caution => counts.caution += 1,

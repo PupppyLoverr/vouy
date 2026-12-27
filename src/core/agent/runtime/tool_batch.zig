@@ -44,6 +44,13 @@ pub const StepBatchState = struct {
     /// The turn's user hooks, which see each executed tool's result; null in tests and outside a turn.
     user_hooks: ?*runtime_user_hooks.TurnHooks = null,
 
+    /// Records that a write or edit changed a file, so a call that failed
+    /// before it is a new attempt when it runs again, in this step too.
+    pub fn noteFilesChanged(self: *StepBatchState) void {
+        self.step_changed_files = true;
+        if (self.identical_failure_escalation) |escalation| escalation.filesChanged();
+    }
+
     pub fn allToolResultsFailed(self: StepBatchState) bool {
         return self.step_total_count > 0 and self.step_error_count == self.step_total_count;
     }
@@ -600,7 +607,7 @@ pub fn processCommittedFileResult(
         .{ tool_call.id, tool_call.name, model_output.len },
     );
     batch.step_total_count += 1;
-    batch.step_changed_files = true;
+    batch.noteFilesChanged();
     completed_tool_names.appendAssumeCapacity(committed_file_tool_name);
 }
 
@@ -618,7 +625,7 @@ pub fn appendOrdinaryExecutedResult(
     const activity = runtime_tool_presentation.activityKindForCall(tool_registry, tool_call);
     const is_write = activity == .write or activity == .edit;
     const failed = execution.status == .failure or tool_result_errors.isToolOutputError(model_output);
-    if (is_write and !failed) batch.step_changed_files = true;
+    if (is_write and !failed) batch.noteFilesChanged();
     try appendToolResultContent(
         arena,
         within_turn_suffix,
@@ -802,6 +809,29 @@ test "repeated identical failures escalate from the second failure on" {
     for (suffix.items) |message| {
         try std.testing.expect(std.mem.find(u8, message.content.?, failure_output) != null);
     }
+}
+
+test "an edit between two identical failures makes the second one a new attempt" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const alloc = arena_state.allocator();
+    var suffix: std.ArrayList(ChatMessage) = .empty;
+    var completed_tool_names: std.ArrayList([]u8) = .empty;
+    const call: ToolCall = .{
+        .id = "shell-1",
+        .name = "shell",
+        .arguments_json = "{\"action\":\"run\",\"command\":\"python3 -m unittest\"}",
+    };
+    var escalation: runtime_tool_admission.IdenticalFailureEscalationState = .{};
+    for ([_]bool{ false, true, false }) |edited_first| {
+        var batch: StepBatchState = .{ .identical_failure_escalation = &escalation };
+        if (edited_first) batch.noteFilesChanged();
+        try appendToolResultContent(alloc, &suffix, &completed_tool_names, &batch, call, "FAILED", null, .{ .increment_error = true });
+    }
+    try std.testing.expectEqualStrings("FAILED", suffix.items[0].content.?);
+    try std.testing.expectEqualStrings("FAILED", suffix.items[1].content.?);
+    // Nothing changed before the third run, so it is a blind retry.
+    try std.testing.expect(std.mem.find(u8, suffix.items[2].content.?, "already failed 2 times") != null);
 }
 
 test "identical failures stay plain when no escalation tracker is attached" {

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 const MANAGED_VERSION_FILE: &str = ".vouy-managed-version";
-pub const PACK_VERSION: &str = "1.3.0";
+pub const PACK_VERSION: &str = "1.4.0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BundledSkill {
@@ -35,7 +35,7 @@ static CATALOG: &[BundledSkill] = &[
     BundledSkill {
         slug: "vouy-sites-builder",
         name: "vouy-sites-builder",
-        description: "End-to-end /sites workflow — design, build, live-preview, verify, and deploy modern responsive websites.",
+        description: "Design and build a website or landing page people remember, from the idea to the live check.",
         category: "Web",
         version: PACK_VERSION,
         content: SKILL_SITES_BUILDER,
@@ -83,10 +83,18 @@ static CATALOG: &[BundledSkill] = &[
     BundledSkill {
         slug: "vouy-motion-lab",
         name: "vouy-motion-lab",
-        description: "Physics-first scroll galleries, 3D carousels, kinetic type, clip-path reveals, and WebGL/shader primitives inspired by Memorables Vault.",
+        description: "Working recipes for scroll scenes, moving type, galleries and page transitions.",
         category: "Motion",
         version: PACK_VERSION,
         content: SKILL_MOTION_LAB,
+    },
+    BundledSkill {
+        slug: "vouy-3d-stage",
+        name: "vouy-3d-stage",
+        description: "Real 3D for websites with three.js, from light and materials to phones and loading.",
+        category: "Motion",
+        version: PACK_VERSION,
+        content: SKILL_STAGE_3D,
     },
     BundledSkill {
         slug: "vouy-icon-craft",
@@ -99,7 +107,7 @@ static CATALOG: &[BundledSkill] = &[
     BundledSkill {
         slug: "vouy-ui-audit",
         name: "vouy-ui-audit",
-        description: "Run Vouy's anti-AI-slop static linter plus desktop (1440×900) and mobile (390×844) contrast, radius, overflow, and motion checks.",
+        description: "Check a finished page or screen for generated habits, then look at it on desktop and phone.",
         category: "QA",
         version: PACK_VERSION,
         content: SKILL_UI_AUDIT,
@@ -203,36 +211,7 @@ Use this skill when creating, editing, or polishing business documents: `.xlsx`,
 - Never fabricate metrics when the user provided source data; label any illustrative or projected numbers clearly as projections.
 "#;
 
-const SKILL_SITES_BUILDER: &str = r#"---
-name: vouy-sites-builder
-description: End-to-end /sites workflow — design, build, live-preview, verify, and deploy modern responsive websites.
-version: 1.0.0
----
-
-# Vouy `/sites` Builder
-
-Use this skill for end-to-end website design, implementation, live preview, visual QA, and deployment.
-
-## 1. Design Direction Before Code
-- Establish a cohesive visual identity before writing markup: color tokens (surface, ink, accent, muted), typography pairing, spacing scale, and responsive breakpoints (mobile, tablet, desktop).
-- Avoid generic template aesthetics: craft an intentional hero hierarchy, tactile hover/focus states, crisp SVG iconography, and balanced negative space.
-
-## 2. Fast Modern Architecture
-- Match stack complexity to the request:
-  - Single-page marketing / landing / portfolio: clean semantic HTML + modern CSS + lightweight JS (or Vite + React/Tailwind if interactive state is needed).
-  - Multi-page app or dynamic site: framework already present in the repo, or Vite/Next/Astro as requested.
-- Ensure semantic landmarks (`<header>`, `<main>`, `<section>`, `<footer>`), accessible contrast ratios, keyboard focus rings, and responsive layout with zero horizontal overflow.
-
-## 3. Live Preview & Visual Verification
-- Start the local dev server and open it in Vouy's built-in Browser Preview so the user sees live progress immediately.
-- Verify the rendered page for:
-  - Zero console errors or failed network assets.
-  - Clean layout across desktop and narrow viewports.
-  - Working navigation, forms, tabs, and interactive controls.
-
-## 4. Production Build & Deploy Readiness
-- Run the production build (`npm run build` / `bun run build`) and verify clean output with no broken relative asset paths before handing off or deploying.
-"#;
+const SKILL_SITES_BUILDER: &str = include_str!("skills/sites.md");
 
 const SKILL_TIDES_AUTOMATION: &str = r#"---
 name: vouy-tides-automation
@@ -353,10 +332,10 @@ Slop is a choice made by reflex. If it could be pasted into an unrelated product
 
 ## 2. Read what fits
 Search `design_library`, then read one or two skills, never ten:
-- A site or landing page: `anthropics/frontend-design`, `mengto/build-awwwards-quality-sites`
+- A site or landing page: the `vouy-sites-builder` skill first, then `anthropics/frontend-design`, `mengto/build-awwwards-quality-sites`
 - An app, dashboard or settings: `dammyjay93/interface-design`
 - Type, colour, layout: `better-typography`, `better-colors`, `better-layout`
-- Motion and gestures: `better-motion`, `emil-design-eng`, `gestures`
+- Motion and 3D: the `vouy-motion-lab` and `vouy-3d-stage` skills, then `better-motion`, `emil-design-eng`, `gestures`
 - Forms, dialogs, empty and error states: `forms`, `overlays`, `states`, `stress`
 - Charts: `flornkm/charts`. Words: `better-writing`, `no-ai-slop`
 - An existing UI that feels off: `better-interface`, `audit-ai-design-slop`
@@ -403,32 +382,9 @@ Hover, focus, pressed, disabled, loading, empty, error, long text, no pictures, 
 4. Take one thing away.
 "#;
 
-const SKILL_MOTION_LAB: &str = r#"---
-name: vouy-motion-lab
-description: Physics-first scroll galleries, 3D carousels, kinetic type, clip-path reveals, and WebGL/shader primitives inspired by Memorables Vault.
-version: 1.1.0
----
+const SKILL_MOTION_LAB: &str = include_str!("skills/motion.md");
 
-# Vouy Motion Lab
-
-Drop-in interaction archetypes distilled for crisp 60fps web interfaces:
-
-## 1. Scroll & Gallery Mechanics
-- **Lag Columns / Parallax Wall:** Offset column scroll velocity with GPU `translate3d(0, var(--lag), 0)` driven by `requestAnimationFrame` + lerp (`0.08–0.14`) or CSS `animation-timeline: scroll()`.
-- **Cover Flow / Orbit / Helix / Arc:** Map normalized item index `t` to `translate3d`, `rotateY`, `scale`, and `opacity` around a single `perspective(1200px)` stage — clamp transforms so edges never clip.
-- **Zipper / Strata / Oblique:** Stagger alternate rows with opposing `x`/`y` phase offsets + `clip-path: inset(...)` reveals on viewport entry.
-- **Fling / Momentum Rail:** Track pointer velocity on `pointerup` and decay with exponential friction (`v *= 0.92` per 16ms frame) + magnetic snap to nearest detent.
-
-## 2. Kinetic Typography
-- **Weight Wave:** Modulate variable font `font-variation-settings: "wght" calc(400 + 400 * var(--wave))` smoothly across characters on pointer proximity or scroll progress.
-- **Line Mask Reveal:** Wrap each line in `overflow: hidden`, animate inner span from `translateY(105%)` to `0%` with `cubic-bezier(0.22, 1, 0.36, 1)` and `40ms` stagger.
-- **View Transitions:** Use `document.startViewTransition` with subtle opacity/scale crossfade (`vt-page-in`, `<240ms`).
-
-## 3. 3D & Shaders
-- Real WebGL/Three.js scenes only when 3D is requested — never fake with flat SVGs.
-- Use `MeshPhysicalMaterial`, `PMREMGenerator` + `RoomEnvironment`, `ACESFilmicToneMapping`, and trig-derived camera FOV framing so objects never clip.
-- Cap shader DPR at `min(window.devicePixelRatio, 2)` and pause offscreen `requestAnimationFrame` loops via `IntersectionObserver`.
-"#;
+const SKILL_STAGE_3D: &str = include_str!("skills/stage3d.md");
 
 const SKILL_ICON_CRAFT: &str = r#"---
 name: vouy-icon-craft
@@ -450,15 +406,15 @@ Never import `lucide-react` or drop cliché spark/bolt/brain/chip/wand icons.
 
 const SKILL_UI_AUDIT: &str = r#"---
 name: vouy-ui-audit
-description: Run Vouy's anti-AI-slop static linter plus desktop (1440×900) and mobile (390×844) contrast, radius, overflow, and motion checks.
-version: 1.1.0
+description: Check a finished page or screen for generated habits, then look at it on desktop and phone.
+version: 1.4.0
 ---
 
 # Vouy UI Visual & Anti-Slop Audit
 
 Run before finishing any UI change:
-1. Run static lint: `bun scripts/vouy-ui-lint.ts <target-dir>`. Fix every `error` and review every `warn`.
-2. Inspect live desktop (`1440×900`) and mobile (`390×844`):
+1. Run `slop_check` on what you changed. Fix each hit, or keep it on purpose and say why.
+2. Run `preview_audit` and look at both pictures, desktop (`1440×900`) and phone (`390×844`):
    - Zero console errors or broken images/fonts.
    - Zero horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth`).
    - Hero fits cleanly above the fold without awkward voids.
@@ -473,9 +429,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_contains_eleven_cross_device_and_design_skills() {
+    fn catalog_contains_twelve_cross_device_and_design_skills() {
         let items = catalog();
-        assert_eq!(items.len(), 11);
+        assert_eq!(items.len(), 12);
         for item in items {
             assert!(item.slug.starts_with("vouy-"));
             assert!(item.content.contains(&format!("name: {}", item.name)));
@@ -510,7 +466,7 @@ mod tests {
         std::fs::write(sites_dir.join("SKILL.md"), "OLD CONTENT").unwrap();
         std::fs::write(sites_dir.join(MANAGED_VERSION_FILE), "0.9.0\n").unwrap();
         ensure_bundled_skills_in(&root);
-        assert!(std::fs::read_to_string(sites_dir.join("SKILL.md")).unwrap().contains("Vouy `/sites` Builder"));
+        assert!(std::fs::read_to_string(sites_dir.join("SKILL.md")).unwrap().contains("# Build a site worth remembering"));
         assert_eq!(std::fs::read_to_string(sites_dir.join(MANAGED_VERSION_FILE)).unwrap().trim(), PACK_VERSION);
 
         let _ = std::fs::remove_dir_all(&root);

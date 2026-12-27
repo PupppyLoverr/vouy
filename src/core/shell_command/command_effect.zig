@@ -5,6 +5,8 @@ const env_settings = @import("../config/env_settings.zig");
 const packed_words = @import("../shared/packed_words.zig");
 const safe_git = @import("safe_git.zig");
 
+const project_checks = @import("project_checks.zig");
+
 const max_command_bytes = 8 * 1024;
 const max_ls_operands = 64;
 const max_git_pathspecs = 64;
@@ -21,7 +23,20 @@ pub fn knownReversibleAutoCommand(
     command: []const u8,
     background: bool,
 ) std.mem.Allocator.Error!bool {
-    return knownReversibleAutoCommandFor(alloc, command, background, @import("builtin").target.os.tag == .windows);
+    return knownReversibleAutoCommandFor(alloc, command, background, @import("builtin").target.os.tag == .windows, null);
+}
+
+/// `knownReversibleAutoCommand` for a command that starts in `workspace_root`
+/// or a folder below it. It also takes the project's own checks, such as
+/// `python3 -m pytest -q` or `cargo test`, a `cd` that stays in the workspace,
+/// and a pipe into `tail`, `head`, `grep`, or `wc`.
+pub fn knownReversibleWorkspaceCommand(
+    alloc: std.mem.Allocator,
+    command: []const u8,
+    background: bool,
+    workspace_root: []const u8,
+) std.mem.Allocator.Error!bool {
+    return knownReversibleAutoCommandFor(alloc, command, background, @import("builtin").target.os.tag == .windows, workspace_root);
 }
 
 fn knownReversibleAutoCommandFor(
@@ -29,6 +44,7 @@ fn knownReversibleAutoCommandFor(
     command: []const u8,
     background: bool,
     powershell: bool,
+    workspace_root: ?[]const u8,
 ) std.mem.Allocator.Error!bool {
     if (background) return false;
     if (powershell and !readsTheSameInPowershell(command)) return false;
@@ -51,14 +67,46 @@ fn knownReversibleAutoCommandFor(
 
     var stage_start: usize = 0;
     var index: usize = 0;
+    var piped_into = false;
+    var changed_directory = false;
     while (index <= argv.tokens.len) : (index += 1) {
         const at_end = index == argv.tokens.len;
-        if (!at_end and !isStageSeparator(argv.tokens[index])) {
+        // PowerShell has other programs under these filters' names.
+        const pipes_on = !at_end and workspace_root != null and !powershell and std.mem.eql(u8, argv.tokens[index].raw, "|");
+        if (!at_end and !pipes_on and !isStageSeparator(argv.tokens[index])) {
             if (isUnsupportedAutoControlOperator(argv.tokens[index])) return false;
             continue;
         }
-        if (!reversibleAutoStage(argv.tokens[stage_start..index])) return false;
+        const stage = argv.tokens[stage_start..index];
+        const on_git = stage.len > 0 and std.mem.eql(u8, stage[0].value, "git");
+        // vouy checks the git config of the folder a command starts in, so a
+        // git command after a `cd`, or one it did not plan as a pipe, goes to
+        // review.
+        if (on_git and (changed_directory or pipes_on)) return false;
+        if (piped_into) {
+            if (!plainStage(stage) or !project_checks.isOutputFilter(withoutStderrToStdout(stage))) return false;
+        } else if (!reversibleAutoStage(stage)) {
+            const root = workspace_root orelse return false;
+            if (!plainStage(stage)) return false;
+            const words = withoutStderrToStdout(stage);
+            if (project_checks.changesDirectoryInside(words, root)) {
+                if (pipes_on) return false;
+                changed_directory = true;
+            } else if (!project_checks.isProjectCheck(words)) return false;
+        }
+        piped_into = pipes_on;
         stage_start = index + 1;
+    }
+    return true;
+}
+
+/// Whether a stage is plain words: no redirection but a last `2>&1`, and
+/// nothing the shell expands.
+fn plainStage(raw_tokens: []const command_lex.ArgvToken) bool {
+    const tokens = withoutStderrToStdout(raw_tokens);
+    if (tokens.len == 0) return false;
+    for (tokens) |token| {
+        if (isUnsupportedAutoOperator(token) or tokenHasDynamicShellSyntax(token.raw)) return false;
     }
     return true;
 }
@@ -85,12 +133,12 @@ test "auto mode approves nothing that PowerShell reads differently" {
     const alloc = std.testing.allocator;
     for ([_][]const u8{ "git status", "npm run build", "zig build test" }) |command| {
         try std.testing.expectEqual(
-            try knownReversibleAutoCommandFor(alloc, command, false, false),
-            try knownReversibleAutoCommandFor(alloc, command, false, true),
+            try knownReversibleAutoCommandFor(alloc, command, false, false, null),
+            try knownReversibleAutoCommandFor(alloc, command, false, true, null),
         );
     }
     const piped = "npm run \"x\\\" | Remove-Item -Recurse -Force \"C:\\proj\"";
-    try std.testing.expect(!try knownReversibleAutoCommandFor(alloc, piped, false, true));
+    try std.testing.expect(!try knownReversibleAutoCommandFor(alloc, piped, false, true, null));
     try std.testing.expect(!readsTheSameInPowershell("npm run \u{201C}x\u{201D}"));
     try std.testing.expect(!readsTheSameInPowershell("npm run $(Remove-Item y)"));
     try std.testing.expect(readsTheSameInPowershell("git diff src\\main.zig"));
@@ -461,6 +509,92 @@ test "known reversible auto commands exclude destructive and hidden effects" {
         "npm run dev",
         true,
     ));
+}
+
+test "a project's own checks skip review in its workspace, and nothing beside them does" {
+    const root = "/work/app";
+    for ([_][]const u8{
+        "python3 -m unittest test_cache.py",
+        "python3 -m unittest discover -s tests -v 2>&1 | tail -5",
+        "python -m pytest -q tests/test_a.py::test_b",
+        "python3.12 -m pytest -x -k 'cache and not slow' --tb=short",
+        "pytest -q 2>&1 | tail -n 20",
+        "cd /work/app && python3 -m pytest -q",
+        "cd sub/dir && cargo test",
+        "cargo test -p core parses -- --nocapture",
+        "cargo clippy --all-targets -- -D warnings",
+        "cargo fmt --check",
+        "go test ./... -run TestCache -count=1",
+        "go vet ./...",
+        "swift build -c release",
+        "make test",
+        "node --test tests/a.test.js",
+        "npm test 2>&1 | grep -E 'fail|error' | head -40",
+        "git status && pytest",
+    }) |command| {
+        errdefer std.debug.print("should skip review: {s}\n", .{command});
+        try std.testing.expect(try knownReversibleAutoCommandFor(std.testing.allocator, command, false, false, root));
+    }
+    for ([_][]const u8{
+        "python3 -c 'import os'",
+        "python3 script.py",
+        "python3 -m pip install x",
+        "python3 -m http.server",
+        "./python3 -m pytest",
+        "python3 -m pytest /tmp/evil",
+        "python3 -m pytest ../evil",
+        "python3 -m pytest -p evil",
+        "python3 -m pytest -c /tmp/x.ini",
+        "python3 -m pytest --rootdir=/tmp",
+        "python3 -m pytest @args.txt",
+        "python3 -m pytest -k",
+        "PYTHONPATH=/tmp/evil python3 -m pytest",
+        "pytest > /etc/x",
+        "pytest | sh",
+        "pytest | tee out.txt",
+        "pytest | tail -5 ~/.ssh/id_rsa",
+        "pytest | grep x /etc/passwd",
+        "pytest | grep -f /etc/passwd",
+        "pytest | grep -r x",
+        "pytest; rm -rf x",
+        "pytest || rm -rf x",
+        "pytest & rm -rf x",
+        "pytest && rm -rf x",
+        "pytest $(rm -rf x)",
+        "cargo run",
+        "cargo install x",
+        "cargo publish",
+        "cargo +nightly test",
+        "cargo test --config /tmp/evil.toml",
+        "cargo test --manifest-path /tmp/evil/Cargo.toml",
+        "cargo clippy -- -C linker=/tmp/evil",
+        "go test -exec /tmp/evil ./...",
+        "go test -toolexec=/tmp/evil",
+        "go run .",
+        "make deploy",
+        "make test deploy",
+        "make -f /tmp/evil test",
+        "node --test --require /tmp/evil.js",
+        "node app.js",
+        "cd /tmp/evil && pytest",
+        "cd ../evil && pytest",
+        "cd /work/app/../evil && pytest",
+        "cd /work/application && pytest",
+        "cd sub && git status",
+        "cd sub | tail -5",
+        "git status | tail -5",
+        "cat a.txt | tail -5",
+        "tail -5 a.txt",
+        "pytest |",
+        "pytest | && tail",
+    }) |command| {
+        errdefer std.debug.print("should be reviewed: {s}\n", .{command});
+        try std.testing.expect(!try knownReversibleAutoCommandFor(std.testing.allocator, command, false, false, root));
+    }
+    // Outside a workspace, in the background, or in PowerShell the old rules hold.
+    try std.testing.expect(!try knownReversibleAutoCommandFor(std.testing.allocator, "pytest", false, false, null));
+    try std.testing.expect(!try knownReversibleAutoCommandFor(std.testing.allocator, "pytest", true, false, root));
+    try std.testing.expect(!try knownReversibleAutoCommandFor(std.testing.allocator, "pytest | tail -5", false, true, root));
 }
 
 test "vouy session current runs in auto mode without review, and no other vouy command does" {

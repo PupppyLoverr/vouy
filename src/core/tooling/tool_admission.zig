@@ -1689,11 +1689,17 @@ fn resolveOrdinaryPermissionOutcome(
             const command = try runCommandContext(input, arena, call);
             if (command.execution_mode == .captured and
                 command.monitor_kind != .scheduled and
-                try command_effect.knownReversibleAutoCommand(
+                (try command_effect.knownReversibleAutoCommand(
                     arena,
                     command.command,
                     false,
-                ))
+                ) or (pathing.pathInside(input.workspace_root, command.resolved_cwd) and
+                    try command_effect.knownReversibleWorkspaceCommand(
+                        arena,
+                        command.command,
+                        false,
+                        input.workspace_root,
+                    ))))
             {
                 switch (startupNamesForAuto(input, command, try shellCallRequestsReload(arena, call))) {
                     .clear => |grant_epoch| return withShellGrantEpoch(

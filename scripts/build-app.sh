@@ -210,7 +210,7 @@ build_mac() {
     osascript -e 'quit app "Vouy"' >/dev/null 2>&1 || true
     sleep 1
     rm -rf /Applications/Vouy.app.new
-    ditto "$DIST/Vouy.app" /Applications/Vouy.app.new
+    ditto --norsrc --noextattr --noacl "$DIST/Vouy.app" /Applications/Vouy.app.new
     rm -rf /Applications/Vouy.app
     mv /Applications/Vouy.app.new /Applications/Vouy.app
     say "Installed"

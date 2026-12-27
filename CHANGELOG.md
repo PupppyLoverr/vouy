@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-26
+
+### Added
+- **Lean mode:** `vouy ask --lean` starts with much shorter instructions and fewer tools, for small models and quick coding tasks.
+- **See what a run used:** `vouy ask --json` now shows how many requests went to the task, to shortening a long chat and to safety checks, and which effort was used.
+- **A guide to adding your own provider**, with examples you can copy.
+- **A 3D skill for websites**, and new versions of the website and motion skills.
+
+### Changed
+- Vouy uses fewer tokens and fewer requests for the same work.
+- Auto mode no longer pauses for a safety check before common test, build and lint commands inside your project. Anything else is still checked.
+
+### Fixed
+- Vouy was told to stop retrying a test even after it had changed the code.
+- `--effort` was refused for models from your own provider that did not list their levels.
+
+## [0.1.42] - 2026-12-24
+
+### Added
+- **Search in all tasks:** Find what was said in any task and go right to it.
+- **Go to a message:** List what you asked in the open task and jump back to it.
+- **Waiting messages:** Reorder, change or remove messages you sent while Vouy was working.
+- **What you did today:** See the day's tasks and changed files, and copy them for a report.
+- **Saved prompts** can have blanks to fill in each time. Write `{{name}}` where one goes.
+- **Browser on Windows:** Pages open inside Vouy with the same engine as Edge.
+
+### Changed
+- **Glide** waits only until the screen is quiet, so tasks take less time. The panel is new and works as a small chat, and it remembers more of a long one.
+- **Glide on Windows and Linux** controls the computer itself instead of starting separate scripts.
+- **Voice** starts to answer while the rest of the reply is still being written.
+
+### Fixed
+- Glide typed wrong symbols on keyboards that are not US English, and typed links instead of opening them.
+- Glide sent messages with a keyboard shortcut without asking. It now asks, as it does for a Send button.
+- Glide showed an error as its answer when the saved model no longer works. It now uses one that does.
+
 ## [0.1.41] - 2026-12-23
 
 ### Security

@@ -152,6 +152,11 @@ pub fn snapshotHeldAutoReviews(out: []AutoReview) usize {
     return auto_review_metrics.snapshotHeld(out);
 }
 
+/// Requests this process's safety reviews have sent.
+pub fn autoReviewSends() u64 {
+    return auto_review_metrics.totals().sends;
+}
+
 pub fn autoReviewCounts() AutoReviewCounts {
     return auto_review_metrics.totals();
 }

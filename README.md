@@ -108,6 +108,7 @@ Connect any of **60 model providers**, sign in with an account you already have,
 
 - **Cloud:** Anthropic, OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Groq, OpenRouter, Qwen, Kimi, GitHub Copilot and many more.
 - **On your computer:** Ollama, LM Studio, llama.cpp, vLLM, Jan and Apple Intelligence.
+- **Anything else:** [Add your own provider](docs/custom-providers.md) with a few lines of settings.
 - **Already use Claude Code or Antigravity?** Vouy can work through the one you have installed.
 
 Moving over is quick. Vouy can bring in your setup from Claude Code, Codex CLI, OpenCode, Antigravity, Gemini CLI, Cursor, Aider and Continue.
