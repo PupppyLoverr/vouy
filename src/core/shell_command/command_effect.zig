@@ -2838,10 +2838,10 @@ test "shell parity: vouy runs every review-free command form as sh, dash, bash, 
 /// Program words that start a generated stage, weighted toward commands vouy
 /// runs without review.
 const parity_stage_starts = [_][]const u8{
-    "node -v",  "which",   "git status",         "git remote -v", "git worktree list", "git fetch",
-    "git diff", "git log", "npm install",        "npm test",      "npm run",           "npm ci",
-    "bun test", "bun run", "pnpm install",       "pnpm run",      "yarn run",          "zig build",
-    "pwd",      "ls",      "wc -l",              "cat",           "head -n 3",         "tail",
+    "node -v",  "which",   "git status",           "git remote -v", "git worktree list", "git fetch",
+    "git diff", "git log", "npm install",          "npm test",      "npm run",           "npm ci",
+    "bun test", "bun run", "pnpm install",         "pnpm run",      "yarn run",          "zig build",
+    "pwd",      "ls",      "wc -l",                "cat",           "head -n 3",         "tail",
     "grep",     "printf",  "vouy session current",
 };
 

@@ -927,4 +927,3 @@ fn expectGrantOfferFallbackTrace(
     try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, trace, other_tool_name));
     try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, trace, target_path));
 }
-
