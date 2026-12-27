@@ -348,7 +348,7 @@ impl VouyApp {
                 .text_size(px(13.5))
                 .line_height(px(20.))
                 .text_color(t.text)
-                .child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger)))
+                .when(!crate::engine::says_provider_lost(e), |d| d.child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger))))
                 .child(div().flex_1().min_w_0().child(tr(e)))
                 .into_any_element(),
         }
@@ -549,7 +549,7 @@ impl VouyApp {
                         .flex_col()
                         .children(out)
                         .when(empty, |d| d.children(self.render_sub_empty(cx)))
-                        .when(!s.loaded, |d| d.child(crate::ui::working_indicator("load-task", tr("Opening task"), cx)))
+                        .when(!s.loaded && !matches!(s.items.last(), Some(Item::Error(_))), |d| d.child(crate::ui::working_indicator("load-task", tr("Opening task"), cx)))
                         .when(running && perm.is_none(), |d| d.child(div().pt(px(12.)).child(self.render_status(s, cx))))
                         .when(!running && perm.is_none(), |d| d.children(self.render_continue(s, cx)))
                         .when_some(s.recovery.clone().filter(|_| running), |d, msg| d.child(crate::ui::appear("recovery", div().pt(px(8.)).flex().items_center().gap(px(8.)).child(icon("alert", 13., t.danger)).child(div().text_size(px(12.5)).text_color(t.danger).child(msg)).child(div().text_size(px(12.5)).text_color(t.faint).child(tr("Press stop to cancel"))), 4.)))
@@ -646,6 +646,9 @@ impl VouyApp {
         if self.crew.open && let Some(id) = self.crew.selected.as_ref()
             && let Some(name) = self.crew.bots.iter().find(|b| &b.id == id).and_then(|b| b.model.as_ref()) {
             model.current = name.clone();
+        }
+        if !self.crew.open && !self.glide.open && let Some(next) = self.model_after_reload() {
+            model.current = next;
         }
         let open = self.menu.as_deref() == Some("model");
         let (provider, current_id) = match model.current.split_once('/') {
@@ -2060,7 +2063,7 @@ fn inferred_efforts_for_model(id: &str) -> Option<Vec<(String, String)>> {
     }
 }
 
-fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
+pub(crate) fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
     let prov_of = |v: &str| v.split_once('/').map(|x| x.0.to_string()).unwrap_or_default();
     let effort_lookup = |full_value: &str, id: &str| -> Option<Vec<(String, String)>> {
         options
