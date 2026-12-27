@@ -35,7 +35,55 @@ fn allows_more(mode: &str, than: &str) -> bool {
     place(mode) > place(than)
 }
 
+/// The messages of a chat that never reached the disk, then the new one, as one message.
+fn unsaved_message<'a>(earlier: impl Iterator<Item = &'a str>, new: &'a str) -> String {
+    let mut parts: Vec<&str> = vec![];
+    for part in earlier.chain(std::iter::once(new)).map(str::trim) {
+        if !part.is_empty() && parts.last().is_none_or(|last| *last != part) {
+            parts.push(part);
+        }
+    }
+    parts.join("\n\n")
+}
+
 impl VouyApp {
+    /// The engine takes no more messages for a chat it once failed to save,
+    /// even when the disk has room again. This opens the chat on a fresh
+    /// engine, as reopening Vouy does, sends `text` there and returns true.
+    pub(crate) fn send_after_failed_save(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(s) = self.sessions.get(id).filter(|s| s.save_failed && s.loaded && !s.running) else { return false };
+        let mut text = text.to_string();
+        if crate::threads::never_saved(id) {
+            // There is nothing to open again, so its messages start a new chat.
+            // A worktree's chat belongs to its folder and stays as it is.
+            if s.cwd != self.cwd {
+                return false;
+            }
+            let sent = s.items.iter().filter_map(|i| if let Item::User { text, .. } = i { Some(text.as_str()) } else { None });
+            text = unsaved_message(sent.chain(s.queue.iter().map(|(text, _)| text.as_str())), &text);
+            let _ = crate::threads::delete(&[id.to_string()]);
+            for project in &mut self.projects {
+                project.threads.retain(|t| t.id != id);
+            }
+            if let Some(s) = self.sessions.get_mut(id) {
+                (s.draft, s.title) = (true, None);
+                s.items.clear();
+                s.queue.clear();
+                self.owners.remove(&s.engine.key);
+            }
+            self.input.update(cx, |i, cx| i.set_text(text.clone(), cx));
+        } else if let Some(s) = self.sessions.get_mut(id).filter(|s| !s.queue.is_empty()) {
+            self.held_queues.insert(id.to_string(), std::mem::take(&mut s.queue));
+        }
+        let composer = self.input.read(cx).text().to_string();
+        self.on_fresh_engine(id, cx, move |app, cx| {
+            // Changed meanwhile: it stays in the composer for the person to send.
+            if app.input.read(cx).text() == composer {
+                app.send(text, cx);
+            }
+        })
+    }
+
     fn reloading(&self) -> Option<&Reload> {
         self.reload.as_ref().filter(|r| match &r.chat {
             Some(id) => self.active.as_ref() == Some(id),
@@ -284,6 +332,14 @@ impl VouyApp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chat_that_was_never_saved_keeps_its_messages_once() {
+        let join = |earlier: &[&'static str], new| super::unsaved_message(earlier.iter().copied(), new);
+        assert_eq!(join(&["build a site"], "keep going"), "build a site\n\nkeep going");
+        assert_eq!(join(&["build a site", "keep going", "keep going"], "keep going"), "build a site\n\nkeep going");
+        assert_eq!(join(&["build a site"], ""), "build a site");
+    }
+
     #[test]
     fn a_reloaded_chat_only_goes_back_to_a_stricter_mode() {
         assert!(super::allows_more("full-access", "ask"));

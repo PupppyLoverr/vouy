@@ -37,6 +37,12 @@ pub fn says_provider_lost(text: &str) -> bool {
     ["ConfiguredProviderChanged", "ConfiguredProviderRemoved"].iter().any(|code| worded(code) == text)
 }
 
+/// Whether a turn failed because the chat could not be written to disk. The
+/// engine then takes no more messages for that chat until it is opened again.
+pub fn says_save_failed(error: &str) -> bool {
+    error == "Io" || ["Session could not be saved", "Compaction could not confirm saved context"].iter().any(|start| error.starts_with(start))
+}
+
 fn worded(error: &str) -> String {
     let says = |code: &str, sentence: &str| error == code || error.starts_with(sentence);
     if says("ConfiguredProviderChanged", "This session's custom connection changed") {
@@ -737,6 +743,16 @@ fn telegram_note() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_save_is_told_from_other_errors() {
+        for error in ["Session could not be saved: the disk is full", "Session could not be saved: permission denied", "Io"] {
+            assert!(says_save_failed(error), "{error}");
+        }
+        for error in ["Session title could not be saved: the disk is full", "Session could not be loaded: the disk is full", "Session not found", "IoTimeout"] {
+            assert!(!says_save_failed(error), "{error}");
+        }
+    }
 
     #[test]
     fn tools_that_can_run_commands_ask_first() {

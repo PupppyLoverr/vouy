@@ -242,6 +242,7 @@ Vouy combines **15 native Zig engine tools** (`src/builtins/tools.zig`) with up 
 
 - **`web_fetch`** (read-only): Fetches public `http(s)` URLs with URL/DNS policy checks, converts HTML to Markdown, caches results in session state, stores binary payloads as artifacts, and tags output as untrusted.
 - **`web_search`** (read-only, provider-executed): Accepts `query` (min 2 chars), `allowed_domains`, and `blocked_domains`; enforces a `100,000`-character output cap and attaches citation/untrusted-content reminders.
+- **`search_web`** (read-only, runs locally): Web search for every provider that does not run `web_search` itself; only one of the two is ever offered. Accepts `query` and an optional `site`; asks Exa's public search service, without a key or with `EXA_API_KEY`, and returns up to 6 links with short excerpts, tagged as untrusted. A deny rule for `web_search` or `search_web` removes it.
 
 #### 4. Agents, User Questions, Vision, Skills & Compaction Retrieval
 

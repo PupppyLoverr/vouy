@@ -229,7 +229,7 @@ fn tool_words(name: &str, target: &str, cwd: &str) -> (&'static str, String, Str
         "edit_file" | "write_file" => ("file-edit", tr("Editing")),
         "shell" => ("terminal", tr("Running")),
         "diff_files" => ("diff", tr("Comparing")),
-        "web_fetch" | "web_search" => ("globe", tr("Looking up")),
+        "web_fetch" | "web_search" | "search_web" => ("globe", tr("Looking up")),
         _ => ("tool", name.replace('_', " ")),
     };
     (picture, verb, x)

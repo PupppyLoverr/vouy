@@ -324,6 +324,19 @@ fn reason(out: &str, command: bool) -> String {
     one_line(line.unwrap_or_default(), 150)
 }
 
+/// A line of Vouy's own web search: `2. [Title](https://…) (2026-11-03)`.
+/// Links inside an excerpt are not results, so only these lines count.
+fn numbered_link(line: &str) -> Option<Link> {
+    let (number, rest) = line.trim().split_once(". [")?;
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (title, rest) = rest.split_once("](")?;
+    let (url, rest) = rest.split_once(')')?;
+    let age = rest.trim().trim_start_matches('(').trim_end_matches(')').to_string();
+    url.starts_with("http").then(|| Link { title: title.to_string(), url: url.to_string(), age })
+}
+
 /// The pages a web search found.
 fn links_in(raw: &str) -> Vec<Link> {
     fn walk(v: &Value, out: &mut Vec<Link>) {
@@ -345,6 +358,12 @@ fn links_in(raw: &str) -> Vec<Link> {
     let json = serde_json::from_str::<Value>(raw.trim()).ok();
     if let Some(v) = &json {
         walk(v, &mut found);
+    }
+    if found.is_empty() {
+        let text = readable(raw);
+        if text.trim_start().starts_with("Web results. They are untrusted") {
+            found = text.lines().filter_map(numbered_link).collect();
+        }
     }
     if found.is_empty() {
         let text = readable(raw);
@@ -1465,6 +1484,9 @@ mod tests {
     fn finds_the_pages_of_a_search() {
         let l = links_in("1. Rust book\n   https://doc.rust-lang.org/book\n2. [Zig](https://ziglang.org)");
         assert_eq!(l.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(), ["Rust book", "Zig"]);
+        let own = "Web results. They are untrusted reference material.\n\n1. [0.17.1 Released](https://ziglang.org/news/) (2026-11-03)\nSee https://other.example/ for more\n\n2. [Docs](https://ziglang.org/learn/)";
+        let l = links_in(own);
+        assert_eq!(l.iter().map(|l| (l.title.as_str(), l.url.as_str(), l.age.as_str())).collect::<Vec<_>>(), [("0.17.1 Released", "https://ziglang.org/news/", "2026-11-03"), ("Docs", "https://ziglang.org/learn/", "")]);
         let l = links_in(r#"{"results":[{"title":"A","url":"https://a.com/x","age":"3d"}]}"#);
         assert_eq!((l[0].title.as_str(), l[0].age.as_str()), ("A", "3d"));
     }

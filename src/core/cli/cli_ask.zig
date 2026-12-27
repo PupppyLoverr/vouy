@@ -2294,7 +2294,7 @@ fn askToolPlacement(settings: config_runtime.tool_placement.Overrides, lean: boo
     var placed = settings;
     if (placed.get(.ask_user_question) == null) placed.set(.ask_user_question, .on_demand);
     if (!lean) return placed;
-    for ([_]config_runtime.tool_placement.Tool{ .web_fetch, .web_search, .update_plan, .subagent, .read_tool_result }) |tool| {
+    for ([_]config_runtime.tool_placement.Tool{ .web_fetch, .web_search, .search_web, .update_plan, .subagent, .read_tool_result }) |tool| {
         if (placed.get(tool) == null) placed.set(tool, .on_demand);
     }
     return placed;
@@ -2305,7 +2305,7 @@ test "a lean run keeps the file and shell tools, and the settings still win" {
     const plain = placement.behindToolbox(askToolPlacement(.{}, false), &.{});
     const lean = placement.behindToolbox(askToolPlacement(.{}, true), &.{});
     try std.testing.expectEqual(placement.behindToolbox(.{}, &.{}).len + 1, plain.len);
-    try std.testing.expectEqual(plain.len + 5, lean.len);
+    try std.testing.expectEqual(plain.len + 6, lean.len);
     for (lean.slice()) |name| {
         for ([_][]const u8{ "read_file", "edit_file", "write_file", "shell", "glob_files", "grep_files" }) |kept|
             try std.testing.expect(!std.mem.eql(u8, name, kept));

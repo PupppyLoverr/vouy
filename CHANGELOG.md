@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.1.44] - 2026-12-26
 
 ### Added
+- **Web search for every model:** Vouy can now search the web with any provider, including Codex, Claude, custom and local models. No key or account needed. Searches go to Exa, a search service: only the search words and the site you limit it to are sent. Set `EXA_API_KEY` to use your own Exa limits, or block it with a deny rule for `web_search`.
 - **Lean mode:** `vouy ask --lean` starts with much shorter instructions and fewer tools, for small models and quick coding tasks.
 - **See what a run used:** `vouy ask --json` now shows how many requests went to the task, to shortening a long chat and to safety checks, and which effort was used.
 - **A guide to adding your own provider**, with examples you can copy.
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - Vouy was told to stop retrying a test even after it had changed the code.
 - `--effort` was refused for models from your own provider that did not list their levels.
+- A chat that could not be saved because the disk was full kept saying so after you freed space. Your next message now opens it again and goes through.
 
 ## [0.1.43] - 2026-12-26
 

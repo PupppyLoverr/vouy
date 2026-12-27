@@ -835,6 +835,7 @@ test {
     _ = @import("tools/web/http_fetch.zig");
     _ = @import("tools/web/search.zig");
     _ = @import("tools/web/search_args.zig");
+    _ = @import("tools/web/search_web.zig");
     _ = @import("tools/web/url_policy.zig");
     _ = @import("ui/approval_screen.zig");
     _ = @import("ui/ask_presentation.zig");

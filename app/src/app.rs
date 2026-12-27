@@ -169,6 +169,8 @@ pub struct VouyApp {
     pub last_config: Vec<ConfigOption>,
     pub(crate) reload: Option<crate::reload::Reload>,
     pub(crate) modes_before: HashMap<String, String>,
+    /// Messages that waited in a chat whose save failed, until it is open again.
+    pub(crate) held_queues: HashMap<String, std::collections::VecDeque<(String, serde_json::Value)>>,
     pub(crate) mode_picks_waiting: usize,
     pub(crate) draft_round: u64,
     pub search: Entity<TextInput>,
@@ -617,6 +619,7 @@ impl VouyApp {
             last_config: vec![],
             reload: None,
             modes_before: HashMap::new(),
+            held_queues: HashMap::new(),
             mode_picks_waiting: 0,
             draft_round: 0,
             search,
@@ -1232,6 +1235,9 @@ impl VouyApp {
                         s.items.push(Item::Error(if crate::engine::says_provider_lost(&e) { e } else { format!("{e} · {}", crate::i18n::tr("Read only. Reopen the task to retry.")) }));
                     }
                 }
+                if let Some(queue) = app.held_queues.remove(&id) {
+                    s.queue = queue;
+                }
                 let ready = s.loaded;
                 app.sessions.insert(id.clone(), s);
                 app.touch(&id);
@@ -1294,7 +1300,7 @@ impl VouyApp {
         if self.send_to_worktree(&id, &text, cx) {
             return;
         }
-        if self.send_with_new_memory(&id, &text, cx) {
+        if self.send_after_failed_save(&id, &text, cx) || self.send_with_new_memory(&id, &text, cx) {
             return;
         }
         // The engine behind this task exited. Start a fresh one and keep the
@@ -1537,6 +1543,7 @@ impl VouyApp {
                     let ok = res.is_ok() && !refused;
                     let stopped = res.as_ref().is_ok_and(|r| r["stopReason"] == "cancelled");
                     if let Err(e) = res {
+                        s.save_failed = crate::engine::says_save_failed(&e);
                         s.items.push(Item::Error(e));
                     }
                     if cx.active_window().is_none() && !stopped {
@@ -1579,7 +1586,8 @@ impl VouyApp {
     }
 
     fn start_next_queued(&mut self, sid: String, cx: &mut Context<Self>) {
-        if let Some(s) = self.sessions.get_mut(&sid)
+        // After a failed save every message would fail too, so they wait for the fresh engine.
+        if let Some(s) = self.sessions.get_mut(&sid).filter(|s| !s.save_failed)
             && let Some((text, prompt)) = s.queue.pop_front()
         {
             if s.title.as_deref().is_none_or(crate::greet::is_weak_title)
