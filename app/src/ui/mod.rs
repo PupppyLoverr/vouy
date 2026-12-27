@@ -171,6 +171,10 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, cx: &App) -> gpui::Stateful<gp
 }
 
 pub fn menu_item(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+    menu_row(id, None, label, selected, cx)
+}
+
+pub fn menu_row(id: impl Into<ElementId>, lead: Option<AnyElement>, label: impl Into<SharedString>, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     let t = *Theme::get(cx);
     div()
         .id(id)
@@ -184,8 +188,14 @@ pub fn menu_item(id: impl Into<ElementId>, label: impl Into<SharedString>, selec
         .hover(|s| s.bg(t.hover))
         .text_size(px(13.))
         .text_color(if selected { t.text } else { t.soft })
+        .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
         .when(selected, |d| d.bg(t.selected))
+}
+
+pub fn pick_box(on: bool, cx: &App) -> gpui::Div {
+    let t = *Theme::get(cx);
+    div().size(px(17.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).bg(if on { t.selected } else { t.hover }).when(on, |d| d.child(icon("check", 12., t.text)))
 }
 
 pub fn menu_title(label: impl Into<SharedString>, cx: &App) -> AnyElement {
