@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.43] - 2026-12-26
+
+### Added
+- **Several Models per Custom Provider:** "Add a custom provider" in Settings > Providers now takes the API key and several models: find them on the server, search and pick them, or type their IDs. Test checks the connection before you save.
+- **Edit Custom Providers:** Change the format, address, key or models of a provider you added, without removing it first.
+
+### Changed
+- **Model Menu:** A custom provider shows exactly the models you picked for it.
+
+### Fixed
+- **Custom Provider Addresses:** A pasted endpoint such as `/chat/completions` is cleaned up, `/v1` is added for the Anthropic format, and a name, address or model list the engine would refuse is caught before it is saved.
+- **Newer Models on Custom Providers:** OpenAI's newer models no longer refuse to answer, and short messages no longer fail with the Anthropic format. Test finds out which settings a server accepts.
+- **New Providers in an Open Chat:** A provider you just added can be picked in a chat that is already open. A message you send while the chat gets ready waits and goes to the model you picked.
+- **A Default Model That Cannot Start:** When the default model has no working provider, a custom provider you add becomes the default, and so does a provider with a suggested model once you save its key. Removing the default provider switches to another connected provider that has a model.
+- **Saved Keys Stay With Their Server:** When you change a custom provider's address, Vouy asks for the key again instead of sending the old one to the new server.
+- **Chats That Lost Their Provider:** A chat whose provider was changed or removed says so in plain words, and no longer shows "Opening task" forever.
+
+## [0.1.42] - 2026-12-24
+
+### Added
+- **Search in all tasks:** Find what was said in any task and go right to it.
+- **Go to a message:** List what you asked in the open task and jump back to it.
+- **Waiting messages:** Reorder, change or remove messages you sent while Vouy was working.
+- **What you did today:** See the day's tasks and changed files, and copy them for a report.
+- **Saved prompts** can have blanks to fill in each time. Write `{{name}}` where one goes.
+- **Browser on Windows:** Pages open inside Vouy with the same engine as Edge.
+
+### Changed
+- **Glide** waits only until the screen is quiet, so tasks take less time. The panel is new and works as a small chat, and it remembers more of a long one.
+- **Glide on Windows and Linux** controls the computer itself instead of starting separate scripts.
+- **Voice** starts to answer while the rest of the reply is still being written.
+
+### Fixed
+- Glide typed wrong symbols on keyboards that are not US English, and typed links instead of opening them.
+- Glide sent messages with a keyboard shortcut without asking. It now asks, as it does for a Send button.
+- Glide showed an error as its answer when the saved model no longer works. It now uses one that does.
+
 ## [0.1.41] - 2026-12-23
 
 ### Security

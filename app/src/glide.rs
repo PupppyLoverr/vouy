@@ -871,6 +871,7 @@ impl<'a> Run<'a> {
         self.stale = false;
         let system = system();
         let mut stuck = 0;
+        let mut fast_failures = 0;
         let mut before: Option<Scene> = None;
         // The last plan only looked.
         let mut idle = false;
@@ -891,6 +892,44 @@ impl<'a> Run<'a> {
                 }
             } else {
                 stuck = 0;
+            }
+            // NEXI fast path: a tiny local decision model (nexi-s2) answers
+            // "which control next" in milliseconds when it is confident, so
+            // the step never touches a cloud model — offline-capable and
+            // seconds faster per step. Unsure or absent: the general model
+            // plans exactly as before. Only clicks fast-path; typing,
+            // scrolling with direction, and anything needing judgement stays
+            // with the planner.
+            if self.problem.is_none() && fast_failures < 2 {
+                if let Some(pick) = crate::nexi::pick(task, &self.log, &self.scene) {
+                    if pick.action == "click" || pick.action == "select" {
+                        let plan = self.scene.clone();
+                        let step = Step::Click("click", Target::Number(pick.number));
+                        match self.step(&step, &plan) {
+                            Ok(Next::Go) => {
+                                self.note(&step);
+                                (self.emit)(Event::Doing(crate::tf!("Clicking {what}", what = clip(&pick.label, 28))));
+                                if self.stopped() {
+                                    break;
+                                }
+                                // Guard against a confident-but-wrong click loop:
+                                // if the screen does not change after this, the
+                                // next round sees `same` and the second failure
+                                // disables the fast path for the rest of the task.
+                                let unchanged = before.as_ref().is_some_and(|b| b.same(&self.scene));
+                                if unchanged {
+                                    fast_failures += 1;
+                                }
+                                before = Some(plan);
+                                continue;
+                            }
+                            _ => {
+                                // could not act on the pick: fall through to the planner
+                                fast_failures += 1;
+                            }
+                        }
+                    }
+                }
             }
             let plan = self.scene.clone();
             let mut prompt = past.to_string();

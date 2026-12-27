@@ -1,0 +1,148 @@
+[
+ {
+  "goal": "log in",
+  "candidates": [
+   {
+    "id": "email",
+    "action": "type",
+    "label": "Email field"
+   },
+   {
+    "id": "pwd",
+    "action": "type",
+    "label": "Password field"
+   },
+   {
+    "id": "login-btn",
+    "action": "click",
+    "label": "Log in"
+   },
+   {
+    "id": "logout-btn",
+    "action": "click",
+    "label": "Log out"
+   }
+  ],
+  "probs": [
+   0.0005,
+   0.0004,
+   0.9991,
+   0.0
+  ],
+  "abstain_prob": 0.0001,
+  "choice": 2,
+  "abstained": false
+ },
+ {
+  "goal": "save the document",
+  "candidates": [
+   {
+    "id": "menu-file",
+    "action": "click",
+    "label": "File menu"
+   },
+   {
+    "id": "mi-save",
+    "action": "click",
+    "label": "Save"
+   },
+   {
+    "id": "mi-print",
+    "action": "click",
+    "label": "Print..."
+   }
+  ],
+  "probs": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "abstain_prob": 0.0003,
+  "choice": 0,
+  "abstained": false
+ },
+ {
+  "goal": "order a pizza",
+  "candidates": [
+   {
+    "id": "cart",
+    "action": "click",
+    "label": "Cart"
+   },
+   {
+    "id": "privacy",
+    "action": "click",
+    "label": "Privacy"
+   },
+   {
+    "id": "share",
+    "action": "click",
+    "label": "Share"
+   }
+  ],
+  "probs": [
+   0.3256,
+   0.1109,
+   0.5634
+  ],
+  "abstain_prob": 0.6564,
+  "choice": 2,
+  "abstained": false
+ },
+ {
+  "goal": "zoom in on the map",
+  "candidates": [
+   {
+    "id": "zin",
+    "action": "click",
+    "label": "+"
+   },
+   {
+    "id": "zout",
+    "action": "click",
+    "label": "-"
+   },
+   {
+    "id": "layers",
+    "action": "click",
+    "label": "Layers"
+   }
+  ],
+  "probs": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "abstain_prob": 0.0004,
+  "choice": 0,
+  "abstained": false
+ },
+ {
+  "goal": "search for flights [done: typed the query in the search box]",
+  "candidates": [
+   {
+    "id": "input-search",
+    "action": "type",
+    "label": "Search box"
+   },
+   {
+    "id": "btn-search",
+    "action": "click",
+    "label": "Search button"
+   },
+   {
+    "id": "btn-hotel",
+    "action": "click",
+    "label": "Search hotels"
+   }
+  ],
+  "probs": [
+   0.0004,
+   0.9996,
+   0.0
+  ],
+  "abstain_prob": 0.0002,
+  "choice": 1,
+  "abstained": false
+ }
+]
