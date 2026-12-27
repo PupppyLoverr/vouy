@@ -5,6 +5,7 @@ edition = "2024"
 build = "build.rs"
 
 [dependencies]
+nexi-s2 = { path = "../nexi-s2" }
 glam = "0.25"
 anyhow = "1.0.105"
 dirs = "7.0.0"

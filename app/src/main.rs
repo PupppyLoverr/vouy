@@ -16,6 +16,7 @@ mod pet;
 mod pet_window;
 mod pictures;
 mod computer;
+mod nexi;
 mod desktop;
 mod copilot;
 mod crash;
