@@ -32,7 +32,7 @@ to the general planner exactly as before.
 | choice accuracy (held-out) | 98.7% | 1,500-row held-out synthetic split, disjoint seed |
 | abstain precision / recall | 1.0 / 1.0 | same split |
 | calibration (ECE) | 0.016 | same split |
-| hard bench accuracy | **72–81%** | 43-task real-element bench (hand-built DOM trees, incl. hard paraphrase discrimination, dense scenes, abstain and safety-gate tasks) — vs 67.4% for S1-v2, 65.1% for S1-v1 |
+| hard bench accuracy | **83.7%** | 43-task real-element bench (hand-built DOM trees, incl. hard paraphrase discrimination, dense scenes, abstain and safety-gate tasks) — vs 67.4% for S1-v2, 65.1% for S1-v1 — final measured run 36/43 passed |
 | decision latency | **3.5ms mean, 4.8ms p90** | in-loop on the same 43-task bench, 8-core CPU, no GPU |
 | pure inference latency | 3.5ms mean | batch-1 microbench, 20-candidate scenes |
 | model file size | 7.7MB | fp32; the RAM budget claim has 100x headroom |
