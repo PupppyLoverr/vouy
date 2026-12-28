@@ -1,4 +1,4 @@
-//! Brings the voice models of Linux and Windows. Runs only after the person
+//! Brings the local voice models. Runs only after the person
 //! pressed Install. Every file is pinned to one SHA-256, so a changed file on
 //! the server is refused.
 
@@ -40,7 +40,15 @@ const LIBRARY: Pack = Pack {
     size: 13572156,
     archive: true,
 };
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+const LIBRARY: Pack = Pack {
+    folder: "sherpa-2.0.4",
+    url: "v2.0.4/sherpa-onnx-v2.0.4-osx-universal2-shared-lib.tar.bz2",
+    sha256: "d8d86685fdc42ee5b335d7bf1192b17d07a40bb53171d4dd9422b121befabce5",
+    size: 20618611,
+    archive: true,
+};
+#[cfg(windows)]
 const LIBRARY: Pack = Pack {
     folder: "sherpa-2.0.4",
     url: "v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2",
@@ -72,39 +80,169 @@ const VAD: Pack = Pack {
     size: 643854,
     archive: false,
 };
-const PACKS: [&Pack; 4] = [&LIBRARY, &VAD, &VOICE, &HEARING];
+// Lower-latency streaming on capable devices. The other pack stays usable offline.
+const LIVE_HEARING: Pack = Pack {
+    folder: "nemotron-3.5-160ms",
+    url: "asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11.tar.bz2",
+    sha256: "a81909a1780d84cff16d73c15e13e67d9d81d8839faf14870d507d8499f7a61a",
+    size: 475273363,
+    archive: true,
+};
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+const LIBRARY: Pack = Pack {
+    folder: "sherpa-2.0.4",
+    url: "v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2",
+    sha256: "895a0160132486804490370626028fc97eac9c2fa3fcf6284b838ebbe4d15050",
+    size: 8720908,
+    archive: true,
+};
+
+fn selected_hearing_for(cores: usize, memory_bytes: u64) -> &'static Pack {
+    if cores >= 8 && memory_bytes >= 8 * 1024 * 1024 * 1024 {
+        &LIVE_HEARING
+    } else {
+        &HEARING
+    }
+}
+
+fn selected_hearing() -> &'static Pack {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    selected_hearing_for(cores, physical_memory_bytes())
+}
+
+fn packs() -> Vec<&'static Pack> {
+    let mut result = vec![&LIBRARY, &VAD];
+    if !cfg!(target_os = "macos") {
+        result.push(&VOICE);
+    }
+    result.push(selected_hearing());
+    result
+}
+
+fn all_packs() -> [&'static Pack; 5] {
+    [&LIBRARY, &VAD, &VOICE, &HEARING, &LIVE_HEARING]
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub fn live_installed() -> bool {
+    files().is_some_and(|f| f.hearing.starts_with(root().join(LIVE_HEARING.folder)))
+}
 
 static STATUS: Mutex<Install> = Mutex::new(Install { running: false, step: String::new(), error: None });
-static FOUND: Mutex<Option<Files>> = Mutex::new(None);
+static FOUND: Mutex<Option<(std::time::Instant, Option<Files>)>> = Mutex::new(None);
 
 fn root() -> PathBuf {
     crate::config::dir().join("voice")
 }
 
 fn library_names() -> [&'static str; 2] {
-    if cfg!(windows) { ["sherpa-onnx-c-api.dll", "onnxruntime.dll"] } else { ["libsherpa-onnx-c-api.so", "libonnxruntime.so"] }
+    if cfg!(windows) {
+        ["sherpa-onnx-c-api.dll", "onnxruntime.dll"]
+    } else if cfg!(target_os = "macos") {
+        ["libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib"]
+    } else {
+        ["libsherpa-onnx-c-api.so", "libonnxruntime.so"]
+    }
 }
 
 /// The installed files, or nothing when any is missing.
 pub fn files() -> Option<Files> {
     let mut found = FOUND.lock().unwrap();
-    if found.is_none() {
-        *found = look(&root());
+    if let Some((checked, files)) = &*found {
+        if files.is_some() || checked.elapsed().as_secs() < 5 {
+            return files.clone();
+        }
     }
-    found.clone()
+    let files = look(&root());
+    *found = Some((std::time::Instant::now(), files.clone()));
+    files
 }
 
 fn look(root: &Path) -> Option<Files> {
     let at = |p: &Pack| root.join(p.folder);
     let [library, runtime] = library_names().map(|n| find(&at(&LIBRARY), n, 4));
     let folder = |p: &Pack, file: &str| find(&at(p), file, 3).and_then(|f| f.parent().map(Path::to_path_buf));
+    let hearing = [selected_hearing(), &LIVE_HEARING, &HEARING]
+        .into_iter()
+        .find_map(|p| hearing_installed(root, p).then(|| folder(p, "encoder.int8.onnx")).flatten())?;
     Some(Files {
         library: library?,
         runtime: runtime?,
-        hearing: folder(&HEARING, "encoder.int8.onnx")?,
-        voice: folder(&VOICE, "vocoder.int8.onnx")?,
+        hearing,
+        voice: folder(&VOICE, "vocoder.int8.onnx").unwrap_or_else(|| at(&VOICE)),
         vad: find(&at(&VAD), "silero_vad.onnx", 1)?,
     })
+}
+
+fn physical_memory_bytes() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        return std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(0);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|contents| {
+                contents.lines().find_map(|line| {
+                    let value = line.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok()?;
+                    Some(value * 1024)
+                })
+            })
+            .unwrap_or(0);
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatus {
+            length: u32,
+            load: u32,
+            total_phys: u64,
+            available_phys: u64,
+            total_page_file: u64,
+            available_page_file: u64,
+            total_virtual: u64,
+            available_virtual: u64,
+            available_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
+        }
+        let mut status = MemoryStatus {
+            length: std::mem::size_of::<MemoryStatus>() as u32,
+            load: 0,
+            total_phys: 0,
+            available_phys: 0,
+            total_page_file: 0,
+            available_page_file: 0,
+            total_virtual: 0,
+            available_virtual: 0,
+            available_extended_virtual: 0,
+        };
+        return (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.total_phys).unwrap_or(0);
+    }
+    #[allow(unreachable_code)]
+    0
+}
+
+fn hearing_installed(root: &Path, pack: &Pack) -> bool {
+    ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]
+        .iter()
+        .all(|name| find(&root.join(pack.folder), name, 3).is_some())
+}
+
+fn installed_hearing(root: &Path) -> Option<&'static Pack> {
+    [selected_hearing(), &LIVE_HEARING, &HEARING]
+        .into_iter()
+        .find(|pack| hearing_installed(root, pack))
 }
 
 /// Archives keep their files in a folder of their own.
@@ -130,6 +268,9 @@ fn step(text: String) {
 }
 
 pub fn start(done: impl FnOnce() + Send + 'static) {
+    if crate::config::offline_enabled() {
+        return;
+    }
     {
         let mut s = STATUS.lock().unwrap();
         if s.running {
@@ -149,11 +290,25 @@ pub fn start(done: impl FnOnce() + Send + 'static) {
 
 fn run(root: &Path) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let total: u64 = PACKS.iter().map(|p| p.size).sum();
+    let packs = packs();
+    let total: u64 = packs.iter().map(|p| p.size).sum();
+    let installed_model = installed_hearing(root);
     let mut before = 0;
-    for pack in PACKS {
+    for pack in packs {
+        if (pack.folder == HEARING.folder || pack.folder == LIVE_HEARING.folder) && installed_model.is_some() {
+            before += pack.size;
+            continue;
+        }
         let home = root.join(pack.folder);
-        if !home.is_dir() {
+        let installed = if pack.folder == HEARING.folder || pack.folder == LIVE_HEARING.folder {
+            hearing_installed(root, pack)
+        } else {
+            home.is_dir()
+        };
+        if !installed {
+            if home.exists() {
+                std::fs::remove_dir_all(&home).map_err(|e| e.to_string())?;
+            }
             let part = root.join(format!("{}.part", pack.folder));
             let work = root.join(format!("{}.new", pack.folder));
             let _ = std::fs::remove_dir_all(&work);
@@ -179,6 +334,7 @@ fn run(root: &Path) -> Result<(), String> {
         }
         before += pack.size;
     }
+    *FOUND.lock().unwrap() = None;
     if files().is_none() {
         return Err("The voice models could not be loaded. Install them again.".into());
     }
@@ -266,10 +422,17 @@ mod tests {
 
     #[test]
     fn every_pack_is_pinned() {
-        for p in PACKS {
+        for p in all_packs() {
             assert!(p.sha256.len() == 64 && p.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", p.url);
             assert!(p.size > 0 && !p.url.contains("://") && p.archive == p.url.ends_with(".tar.bz2"));
         }
+    }
+
+    #[test]
+    fn hearing_pack_uses_both_hardware_thresholds() {
+        assert_eq!(selected_hearing_for(8, 8 * 1024 * 1024 * 1024).folder, LIVE_HEARING.folder);
+        assert_eq!(selected_hearing_for(7, 32 * 1024 * 1024 * 1024).folder, HEARING.folder);
+        assert_eq!(selected_hearing_for(16, 7 * 1024 * 1024 * 1024).folder, HEARING.folder);
     }
 
     #[test]
@@ -288,6 +451,9 @@ mod tests {
         put(&format!("sherpa-2.0.4/x/lib/{a}"));
         put(&format!("sherpa-2.0.4/x/lib/{b}"));
         put("nemotron-3.5-320ms/y/encoder.int8.onnx");
+        put("nemotron-3.5-320ms/y/decoder.int8.onnx");
+        put("nemotron-3.5-320ms/y/joiner.int8.onnx");
+        put("nemotron-3.5-320ms/y/tokens.txt");
         put("supertonic-3/z/vocoder.int8.onnx");
         assert_eq!(look(&dir), None);
         put("silero-vad/silero_vad.onnx");

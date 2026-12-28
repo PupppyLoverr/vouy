@@ -130,6 +130,8 @@ mod imp {
         fn vouy_voice_state(flags: *mut i32, level: *mut f32, last_ms: *mut i64, buf: *mut c_char, cap: usize) -> usize;
         fn vouy_glide_hud_show(models_json: *const c_char, selected: *const c_char);
         fn vouy_glide_hud_hide();
+        fn vouy_glide_hud_start_escape_monitor();
+        fn vouy_glide_hud_stop_escape_monitor();
         fn vouy_glide_hud_is_open() -> i32;
         fn vouy_glide_hud_set_state(status: *const c_char, transcript: *const c_char, flags: i32, level: f32);
         fn vouy_glide_hud_poll_event(buf: *mut c_char, cap: usize) -> usize;
@@ -333,6 +335,14 @@ mod imp {
         unsafe { vouy_glide_hud_hide() };
     }
 
+    pub fn glide_hud_start_escape_monitor() {
+        unsafe { vouy_glide_hud_start_escape_monitor() };
+    }
+
+    pub fn glide_hud_stop_escape_monitor() {
+        unsafe { vouy_glide_hud_stop_escape_monitor() };
+    }
+
     pub fn glide_hud_is_open() -> bool {
         unsafe { vouy_glide_hud_is_open() != 0 }
     }
@@ -481,6 +491,7 @@ pub use imp::{
     audit_viewport, back, console_clear, console_logs, create, destroy, dom_summary, error_count,
     forward, glide_clear_annotations, glide_exec_action, glide_hud_hide,
     glide_hud_is_open, glide_hud_poll_event, glide_hud_set_state, glide_hud_show,
+    glide_hud_start_escape_monitor, glide_hud_stop_escape_monitor,
     load, reload, request_screen_capture, screen_capture_allowed,
     set_inspect, snapshot, state, sync_frame, take_inspected,
     voice_clear_transcript, voice_start_in, voice_state, voice_stop,
@@ -492,15 +503,17 @@ pub use imp::{glide_furry, glide_on_event};
 #[cfg(target_os = "macos")]
 pub use imp::{eyes_copy, eyes_start, eyes_stop, eyes_text, glide_query};
 
-/// The live feed is only on macOS so far. Glide works from the list elsewhere.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub use crate::windows_eyes::{eyes_start,eyes_copy,eyes_stop,eyes_text};
+
+#[cfg(not(any(windows,target_os = "macos")))]
 mod no_eyes {
     pub fn eyes_start() -> bool { false }
     pub fn eyes_stop() {}
     pub fn eyes_copy(_after: u64, _ms: i32, _out: &mut [u8]) -> Option<(u64, usize, usize)> { None }
     pub fn eyes_text() -> serde_json::Value { serde_json::Value::Null }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows,target_os = "macos")))]
 pub use no_eyes::*;
 
 #[cfg(not(target_os = "macos"))]

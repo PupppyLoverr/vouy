@@ -16,6 +16,7 @@ const build_options = @import("build_options");
 const config_runtime = @import("../core/config/config_runtime.zig");
 const profile_paths = @import("../core/shared/profile_paths.zig");
 const text_utils = @import("../core/shared/text_utils.zig");
+const offline = @import("../core/shared/offline.zig");
 const mods_mod = if (build_options.libvouy) struct {} else @import("../core/mods/mods.zig");
 
 const Allocator = std.mem.Allocator;
@@ -356,6 +357,7 @@ pub fn loadHost(
 ) !?*mcp_host.Host {
     var loaded = try loadNativeConfigsStamped(alloc, workspace_root, extras.read_stamp);
     defer loaded.deinit(alloc);
+    if (offline.enabled()) retainOfflineStdioConfigs(alloc, &loaded.configs);
     const home = io_mod.homeDir() orelse return null;
     // Read only while the host starts.
     var inherited = try io_mod.cloneEnvironMap(alloc);
@@ -428,6 +430,35 @@ pub fn loadHost(
     }, builtins);
     h.notes = notes;
     return h;
+}
+
+fn retainOfflineStdioConfigs(alloc: Allocator, configs: *std.ArrayList(McpServerConfig)) void {
+    var index: usize = 0;
+    while (index < configs.items.len) {
+        if (configs.items[index].transport == .stdio) {
+            index += 1;
+            continue;
+        }
+        var removed = configs.orderedRemove(index);
+        removed.deinit(alloc);
+    }
+}
+
+test "offline MCP loading keeps stdio servers and drops remote transports" {
+    const alloc = std.testing.allocator;
+    var loaded: NativeConfigs = .{};
+    defer loaded.deinit(alloc);
+    loaded.configs = try project_config.parseProfileServers(
+        alloc,
+        "{\"mcpServers\":{\"remote\":{\"type\":\"http\",\"url\":\"https://example.com/mcp\"},\"local\":{\"command\":\"true\",\"transport\":\"stdio\"}}}",
+        &loaded.diagnostics,
+    );
+
+    retainOfflineStdioConfigs(alloc, &loaded.configs);
+
+    try std.testing.expectEqual(@as(usize, 1), loaded.configs.items.len);
+    try std.testing.expectEqualStrings("local", loaded.configs.items[0].name);
+    try std.testing.expectEqual(McpTransport.stdio, loaded.configs.items[0].transport);
 }
 
 /// Each diagnostic in a sentence, owned by `alloc`.
@@ -1137,6 +1168,49 @@ test "workspace MCP loading expands command args environment and HTTP headers" {
     try std.testing.expectEqualStrings("secret-value", local.env[0].value);
     const remote = result.configs.items[1];
     try std.testing.expectEqualStrings("Bearer secret-value", remote.headers[0].value);
+}
+
+test "profile MCP loader starts a server with managed comment and stdio transport metadata" {
+    const alloc = std.testing.allocator;
+    const io = io_mod.getIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.createDirPath(io, "home/.vouy");
+    try tmp.dir.createDirPath(io, "workspace");
+    const home = try tmpDirPath(alloc, tmp.dir, "home");
+    defer alloc.free(home);
+    const workspace = try tmpDirPath(alloc, tmp.dir, "workspace");
+    defer alloc.free(workspace);
+    var home_guard = try TestHome.install(alloc, home);
+    defer home_guard.deinit();
+
+    const server_body = "const rl = require('readline').createInterface({ input: process.stdin });\n" ++
+        "rl.on('line', (line) => { const m = JSON.parse(line); if (m.method === 'initialize') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'nexiloop-agent-desktop', version: '1' } } }) + '\\n'); else if (m.method === 'tools/list') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [] } }) + '\\n'); });\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "workspace/agent-server.js", .data = server_body });
+    const server_path = try tmpDirPath(alloc, tmp.dir, "workspace/agent-server.js");
+    defer alloc.free(server_path);
+    const encoded_server_path = try std.json.Stringify.valueAlloc(alloc, server_path, .{});
+    defer alloc.free(encoded_server_path);
+    const profile = try std.fmt.allocPrint(
+        alloc,
+        "{{\"_comment\":\"nexiloop-managed\",\"mcpServers\":{{\"nexiloop-agent-desktop\":{{\"command\":\"node\",\"args\":[{s}],\"transport\":\"stdio\"}}}}}}",
+        .{encoded_server_path},
+    );
+    defer alloc.free(profile);
+    try tmp.dir.writeFile(io, .{ .sub_path = "home/.vouy/mcp.json", .data = profile });
+
+    const host = (try loadHost(alloc, workspace, @import("tools.zig").registry, .{})) orelse return error.TestExpectedNonNull;
+    defer {
+        host.retire();
+        host.destroy();
+    }
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const result = try host.runtime.tools(arena.allocator(), "nexiloop-agent-desktop", null);
+    try std.testing.expect(result == .tools);
+    try std.testing.expectEqual(@as(usize, 1), host.runtime.servers().len);
+    try std.testing.expectEqualStrings("nexiloop-agent-desktop", host.runtime.servers()[0].name);
 }
 
 test "vouy mcp approve saves the approval of a project server" {

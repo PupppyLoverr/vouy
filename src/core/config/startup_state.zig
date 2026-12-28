@@ -6,6 +6,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const io_mod = @import("../shared/io.zig");
+const offline = @import("../shared/offline.zig");
 const provider_order = @import("../shared/provider_order.zig");
 const agent_steps = @import("agent_steps.zig");
 const env_settings = @import("env_settings.zig");
@@ -870,6 +871,9 @@ fn loadStartupStateWithKeychainRead(
         null;
     const run_model = model_override orelse config_runtime.modelEnvOverride();
     const configured_selection = try config_runtime.selectProviderModel(default_model, settings, bound_override, run_model);
+    if (offline.enabled() and !offlineProviderAllowed(configured_selection.provider, settings.providers orelse .{})) {
+        return error.OfflineRemoteProvider;
+    }
     state.provider = configured_selection.provider;
     state.configured_providers = settings.providers orelse .{};
     settings.providers = null;
@@ -1119,6 +1123,34 @@ fn loadAgentStepLimit(fallback: usize, configured: ?usize) usize {
 
 fn initialModelId(default_model: []const u8, configured: ?[]const u8) []const u8 {
     return config_runtime.modelEnvOverride() orelse configured orelse default_model;
+}
+
+fn offlineProviderAllowed(provider: model_provider.ProviderId, providers: @import("../config/configured_provider.zig").Registry) bool {
+    const label = switch (provider) {
+        .configured => provider.label(),
+        else => return false,
+    };
+    const definition = providers.get(label) orelse return false;
+    return offline.allowsBaseUrl(definition.base_url);
+}
+
+test "offline startup rejects a remote model before loading credentials" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io_mod.getIo(), "home/.vouy");
+    try tmp.dir.createDirPath(io_mod.getIo(), "workspace");
+    const alloc = std.testing.allocator;
+    const home_root = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "home");
+    defer alloc.free(home_root);
+    const workspace_root = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "workspace");
+    defer alloc.free(workspace_root);
+    var env = try TestEnv.install(alloc, &.{
+        .{ .key = "HOME", .value = home_root },
+        .{ .key = "VOUY_OFFLINE", .value = "1" },
+    });
+    defer env.deinit();
+
+    try std.testing.expectError(error.OfflineRemoteProvider, loadStartupStateForWorkspace(alloc, workspace_root, "default/model", 25));
 }
 
 test "loadStartupState starts Codex from VOUY_PROVIDER and VOUY_MODEL without a saved model" {

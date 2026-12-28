@@ -152,6 +152,14 @@ pub fn open(app: Entity<VouyApp>, cx: &mut App) -> Task<Option<gpui::AnyWindowHa
 fn build(app: Entity<VouyApp>, window: &mut Window, cx: &mut App) -> Entity<GlidePill> {
     window.set_window_title(TITLE);
     let round = shape(window);
+    #[cfg(windows)]
+    {
+        crate::pet_window::pill(window, round, WIDTH, BAR, cx);
+        if let Some(id) = crate::pet_window::id(window) {
+            use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE}};
+            unsafe { let _ = SetWindowDisplayAffinity(HWND(id as _), WDA_EXCLUDEFROMCAPTURE); }
+        }
+    }
     window.set_client_corner_radii(Corners::all(px(round)));
     cx.new(|cx| {
         let input = cx.new(|cx| TextInput::new("What should I do?", cx).translated());
@@ -218,7 +226,10 @@ impl Render for GlidePill {
         let want = if below { BAR + self.inside.min(CHAT) } else { BAR };
         if (want - self.height).abs() > 0.5 {
             self.height = want;
+            #[cfg(not(windows))]
             window.resize(size(px(WIDTH), px(want)));
+            #[cfg(windows)]
+            crate::pet_window::pill(window, self.round, WIDTH, want, cx);
         }
 
         let round = if typed { "arrow-up" } else if panel.busy || panel.asking { "stop" } else { "close" };

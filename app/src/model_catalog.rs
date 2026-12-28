@@ -28,7 +28,7 @@ fn read(path: &std::path::Path) -> Value {
 }
 
 fn is_local(url: &str) -> bool {
-    url.contains("://localhost") || url.contains("://127.0.0.1") || url.contains("://[::1]") || url.contains("://0.0.0.0")
+    crate::config::is_local_model_url(url)
 }
 
 fn is_anthropic(protocol: &str, url: &str) -> bool {
@@ -110,6 +110,9 @@ pub fn parse_ids(v: &Value) -> Vec<String> {
 /// The local servers that are really here, with the address each answers on:
 /// one that lists models on its port, or an app or command that is installed.
 pub fn local_servers() -> Vec<(&'static str, String)> {
+    if crate::config::offline_enabled() {
+        return Vec::new();
+    }
     let jobs: Vec<_> = crate::config::PRESETS
         .iter()
         .filter(|p| p.url.starts_with("http://localhost:") && p.name != crate::ollama_cloud::NAME)
@@ -171,6 +174,9 @@ fn installed(name: &str) -> bool {
 }
 
 pub fn fetch() -> Live {
+    if crate::config::offline_enabled() {
+        return Live::default();
+    }
     let dir = dirs::home_dir().unwrap_or_default().join(".vouy");
     let settings = read(&dir.join("settings.json"));
     let keys = read(&dir.join("keys.json"));
@@ -182,7 +188,7 @@ pub fn fetch() -> Live {
         let protocol = p["protocol"].as_str().unwrap_or("").to_string();
         let env = p["auth"]["env"].as_str();
         let auth = p["auth"]["type"].as_str();
-        let key = keys[name].as_str().map(str::to_string).or_else(|| env.and_then(|e| std::env::var(e).ok())).filter(|k| !k.trim().is_empty() && auth != Some("none"));
+        let key = keys[name].as_str().map(str::to_string).or_else(|| (p["auth"]["command"][0].as_str() == Some("secret-tool")).then(|| crate::config::provider_key(name)).flatten()).or_else(|| env.and_then(|e| std::env::var(e).ok())).filter(|k| !k.trim().is_empty() && auth != Some("none"));
         let needs_key = auth == Some("bearer");
         if needs_key && key.is_none() {
             continue;

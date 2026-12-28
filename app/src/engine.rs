@@ -70,7 +70,12 @@ pub fn binary() -> PathBuf {
     if let Ok(p) = std::env::var("VOUY_BIN") {
         return PathBuf::from(p);
     }
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vouy-app"))
+    let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vouy-app"));
+    #[cfg(target_os = "linux")]
+    if current.starts_with("/usr/lib/vouy") && PathBuf::from("/usr/bin/vouy").is_file() {
+        return PathBuf::from("/usr/bin/vouy");
+    }
+    current
 }
 
 /// The app runs git in any folder as soon as it opens, before the person looked
@@ -538,7 +543,8 @@ fn memory_manage_tool() -> Value {
                 "category": {"type": "string"},
                 "content": {"type": "string"},
                 "said": {"type": "string", "description": "The user's words that ask for it, copied exactly from their message."},
-                "tags": {"type": "string"},
+                "tags": {"type": "string", "description": "Optional space-separated tags. date:YYYY-MM-DD marks an explicit event date. For fact revisions use setting:subject.property to recall the latest value."},
+                "date": {"type": "string", "description": "Filter search results by explicit event date YYYY-MM-DD."},
                 "query": {"type": "string"},
                 "id": {"type": "integer"},
                 "enabled": {"type": "boolean"},

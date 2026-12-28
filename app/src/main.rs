@@ -24,6 +24,8 @@ mod ios_sim;
 mod team;
 mod glide;
 mod glide_eyes;
+#[cfg(windows)]
+mod windows_eyes;
 mod glide_hands;
 mod glide_pill;
 mod greet;
@@ -65,6 +67,7 @@ mod notices;
 mod oauth;
 mod preview;
 mod reload;
+mod ram;
 mod remote_server;
 mod review;
 mod session;
@@ -290,6 +293,7 @@ fn main() {
         _ => {}
     }
     core_engine::run_if_requested_with(&args);
+    ram::keep_small();
     let app = application().with_assets(assets::Assets);
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
@@ -301,6 +305,8 @@ fn main() {
         assets::load_fonts(cx);
         config::leave_apple_default();
         config::migrate_legacy_model();
+        #[cfg(target_os = "linux")]
+        config::migrate_linux_secrets();
         config::share_saved_keys();
         i18n::init();
         apple_fm::start();
@@ -415,4 +421,3 @@ fn open_main(cx: &mut App) {
     )
     .detach_and_log_err(cx);
 }
-

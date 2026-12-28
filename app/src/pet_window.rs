@@ -142,8 +142,113 @@ mod imp {
         cx.spawn(async move |_| f()).detach();
     }
 
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const u32, size: u32) -> i32;
+    }
+
+    // GPUI's transparent popup may still inherit an overlapped caption, border
+    // and shadow. Leave the DirectComposition surface and its alpha untouched.
+    fn frameless(hwnd: isize) {
+        const STYLE: i32 = -16;
+        const CAPTION_AND_FRAME: isize = 0x00c4_0000;
+        const POPUP: isize = 0x8000_0000u32 as isize;
+        const FRAME_CHANGED: u32 = 0x20;
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, STYLE);
+            SetWindowLongPtrW(hwnd, STYLE, (style & !CAPTION_AND_FRAME) | POPUP);
+            // Disable non-client rendering, OS rounding and the Win11 border.
+            for (attribute, value) in [(2, 1u32), (33, 1), (34, 0xffff_fffe)] {
+                DwmSetWindowAttribute(hwnd, attribute, &value, 4);
+            }
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, NO_SIZE | NO_MOVE | NO_ORDER | NO_ACTIVATE | FRAME_CHANGED);
+        }
+    }
+
+    pub fn pill(window: &Window, radius: f32, width: f32, height: f32, cx: &App) {
+        if let Some(id) = id(window) {
+            free(cx, move || {
+                frameless(id as isize);
+                let dpi = scale(id);
+                unsafe {
+                    SetWindowPos(id as isize, 0, 0, 0, (width * dpi).round() as i32, (height * dpi).round() as i32,
+                        NO_MOVE | NO_ORDER | NO_ACTIVATE);
+                }
+                clip_pill(id, radius);
+            });
+        }
+    }
+
+    // A transparent GPUI popup can still have a rectangular Windows backdrop.
+    // Build one region from all visible runs, including gaps between limbs.
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn ExtCreateRegion(transform: *const std::ffi::c_void, bytes: u32, data: *const i32) -> isize;
+    }
+
+    pub fn clip_pet(id: usize, image: &gpui::RenderImage, bounds: Rect, sleep: bool) {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{DeleteObject, HRGN, SetWindowRgn};
+        let Some(pixels) = image.as_bytes(0) else { return };
+        let src = image.size(0);
+        let (sw, sh) = (src.width.0, src.height.0);
+        let mut rect = Edges::default();
+        if unsafe { GetWindowRect(id as isize, &mut rect) } == 0 { return; }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 0 || h <= 0 || sw <= 0 || sh <= 0 { return; }
+        let dpi = scale(id);
+        let (dx, dy) = (sw as f32 / (bounds.w * dpi), sh as f32 / (bounds.h * dpi));
+        // RGNDATAHEADER followed by non-overlapping RECTs in scan order.
+        let mut data = Vec::with_capacity(8 + h as usize * 8);
+        data.extend([32, 1, 0, 0, 0, 0, w, h]);
+        for y in 0..h {
+            let sy = ((y as f32 + 0.5 - bounds.y * dpi) * dy).floor() as i32;
+            let mut left = None;
+            for x in 0..w {
+                let sx = ((x as f32 + 0.5 - bounds.x * dpi) * dx).floor() as i32;
+                let ink = (0..sw).contains(&sx) && (0..sh).contains(&sy)
+                    && pixels[((sy * sw + sx) * 4 + 3) as usize] >= 12;
+                let label = sleep && y < (18. * dpi) as i32 && x >= w * 62 / 100
+                    && x < w * 62 / 100 + (26. * dpi) as i32;
+                if ink || label {
+                    left.get_or_insert(x);
+                } else if let Some(start) = left.take() {
+                    data.extend([start, y, x, y + 1]);
+                }
+            }
+            if let Some(start) = left { data.extend([start, y, w, y + 1]); }
+        }
+        if data.len() == 8 { return; }
+        data[2] = ((data.len() - 8) / 4) as i32;
+        data[3] = data[2] * 16;
+        unsafe {
+            let region = HRGN(ExtCreateRegion(std::ptr::null(), (data.len() * 4) as u32, data.as_ptr()) as *mut _);
+            if !region.is_invalid() && SetWindowRgn(HWND(id as *mut _), Some(region), true) == 0 {
+                let _ = DeleteObject(region.into());
+            }
+        }
+    }
+
+    pub fn clip_pill(id: usize, radius: f32) {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+        let mut rect = Edges::default();
+        unsafe {
+            if GetWindowRect(id as isize, &mut rect) == 0 { return; }
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+            if w <= 0 || h <= 0 { return; }
+            let diameter = ((2. * radius * scale(id)).round() as i32).min(w).min(h);
+            let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter);
+            if !region.is_invalid() && SetWindowRgn(HWND(id as *mut _), Some(region), true) == 0 {
+                // Ownership transfers to Windows only on success.
+                let _ = DeleteObject(region.into());
+            }
+        }
+    }
+
     pub fn setup(id: usize, top: bool, keys: bool, _: Rect, cx: &App) {
         free(cx, move || unsafe {
+            frameless(id as isize);
             if !keys {
                 SetWindowLongPtrW(id as isize, EX_STYLE, GetWindowLongPtrW(id as isize, EX_STYLE) | EX_NO_ACTIVATE);
             }

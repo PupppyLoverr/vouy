@@ -315,6 +315,7 @@ fn threads(most: usize) -> c_int {
 
 /// Streaming speech recognition.
 pub struct Ear {
+    pub hearing: std::path::PathBuf,
     lib: Arc<Sherpa>,
     ear: Handle,
 }
@@ -337,7 +338,7 @@ impl Ear {
         if ear.is_null() {
             return Err("The voice models could not be loaded. Install them again.".into());
         }
-        Ok(Self { lib, ear })
+        Ok(Self { lib, ear, hearing: files.hearing.clone() })
     }
 
     pub fn take(self: &Arc<Self>, language: &str) -> Take {
@@ -528,6 +529,8 @@ impl Drop for Mouth {
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
 
     /// Measured with clang on sherpa-onnx v2.0.4's c-api.h, 64 bit.
     #[test]
@@ -543,6 +546,81 @@ mod tests {
         );
         assert_eq!([size_of::<Generation>(), offset_of!(Generation, sid), offset_of!(Generation, num_steps), offset_of!(Generation, extra), offset_of!(Generation, tokens_num)], LAYOUT_GEN);
         assert_eq!([size_of::<OnlineResult>(), size_of::<Audio>(), offset_of!(Audio, sample_rate)], LAYOUT_OUT);
+    }
+
+    #[test]
+    #[ignore = "downloads pinned Sherpa packs and requires a speech WAV"]
+    fn benchmark_streaming_dictation_wav() {
+        let wav = std::env::var("VOUY_DICTATION_TEST_WAV").expect("VOUY_DICTATION_TEST_WAV");
+        let samples = read_pcm16_wav(&PathBuf::from(wav));
+        let files = Files {
+            library: std::env::var_os("VOUY_DICTATION_LIBRARY").expect("VOUY_DICTATION_LIBRARY").into(),
+            runtime: std::env::var_os("VOUY_DICTATION_RUNTIME").expect("VOUY_DICTATION_RUNTIME").into(),
+            hearing: std::env::var_os("VOUY_DICTATION_HEARING_DIR").expect("VOUY_DICTATION_HEARING_DIR").into(),
+            voice: PathBuf::new(),
+            vad: std::env::var_os("VOUY_DICTATION_VAD").expect("VOUY_DICTATION_VAD").into(),
+        };
+        let model = std::env::var("VOUY_DICTATION_MODEL").unwrap_or_else(|_| "unknown".into());
+        let audio_seconds = samples.len() as f64 / 16000.0;
+        let ear = Arc::new(Ear::new(&files).expect("load Sherpa recognizer"));
+        let mut take = ear.take("en");
+        let started = Instant::now();
+        let mut processing = Duration::ZERO;
+        let mut first_partial = None;
+        for (index, chunk) in samples.chunks(320).enumerate() {
+            let scheduled = started + Duration::from_secs_f64(index as f64 * chunk.len() as f64 / 16000.0);
+            std::thread::sleep(scheduled.saturating_duration_since(Instant::now()));
+            let feed_started = Instant::now();
+            let partial = take.feed(chunk);
+            processing += feed_started.elapsed();
+            if first_partial.is_none() && partial.is_some() {
+                first_partial = Some(started.elapsed());
+            }
+        }
+        let end_started = Instant::now();
+        let final_text = take.end();
+        processing += end_started.elapsed();
+        assert!(!final_text.trim().is_empty(), "the test WAV produced no recognized words");
+        let first_partial_ms = first_partial.expect("no streaming partial was emitted").as_secs_f64() * 1000.0;
+        let real_time_factor = processing.as_secs_f64() / audio_seconds;
+        println!(
+            "DICTATION_BENCH_RESULT={}",
+            serde_json::json!({
+                "model": model,
+                "first_partial_latency_ms": first_partial_ms,
+                "real_time_factor": real_time_factor,
+                "audio_seconds": audio_seconds
+            })
+        );
+    }
+
+    fn read_pcm16_wav(path: &std::path::Path) -> Vec<f32> {
+        let data = std::fs::read(path).expect("read WAV fixture");
+        assert!(data.len() >= 44 && &data[..4] == b"RIFF" && &data[8..12] == b"WAVE", "invalid WAV");
+        let mut cursor = 12;
+        let (mut format, mut channels, mut rate, mut bits, mut samples) = (0, 0, 0, 0, None);
+        while cursor + 8 <= data.len() {
+            let name = &data[cursor..cursor + 4];
+            let len = u32::from_le_bytes(data[cursor + 4..cursor + 8].try_into().unwrap()) as usize;
+            let start = cursor + 8;
+            let end = start.checked_add(len).expect("WAV chunk size");
+            assert!(end <= data.len(), "truncated WAV chunk");
+            if name == b"fmt " && len >= 16 {
+                format = u16::from_le_bytes(data[start..start + 2].try_into().unwrap());
+                channels = u16::from_le_bytes(data[start + 2..start + 4].try_into().unwrap());
+                rate = u32::from_le_bytes(data[start + 4..start + 8].try_into().unwrap());
+                bits = u16::from_le_bytes(data[start + 14..start + 16].try_into().unwrap());
+            } else if name == b"data" {
+                samples = Some(&data[start..end]);
+            }
+            cursor = end + (len & 1);
+        }
+        assert_eq!((format, channels, rate, bits), (1, 1, 16000, 16), "expected mono 16 kHz PCM16");
+        samples
+            .expect("WAV data chunk")
+            .chunks_exact(2)
+            .map(|sample| i16::from_le_bytes(sample.try_into().unwrap()) as f32 / 32768.0)
+            .collect()
     }
 
     const LAYOUT_EAR: [usize; 8] = [280, 8, 152, 256, 144, 48, 64, 136];

@@ -941,7 +941,7 @@ pub fn hands(step: &crate::glide::Step, at: &[(f64, f64)], stop: &std::sync::ato
             if what == "all" { h::release_all() } else { h::release(what) }
             Ok(String::new())
         }
-        Step::Turn(x, y) => h::turn(*x, *y).map(|_| String::new()),
+        Step::Turn(x, y) => h::turn(*x, *y, stop).map(|_| String::new()),
         Step::Watch(w) => h::watch(w, stop),
         Step::Draw(_) => {
             if let Some(&(x, y)) = at.first() {
@@ -955,7 +955,7 @@ pub fn hands(step: &crate::glide::Step, at: &[(f64, f64)], stop: &std::sync::ato
         }
         Step::Throw(..) if at.len() == 2 => {
             show_pointer("drag", &json!({"x": at[0].0, "y": at[0].1, "to_x": at[1].0, "to_y": at[1].1}));
-            h::throw(at[0], at[1]).map(|_| String::new())
+            h::throw(at[0], at[1], stop).map(|_| String::new())
         }
         _ => Err("BadRequest".into()),
     };
