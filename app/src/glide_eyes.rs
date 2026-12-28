@@ -186,6 +186,29 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local benchmark, run optimized"]
+    fn moving_target_latency() {
+        let mut f = frame(1920,1080);
+        let mut samples = Vec::new();
+        for n in 0..35 {
+            let x = 40 + n * 42;
+            let y = 90 + n * 18;
+            f.px.fill(20);
+            paint(&mut f, x,y,20,20,[240,12,80]);
+            let start = std::time::Instant::now();
+            let spots = f.find([240,12,80],26,[0.,0.,1.,1.]);
+            let us = start.elapsed().as_micros();
+            assert_eq!(spots.len(),1);
+            assert!((spots[0].x - (x+10) as f64).abs() <= 1.);
+            assert!((spots[0].y - (y+10) as f64).abs() <= 1.);
+            if n >= 5 { samples.push(us); }
+        }
+        println!("moving_target_us={samples:?}");
+        samples.sort_unstable();
+        println!("1080p search only, median={} us p95={} us", (samples[14]+samples[15])/2,samples[28]);
+    }
+
+    #[test]
     fn preview_has_bounded_width_and_keeps_aspect_ratio() {
         let f = frame(400,300);
         let image = image::load_from_memory(&f.jpeg(200).unwrap()).unwrap();
