@@ -92,6 +92,23 @@ impl Clip {
     }
 }
 
+/// Every frame of a clip at `side` pixels, one after the other, with the color
+/// already weighed by how solid each pixel is. With it the count and the speed.
+#[cfg(vouy_preview)]
+pub fn reel(name: &str, side: u32) -> Option<(Vec<u8>, usize, u16)> {
+    let clip = Clip::load(name)?;
+    let mut all = Vec::with_capacity((side * side * 4) as usize * clip.count());
+    for i in 0..clip.count() {
+        let mut full = clip.picture(i)?;
+        for p in full.pixels_mut() {
+            let [r, g, b, a] = p.0.map(u32::from);
+            p.0 = [(r * a / 255) as u8, (g * a / 255) as u8, (b * a / 255) as u8, a as u8];
+        }
+        all.extend_from_slice(image::imageops::resize(&full, side, side, image::imageops::FilterType::Triangle).as_raw());
+    }
+    Some((all, clip.count(), clip.fps))
+}
+
 /// The first frame of a clip, sampled down once to `side` pixels. A small face
 /// drawn straight from the full frame looks jagged.
 pub fn portrait(name: &str, side: u32) -> Option<Arc<RenderImage>> {

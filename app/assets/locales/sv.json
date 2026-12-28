@@ -1813,6 +1813,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Tillåt Vouy i Systeminställningar, Integritet och säkerhet, Hjälpmedel. Försök sedan igen.",
   "Click {what}?": "Klicka på {what}?",
   "Computer use is off. Turn it on in Settings.": "Datorstyrning är av. Slå på det i Inställningar.",
+  "Replace the text that is open in {app}?": "Ersätta texten som är öppen i {app}?",
   "Delete this?": "Ta bort detta?",
   "Glide could not finish this. Try a smaller step.": "Glide kunde inte slutföra detta. Prova ett mindre steg.",
   "Glide got stuck on this screen.": "Glide fastnade på den här skärmen.",
@@ -1931,5 +1932,17 @@
   "The API key has a space or special character in it. Copy it again.": "API-nyckeln innehåller ett mellanslag eller specialtecken. Kopiera den igen.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Filen settings.json innehåller ett fel. Rätta det och försök igen.",
   "Edit menu": "Redigera",
-  "API key": "API-nyckel"
+  "API key": "API-nyckel",
+  "Choose another folder…": "Välj en annan mapp…",
+  "Don't allow": "Tillåt inte",
+  "Drawing": "Ritar",
+  "Holding {key}": "Håller ned {key}",
+  "In the background: {what}": "I bakgrunden: {what}",
+  "Let Vouy do this in the background? {what}": "Får Vouy göra detta i bakgrunden? {what}",
+  "Reacting": "Reagerar",
+  "Throwing": "Kastar",
+  "Waiting for background work": "Väntar på arbete i bakgrunden",
+  "Which folder should I use?": "Vilken mapp ska jag använda?",
+  "{n} in the background": "{n} i bakgrunden",
+  "Allow": "Tillåt"
 }

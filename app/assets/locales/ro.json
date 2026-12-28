@@ -1813,6 +1813,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Permite Vouy în Configurări sistem, Intimitate și securitate, Accesibilitate. Apoi încearcă din nou.",
   "Click {what}?": "Dai clic pe {what}?",
   "Computer use is off. Turn it on in Settings.": "Controlul computerului este oprit. Pornește-l din Setări.",
+  "Replace the text that is open in {app}?": "Înlocuiești textul deschis în {app}?",
   "Delete this?": "Ștergi asta?",
   "Glide could not finish this. Try a smaller step.": "Glide nu a putut termina. Încearcă un pas mai mic.",
   "Glide got stuck on this screen.": "Glide s-a blocat pe acest ecran.",
@@ -1931,5 +1932,17 @@
   "The API key has a space or special character in it. Copy it again.": "Cheia API conține un spațiu sau un caracter special. Copiaz-o din nou.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Fișierul settings.json conține o greșeală. Corecteaz-o și încearcă din nou.",
   "Edit menu": "Editează",
-  "API key": "Cheie API"
+  "API key": "Cheie API",
+  "Choose another folder…": "Alege alt dosar…",
+  "Don't allow": "Nu permite",
+  "Drawing": "Desenează",
+  "Holding {key}": "Ține apăsat {key}",
+  "In the background: {what}": "În fundal: {what}",
+  "Let Vouy do this in the background? {what}": "Lași Vouy să facă asta în fundal? {what}",
+  "Reacting": "Reacționează",
+  "Throwing": "Aruncă",
+  "Waiting for background work": "Așteaptă munca din fundal",
+  "Which folder should I use?": "Ce dosar să folosesc?",
+  "{n} in the background": "{n} în fundal",
+  "Allow": "Permite"
 }

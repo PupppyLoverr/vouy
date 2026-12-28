@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Consenti Vouy in Impostazioni di Sistema, Privacy e sicurezza, Accessibilità. Poi riprova.",
   "Click {what}?": "Fare clic su {what}?",
   "Computer use is off. Turn it on in Settings.": "Il controllo del computer è disattivato. Attivalo nelle Impostazioni.",
+  "Replace the text that is open in {app}?": "Sostituire il testo aperto in {app}?",
   "Delete this?": "Eliminare questo?",
   "Glide could not finish this. Try a smaller step.": "Glide non è riuscito a finire. Prova un passo più piccolo.",
   "Glide got stuck on this screen.": "Glide è bloccato su questa schermata.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "La chiave API contiene uno spazio o un carattere speciale. Copiala di nuovo.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Il file settings.json contiene un errore. Correggilo e riprova.",
   "Edit menu": "Modifica",
-  "API key": "Chiave API"
+  "API key": "Chiave API",
+  "Choose another folder…": "Scegli un'altra cartella…",
+  "Don't allow": "Non consentire",
+  "Drawing": "Disegna",
+  "Holding {key}": "Tiene premuto {key}",
+  "In the background: {what}": "In background: {what}",
+  "Let Vouy do this in the background? {what}": "Lasciare che Vouy lo faccia in background? {what}",
+  "Reacting": "Reagisce",
+  "Throwing": "Lancia",
+  "Waiting for background work": "Attende il lavoro in background",
+  "Which folder should I use?": "Quale cartella devo usare?",
+  "{n} in the background": "{n} in background",
+  "Allow": "Consenti"
 }

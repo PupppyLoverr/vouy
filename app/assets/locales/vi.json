@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Cho phép Vouy trong Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Trợ năng. Sau đó thử lại.",
   "Click {what}?": "Nhấp vào {what}?",
   "Computer use is off. Turn it on in Settings.": "Điều khiển máy tính đang tắt. Bật trong Cài đặt.",
+  "Replace the text that is open in {app}?": "Thay thế văn bản đang mở trong {app}?",
   "Delete this?": "Xóa mục này?",
   "Glide could not finish this. Try a smaller step.": "Glide không thể hoàn tất. Hãy thử một bước nhỏ hơn.",
   "Glide got stuck on this screen.": "Glide bị kẹt ở màn hình này.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "Khóa API có dấu cách hoặc ký tự đặc biệt. Hãy sao chép lại.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Tệp settings.json có lỗi. Hãy sửa lỗi rồi thử lại.",
   "Edit menu": "Sửa",
-  "API key": "Khóa API"
+  "API key": "Khóa API",
+  "Choose another folder…": "Chọn thư mục khác…",
+  "Don't allow": "Không cho phép",
+  "Drawing": "Đang vẽ",
+  "Holding {key}": "Đang giữ {key}",
+  "In the background: {what}": "Chạy nền: {what}",
+  "Let Vouy do this in the background? {what}": "Cho Vouy làm việc này ở chế độ nền? {what}",
+  "Reacting": "Đang phản ứng",
+  "Throwing": "Đang ném",
+  "Waiting for background work": "Đang chờ việc chạy nền",
+  "Which folder should I use?": "Tôi nên dùng thư mục nào?",
+  "{n} in the background": "{n} việc chạy nền",
+  "Allow": "Cho phép"
 }

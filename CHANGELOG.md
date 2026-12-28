@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-27
+
+### Added
+- **Glide works live.** On a Mac it watches the screen while it works, so it can draw, drag, throw, hold keys, look around in games and react to a color by itself.
+- **Glide asks on your screen.** Questions, folders and permissions show up as cards you can click. It can also hand bigger work to Vouy in the background, after you allow it, and go on with the screen.
+- **Long tasks in Glide** show their todo list and steps like a chat does. Glide keeps notes on the way, and its chat is still there after you close Vouy.
+- **A new pointer:** Vouy follows it and says what it is doing.
+
+### Changed
+- Glide's panel is clear liquid glass. It turns dark or light with what is behind it, so the text stays easy to read.
+- Glide's voice bars move with your voice, and the panel no longer shows a timer.
+- Glide starts sooner, picks a small and quick model by itself, and uses a stronger one only when it is stuck. It never picks the most expensive one for you.
+
+### Fixed
+- Glide clicked too fast for many apps, dragged from the wrong place, scrolled the wrong area and gave up on long tasks.
+- Glide cut people off in the middle of a sentence. It now waits through short pauses, hears names better, and joins a sentence that came in two parts.
+- Glide asks before it replaces what is written in an open document, and no longer leaves Command pressed after a shortcut.
+
 ## [0.1.44] - 2026-12-26
 
 ### Added

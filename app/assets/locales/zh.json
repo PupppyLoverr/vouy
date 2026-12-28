@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "请在“系统设置”的“隐私与安全性”、“辅助功能”中允许 Vouy，然后重试。",
   "Click {what}?": "要点击“{what}”吗？",
   "Computer use is off. Turn it on in Settings.": "电脑操作已关闭。请在设置中打开。",
+  "Replace the text that is open in {app}?": "要替换 {app} 中打开的文本吗？",
   "Delete this?": "要删除这个吗？",
   "Glide could not finish this. Try a smaller step.": "Glide 无法完成。请尝试更小的步骤。",
   "Glide got stuck on this screen.": "Glide 卡在这个屏幕。",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "API 密钥中有空格或特殊字符。请重新复制。",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json 文件中有错误。请修正后再试。",
   "Edit menu": "编辑",
-  "API key": "API 密钥"
+  "API key": "API 密钥",
+  "Choose another folder…": "选择其他文件夹…",
+  "Don't allow": "不允许",
+  "Drawing": "正在绘制",
+  "Holding {key}": "按住 {key}",
+  "In the background: {what}": "后台：{what}",
+  "Let Vouy do this in the background? {what}": "让 Vouy 在后台做这件事吗？{what}",
+  "Reacting": "正在反应",
+  "Throwing": "正在抛出",
+  "Waiting for background work": "正在等待后台工作",
+  "Which folder should I use?": "使用哪个文件夹？",
+  "{n} in the background": "{n} 项在后台",
+  "Allow": "允许"
 }

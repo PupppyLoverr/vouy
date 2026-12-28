@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "اسمح لـ Vouy في إعدادات النظام، الخصوصية والأمان، تسهيلات الاستخدام. ثم حاول مجددًا.",
   "Click {what}?": "هل تريد النقر على {what}؟",
   "Computer use is off. Turn it on in Settings.": "التحكم بالكمبيوتر متوقف. شغّله من الإعدادات.",
+  "Replace the text that is open in {app}?": "هل تريد استبدال النص المفتوح في {app}؟",
   "Delete this?": "هل تريد حذف هذا؟",
   "Glide could not finish this. Try a smaller step.": "لم يتمكن Glide من إنهاء هذا. جرّب خطوة أصغر.",
   "Glide got stuck on this screen.": "توقف Glide عند هذه الشاشة.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "يحتوي مفتاح API على مسافة أو رمز خاص. انسخه مرة أخرى.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "يحتوي الملف settings.json على خطأ. أصلحه ثم حاول مرة أخرى.",
   "Edit menu": "تحرير",
-  "API key": "مفتاح API"
+  "API key": "مفتاح API",
+  "Choose another folder…": "اختيار مجلد آخر…",
+  "Don't allow": "عدم السماح",
+  "Drawing": "يرسم",
+  "Holding {key}": "يضغط باستمرار على {key}",
+  "In the background: {what}": "في الخلفية: {what}",
+  "Let Vouy do this in the background? {what}": "هل تسمح لـ Vouy بفعل هذا في الخلفية؟ {what}",
+  "Reacting": "يتفاعل",
+  "Throwing": "يرمي",
+  "Waiting for background work": "ينتظر العمل في الخلفية",
+  "Which folder should I use?": "أي مجلد أستخدم؟",
+  "{n} in the background": "{n} في الخلفية",
+  "Allow": "السماح"
 }

@@ -124,7 +124,7 @@ struct Core {
 }
 
 /// How long the recogniser may take before its last guess is used instead.
-const FINAL_WAIT: u64 = 250;
+const FINAL_WAIT: u64 = 500;
 const ECHO_TAIL: u64 = 1200;
 
 impl Core {
@@ -181,7 +181,7 @@ impl Core {
         }
         self.partial.clear();
         self.end.reset();
-        if text.is_empty() || self.echo(now, &text) {
+        if text.is_empty() || logic::is_filler(&text) || self.echo(now, &text) {
             return false;
         }
         self.finals.push(text);
@@ -513,13 +513,13 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_is_there_within_400_ms() {
+    fn the_answer_is_there_soon_after_the_last_word() {
         let mut c = on();
         assert!(sound(&mut c, 0, 1000, 0.08).is_none());
         c.hear(1000, Event::Partial("Open the settings".into()));
         assert_eq!(c.partial, "Open the settings");
         let (at, acts) = sound(&mut c, 1000, 2000, 0.001).unwrap();
-        assert!(at - 1000 <= 320);
+        assert!(at - 1000 <= 660);
         assert_eq!(acts, [Act::Flush(1)]);
         assert_eq!(c.hear(at + 20, Event::Flushed { id: 1, text: "Open the settings.".into() }), [Act::Tell]);
         assert_eq!(c.finals, ["Open the settings."]);
@@ -534,7 +534,7 @@ mod tests {
         c.hear(1000, Event::Partial("Stop it".into()));
         let (at, _) = sound(&mut c, 1000, 2000, 0.001).unwrap();
         let (then, acts) = sound(&mut c, at + 20, 3000, 0.001).unwrap();
-        assert!(then - at <= 260);
+        assert!(then - at <= 510);
         assert_eq!(acts, [Act::Tell]);
         assert_eq!(c.finals, ["Stop it"]);
         // The late answer is the same words, so it is dropped.

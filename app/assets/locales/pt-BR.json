@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Permita o Vouy em Ajustes do Sistema, Privacidade e Segurança, Acessibilidade. Depois tente de novo.",
   "Click {what}?": "Clicar em {what}?",
   "Computer use is off. Turn it on in Settings.": "O controle do computador está desligado. Ligue nas Configurações.",
+  "Replace the text that is open in {app}?": "Substituir o texto aberto em {app}?",
   "Delete this?": "Excluir isto?",
   "Glide could not finish this. Try a smaller step.": "O Glide não conseguiu terminar. Tente um passo menor.",
   "Glide got stuck on this screen.": "O Glide travou nesta tela.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "A chave de API contém um espaço ou caractere especial. Copie-a de novo.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "O arquivo settings.json tem um erro. Corrija e tente de novo.",
   "Edit menu": "Editar",
-  "API key": "Chave de API"
+  "API key": "Chave de API",
+  "Choose another folder…": "Escolher outra pasta…",
+  "Don't allow": "Não permitir",
+  "Drawing": "Desenhando",
+  "Holding {key}": "Segurando {key}",
+  "In the background: {what}": "Em segundo plano: {what}",
+  "Let Vouy do this in the background? {what}": "Deixar o Vouy fazer isso em segundo plano? {what}",
+  "Reacting": "Reagindo",
+  "Throwing": "Arremessando",
+  "Waiting for background work": "Aguardando o trabalho em segundo plano",
+  "Which folder should I use?": "Qual pasta devo usar?",
+  "{n} in the background": "{n} em segundo plano",
+  "Allow": "Permitir"
 }

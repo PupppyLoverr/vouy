@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Izinkan Vouy di Pengaturan Sistem, Privasi & Keamanan, Aksesibilitas. Lalu coba lagi.",
   "Click {what}?": "Klik {what}?",
   "Computer use is off. Turn it on in Settings.": "Kontrol komputer mati. Nyalakan di Pengaturan.",
+  "Replace the text that is open in {app}?": "Ganti teks yang terbuka di {app}?",
   "Delete this?": "Hapus ini?",
   "Glide could not finish this. Try a smaller step.": "Glide tidak bisa menyelesaikan ini. Coba langkah yang lebih kecil.",
   "Glide got stuck on this screen.": "Glide macet di layar ini.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "Kunci API berisi spasi atau karakter khusus. Salin lagi.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "File settings.json berisi kesalahan. Perbaiki lalu coba lagi.",
   "Edit menu": "Edit",
-  "API key": "Kunci API"
+  "API key": "Kunci API",
+  "Choose another folder…": "Pilih folder lain…",
+  "Don't allow": "Jangan izinkan",
+  "Drawing": "Menggambar",
+  "Holding {key}": "Menahan {key}",
+  "In the background: {what}": "Di latar belakang: {what}",
+  "Let Vouy do this in the background? {what}": "Biarkan Vouy melakukan ini di latar belakang? {what}",
+  "Reacting": "Bereaksi",
+  "Throwing": "Melempar",
+  "Waiting for background work": "Menunggu pekerjaan latar belakang",
+  "Which folder should I use?": "Folder mana yang harus dipakai?",
+  "{n} in the background": "{n} di latar belakang",
+  "Allow": "Izinkan"
 }

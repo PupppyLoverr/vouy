@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "システム設定の「プライバシーとセキュリティ」、「アクセシビリティ」で Vouy を許可してから、もう一度お試しください。",
   "Click {what}?": "{what} をクリックしますか？",
   "Computer use is off. Turn it on in Settings.": "コンピュータ操作はオフです。設定でオンにしてください。",
+  "Replace the text that is open in {app}?": "{app}で開いているテキストを置き換えますか？",
   "Delete this?": "これを削除しますか？",
   "Glide could not finish this. Try a smaller step.": "Glide は完了できませんでした。もっと小さい手順で試してください。",
   "Glide got stuck on this screen.": "Glide はこの画面で止まりました。",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "API キーに空白または特殊文字が含まれています。もう一度コピーしてください。",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json ファイルに誤りがあります。修正してからもう一度お試しください。",
   "Edit menu": "編集",
-  "API key": "API キー"
+  "API key": "API キー",
+  "Choose another folder…": "別のフォルダを選ぶ…",
+  "Don't allow": "許可しない",
+  "Drawing": "描いています",
+  "Holding {key}": "{key} を押し続けています",
+  "In the background: {what}": "バックグラウンド: {what}",
+  "Let Vouy do this in the background? {what}": "Vouy がバックグラウンドで行ってもよいですか? {what}",
+  "Reacting": "反応しています",
+  "Throwing": "投げています",
+  "Waiting for background work": "バックグラウンドの作業を待っています",
+  "Which folder should I use?": "どのフォルダを使いますか?",
+  "{n} in the background": "バックグラウンドで {n} 件",
+  "Allow": "許可"
 }

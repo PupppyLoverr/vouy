@@ -296,6 +296,9 @@ impl Render for GlidePill {
                 .text_color(t.text)
                 .when(chat, |d| d.children(bubbles))
                 .when(!panel.note.is_empty(), |d| d.child(div().px(px(4.)).child(panel.note.clone())))
+                .children(panel.choices.iter().enumerate().map(|(i, (name, _))| {
+                    menu_item(("glide-pill-choice", i), name.clone(), false, cx).occlude().on_click(cx.listener(move |this, _, _, cx| this.tell(cx, move |app, cx| app.pick_glide_answer(i, cx))))
+                }))
                 .when(!panel.button.is_empty(), |d| {
                     d.child(div().flex().justify_end().child(button("glide-pill-yes", panel.button.clone(), true, cx).occlude().on_click(cx.listener(|this, _, _, cx| this.tell(cx, |app, cx| app.press_glide_button(cx))))))
                 })

@@ -23,6 +23,8 @@ mod folios;
 mod ios_sim;
 mod team;
 mod glide;
+mod glide_eyes;
+mod glide_hands;
 mod glide_pill;
 mod greet;
 mod hooks;

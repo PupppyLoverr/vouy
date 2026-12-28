@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "請在「系統設定」的「隱私權與安全性」、「輔助使用」中允許 Vouy，然後再試一次。",
   "Click {what}?": "要點按「{what}」嗎？",
   "Computer use is off. Turn it on in Settings.": "電腦操作已關閉。請在設定中開啟。",
+  "Replace the text that is open in {app}?": "要取代 {app} 中開啟的文字嗎？",
   "Delete this?": "要刪除這個嗎？",
   "Glide could not finish this. Try a smaller step.": "Glide 無法完成。請試試較小的步驟。",
   "Glide got stuck on this screen.": "Glide 卡在這個畫面。",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "API 金鑰中有空格或特殊字元。請重新複製。",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json 檔案中有錯誤。請修正後再試一次。",
   "Edit menu": "編輯",
-  "API key": "API 金鑰"
+  "API key": "API 金鑰",
+  "Choose another folder…": "選擇其他資料夾…",
+  "Don't allow": "不允許",
+  "Drawing": "正在繪圖",
+  "Holding {key}": "按住 {key}",
+  "In the background: {what}": "背景執行：{what}",
+  "Let Vouy do this in the background? {what}": "讓 Vouy 在背景執行這項工作嗎？{what}",
+  "Reacting": "正在反應",
+  "Throwing": "正在拋出",
+  "Waiting for background work": "正在等待背景工作",
+  "Which folder should I use?": "要使用哪個資料夾？",
+  "{n} in the background": "{n} 項在背景執行",
+  "Allow": "允許"
 }

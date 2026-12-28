@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Sta Vouy toe in Systeeminstellingen, Privacy en beveiliging, Toegankelijkheid. Probeer het dan opnieuw.",
   "Click {what}?": "Op {what} klikken?",
   "Computer use is off. Turn it on in Settings.": "Computerbediening staat uit. Zet het aan in Instellingen.",
+  "Replace the text that is open in {app}?": "De open tekst in {app} vervangen?",
   "Delete this?": "Dit verwijderen?",
   "Glide could not finish this. Try a smaller step.": "Glide kon dit niet afmaken. Probeer een kleinere stap.",
   "Glide got stuck on this screen.": "Glide zit vast op dit scherm.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "De API-sleutel bevat een spatie of speciaal teken. Kopieer hem opnieuw.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "Het bestand settings.json bevat een fout. Herstel die en probeer het opnieuw.",
   "Edit menu": "Wijzig",
-  "API key": "API-sleutel"
+  "API key": "API-sleutel",
+  "Choose another folder…": "Andere map kiezen…",
+  "Don't allow": "Niet toestaan",
+  "Drawing": "Tekent",
+  "Holding {key}": "Houdt {key} ingedrukt",
+  "In the background: {what}": "Op de achtergrond: {what}",
+  "Let Vouy do this in the background? {what}": "Mag Vouy dit op de achtergrond doen? {what}",
+  "Reacting": "Reageert",
+  "Throwing": "Gooit",
+  "Waiting for background work": "Wacht op werk op de achtergrond",
+  "Which folder should I use?": "Welke map zal ik gebruiken?",
+  "{n} in the background": "{n} op de achtergrond",
+  "Allow": "Toestaan"
 }

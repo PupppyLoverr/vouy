@@ -610,6 +610,25 @@ impl Step {
     }
 }
 
+/// The todo list of a task. Every chat, and Glide, shows it with this card.
+pub(crate) fn plan_card(entries: &[PlanEntry], running: bool, t: &Theme) -> gpui::Div {
+    card(t).px(px(13.)).py(px(9.)).children(entries.iter().map(|e| {
+                let (mark, color, words) = match e.status.as_str() {
+                "completed" => ("circle", t.faint, t.muted),
+                "in_progress" => ("run-node", t.text, t.text),
+                _ => ("circle", t.faint, t.soft),
+            };
+            let live = e.status == "in_progress" && running;
+            div()
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .py(px(3.))
+                .child(div().h(px(20.)).flex().items_center().when(live, |d| d.opacity(0.4 + 0.6 * pulse())).child(icon(mark, 15., color)))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(20.)).text_color(words).when(e.status == "in_progress", |d| d.font_weight(FontWeight::MEDIUM)).when(e.status == "completed", |d| d.line_through()).child(e.content.clone()))
+        }))
+}
+
 /// A line of a card: something small in front, a name, a detail, and what is
 /// useful at the right.
 fn line(id: String, mark: AnyElement, name: String, detail: String, mono: bool, t: &Theme) -> gpui::Stateful<gpui::Div> {
@@ -1269,21 +1288,7 @@ impl VouyApp {
         let step = if !open {
             step
         } else {
-            step.body(card(&t).px(px(13.)).py(px(9.)).children(entries.iter().map(|e| {
-                let (mark, color, words) = match e.status.as_str() {
-                    "completed" => ("circle", t.faint, t.muted),
-                    "in_progress" => ("run-node", t.text, t.text),
-                    _ => ("circle", t.faint, t.soft),
-                };
-                let live = e.status == "in_progress" && s.running;
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
-                    .py(px(3.))
-                    .child(div().h(px(20.)).flex().items_center().when(live, |d| d.opacity(0.4 + 0.6 * pulse())).child(icon(mark, 15., color)))
-                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(20.)).text_color(words).when(e.status == "in_progress", |d| d.font_weight(FontWeight::MEDIUM)).when(e.status == "completed", |d| d.line_through()).child(e.content.clone()))
-            })))
+            step.body(plan_card(entries, s.running, &t))
         };
         step.draw(rail, t, self.flip(key, cx))
     }

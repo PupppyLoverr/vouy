@@ -126,6 +126,20 @@ pub fn tidy(text: &str) -> String {
     if t.chars().any(char::is_alphanumeric) { t.to_string() } else { String::new() }
 }
 
+/// Only a sound people make while they think.
+pub fn is_filler(text: &str) -> bool {
+    const SOUNDS: &[&str] = &["um", "uh", "uhm", "umm", "hm", "hmm", "mm", "mhm", "er", "ah", "eh", "äh", "ähm", "euh"];
+    let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).peekable();
+    words.peek().is_some() && words.all(|w| SOUNDS.contains(&w.to_lowercase().as_str()))
+}
+
+/// Words that agree or thank and ask for nothing.
+pub fn is_small_talk(text: &str) -> bool {
+    const NODS: &[&str] = &["ok", "okay", "all", "right", "alright", "yeah", "yep", "yes", "no", "nope", "thanks", "thank", "you", "cool", "nice", "great", "good", "perfect", "wow", "oh", "well", "so"];
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    !words.is_empty() && words.len() <= 4 && words.iter().all(|w| NODS.contains(&w.as_str()))
+}
+
 pub fn has_words(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
@@ -173,15 +187,27 @@ pub struct EndOfSpeech {
     voiced: u64,
     last_voice: Option<u64>,
     last_tick: Option<u64>,
+    /// How many letters were heard, and when that last changed.
+    letters: usize,
+    last_word: Option<u64>,
 }
 
-pub const PAUSE: u64 = 280;
+/// People stop for a moment inside a sentence. Cutting there loses the rest.
+pub const PAUSE: u64 = 620;
+/// New words still coming in mean the person was not done.
+const FRESH: u64 = 260;
+/// Said alone, these are complete.
+const AT_ONCE: &[&str] = &["stop", "cancel", "yes", "no", "ok", "okay", "allow", "continue", "undo", "enter"];
 
 impl EndOfSpeech {
     /// `now` in milliseconds. True once, when the utterance is over.
     pub fn hear(&mut self, now: u64, voiced: bool, partial: &str) -> bool {
         let step = self.last_tick.map_or(20, |t| now.saturating_sub(t).min(60));
         self.last_tick = Some(now);
+        if partial.len() != self.letters {
+            self.letters = partial.len();
+            self.last_word = has_words(partial).then_some(now);
+        }
         if voiced {
             self.voiced += step;
             self.last_voice = Some(now);
@@ -195,7 +221,7 @@ impl EndOfSpeech {
             return false;
         }
         let quiet = now.saturating_sub(*self.last_voice.get_or_insert(now));
-        if quiet < patience(partial) {
+        if quiet < patience(partial) || self.last_word.is_some_and(|t| now.saturating_sub(t) < FRESH) {
             return false;
         }
         *self = Self { last_tick: self.last_tick, ..Self::default() };
@@ -208,16 +234,19 @@ impl EndOfSpeech {
 }
 
 fn patience(partial: &str) -> u64 {
-    const GO_ON: &[&str] = &["and", "or", "but", "the", "a", "an", "to", "of", "for", "with", "my", "your", "because", "if", "then", "um", "uh"];
+    const GO_ON: &[&str] = &["and", "or", "but", "the", "a", "an", "to", "of", "for", "with", "my", "your", "because", "if", "then", "um", "uh", "in", "on", "at", "from", "by", "is", "are", "that", "called", "named", "so", "into", "about"];
     let t = partial.trim_end();
     if !has_words(t) {
-        return 400;
+        return 700;
     }
     let word = t.trim_end_matches(['.', '…']).rsplit(char::is_whitespace).next().unwrap_or("").to_lowercase();
     if t.ends_with([',', '，', '、', '،']) || GO_ON.contains(&word.as_str()) {
-        return 700;
+        return 1300;
     }
-    if t.ends_with(['?', '？', '؟', '!', '！', '。']) { PAUSE - 60 } else { PAUSE }
+    if AT_ONCE.contains(&t.trim_end_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
+        return 320;
+    }
+    if t.ends_with(['?', '？', '؟', '!', '！', '。']) { PAUSE - 100 } else { PAUSE }
 }
 
 /// Notices a person who talks over Vouy.
@@ -403,10 +432,11 @@ mod tests {
 
     #[test]
     fn speech_ends_soon_after_the_last_word() {
-        assert!(quiet_until_end("Open the settings.").is_some_and(|t| t <= 320));
-        assert!(quiet_until_end("What is this?").is_some_and(|t| t <= 260));
-        assert!(quiet_until_end("Open the").is_some_and(|t| t >= 700));
-        assert!(quiet_until_end("").is_some_and(|t| t <= 420));
+        assert!(quiet_until_end("Open the settings.").is_some_and(|t| (600..=660).contains(&t)));
+        assert!(quiet_until_end("What is this?").is_some_and(|t| t <= 560));
+        assert!(quiet_until_end("Stop.").is_some_and(|t| t <= 340));
+        assert!(quiet_until_end("Open the").is_some_and(|t| t >= 1300));
+        assert!(quiet_until_end("").is_some_and(|t| t <= 720));
     }
 
     #[test]
@@ -414,7 +444,7 @@ mod tests {
         let mut e = EndOfSpeech::default();
         e.hear(0, true, "");
         assert!((1..100).all(|t| !e.hear(t * 20, false, "")));
-        assert!((100..140).any(|t| e.hear(t * 20, false, "Yes.")));
+        assert!((100..170).any(|t| e.hear(t * 20, false, "Yes.")));
     }
 
     #[test]
@@ -423,9 +453,14 @@ mod tests {
         for t in 0..20 {
             e.hear(t * 20, true, "Open");
         }
-        assert!((20..32).all(|t| !e.hear(t * 20, false, "Open")));
-        assert!(!e.hear(640, true, "Open"));
-        assert!((33..46).all(|t| !e.hear(t * 20, false, "Open Safari")));
+        // Half a second to think.
+        assert!((20..45).all(|t| !e.hear(t * 20, false, "Open")));
+        assert!(!e.hear(900, true, "Open"));
+        assert!((46..74).all(|t| !e.hear(t * 20, false, "Open Safari")));
+        // Quiet talk the meter misses: new words alone keep it open.
+        let mut e = EndOfSpeech::default();
+        e.hear(0, true, "Go");
+        assert!((1..90).all(|t| !e.hear(t * 20, false, &"Go on ".repeat(1 + t as usize / 10))));
     }
 
     #[test]
@@ -461,6 +496,9 @@ mod tests {
     fn stray_marks_are_dropped() {
         assert_eq!(tidy("... Open Safari."), "Open Safari.");
         assert_eq!(tidy(",..."), "");
+        assert!(["All right.", "No OK.", "Thank you!"].iter().all(|t| is_small_talk(t)));
+        assert!(!is_small_talk("Go right") && !is_small_talk("open Safari"));
+        assert!(is_filler("Um, uh...") && !is_filler("um open Safari") && !is_filler("..."));
         assert_eq!(join("Hello.", "World"), "Hello. World");
         assert_eq!(join("你好。", "世界"), "你好。世界");
     }

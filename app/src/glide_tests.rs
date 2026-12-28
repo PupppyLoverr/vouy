@@ -15,7 +15,7 @@ fn control(role: &str, name: &str, x: f64) -> Control {
 }
 
 fn screen(app: &str, controls: Vec<Control>) -> Scene {
-    Scene { app: app.into(), title: String::new(), controls }
+    Scene { app: app.into(), controls, ..Default::default() }
 }
 
 impl Desk for Fake {
@@ -38,7 +38,7 @@ impl Desk for Fake {
     fn mouse(&mut self) -> Option<(f64, f64)> {
         Some(self.mouse)
     }
-    fn picture(&mut self) -> Option<String> {
+    fn picture(&mut self, _: usize) -> Option<String> {
         self.picture.then(|| "/tmp/screen.jpg".into())
     }
     fn has_app(&mut self, name: &str) -> bool {
@@ -91,7 +91,7 @@ fn reads_steps_the_way_models_write_them() {
     assert_eq!(parse("click \"2026\""), Some(Step::Click("click", Target::Named("2026".into()))));
     assert_eq!(parse("type \"hi\\nthere\""), Some(Step::Type("hi\nthere".into())));
     assert_eq!(parse("key Cmd + T"), Some(Step::Key("cmd+t".into())));
-    assert_eq!(parse("scroll up 3"), Some(Step::Scroll(3)));
+    assert_eq!(parse("scroll up 3"), Some(Step::Scroll(0, 3, None)));
     assert_eq!(parse("drag 2 to 5"), Some(Step::Drag(Target::Number(2), Target::Number(5))));
     assert_eq!(parse("Sure, I will do that"), None);
     assert_eq!(parse("click"), None);
@@ -108,7 +108,7 @@ fn a_screen_is_short_and_hides_passwords() {
     assert_eq!(text, "App: Safari\nbutton: 1 Back | 4 Share\nfield: 2* Search=cats\npassword: 3 Password");
     let many = screen("Safari", (0..200).map(|i| control("AXButton", &format!("Button number {i} with a rather long name to clip it"), i as f64)).collect());
     assert!(describe(&many).len() < 7000);
-    assert!(system().len() < 1700, "{}", system().len());
+    assert!(system().len() < 3400, "{}", system().len());
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn plain_requests_need_no_model() {
     assert_eq!(instant("Please open Safari.", &mut desk), Some(vec![Step::Open("Safari".into())]));
     assert_eq!(instant("go to github.com", &mut desk), Some(vec![Step::Url("https://github.com".into())]));
     assert_eq!(instant("search for black cats & dogs", &mut desk), Some(vec![Step::Url("https://www.google.com/search?q=black+cats+%26+dogs".into())]));
-    assert_eq!(instant("scroll down", &mut desk), Some(vec![Step::Scroll(-1)]));
+    assert_eq!(instant("scroll down", &mut desk), Some(vec![Step::Scroll(0, -1, None)]));
     assert_eq!(instant("open the first result", &mut desk), None);
     assert_eq!(instant("open Safari and find a cat", &mut desk), None);
     assert_eq!(instant("open İstanbul ẞ", &mut desk), None);
@@ -201,7 +201,7 @@ fn it_asks_before_anything_final() {
         ("Google Chrome", "Gmail - Compose", "ctrl+return"),
     ] {
         let mut desk = Fake {
-            scene: Scene { app: app.into(), title: title.into(), controls: vec![control("AXTextArea", "Body", 1.0)] },
+            scene: Scene { app: app.into(), title: title.into(), controls: vec![control("AXTextArea", "Body", 1.0)], ..Default::default() },
             ..Default::default()
         };
         let plan = Box::leak(format!("key {combo}\ndone").into_boxed_str());
@@ -212,7 +212,7 @@ fn it_asks_before_anything_final() {
     }
     // Non-mail apps like a code editor should not block cmd+shift+d (duplicate line).
     let mut desk = Fake {
-        scene: Scene { app: "Visual Studio Code".into(), title: "main.rs".into(), controls: vec![control("AXTextArea", "Editor", 1.0)] },
+        scene: Scene { app: "Visual Studio Code".into(), title: "main.rs".into(), controls: vec![control("AXTextArea", "Editor", 1.0)], ..Default::default() },
         ..Default::default()
     };
     let mut mind = Script { plans: vec!["key cmd+shift+d\ndone"], ..Default::default() };
@@ -250,7 +250,13 @@ fn a_picture_is_sent_only_when_asked_for() {
     let mut desk = Fake { scene: screen("Paint", vec![]), picture: true, ..Default::default() };
     let mut mind = Script { plans: vec!["see", "click 0.5 0.5\nsay There.\ndone"], ..Default::default() };
     let (out, _) = run(&mut desk, &mut mind, "press the red dot", true);
-    assert_eq!((mind.pictures, out.rounds, desk.did.len()), (1, 2, 1));
+    // Nothing in the list, so it looks by itself every time.
+    assert_eq!((mind.pictures, out.rounds, desk.did.len()), (2, 2, 1));
+    let list = (0..6).map(|i| control("AXButton", &format!("B{i}"), i as f64)).collect();
+    let mut desk = Fake { scene: screen("Notes", list), picture: true, ..Default::default() };
+    let mut mind = Script { plans: vec!["click 1\nsee", "say There.\ndone"], ..Default::default() };
+    run(&mut desk, &mut mind, "press one", true);
+    assert_eq!(mind.pictures, 1);
 }
 
 #[test]
@@ -285,7 +291,7 @@ impl Desk for Clock {
     fn mouse(&mut self) -> Option<(f64, f64)> {
         None
     }
-    fn picture(&mut self) -> Option<String> {
+    fn picture(&mut self, _: usize) -> Option<String> {
         None
     }
     fn has_app(&mut self, _: &str) -> bool {
@@ -384,7 +390,7 @@ fn glide_with_real_models() {
                 },
                 &mut |_| true,
             )
-            .go(task, "", &mut Model { id: id.into(), think: false, stop: stop.clone(), fallback_from: None });
+            .go(task, "", &mut Model::new(id.into(), id.into(), false, stop.clone()));
             let pass = good(&desk, &out);
             println!("{} {id} | {task}\n   first step {} ms, all {} ms, {} rounds, {read} in, {wrote} out | {:?} | {:?} {:?}", if pass { "PASS" } else { "FAIL" }, first.unwrap_or(0), start.elapsed().as_millis(), out.rounds, desk.did, out.say, out.error);
         }
@@ -397,4 +403,133 @@ fn a_model_without_image_support_is_noticed() {
     assert!(no_image_support("error.ModelImageCapabilityUnavailable"));
     assert!(no_image_support("Image prompts are unavailable for the selected model"));
     assert!(!no_image_support("404 model not found"));
+}
+
+#[test]
+fn it_reads_what_hands_can_do() {
+    use crate::glide_hands::{Reflex, Watch};
+    assert_eq!(parse("click 420 310"), Some(Step::Click("click", Target::Place(0.42, 0.31))));
+    assert_eq!(parse("click(12)"), Some(Step::Click("click", Target::Number(12))));
+    assert_eq!(parse("hold w 3"), Some(Step::Hold("w".into(), Some(3.0))));
+    assert_eq!(parse("hold right mouse for 1.5s"), Some(Step::Hold("right mouse".into(), Some(1.5))));
+    assert_eq!(parse("hold shift"), Some(Step::Hold("shift".into(), None)));
+    assert_eq!(parse("turn 300 -50"), Some(Step::Turn(300.0, -50.0)));
+    assert_eq!(parse("drag 100 200 to 300 400"), Some(Step::Drag(Target::Place(0.1, 0.2), Target::Place(0.3, 0.4))));
+    assert_eq!(parse("throw \"Ball\" to \"Hoop\""), Some(Step::Throw(Target::Named("Ball".into()), Target::Named("Hoop".into()))));
+    assert!(matches!(parse("draw 0 0 500 500 1000 0"), Some(Step::Draw(p)) if p.len() == 3));
+    assert_eq!(parse("draw 1 2 3"), None);
+    assert_eq!(parse("watch #ff0000 hit 5 in 250 250 750 750"), Some(Step::Watch(Watch { rgb: [255, 0, 0], act: Reflex::Hit, secs: 5.0, area: [0.25, 0.25, 0.5, 0.5] })));
+    assert_eq!(parse("scroll down 2 at \"List\""), Some(Step::Scroll(0, -2, Some(Target::Named("List".into())))));
+    assert_eq!(parse("wait 0.5"), Some(Step::Rest(0.5)));
+    assert_eq!(parse("wait \"Saved\""), Some(Step::Wait("Saved".into())));
+    assert_eq!(parse("plan Find it | Write it"), Some(Step::Plan(vec!["Find it".into(), "Write it".into()])));
+}
+
+#[test]
+fn a_question_about_folders_shows_the_real_ones() {
+    assert_eq!(parse("ask Which folder should I use? | Desktop | Documents"), Some(Step::Folder("Which folder should I use?".into())));
+    assert_eq!(parse("ask Which color? | Red | Blue"), Some(Step::Ask("Which color? | Red | Blue".into())));
+    assert_eq!(parse("open https://a.org/b"), Some(Step::Url("https://a.org/b".into())));
+    assert_eq!(parse("open Mail and compose the message."), Some(Step::Open("Mail".into())));
+}
+
+#[test]
+fn it_never_picks_an_expensive_model() {
+    let all: Vec<String> = ["codex/gpt-6.3-astra", "codex/gpt-6.2-sol", "codex/gpt-6.1-terra", "codex/gpt-6-luna"].map(String::from).into();
+    assert_eq!(quick("codex/gpt-6.3-astra", &all).as_deref(), Some("codex/gpt-6-luna"));
+    assert_eq!(strong("codex/gpt-6.3-astra", &all), "codex/gpt-6.1-terra");
+    assert_eq!(strong("codex/gpt-6-luna", &all), "codex/gpt-6.1-terra");
+    assert_eq!(strong("ollama/qwen3", &["ollama/qwen3".to_string()]), "ollama/qwen3");
+}
+
+#[test]
+fn an_answer_on_a_card_goes_back_into_the_work() {
+    let list = (0..6).map(|i| control("AXButton", &format!("B{i}"), i as f64)).collect();
+    let mut desk = Fake { scene: screen("Notes", list), ..Default::default() };
+    let mut mind = Script { plans: vec!["plan Pick one | Press it\nask Which one? | B1 | B2", "did 1\nclick \"B2\"\nsay Pressed.\ndone"], ..Default::default() };
+    let stop = AtomicBool::new(false);
+    let mut shown = Vec::new();
+    let out = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true)
+        .asking(&mut |q| {
+            shown.push(q.clone());
+            Some("B2".into())
+        })
+        .go("press one of them", "", &mut mind);
+    assert_eq!((out.say.as_str(), shown.len(), shown[0].choices.len()), ("Pressed.", 1, 2));
+    assert!(mind.asked[1].contains("the person said: B2") && mind.asked[1].contains("Plan: 1 Pick one | 2 Press it"), "{}", mind.asked[1]);
+    assert_eq!(desk.did, ["click B2"]);
+}
+
+#[test]
+fn a_place_on_a_send_button_still_asks() {
+    let (x, y) = crate::desktop::place(0.5, 0.5);
+    let mut send = control("AXButton", "Send", x);
+    (send.y, send.w, send.h) = (y, 40.0, 20.0);
+    let mut desk = Fake { scene: screen("Mail", vec![send]), ..Default::default() };
+    let mut mind = Script { plans: vec!["click 500 500\ndone"], ..Default::default() };
+    let (_, asked) = run(&mut desk, &mut mind, "send it", false);
+    assert_eq!((asked.len(), desk.did.len()), (1, 0));
+}
+
+/// The real Mac, without the panel: `VOUY_BIN=… GLIDE_MODEL=a/b GLIDE_TASK="…" cargo test glide_on_this_mac -- --ignored --nocapture --test-threads=1`
+#[cfg(vouy_preview)]
+#[test]
+#[ignore]
+fn glide_on_this_mac() {
+    let id = std::env::var("GLIDE_MODEL").unwrap();
+    let task = std::env::var("GLIDE_TASK").unwrap();
+    crate::preview::eyes_start();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (start, mut read, mut wrote) = (Instant::now(), 0, 0);
+    let mut desk = Computer::default();
+    let out = Run::new(
+        &mut desk,
+        &stop,
+        &mut |e| match e {
+            Event::Usage(r, w) => {
+                read += r;
+                wrote += w;
+            }
+            e => println!("{:6} ms {e:?}", start.elapsed().as_millis()),
+        },
+        &mut |q| {
+            println!("asks: {q}");
+            true
+        },
+    )
+    .asking(&mut |q| {
+        println!("question: {q:?}");
+        std::env::var("GLIDE_ANSWER").ok()
+    })
+    .go(&task, "", &mut Model::new(id.clone(), id.clone(), false, stop.clone()));
+    println!("{} ms, {} rounds, {read} in, {wrote} out | {:?} | {:?}", start.elapsed().as_millis(), out.rounds, out.say, out.error);
+    crate::preview::eyes_stop();
+}
+
+#[test]
+fn a_poem_is_typed_whole_and_only_into_the_new_window() {
+    let old = screen("TextEdit", vec![control("AXTextArea", "my old text", 1.0)]);
+    let plan = "key cmd+n\ntype The Sea\n\nWaves come in\nand go again\ndone";
+    let mut desk = Fake { scene: old.clone(), after: vec![("key cmd+n", screen("TextEdit", vec![control("AXTextArea", "", 1.0)]))], ..Default::default() };
+    run(&mut desk, &mut Script { plans: vec![plan], ..Default::default() }, "write a poem", true);
+    assert_eq!(desk.did, ["key cmd+n", "type The Sea", "type \n\nWaves come in", "type \nand go again"]);
+    // No new window came: the old text stays as it is.
+    let mut desk = Fake { scene: old, ..Default::default() };
+    run(&mut desk, &mut Script { plans: vec![plan, "say It did not open.\ndone"], ..Default::default() }, "write a poem", true);
+    assert_eq!(desk.did, ["key cmd+n"]);
+}
+
+#[test]
+fn it_asks_before_it_wipes_a_document() {
+    let page = |text: &str| Control { focused: true, value: text.into(), ..control("AXTextArea", "", 1.0) };
+    let script = || Script { plans: vec!["key cmd+a\ntype The Sea\ndone"], ..Default::default() };
+    let mut desk = Fake { scene: screen("TextEdit", vec![page("my letter")]), ..Default::default() };
+    let (_, asked) = run(&mut desk, &mut script(), "write about the sea", false);
+    assert_eq!((desk.did, asked), (vec!["key cmd+a".to_string()], vec!["Replace the text that is open in TextEdit?".to_string()]));
+    // An empty page, and what it wrote itself, need no question.
+    let mut desk = Fake { scene: screen("TextEdit", vec![page("")]), ..Default::default() };
+    assert!(run(&mut desk, &mut script(), "write about the sea", false).1.is_empty());
+    let mut desk = Fake { scene: screen("TextEdit", vec![page("my letter")]), ..Default::default() };
+    let mut own = Script { plans: vec!["type one\nkey cmd+a\ntype two\ndone"], ..Default::default() };
+    assert!(run(&mut desk, &mut own, "write about the sea", false).1.is_empty());
 }

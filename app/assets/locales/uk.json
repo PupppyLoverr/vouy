@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "Дозвольте Vouy у Системних параметрах, Приватність і безпека, Спеціальні можливості. Потім спробуйте знову.",
   "Click {what}?": "Натиснути {what}?",
   "Computer use is off. Turn it on in Settings.": "Керування комп'ютером вимкнено. Увімкніть його в налаштуваннях.",
+  "Replace the text that is open in {app}?": "Замінити текст, відкритий у {app}?",
   "Delete this?": "Видалити це?",
   "Glide could not finish this. Try a smaller step.": "Glide не зміг закінчити. Спробуйте менший крок.",
   "Glide got stuck on this screen.": "Glide застряг на цьому екрані.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "API-ключ містить пробіл або спеціальний символ. Скопіюйте його ще раз.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "У файлі settings.json є помилка. Виправте її та спробуйте ще раз.",
   "Edit menu": "Редагування",
-  "API key": "Ключ API"
+  "API key": "Ключ API",
+  "Choose another folder…": "Вибрати іншу папку…",
+  "Don't allow": "Не дозволяти",
+  "Drawing": "Малює",
+  "Holding {key}": "Утримує {key}",
+  "In the background: {what}": "У фоні: {what}",
+  "Let Vouy do this in the background? {what}": "Дозволити Vouy зробити це у фоні? {what}",
+  "Reacting": "Реагує",
+  "Throwing": "Кидає",
+  "Waiting for background work": "Чекає на фонову роботу",
+  "Which folder should I use?": "Яку папку використати?",
+  "{n} in the background": "{n} у фоні",
+  "Allow": "Дозволити"
 }

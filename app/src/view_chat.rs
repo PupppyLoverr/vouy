@@ -129,6 +129,24 @@ fn transcript_window(items: &[Item], keep: usize) -> (usize, usize) {
 }
 
 
+/// One answer to a question, with its number. A detail sits at the right.
+pub(crate) fn answer_row(id: impl Into<gpui::ElementId>, i: usize, name: String, detail: String, t: &Theme) -> gpui::Stateful<gpui::Div> {
+    let hover = t.hover;
+    div()
+        .id(id)
+        .px(px(10.))
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(9.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().rounded(px(6.)).bg(t.hover).text_size(px(12.)).text_color(t.muted).child(format!("{}", i + 1)))
+        .child(div().flex_1().min_w_0().text_size(px(13.5)).text_color(t.text).child(name))
+        .when(!detail.is_empty(), |d| d.child(div().flex_none().max_w(gpui::relative(0.55)).truncate().text_size(px(12.)).text_color(t.muted).child(detail)))
+}
+
 impl VouyApp {
     fn render_user(&self, idx: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = *Theme::get(cx);
@@ -223,18 +241,7 @@ impl VouyApp {
             for (i, (id, name, _)) in p.options.iter().enumerate() {
                 let id2 = id.clone();
                 rows = rows.child(
-                    div()
-                        .id(SharedString::from(format!("q-{id}")))
-                        .px(px(10.))
-                        .py(px(7.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .rounded(px(9.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(t.hover))
-                        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().rounded(px(6.)).bg(t.hover).text_size(px(12.)).text_color(t.muted).child(format!("{}", i + 1)))
-                        .child(div().flex_1().text_size(px(13.5)).text_color(t.text).child(name.clone()))
+                    answer_row(SharedString::from(format!("q-{id}")), i, name.clone(), String::new(), &t)
                         .on_click(cx.listener(move |this, _, _, cx| this.answer(Some(id2.clone()), cx))),
                 );
             }
@@ -266,6 +273,7 @@ impl VouyApp {
             "edit" => (tr("Allow Vouy to edit this file?"), Act::Edit),
             "delete" => (tr("Allow Vouy to delete this?"), Act::Delete),
             "fetch" => (tr("Allow Vouy to open this link?"), Act::Page),
+            "computer" => (tr("Allow Vouy to use this tool?"), Act::Computer),
             _ => (tr("Allow Vouy to use this tool?"), Act::Other),
         };
         let tint = act.tint(&t);

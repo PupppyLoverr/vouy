@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "در تنظیمات سیستم، حریم خصوصی و امنیت، دسترس‌پذیری به Vouy اجازه دهید. سپس دوباره امتحان کنید.",
   "Click {what}?": "روی {what} کلیک شود؟",
   "Computer use is off. Turn it on in Settings.": "کنترل رایانه خاموش است. آن را در تنظیمات روشن کنید.",
+  "Replace the text that is open in {app}?": "متن باز در {app} جایگزین شود؟",
   "Delete this?": "این حذف شود؟",
   "Glide could not finish this. Try a smaller step.": "Glide نتوانست این را تمام کند. گام کوچک‌تری را امتحان کنید.",
   "Glide got stuck on this screen.": "Glide در این صفحه گیر کرد.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "کلید API فاصله یا نویسه ویژه دارد. دوباره آن را کپی کنید.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "فایل settings.json خطا دارد. آن را درست کنید و دوباره امتحان کنید.",
   "Edit menu": "ویرایش",
-  "API key": "کلید API"
+  "API key": "کلید API",
+  "Choose another folder…": "انتخاب پوشه‌ای دیگر…",
+  "Don't allow": "اجازه نده",
+  "Drawing": "در حال کشیدن",
+  "Holding {key}": "نگه داشتن {key}",
+  "In the background: {what}": "در پس‌زمینه: {what}",
+  "Let Vouy do this in the background? {what}": "Vouy این کار را در پس‌زمینه انجام دهد؟ {what}",
+  "Reacting": "در حال واکنش",
+  "Throwing": "در حال پرتاب",
+  "Waiting for background work": "در انتظار کار پس‌زمینه",
+  "Which folder should I use?": "از کدام پوشه استفاده کنم؟",
+  "{n} in the background": "{n} در پس‌زمینه",
+  "Allow": "اجازه بده"
 }

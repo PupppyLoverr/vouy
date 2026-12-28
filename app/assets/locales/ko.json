@@ -1792,6 +1792,7 @@
   "Allow Vouy in System Settings, Privacy & Security, Accessibility. Then try again.": "시스템 설정의 개인정보 보호 및 보안, 손쉬운 사용에서 Vouy를 허용한 뒤 다시 시도하세요.",
   "Click {what}?": "{what}을(를) 클릭할까요?",
   "Computer use is off. Turn it on in Settings.": "컴퓨터 제어가 꺼져 있습니다. 설정에서 켜세요.",
+  "Replace the text that is open in {app}?": "{app}에 열려 있는 텍스트를 바꿀까요?",
   "Delete this?": "이 항목을 삭제할까요?",
   "Glide could not finish this. Try a smaller step.": "Glide가 끝내지 못했습니다. 더 작은 단계로 시도하세요.",
   "Glide got stuck on this screen.": "Glide가 이 화면에서 멈췄습니다.",
@@ -1911,5 +1912,17 @@
   "The API key has a space or special character in it. Copy it again.": "API 키에 공백이나 특수 문자가 있습니다. 다시 복사하세요.",
   "The file settings.json has a mistake in it. Fix it, then try again.": "settings.json 파일에 오류가 있습니다. 고친 뒤 다시 시도하세요.",
   "Edit menu": "편집",
-  "API key": "API 키"
+  "API key": "API 키",
+  "Choose another folder…": "다른 폴더 선택…",
+  "Don't allow": "허용 안 함",
+  "Drawing": "그리는 중",
+  "Holding {key}": "{key} 누르고 있는 중",
+  "In the background: {what}": "백그라운드: {what}",
+  "Let Vouy do this in the background? {what}": "Vouy가 백그라운드에서 이 작업을 할까요? {what}",
+  "Reacting": "반응하는 중",
+  "Throwing": "던지는 중",
+  "Waiting for background work": "백그라운드 작업을 기다리는 중",
+  "Which folder should I use?": "어떤 폴더를 사용할까요?",
+  "{n} in the background": "백그라운드 {n}개",
+  "Allow": "허용"
 }
