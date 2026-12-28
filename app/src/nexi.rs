@@ -81,7 +81,10 @@ pub struct FastPick {
 }
 
 pub fn pick(task: &str, log: &[String], scene: &Scene) -> Option<FastPick> {
-    let m = model()?;
+    choose(model()?,task,log,scene)
+}
+
+fn choose(m:&nexi_s2::Model,task:&str,log:&[String],scene:&Scene) -> Option<FastPick> {
     let cands = candidates(scene);
     if cands.is_empty() {
         return None;
@@ -174,6 +177,36 @@ mod tests {
         assert_eq!(list[0].1,"type");
         assert!(!unique(&scene,1));
         assert!(!unique(&scene,99));
+    }
+
+    #[test]
+    fn synthetic_decision_is_never_replayed_after_a_change() {
+        let model = nexi_s2::Model::load(include_bytes!("../../nexi-s2/tests/test-model.bin")).unwrap();
+        let scene = Scene {
+            app: "Fixture".into(),
+            controls: vec![control("Edit","Email field"),control("Edit","Password field"),control("Button","Log in"),control("Button","Log out")],
+            ..Default::default()
+        };
+        let picked = choose(&model,"log in",&[],&scene).unwrap();
+        assert_eq!(picked.number,3);
+        let mut current = scene.clone();
+        let mut dispatched = Vec::new();
+        let mut route = |now:&Scene, approved:bool, stopped:bool| {
+            if now != &scene || !approved || stopped || !dispatched.is_empty() { return; }
+            let item = &now.controls[picked.number-1];
+            if now.app=="Fixture" && item.name=="Log in" && picked.action=="click" {
+                dispatched.push(picked.number);
+            }
+        };
+        route(&current,false,false);
+        route(&current,true,true);
+        current.controls.swap(2,3);
+        route(&current,true,false);
+        route(&scene,true,false);
+        route(&scene,true,false);
+        assert_eq!(dispatched,vec![3]);
+        current.controls.push(control("Button","Log in"));
+        assert!(choose(&model,"log in",&[],&current).is_none());
     }
 
     #[test]
