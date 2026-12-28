@@ -8,7 +8,10 @@ use windows::{
             Direct3D11::*,
             Dxgi::{Common::*, *},
         },
-        UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
+        UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        },
     },
     core::Interface,
 };
@@ -21,6 +24,7 @@ struct Feed {
     w: usize,
     h: usize,
     px: Vec<u8>,
+    text: Option<(u64, serde_json::Value)>,
 }
 
 static FEED: std::sync::LazyLock<Mutex<Feed>> = std::sync::LazyLock::new(Default::default);
@@ -52,6 +56,7 @@ pub fn eyes_stop() {
     let mut f = lock();
     f.generation += 1;
     f.active = false;
+    f.text = None;
     f.px = Vec::new();
     READY.notify_all();
 }
@@ -75,12 +80,18 @@ pub fn eyes_copy(after: u64, ms: i32, out: &mut Vec<u8>) -> Option<(u64, usize, 
     Some((f.number, f.w, f.h))
 }
 
+pub fn current(number: u64) -> bool {
+    let f = lock();
+    f.active && !f.px.is_empty() && f.number == number
+}
+
 fn run(generation: u64) {
     use windows::Win32::UI::HiDpi::*;
     unsafe {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let mut dx = Dup::open();
+    let mut previous = None;
     let mut buf = Vec::new();
     let mut check = Instant::now();
     loop {
@@ -94,7 +105,31 @@ fn run(generation: u64) {
                 break;
             }
         }
-        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        let geometry = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        let (x, y, w, h) = geometry;
+        if previous.is_some_and(|old| old != geometry) {
+            break;
+        }
+        previous = Some(geometry);
+        if geometry
+            != unsafe {
+                (
+                    0,
+                    0,
+                    GetSystemMetrics(SM_CXSCREEN),
+                    GetSystemMetrics(SM_CYSCREEN),
+                )
+            }
+        {
+            dx = None;
+        }
         if w <= 0 || h <= 0 || i64::from(w) * i64::from(h) > 40_000_000 {
             break;
         }
@@ -107,7 +142,7 @@ fn run(generation: u64) {
                     false
                 }
             }
-        } else if fallback(w, h, &mut buf) {
+        } else if fallback(x, y, w, h, &mut buf) {
             true
         } else {
             break;
@@ -132,6 +167,7 @@ fn run(generation: u64) {
     let mut f = lock();
     if f.generation == generation {
         f.active = false;
+        f.text = None;
         f.px = Vec::new();
         READY.notify_all();
     }
@@ -246,7 +282,7 @@ impl Dup {
     }
 }
 
-fn fallback(w: i32, h: i32, buf: &mut Vec<u8>) -> bool {
+fn fallback(x: i32, y: i32, w: i32, h: i32, buf: &mut Vec<u8>) -> bool {
     use windows::Win32::Graphics::Gdi::*;
     unsafe {
         let screen = GetDC(None);
@@ -267,7 +303,7 @@ fn fallback(w: i32, h: i32, buf: &mut Vec<u8>) -> bool {
             let prev = SelectObject(dc, bitmap.into());
             if !prev.is_invalid()
                 && !ptr.is_null()
-                && BitBlt(dc, 0, 0, w, h, Some(screen), 0, 0, SRCCOPY).is_ok()
+                && BitBlt(dc, 0, 0, w, h, Some(screen), x, y, SRCCOPY).is_ok()
                 && GdiFlush().as_bool()
             {
                 let len = w as usize * h as usize * 4;
@@ -294,9 +330,20 @@ fn recognize() -> Option<serde_json::Value> {
         Media::Ocr::OcrEngine,
         Storage::Streams::DataWriter,
     };
+    let generation = {
+        let f = lock();
+        if !f.active {
+            return None;
+        }
+        if let Some((number, text)) = &f.text {
+            if *number == f.number && !f.px.is_empty() {
+                return Some(text.clone());
+            }
+        }
+        f.generation
+    };
     let mut pixels = Vec::new();
-    let (_, w, h) = eyes_copy(0, 100, &mut pixels)?;
-    let generation = lock().generation;
+    let (number, w, h) = eyes_copy(0, 100, &mut pixels)?;
     let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
     let max = OcrEngine::MaxImageDimension().ok()? as usize;
     if w.max(h) > max {
@@ -316,7 +363,13 @@ fn recognize() -> Option<serde_json::Value> {
             words.push(serde_json::json!({"name":word.Text().ok()?.to_string(),"x":(b.X+b.Width/2.)/w as f32,"y":(b.Y+b.Height/2.)/h as f32,"w":b.Width/w as f32,"h":b.Height/h as f32}));
         }
     }
-    (generation == lock().generation).then_some(serde_json::Value::Array(words))
+    let mut f = lock();
+    if generation != f.generation || !f.active || (f.w, f.h) != (w, h) {
+        return None;
+    }
+    let result = serde_json::Value::Array(words);
+    f.text = Some((number, result.clone()));
+    Some(result)
 }
 
 #[cfg(test)]

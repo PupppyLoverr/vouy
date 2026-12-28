@@ -25,11 +25,11 @@ pub fn call(arena: std.mem.Allocator, req: Request, json: *Answer) Failure!void 
     switch (action) {
         .scene => try scene(arena, req, json),
         .screen => {
-            // The primary screen always starts at 0, 0.
-            try put(json, "x", 0);
-            try put(json, "y", 0);
-            try put(json, "w", api.GetSystemMetrics(0));
-            try put(json, "h", api.GetSystemMetrics(1));
+            const area = allScreens();
+            try put(json, "x", area.x);
+            try put(json, "y", area.y);
+            try put(json, "w", area.w);
+            try put(json, "h", area.h);
         },
         .mouse => {
             var at: api.POINT = undefined;

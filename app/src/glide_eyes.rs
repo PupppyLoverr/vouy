@@ -186,6 +186,14 @@ mod tests {
     }
 
     #[test]
+    fn preview_has_bounded_width_and_keeps_aspect_ratio() {
+        let f = frame(400,300);
+        let image = image::load_from_memory(&f.jpeg(200).unwrap()).unwrap();
+        assert_eq!((image.width(),image.height()),(200,150));
+        assert!(Frame::default().jpeg(900).is_none());
+    }
+
+    #[test]
     fn a_color_is_found_where_it_is() {
         let mut f = frame(400, 300);
         paint(&mut f, 100, 50, 40, 20, [255, 0, 0]);

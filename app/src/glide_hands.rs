@@ -73,7 +73,20 @@ pub fn hold(what: &str, secs: Option<f64>) -> Result<(), String> {
         let mut until = UNTIL.lock().unwrap_or_else(|e| e.into_inner());
         *until = Some(until.map_or(end, |u| u.max(end)));
     }
+    #[cfg(windows)]
+    let focus = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as usize;
     std::thread::spawn(move || {
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+            let end = Instant::now() + wait;
+            while Instant::now() < end {
+                std::thread::sleep((end.saturating_duration_since(Instant::now())).min(Duration::from_millis(40)));
+                if unsafe { GetForegroundWindow() }.0 as usize != focus { break; }
+                if !held().iter().any(|(w,t)| *w == what && *t == turn) { return; }
+            }
+        }
+        #[cfg(not(windows))]
         std::thread::sleep(wait);
         let mut all = held();
         if let Some(i) = all.iter().position(|(w, t)| *w == what && *t == turn) {
@@ -106,12 +119,13 @@ pub fn holding() -> Vec<String> {
 }
 
 /// Looks around: moves the mouse by this much, smoothly.
-pub fn turn(dx: f64, dy: f64) -> Result<(), String> {
+pub fn turn(dx: f64, dy: f64, stop: &AtomicBool) -> Result<(), String> {
     let far = dx.hypot(dy);
     let steps = (far / 14.0).clamp(1.0, 60.0).round();
     // Whole pixels, with what is left carried on, so the sum is exact.
     let (mut x, mut y) = (0.0, 0.0);
     for i in 1..=steps as usize {
+        if stop.load(Ordering::Acquire) { break; }
         let t = i as f64 / steps;
         let ease = t * t * (3.0 - 2.0 * t);
         let (nx, ny) = ((dx * ease).round(), (dy * ease).round());
@@ -163,10 +177,11 @@ pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, 
 }
 
 /// Grabs at `a` and lets go at `b` while still moving, so it flies.
-pub fn throw(a: (f64, f64), b: (f64, f64)) -> Result<(), String> {
+pub fn throw(a: (f64, f64), b: (f64, f64), stop: &AtomicBool) -> Result<(), String> {
     let _down = Pressed::at(a.0, a.1)?;
     sleep(40);
     for i in 1..=12 {
+        if stop.load(Ordering::Acquire) { break; }
         // Faster and faster.
         let t = (i as f64 / 12.0).powi(2);
         call(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
@@ -226,6 +241,9 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
             _ => spots.iter().find(|s| last.is_none_or(|(x, y, at)| (s.x - x).hypot(s.y - y) > (s.w.max(s.h) as f64 / 2.0).max(6.0) || at.elapsed() > Duration::from_millis(450))),
         };
         let Some(s) = spot else { continue };
+        if stop.load(Ordering::Acquire) { break; }
+        #[cfg(windows)]
+        if !crate::windows_eyes::current(frame.number) { continue; }
         seen += 1;
         match w.act {
             Reflex::Click => {
@@ -265,6 +283,12 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cancelled_turn_sends_no_input() {
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        assert!(super::turn(90., 120., &stop).is_ok());
+    }
+
     #[test]
     fn buttons_and_keys_are_told_apart() {
         assert_eq!(super::button("right mouse"), Some("right"));
