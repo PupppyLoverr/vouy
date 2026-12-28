@@ -3250,6 +3250,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nexi-s2"
+version = "0.1.0"
+
+[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5535,6 +5539,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "nexi-s2",
  "pulldown-cmark",
  "raw-window-handle",
  "regex",

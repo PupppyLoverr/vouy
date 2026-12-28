@@ -4,7 +4,11 @@ version = "0.1.45"
 edition = "2024"
 build = "build.rs"
 
+[features]
+nexi-shadow = ["dep:nexi-s2"]
+
 [dependencies]
+nexi-s2 = { path = "../nexi-s2", optional = true }
 glam = "0.25"
 anyhow = "1.0.105"
 dirs = "7.0.0"

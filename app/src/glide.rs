@@ -1613,6 +1613,8 @@ impl<'a> Run<'a> {
                 break;
             }
             self.collect();
+            #[cfg(feature = "nexi-shadow")]
+            crate::nexi::observe(task, &self.log, &self.scene);
             let print = self.desk.print();
             // Without controls only the picture can tell.
             let same = !self.live && before.as_ref().is_some_and(|(s, p)| s.same(&self.scene) && (print.is_empty() || crate::glide_eyes::change(p, &print) < 0.004));

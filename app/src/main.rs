@@ -22,6 +22,8 @@ mod crash;
 mod folios;
 mod ios_sim;
 mod team;
+#[cfg(feature = "nexi-shadow")]
+mod nexi;
 mod glide;
 mod glide_eyes;
 mod glide_hands;
