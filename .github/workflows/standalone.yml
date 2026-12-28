@@ -1,7 +1,8 @@
 name: Standalone source checks
 on:
   push:
-    branches: [imports/source-archives]
+    branches: [imports/source-archives, integration/vouy-suite]
+    paths: [source-archives/**, scripts/verify_app_sources.py, .github/workflows/standalone.yml]
   workflow_dispatch:
 permissions:
   contents: read

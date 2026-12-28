@@ -10,3 +10,7 @@ These snapshots are separate from the Vouy build. Use a separate target director
 | Design | [Vector design editor](vouy-design-0.4.0-source-only/vo.uy-design/README.md) | Rust workspace and Zig kernel. Keep independent of design-3d |
 
 Run `python scripts/verify_app_sources.py` at the repository root. Each snapshot is immutable until a deliberate refresh with an updated manifest. Keep app releases and model experiments outside the official Vouy distribution.
+
+## Suite changes
+
+The pristine four ZIP snapshots remain available at d7b52ed on imports/source-archives. The suite branch also includes the Windows fix for rooted media paths in vv-core/src/persist.rs. The verifier pins the revised blob separately. A path like /media/a.mp4 already has a root on Windows. Loading a project must not prepend the current project drive to that path. Ordinary relative paths still resolve beside the project.

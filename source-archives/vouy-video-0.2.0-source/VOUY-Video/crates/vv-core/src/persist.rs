@@ -139,7 +139,7 @@ pub fn load(path: &Path) -> Result<Project, LoadError> {
     let base = path.parent().map(|b| if b.as_os_str().is_empty() { PathBuf::from(".") } else { b.to_path_buf() }).unwrap_or_default();
     let base = fs::canonicalize(&base).unwrap_or(base);
     for m in &mut p.media {
-        if !m.path.is_empty() && Path::new(&m.path).is_relative() {
+        if !m.path.is_empty() && !Path::new(&m.path).has_root() && Path::new(&m.path).components().all(|part| !matches!(part, Component::Prefix(_))) {
             let here = normal(&base.join(&m.path));
             let there = before.map(|b| normal(&b.join(&m.path))).filter(|t| !here.exists() && t.exists());
             Arc::make_mut(m).path = there.unwrap_or(here).display().to_string();
