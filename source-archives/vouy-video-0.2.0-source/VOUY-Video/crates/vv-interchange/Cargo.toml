@@ -1,0 +1,14 @@
+[package]
+name = "vv-interchange"
+description = "Import and export of timelines, captions and LUTs for V-O-U-Y VIDEO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vv-core.workspace = true
+serde.workspace = true
+# Without exact floats an .otio round trip can move a value by its last digit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+thiserror.workspace = true
+quick-xml = "0.41"

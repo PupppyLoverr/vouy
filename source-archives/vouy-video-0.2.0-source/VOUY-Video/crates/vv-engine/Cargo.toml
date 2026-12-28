@@ -1,0 +1,28 @@
+[package]
+name = "vv-engine"
+description = "The editing session behind the app, the command line and the MCP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vv-core.workspace = true
+vv-frame.workspace = true
+vv-media.workspace = true
+vv-render.workspace = true
+vv-audio.workspace = true
+vv-ai.workspace = true
+vv-library.workspace = true
+vv-interchange.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+sha2 = "0.11"
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+cpal = "0.18"
+
+[dev-dependencies]
+png = "0.18"

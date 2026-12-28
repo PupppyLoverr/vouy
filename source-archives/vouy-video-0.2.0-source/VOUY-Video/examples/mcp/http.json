@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "vouy-video": {
+      "type": "http",
+      "url": "http://127.0.0.1:7333/mcp",
+      "headers": { "Authorization": "Bearer ${VOUY_VIDEO_TOKEN}" }
+    }
+  }
+}

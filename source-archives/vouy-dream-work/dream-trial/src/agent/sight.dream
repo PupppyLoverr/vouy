@@ -1,0 +1,222 @@
+use core.conversation.{Item, Picture, ToolCall}
+use core.digest.sha256
+use std.checksum.{from_base64, to_hex}
+use std.os.Fs
+use std.path.join
+use json.tree.quoted
+use acp.cell.Cell
+use agent.talk.Talk
+use tools.vision.{Album, NOT_HERE, read_look}
+use tools.files.picture.{dimensions, largest_encoded, largest_side}
+
+const MANY_PICTURES: usize = 20
+const SIDE_OF_MANY: u32 = 2000
+const EDGE: usize = 96
+const UNSURE: str = "vouy could not confirm image input support for this model (the model is not listed in the model catalog, or the catalog is unavailable). It stays in this session and can be sent again once support is confirmed; until then, ask the user to describe it if you need it."
+const TOOL_NO_WAY: str = "[Tool images were retained but not sent: this model does not accept inline images and no vision fallback is available. Ask the user to attach the image directly or switch to a vision-capable model.]"
+const TOOL_READER: str = "[Tool images were retained but not sent: this model receives image input through the vision tool, not inline. Call vision with the image file's local path to inspect it.]"
+const TOOL_UNSURE: str = "[Tool images were retained but not sent: vouy could not confirm image input support for this model (the model is not listed in the model catalog, or the catalog is unavailable). This can recover later in the session, so a retry may succeed; otherwise ask the user to attach the image directly.]"
+const NO_WAY: str = "this model does not accept inline images and no vision fallback is available. Ask the user to describe it or switch to a vision-capable model if you need it."
+
+@derive(Clone, Debug, Eq)
+pub enum Sight {
+    Native
+    Reader(String)
+    Blind
+    Unknown
+}
+
+pub fn withheld_tool_note(sight: Sight) -> str {
+    match sight {
+        Reader(_) => TOOL_READER
+        Unknown => TOOL_UNSURE
+        _ => TOOL_NO_WAY
+    }
+}
+
+pub fn all_pictures(items: [Item]) -> Vec<Picture>
+    needs Alloc
+{
+    var all: Vec<Picture> = []
+    var next = 1usize
+    for item in items {
+        let User { pictures, .. } = item else { continue }
+        for (i, picture) in pictures.iter().enumerate() {
+            var own = picture.clone()
+            if own.number == 0 { own.number = next + i }
+            all.push(move own)
+        }
+        next += pictures.len
+    }
+    all
+}
+
+pub struct TalkAlbum { pub talk: view Cell<Talk> }
+
+impl Album for TalkAlbum {
+    fn picture(self, id: usize) -> Option<Picture>
+        needs Alloc, Io
+    {
+        self.talk.look(|t| {
+            for picture in all_pictures(t.items) { if picture.number == id { return Some(picture.clone()) } }
+            None
+        })
+    }
+}
+
+pub fn unseen(items: [Item], from: usize) -> bool
+    needs Alloc
+{
+    let known = all_pictures(items)
+    let earlier = count_user_pictures(items[..min(from, items.len)])
+    var waiting: Vec<usize> = []
+    for (i, picture) in known.iter().enumerate() { if i >= earlier { waiting.push(picture.number) } }
+    if waiting.is_empty() { return false }
+    for item in items[min(from, items.len)..] {
+        let Call(call) = item else { continue }
+        if call.name != "vision" { continue }
+        let look = read_look(call.arguments) else { continue }
+        let Ids(ids) = look.source else { continue }
+        if ids.iter().all(|id| known.iter().any(|p| p.number == id)) { waiting.retain(|id| !ids.contains(id)) }
+    }
+    !waiting.is_empty()
+}
+
+fn count_user_pictures(items: [Item]) -> usize {
+    var count = 0usize
+    for item in items { if item is User { pictures, .. } { count += pictures.len } }
+    count
+}
+
+pub fn without_looks(items: [Item], from: usize) -> Vec<Item>
+    needs Alloc
+{
+    var kept: Vec<String> = []
+    for (at, item) in items.iter().enumerate() { if item is Result { call_id, name, text, .. } && name == "vision" && at >= from && text == NOT_HERE { kept.push(call_id.clone()) } }
+    var all: Vec<Item> = []
+    for item in items {
+        if item is Call(call) && call.name == "vision" && !kept.contains(call.id) { continue }
+        if item is Result { call_id, name, .. } && name == "vision" && !kept.contains(call_id) { continue }
+        all.push(item.clone())
+    }
+    all
+}
+
+@derive(Clone, Debug)
+pub struct KnownPicture {
+    size: usize
+    edges: String
+    hash: String
+    sides: Option<(u32, u32)>
+}
+
+fn edges_of(text: str) -> String
+    needs Alloc
+{
+    if text.len <= EDGE * 2 { return text.to_string() }
+    let head = text.bytes()[..EDGE]
+    let tail = text.bytes()[text.len - EDGE..]
+    "{str.from_utf8_lossy(head)}{str.from_utf8_lossy(tail)}"
+}
+
+fn known_picture(mut known: Vec<KnownPicture>, picture: Picture) -> KnownPicture
+    needs Alloc
+{
+    let edges = edges_of(picture.base64)
+    for one in known { if one.size == picture.base64.len && one.edges == edges { return one.clone() } }
+    let bytes: Vec<u8> = from_base64(picture.base64) else { [] }
+    let made = KnownPicture { size: picture.base64.len, move edges, hash: to_hex(sha256(bytes)), sides: dimensions(bytes) }
+    known.push(made.clone())
+    made
+}
+
+pub fn learn(mut known: Vec<KnownPicture>, pictures: [Picture])
+    needs Alloc
+{
+    for picture in pictures { let _ = known_picture(mut known, picture) }
+}
+
+fn ending(media_type: str) -> str {
+    match media_type {
+        "image/png" => " ending in .png"
+        "image/jpeg" => " ending in .jpg"
+        "image/gif" => " ending in .gif"
+        "image/webp" => " ending in .webp"
+        _ => ""
+    }
+}
+
+fn fits(picture: Picture, found: KnownPicture, most_side: u32) -> bool {
+    found.sides is Some((width, height)) && width <= most_side && height <= most_side && picture.base64.len <= largest_encoded()
+}
+
+pub fn count_pictures(items: [Item]) -> usize {
+    var count = 0usize
+    for item in items { match item { User { pictures, .. } => count += pictures.len, Result { pictures, .. } => count += pictures.len, _ => {} } }
+    count
+}
+
+pub fn side_limit(count: usize) -> u32 { if count > MANY_PICTURES { SIDE_OF_MANY } else { largest_side() } }
+
+pub fn told_pictures(text: str, pictures: [Picture], first: usize, sight: Sight, most_side: u32, folder: str, mut known: Vec<KnownPicture>) -> Item
+    needs Alloc, Fs
+{
+    if pictures.is_empty() { return User { text: text.to_string(), pictures: [] } }
+    if sight is Reader(_) {
+        var names: String = "<available_images>\n"
+        for (i, picture) in pictures.iter().enumerate() { names.push_str("[Image #{if picture.number > 0 { picture.number } else { first + i }}]\n") }
+        names.push_str("</available_images>")
+        return User { text: if text.is_empty() { move names } else { "{text}\n\n{names}" }, pictures: [] }
+    }
+    let why = if sight is Unknown { UNSURE } else { NO_WAY }
+    var notes: String = ""
+    var withheld: String = ""
+    var kept: Vec<Picture> = []
+    for (i, picture) in pictures.iter().enumerate() {
+        let id = if picture.number > 0 { picture.number } else { first + i }
+        if sight != Sight.Native {
+            withheld.push_str("[Image #{id} was not sent with this request: {why}]\n")
+            continue
+        }
+        let found = known_picture(mut known, picture)
+        let place: String = if folder.is_empty() { "" } else { join(join(folder, "blobs"), found.hash) }
+        let is_saved = !place.is_empty() && Fs.exists(place)
+        if fits(picture, found, most_side) {
+            if is_saved { notes.push_str("[Image #{id} ({picture.media_type}) is saved at {quoted(place)}.]\n") }
+            kept.push(picture.clone())
+            continue
+        }
+        withheld.push_str(if found.sides is Some((width, height)) {
+            "[Image #{id} not sent: {picture.media_type} is {width}x{height} pixels. This request permits at most {most_side} per side and 5 MiB encoded per image. "
+        } else { "[Image #{id} not sent: its dimensions could not be verified. " })
+        withheld.push_str(if is_saved {
+            "The original is saved at {place}. Use an available image tool to save a smaller copy to a new file{ending(picture.media_type)}, then read_file the copy. If no image tool is available, ask the user before installing one.]\n"
+        } else { "No local image file is available; ask the user for a smaller copy.]\n" })
+    }
+    User { text: "{notes}{withheld}{text}", pictures: move kept }
+}
+
+const DOT: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+test "a picture is sent, withheld or explained" {
+    var known: Vec<KnownPicture> = []
+    let dot = Picture { media_type: "image/png", base64: DOT.to_string() }
+    expect told_pictures("look", [dot.clone()], 1, Native, 8000, "", mut known) is User { text, pictures } && text == "look" && pictures.len == 1
+    expect known.len == 1 && known[0].sides == Some((1, 1))
+    expect told_pictures("look", [dot.clone(), dot.clone()], 4, Blind, 8000, "", mut known) is User { text, pictures } && pictures.is_empty() && text == "[Image #4 was not sent with this request: {NO_WAY}]\n[Image #5 was not sent with this request: {NO_WAY}]\nlook"
+    expect told_pictures("look", [dot.clone()], 1, Native, 0, "", mut known) is User { text, pictures } && pictures.is_empty() && text == "[Image #1 not sent: image/png is 1x1 pixels. This request permits at most 0 per side and 5 MiB encoded per image. No local image file is available; ask the user for a smaller copy.]\nlook"
+    expect known.len == 1 && side_limit(20) == 8000 && side_limit(21) == 2000
+}
+
+test "a model without eyes gets names, and looks settle them" {
+    var known: Vec<KnownPicture> = []
+    let dot = Picture { media_type: "image/png", base64: DOT.to_string() }
+    expect told_pictures("look", [dot.clone(), dot.clone()], 2, Sight.Reader("m"), 8000, "", mut known) is User { text, pictures } && pictures.is_empty() && text == "look\n\n<available_images>\n[Image #2]\n[Image #3]\n</available_images>"
+    expect told_pictures("look", [dot.clone()], 1, Unknown, 8000, "", mut known) is User { text, .. } && text.contains("could not confirm image input support")
+    let call = |ids: str| Item.Call(ToolCall { id: "v", name: "vision", arguments: "\{\"image_ids\":{ids},\"focus\":\"x\"\}" })
+    let said = Item.User { text: "a", pictures: [dot.clone(), dot.clone()] }
+    expect unseen([said.clone()], 0) && !unseen([said.clone()], 1) && unseen([said.clone(), call("[1]")], 0) && unseen([said.clone(), call("[1,2,3]")], 0) && !unseen([said.clone(), call("[2,1]")], 0)
+    let gone = Item.Result { call_id: "v", name: "vision", text: "seen", failed: false, pictures: [] }
+    let told = Item.Result { call_id: "v", name: "vision", text: NOT_HERE.to_string(), failed: true, pictures: [] }
+    expect without_looks([said.clone(), call("[1]"), move gone], 0).len == 1 && without_looks([said.clone(), call("[1]"), told.clone()], 0).len == 3 && without_looks([said.clone(), call("[1]"), told.clone()], 9).len == 1
+}

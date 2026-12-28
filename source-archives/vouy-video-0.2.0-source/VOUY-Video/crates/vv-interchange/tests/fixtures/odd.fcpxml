@@ -1,0 +1,26 @@
+<?xml version='1.0'?>
+<!-- Old wrappers, decimal seconds, holes in the storyline and things that are not there. -->
+<fcpxml version="1.5"><resources>
+<format id="f" frameDuration="1001/60000s" width="1280" height="720"/>
+<asset id="a" name="Long &#x26; wide" src="clips/long%20one.mov" start="0s" duration="100s" hasVideo="1" hasAudio="1" format="f"/>
+<asset id="n" src="./night.mov" hasVideo="1" format="f"/>
+<effect id="e" name="Custom"/><effect id="g" name="Clouds"/>
+<media id="loop" name="Loop"><sequence format="f"><spine><ref-clip ref="loop" duration="1s"/></spine></sequence></media>
+</resources>
+<project name="Odd">
+<sequence format="f"><spine>
+  <clip name="Wrapped" duration="1001/500s"><video ref="a" offset="0s" duration="100s"><audio lane="-1" ref="a" offset="0s" duration="100s" role="dialogue"/></video></clip>
+  <clip name="Slowed" offset="1001/250s" start="1001/250s" duration="1001/500s">
+    <timeMap><timept time="0s" value="0s"/><timept time="200s" value="100s"/></timeMap>
+    <video ref="a" duration="100s"/>
+    <clip name="Sound" lane="-1" offset="1001/250s" duration="1001/1000s"><gap duration="100s"><audio lane="-1" offset="0s" ref="a" duration="100s" role="effects"/></gap></clip>
+  </clip>
+  <gap duration="2.002s"><title lane="3" name="Late" offset="1.001s" duration="1.001s"><text><![CDATA[a < b]]></text></title>
+    <video lane="1" ref="e" duration="1.001s"><param name="Color" value="1 0 0"/></video><video lane="1" ref="g" offset="1.001s" duration="1.001s"/></gap>
+  <wobble/>
+  <asset-clip ref="missing" name="Gone" duration="1.001s"/>
+  <asset-clip ref="n" name="" start="1.001s" duration="1.001s" enabled="0"/>
+  <ref-clip ref="loop" duration="1.001s"/>
+  <asset-clip ref="a" duration="0s"/>
+  <asset-clip ref="a" duration="nonsense" start="99.099s"/>
+</spine></sequence></project></fcpxml>

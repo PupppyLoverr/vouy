@@ -1,0 +1,7 @@
+recipe: finish_film
+name: Finish the film
+called: a finished film
+about: Checks and polishes what is on the timeline before export.
+
+for the AI:
+Finish the film that is open now. Watch it with view_strip in stretches of 20 seconds, and measure it with sound_measure and film_check. Fix flash frames, gaps, jumps in colour or loudness, titles that are hard to read, and sound that starts or ends abruptly. Do not change the story. List what you changed and what you would still improve.

@@ -1,0 +1,6 @@
+[package]
+name = "vv-launch"
+description = "The console program that comes with the Windows app. scripts/package-windows.sh ships it as vouy-video-mcp.exe."
+version.workspace = true
+edition.workspace = true
+license.workspace = true

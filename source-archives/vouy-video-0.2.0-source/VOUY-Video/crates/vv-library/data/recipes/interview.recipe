@@ -1,0 +1,32 @@
+recipe: interview
+name: Interview
+called: an interview
+about: Lets people finish their sentences, with quiet music and cutaways.
+words: interview | testimonial
+also: interview podcast talk conversation testimonial portrait speech
+needs: footage
+takes: speech, music
+length: 180 (30 to 3600)
+shapes: 16:9, 9:16
+mood: calm  look: clean  titles: interview
+
+shots: 7 calm, 4 busy
+talk: 85, statements 4 to 30  pause: 0.25  hold: 9
+own sound: none  under speech: -20  music level: -6
+order: 80
+between parts: cross_dissolve 0.8, dip_to_color 0.8
+accents: none
+ramps: no  fades: long  climax: plain cut
+ending: title  captions: by shape  sounds: quiet
+
+part: Opening  as opening  share 8  energy 0.3
+part: Title  as title  share 4  energy 0.2
+part: Story  as story  share 60  energy 0.4
+part: Climax  as climax  share 18  energy 0.6
+part: Ending  as ending  share 10  energy 0.2
+
+check: The meaning of what was said is kept
+check: Every person has a name on the screen
+
+for the AI:
+Find the one sentence that the whole interview leads to, and end on it. Keep the question out when the answer stands alone. Never join two halves of different sentences into one. Cover a cut inside a sentence with a cutaway.

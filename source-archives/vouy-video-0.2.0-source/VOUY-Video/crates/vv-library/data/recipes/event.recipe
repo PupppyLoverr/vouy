@@ -1,0 +1,34 @@
+recipe: event
+name: Event recap
+called: an event recap
+about: An event in one minute, with its numbers and one voice.
+words: event recap | event video | event film | conference recap | conference video | festival recap | party recap
+needs: footage
+takes: photos, music, speech
+ask: How many came? | What did a guest say?
+hint: With numbers and a quote I can add cards. Write lines such as Title: Harbour Day, Numbers: 1200 guests, 14 talks, Quote: ..., Author: ..., Ending: ...
+template: event-recap  with: title, numbers, quote
+length: 45 (20 to 180)
+shapes: 16:9, 9:16
+mood: uplifting  look: print-film  titles: product
+
+shots: 2.8 calm, 1.2 busy
+talk: 25, statements 2 to 9  pause: 1.2  hold: 3.5
+own sound: -14  under speech: -14  music level: 0
+order: 60
+between parts: flash 0.3, whip 0.35, blur_dissolve 0.6
+accents: flash 0.25, push 0.35  every: 8  accents in: busy parts
+ramps: yes  fades: short  climax: plain cut
+ending: title  captions: by shape  sounds: large
+
+part: Doors open  as opening  share 14  energy 0.45  look for wide, building, crowd, people
+part: Name  as title  share 7  energy 0.4
+part: The day  as story  share 43  energy 0.6  look for people, person, face, hand, detail
+part: High point  as climax  share 24  energy 0.95  look for crowd, smile, light, people, action
+part: Goodbye  as ending  share 12  energy 0.35  look for wide, night, crowd
+
+check: Many different faces are seen
+check: Numbers and quotes come from the person
+
+for the AI:
+Ask for the number of guests, the sessions and one quote with a name. Show faces that listen and talk to each other, not only the stage. Numbers get a card of their own in the middle. End with the next date when there is one.

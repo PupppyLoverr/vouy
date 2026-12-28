@@ -1,0 +1,3 @@
+[mcp_servers.vouy-video]
+command = "/opt/vouy-video/vouy-video"
+args = ["mcp"]

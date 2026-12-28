@@ -1,0 +1,33 @@
+recipe: travel
+name: Travel film
+called: a travel film
+about: A journey in the order it was made, with the sound of the places.
+words: travel film | travel video | travel montage | trip film | holiday film | holiday video
+needs: footage
+takes: photos, music, speech
+ask: Which places, in which order?
+says: Shots follow the order of your files where that fits the music. There is no route map yet, so name the places with titles.
+length: 90 (20 to 900)
+shapes: 16:9, 9:16
+mood: uplifting  look: golden-hour  titles: vlog
+
+shots: 4.4 calm, 1.7 busy
+talk: 20, statements 2.5 to 10  pause: 1.4  hold: 4
+own sound: -13  under speech: -14  music level: 0
+order: 95
+between parts: light_leak 0.9, whip 0.4, cross_dissolve 0.9
+accents: whip 0.35, cross_dissolve 0.6  every: 12  accents in: busy parts
+ramps: yes  fades: long  climax: transition
+ending: title  captions: by shape  sounds: quiet
+
+part: Arrival  as opening  share 16  energy 0.25  look for wide, aerial, landscape, sky, sea, mountain
+part: Title  as title  share 6  energy 0.25
+part: On the way  as story  share 46  energy 0.5  look for street, people, walk, food, detail, city
+part: The best day  as climax  share 20  energy 0.8  look for people, smile, sea, mountain, action
+part: Leaving  as ending  share 12  energy 0.2  look for sunset, night, wide, sky
+
+check: Every new place begins with a wide shot
+check: The places stay in order
+
+for the AI:
+Start each place with a wide shot, then people, then details. Keep the sound of each place for a moment under the music. Use the names of places that the person gives, spelled their way.

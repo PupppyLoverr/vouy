@@ -1,0 +1,86 @@
+[package]
+name = "vv-desktop"
+description = "The V-O-U-Y VIDEO desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "vv_desktop"
+
+[[bin]]
+name = "vouy-video"
+path = "src/main.rs"
+
+# Every region of the window is a feature. Leave some out to build and try the others sooner:
+# cargo build -p vv-desktop --bin vouy-video --no-default-features --features timeline,picture
+[features]
+default = [
+    "ai",
+    "bottom",
+    "cameras",
+    "colour",
+    "details",
+    "effects",
+    "export",
+    "lists",
+    "masks",
+    "motion",
+    "picture",
+    "settings",
+    "sound",
+    "start",
+    "strip",
+    "timeline",
+    "words",
+]
+ai = ["dep:vv-desk-ai"]
+bottom = ["dep:vv-desk-bottom"]
+cameras = ["dep:vv-desk-cameras"]
+colour = ["dep:vv-desk-colour"]
+details = ["dep:vv-desk-details"]
+effects = ["dep:vv-desk-effects"]
+export = ["dep:vv-desk-export"]
+lists = ["dep:vv-desk-lists"]
+masks = ["dep:vv-desk-masks"]
+motion = ["dep:vv-desk-motion"]
+picture = ["dep:vv-desk-picture"]
+settings = ["dep:vv-desk-settings"]
+sound = ["dep:vv-desk-sound"]
+start = ["dep:vv-desk-start"]
+strip = ["dep:vv-desk-strip"]
+timeline = ["dep:vv-desk-timeline"]
+words = ["dep:vv-desk-words"]
+
+[dependencies]
+vv-desk-base = { path = "../vv-desk-base" }
+vv-desk-frame = { path = "../vv-desk-frame" }
+vv-desk-ai = { path = "../vv-desk-ai", optional = true }
+vv-desk-bottom = { path = "../vv-desk-bottom", optional = true }
+vv-desk-cameras = { path = "../vv-desk-cameras", optional = true }
+vv-desk-colour = { path = "../vv-desk-colour", optional = true }
+vv-desk-details = { path = "../vv-desk-details", optional = true }
+vv-desk-effects = { path = "../vv-desk-effects", optional = true }
+vv-desk-export = { path = "../vv-desk-export", optional = true }
+vv-desk-lists = { path = "../vv-desk-lists", optional = true }
+vv-desk-masks = { path = "../vv-desk-masks", optional = true }
+vv-desk-motion = { path = "../vv-desk-motion", optional = true }
+vv-desk-picture = { path = "../vv-desk-picture", optional = true }
+vv-desk-settings = { path = "../vv-desk-settings", optional = true }
+vv-desk-sound = { path = "../vv-desk-sound", optional = true }
+vv-desk-start = { path = "../vv-desk-start", optional = true }
+vv-desk-strip = { path = "../vv-desk-strip", optional = true }
+vv-desk-timeline = { path = "../vv-desk-timeline", optional = true }
+vv-desk-words = { path = "../vv-desk-words", optional = true }
+vv-core.workspace = true
+vv-engine.workspace = true
+vv-cli.workspace = true
+serde_json.workspace = true
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }

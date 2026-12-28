@@ -1,0 +1,26 @@
+[
+  {"tool": "mcp_aevora_list_canvases", "arguments": {}},
+  {"tool": "mcp_aevora_get_canvas", "arguments": {"canvas": "{find (c_[a-z0-9]+)}", "types": "sticky"}},
+  {
+    "tool": "mcp_aevora_apply_canvas_changes",
+    "arguments": {
+      "canvas": "{find (c_[a-z0-9]+)}",
+      "ops": [
+        {
+          "op": "update",
+          "id": "{find (k_[a-z0-9]+)}",
+          "base_rev": "{find k_[^\\}]*\"rev\":(\\d+)}",
+          "text": "The date is 4 May"
+        },
+        {"op": "add", "type": "card", "id": "$card", "text": "Book the room"},
+        {"op": "connect", "from": "{find (k_[a-z0-9]+)}", "to": "$card", "label": "then"}
+      ]
+    }
+  },
+  {
+    "tool": "mcp_aevora_delete_canvas_objects",
+    "arguments": {"canvas": "{find (c_[a-z0-9]+)}", "ids": ["{find card\":\"(k_[a-z0-9]+)}"]}
+  },
+  {"tool": "mcp_aevora_get_canvas", "arguments": {"canvas": "{find (c_[a-z0-9]+)}", "format": "outline"}},
+  {"text": "Changed the plan."}
+]

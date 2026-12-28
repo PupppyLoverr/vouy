@@ -1,0 +1,14 @@
+recipe: launch_video
+name: Launch video
+called: a launch video
+about: A short, hard-cut product film with motion graphics and sound design.
+blank: product | needed | Name of the product
+blank: message | needed | What people should remember
+blank: media | Folder with screens or footage
+blank: seconds | Length
+
+for the AI:
+Make a launch video of {seconds|45} seconds for {product}. The one thing people should remember: {message}.
+Material: {media|none, so build it from titles, shapes and backgrounds}.
+
+Open with a hook in the first two seconds. One idea per scene, with few large words. Animate everything with ease: expo_out for arrivals, short holds, quick exits. Use music_make mood electronic or trailer, read its beats with sound_beats, and place cuts on them. Put a sound on every big move with sound_add. Finish on the name and one line. Look at view_strip after each scene and fix anything crowded, small or off centre.

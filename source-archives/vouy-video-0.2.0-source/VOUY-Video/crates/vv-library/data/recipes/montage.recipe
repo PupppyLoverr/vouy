@@ -1,0 +1,32 @@
+recipe: montage
+name: Montage
+called: a montage
+about: The best shots in a row, cut to music.
+words: montage | highlight reel | showreel | sizzle reel
+also: montage highlight recap wedding event sport sports party film movie video edit
+needs: footage
+takes: music
+length: 60 (6 to 900)
+shapes: 16:9, 9:16
+mood: uplifting  look: warm  titles: montage
+
+shots: 3.2 calm, 1.1 busy
+talk: 0, statements 2 to 8  pause: 1.4  hold: 4
+own sound: -18  under speech: -12  music level: 0
+order: 50
+between parts: cross_dissolve 0.8, light_leak 0.8, blur_dissolve 0.7
+accents: whip 0.35, zoom_in 0.4, cross_dissolve 0.5  every: 9  accents in: busy parts
+ramps: yes  fades: long  climax: plain cut
+ending: title  captions: by shape  sounds: large
+
+part: Opening  as opening  share 14  energy 0.35
+part: Title  as title  share 5  energy 0.3
+part: Story  as story  share 40  energy 0.6
+part: Climax  as climax  share 27  energy 0.95
+part: Ending  as ending  share 14  energy 0.3
+
+check: No shot is seen twice while others wait
+check: Wide, middle and close shots take turns
+
+for the AI:
+Choose with a hard hand: ten strong shots beat thirty fair ones. Put two shots together because they move alike, look alike or answer each other. Give the last shot twice the time.

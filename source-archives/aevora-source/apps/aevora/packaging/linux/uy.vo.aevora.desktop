@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Aevora
+GenericName=Notes, tasks, calendar and canvas
+Comment=Notes, tasks, time and an infinite canvas, kept in your own files
+Exec=aevora
+Icon=uy.vo.aevora
+Terminal=false
+Categories=Office;Calendar;ProjectManagement;
+Keywords=notes;tasks;calendar;canvas;mind map;markdown;
+StartupNotify=true
+StartupWMClass=uy.vo.aevora

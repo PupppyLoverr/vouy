@@ -1,0 +1,35 @@
+recipe: news
+name: News report
+called: a news report
+about: What happened, where, and who says so.
+words: news report | news video | news story | news segment | news bulletin | news package | news broadcast | newscast | breaking news
+needs: footage
+takes: script, speech
+ask: What happened, where, and who says so?
+says: Nothing in this film is checked.
+hint: For the headline band write lines such as Headline: Ferry stops, Detail: Until Thursday, Place: Bergen, Name: Aiko Mori.
+template: news-report  with: headline, detail, place, name
+length: 40 (20 to 300)
+shapes: 16:9, 9:16
+mood: tense  look: clean  titles: product
+
+shots: 5 calm, 3 busy
+talk: 55, statements 4 to 20  pause: 0.6  hold: 5
+own sound: -12  under speech: -22  music level: -8
+order: 60
+between parts: wipe 0.4
+accents: none
+ramps: no  fades: short  climax: plain cut
+ending: none  captions: plain  sounds: quiet
+
+part: The news  as opening  share 14  energy 0.5  look for wide, building, city, street
+part: Headline  as title  share 10  energy 0.4
+part: What happened  as story  share 46  energy 0.5  look for people, person, street, detail
+part: Who says so  as climax  share 18  energy 0.55  look for face, person, people
+part: What comes next  as ending  share 12  energy 0.35  look for wide, city, building
+
+check: Every claim has a source in the film
+check: Pictures are from the place and the day, or are marked as old
+
+for the AI:
+State what happened, where and when in the first sentence. Every claim needs a source that is named. Mark pictures from the archive. Use no dramatic music. Never invent a detail, a name or a quote: ask.

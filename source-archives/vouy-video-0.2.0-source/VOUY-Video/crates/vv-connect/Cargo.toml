@@ -1,0 +1,30 @@
+[package]
+name = "vv-connect"
+description = "MCP client, media providers and permissions for V-O-U-Y VIDEO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+base64 = "0.23"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[[test]]
+name = "servers"
+harness = false
+
+[[test]]
+name = "vouy_app"
+harness = false

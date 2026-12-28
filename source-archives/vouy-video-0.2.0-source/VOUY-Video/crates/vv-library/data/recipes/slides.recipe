@@ -1,0 +1,25 @@
+recipe: slides
+name: Slides to video
+called: a film of slides
+about: Pictures of slides, or their text, as a film.
+words: slides | presentation video | presentation | slide deck | pitch deck | slides video | video from my slides | video from slides | powerpoint video | video from a powerpoint | video from my powerpoint
+needs: words
+takes: photos, words
+length: 120 (15 to 1800)
+shapes: 16:9, 9:16
+mood: corporate
+ask: What is said over each slide?
+hint: Each slide is a picture, so its texts cannot be edited here.
+lacks: Slide files cannot be read. Save the slides as pictures and import them, or paste their text below your request.
+offer: Storyboard "{}"
+offer: Add a title saying "{}"
+
+part: Title  share 8  energy 0.4  cards statement
+part: Slides  share 82  energy 0.4  cards picture, list, number, chart
+part: Close  share 10  energy 0.3  cards end
+
+check: Every slide stands long enough to be read
+check: No slide is cropped
+
+for the AI:
+Ask for the slides as pictures and for what is said over each one. Keep the order. A slide with much text gets a shorter version on a card, with the person's yes.

@@ -1,0 +1,32 @@
+recipe: social
+name: Social
+called: a social clip
+about: A fast, tall clip that starts with its best moment.
+words: tiktok | reel
+also: social tiktok reel reels short shorts instagram story snap viral youtube_short
+needs: footage
+takes: speech, script, music
+length: 30 (6 to 90)
+shapes: 9:16, 1:1
+mood: electronic  look: vibrant  titles: social
+
+shots: 1.9 calm, 0.7 busy
+talk: 60, statements 1.5 to 9  pause: 1.4  hold: 3
+own sound: -12  under speech: -14  music level: 0
+order: 30
+between parts: whip 0.3, zoom_in 0.35, flash 0.3
+accents: push 0.3, zoom_in 0.35, whip 0.3  every: 5  accents in: busy parts
+ramps: yes  fades: short  climax: transition
+ending: "Thanks for watching"  captions: bold  sounds: large
+
+part: Opening  as opening  share 12  energy 0.95
+part: Title  as title  share 8  energy 0.7
+part: Story  as story  share 45  energy 0.7
+part: Climax  as climax  share 25  energy 1
+part: Ending  as ending  share 10  energy 0.6
+
+check: The first second makes sense without sound
+check: No text lies under the buttons of the app
+
+for the AI:
+Start in the middle of the action. The first second decides. One idea for one clip. Large captions, because many watch without sound. Keep words out of the lowest fifth of the picture and away from the right edge.

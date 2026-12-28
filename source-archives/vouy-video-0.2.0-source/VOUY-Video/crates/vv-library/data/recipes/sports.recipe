@@ -1,0 +1,33 @@
+recipe: sports
+name: Sports highlights
+called: a sports film
+about: The fast moments of a match, with the sound of the crowd.
+kept back: The rules cannot tell a goal or a finish from a pause in the match. They only see movement and hear loud passages, so check every shot.
+words: sports highlight | sports highlights | sport highlights | sports video | sports reel | sports film | match highlights | game highlights | goal compilation
+needs: footage
+takes: music
+ask: Which moments counted? | What was the score?
+length: 60 (15 to 600)
+shapes: 16:9, 9:16
+mood: electronic  look: action  titles: social
+
+shots: 2.8 calm, 0.9 busy
+talk: 0, statements 2 to 8  pause: 1.4  hold: 4
+own sound: -9  under speech: -12  music level: 0
+order: 75
+between parts: whip 0.35, flash 0.3, zoom_in 0.4
+accents: shake_cut 0.3, whip 0.3  every: 7  accents in: busy parts
+ramps: yes  fades: short  climax: transition
+ending: title  captions: bold  sounds: large
+
+part: Kick-off  as opening  share 12  energy 0.6  look for wide, crowd, stadium, field
+part: Title  as title  share 6  energy 0.5
+part: The match  as story  share 44  energy 0.7  look for run, sport, ball, action, fast, person
+part: The big moments  as climax  share 28  energy 1  look for jump, action, sport, crowd, fast
+part: Final whistle  as ending  share 10  energy 0.45  look for crowd, smile, wide, people
+
+check: An action is seen to its end
+check: The direction of play stays the same
+
+for the AI:
+Ask for the score and for the times that counted, and mark them. Start each moment three to six seconds before it happens and let it end. Slow a replay down only after the action was seen at full speed. Leave the crowd in the sound.

@@ -1,0 +1,45 @@
+recipe: documentary
+name: Documentary
+called: a documentary
+about: From raw footage to a finished film with music, titles, colour and sound.
+words: documentary | mini documentary
+also: documentary doc docu documentry history nature report story cinematic
+needs: footage
+takes: speech, script, music
+blank: footage | needed | Folder or files
+blank: minutes | Length, such as 2
+blank: subject | What it is about
+length: 120 (20 to 3600)
+shapes: 16:9, 9:16
+mood: emotional  look: documentary  titles: documentary
+
+shots: 6.2 calm, 2.6 busy
+talk: 45, statements 3 to 14  pause: 1.4  hold: 4
+own sound: -15  under speech: -14  music level: 0
+order: 55
+between parts: cross_dissolve 1, dip_to_color 1.2, blur_dissolve 0.9
+accents: cross_dissolve 0.7  every: 24  accents in: calm parts
+ramps: no  fades: long  climax: plain cut
+ending: title  captions: plain  sounds: quiet
+
+part: Opening  as opening  share 12  energy 0.3
+part: Title  as title  share 5  energy 0.2
+part: Story  as story  share 46  energy 0.5
+part: Climax  as climax  share 22  energy 0.9
+part: Ending  as ending  share 15  energy 0.2
+
+check: The first picture says where we are
+check: Nobody is cut off in the middle of a sentence
+check: The ending answers the opening
+
+for the AI:
+Turn the footage in {footage} into a cinematic documentary of about {minutes|2} minutes about {subject|what the footage shows}.
+
+1. Start or open a project and import the footage with analyse on.
+2. Look at every item with media_view and read media_get for shots and speech. Transcribe media with speech.
+3. Write a short arc in the project notes: opening, development, turn, ending. Name the shots for each part.
+4. Build the cut with film_make style documentary, or with clip_add when you want full control. Vary shot sizes. Hold strong pictures longer.
+5. Music with music_make mood emotional or cinematic, with an arc that rises to the turn. Use music_duck when there is speech.
+6. Titles with title_add, a grade with look_apply, transitions only where time or place changes.
+7. Check with view_strip, sound_measure and film_check. Fix what you find.
+8. Tell me what you made, then export it.

@@ -1,0 +1,362 @@
+{
+  "folder": "/films/harbour",
+  "version": 1,
+  "name": "Harbour film",
+  "next_id": 18,
+  "media": [],
+  "bins": [],
+  "sequences": [
+    {
+      "id": 1,
+      "name": "Main",
+      "settings": {
+        "width": 1920,
+        "height": 1080,
+        "rate": {
+          "num": 30,
+          "den": 1
+        },
+        "sample_rate": 48000,
+        "color": "rec709",
+        "linear_blending": false,
+        "background": "#000000"
+      },
+      "tracks": [
+        {
+          "id": 2,
+          "kind": "video",
+          "name": "V1",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": []
+        },
+        {
+          "id": 3,
+          "kind": "video",
+          "name": "V2",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": [
+            {
+              "id": 6,
+              "name": "Dawn",
+              "start": 0,
+              "duration": 120,
+              "content": {
+                "type": "generator",
+                "kind": "solid"
+              },
+              "src_in": 0.0,
+              "params": {
+                "color": "#204060"
+              },
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              }
+            },
+            {
+              "id": 7,
+              "name": "Boats",
+              "start": 120,
+              "duration": 180,
+              "content": {
+                "type": "generator",
+                "kind": "gradient"
+              },
+              "src_in": 0.0,
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              }
+            },
+            {
+              "id": 8,
+              "name": "Market",
+              "start": 300,
+              "duration": 150,
+              "content": {
+                "type": "generator",
+                "kind": "solid"
+              },
+              "src_in": 0.0,
+              "params": {
+                "color": "#703020"
+              },
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              }
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "kind": "audio",
+          "name": "A1",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": []
+        },
+        {
+          "id": 5,
+          "kind": "audio",
+          "name": "A2",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": []
+        },
+        {
+          "id": 9,
+          "kind": "video",
+          "name": "V3",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": [
+            {
+              "id": 12,
+              "name": "Bar",
+              "start": 30,
+              "duration": 90,
+              "content": {
+                "type": "generator",
+                "kind": "rectangle"
+              },
+              "src_in": 0.0,
+              "transform": {
+                "anchor": [
+                  0.0,
+                  61.12
+                ],
+                "position": [
+                  -821.6,
+                  401.32
+                ],
+                "scale": {
+                  "value": [
+                    100.0,
+                    0.0
+                  ],
+                  "keys": [
+                    {
+                      "t": 0,
+                      "v": [
+                        100.0,
+                        0.0
+                      ],
+                      "ease": {
+                        "bezier": [
+                          0.16,
+                          1.0,
+                          0.3,
+                          1.0
+                        ]
+                      }
+                    },
+                    {
+                      "t": 18,
+                      "v": [
+                        100.0,
+                        100.0
+                      ],
+                      "ease": "hold"
+                    },
+                    {
+                      "t": 78,
+                      "v": [
+                        100.0,
+                        100.0
+                      ],
+                      "ease": {
+                        "bezier": [
+                          0.7,
+                          0.0,
+                          0.84,
+                          0.0
+                        ]
+                      }
+                    },
+                    {
+                      "t": 89,
+                      "v": [
+                        100.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              },
+              "params": {
+                "color": "#ffb238",
+                "radius": 4.0,
+                "size": [
+                  8.0,
+                  122.24
+                ]
+              },
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              },
+              "group": 15
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "kind": "video",
+          "name": "V4",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": [
+            {
+              "id": 13,
+              "name": "Maya Okafor",
+              "start": 34,
+              "duration": 86,
+              "content": {
+                "type": "generator",
+                "kind": "title"
+              },
+              "src_in": 0.0,
+              "transform": {
+                "position": [
+                  34.120000000000005,
+                  312.96
+                ]
+              },
+              "params": {
+                "align": "left",
+                "anim_by": "line",
+                "anim_in": "mask_up",
+                "anim_in_time": 24.0,
+                "anim_order": "forward",
+                "anim_out": "fade",
+                "anim_out_time": 11.0,
+                "anim_overlap": 70.0,
+                "case": "none",
+                "color": "#ffffff",
+                "font": "Geist",
+                "italic": false,
+                "line_height": 1.08,
+                "shadow_blur": 9.0,
+                "shadow_color": "#000000d0",
+                "shadow_offset": [
+                  0.0,
+                  1.5
+                ],
+                "size": 58.0,
+                "text": "Maya Okafor",
+                "tracking": 0.0,
+                "weight": 700.0,
+                "wrap": 1651.44
+              },
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              },
+              "group": 15
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "kind": "video",
+          "name": "V5",
+          "height": 64.0,
+          "channel": {
+            "params": {}
+          },
+          "clips": [
+            {
+              "id": 14,
+              "name": "Harbour pilot",
+              "start": 38,
+              "duration": 82,
+              "content": {
+                "type": "generator",
+                "kind": "title"
+              },
+              "src_in": 0.0,
+              "transform": {
+                "position": [
+                  34.120000000000005,
+                  376.08
+                ]
+              },
+              "params": {
+                "align": "left",
+                "anim_by": "line",
+                "anim_in": "mask_up",
+                "anim_in_time": 24.0,
+                "anim_order": "forward",
+                "anim_out": "fade",
+                "anim_out_time": 11.0,
+                "anim_overlap": 70.0,
+                "case": "none",
+                "color": "#ffffff",
+                "font": "Geist",
+                "italic": false,
+                "line_height": 1.15,
+                "shadow_blur": 9.0,
+                "shadow_color": "#000000d0",
+                "shadow_offset": [
+                  0.0,
+                  1.5
+                ],
+                "size": 34.0,
+                "text": "Harbour pilot",
+                "tracking": 0.0,
+                "weight": 400.0,
+                "wrap": 1651.44
+              },
+              "blend": "normal",
+              "audio": {
+                "params": {}
+              },
+              "group": 15
+            }
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "id": 17,
+          "frame": 60,
+          "duration": 0,
+          "name": "Note",
+          "note": "",
+          "color": 0
+        },
+        {
+          "id": 16,
+          "frame": 300,
+          "duration": 150,
+          "name": "The market",
+          "note": "",
+          "color": 0
+        }
+      ],
+      "mark_in": null,
+      "mark_out": null,
+      "master": {
+        "params": {}
+      }
+    }
+  ],
+  "multicams": [],
+  "active_sequence": 1,
+  "notes": ""
+}

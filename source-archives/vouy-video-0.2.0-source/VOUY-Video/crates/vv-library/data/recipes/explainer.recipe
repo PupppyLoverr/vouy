@@ -1,0 +1,28 @@
+recipe: explainer
+name: Explainer
+called: an explainer
+about: One idea, told in drawn cards and a voice.
+words: explainer | explainer video | explainer film | explainer animation | explanation video | whiteboard video | whiteboard animation | educational video | video explaining | film explaining | video that explains | video which explains | animation explaining | video essay
+needs: words
+takes: photos, table
+length: 60 (20 to 300)
+shapes: 16:9, 9:16
+mood: calm
+ask: Who is it for? | What should they do at the end?
+says: The cards show your words as you wrote them. Nothing was added or checked.
+lacks: I need the words. Paste a script or a few points below your request, or connect an AI that can write them.
+offer: Storyboard "{}"
+offer: Add a title saying "{}"
+
+part: Hook  share 10  energy 0.6  cards statement, number
+part: Problem  share 20  energy 0.4  cards statement, picture
+part: How it works  share 45  energy 0.5  cards step, list, chart
+part: Proof  share 15  energy 0.7  cards number, quote
+part: Close  share 10  energy 0.4  cards end
+
+check: One idea on each card
+check: No card is shorter than its reading time
+check: Every figure has a source
+
+for the AI:
+Write the script before the pictures. One sentence for each card, at most 14 words. Start with a question the viewer has, not with a definition. Every part answers one question and raises the next. Take facts only from the person or from a source that you name on the card. Use a number, a picture or a chart on every third or fourth card.

@@ -1,0 +1,35 @@
+recipe: narrated
+name: Narrated film
+called: a narrated film
+about: Your words spoken over pictures that fit them.
+words: faceless video | faceless channel | stock footage video | narrated film | narrated video | voiceover video | voice over video
+needs: footage, words
+takes: photos, music
+ask: What is the text?
+says: Pictures are chosen by the words they were tagged with. Where nothing fits, the sentence stands on a plain card, so you see what is missing.
+lacks: I need the text. Write it in quotes, or paste it below your request, and I will speak it over your footage.
+offer: Make a one minute film
+length: 90 (15 to 1200)
+shapes: 16:9, 9:16
+mood: calm  look: documentary  titles: documentary
+
+shots: 5.4 calm, 3.2 busy
+talk: 0, statements 2 to 8  pause: 1.4  hold: 4
+own sound: none  under speech: -13  music level: -3
+order: 0
+between parts: cross_dissolve 0.8, blur_dissolve 0.8
+accents: none
+ramps: no  fades: long  climax: plain cut
+ending: title  captions: plain  sounds: quiet
+
+part: Title  as title  share 6  energy 0.3
+part: Opening  as opening  share 12  energy 0.3
+part: Story  as story  share 52  energy 0.45
+part: The point  as climax  share 18  energy 0.6
+part: Ending  as ending  share 12  energy 0.25
+
+check: Every picture shows what is said, or the place where it is said
+check: The voice is never hurried
+
+for the AI:
+Write the text before you choose pictures, one sentence for one picture. State only what the person gave you or what a named source says. When no picture fits a sentence, say so and leave a card, do not take a wrong one.

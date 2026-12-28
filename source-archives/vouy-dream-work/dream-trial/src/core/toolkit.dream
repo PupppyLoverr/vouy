@@ -1,0 +1,100 @@
+use skills.rules.SkillRules
+
+@derive(Clone, Debug)
+pub struct ToolContext {
+    pub workspace: String
+    pub folder: String
+    pub home: String
+    pub data_folder: String
+    pub session_folder: String
+    pub session_id: String
+    pub call_id: String
+    pub approved_path: Option<String> = None
+    pub approved_stamp: Option<String> = None
+    pub skills: SkillRules = SkillRules {}
+    pub command_timeout_ms: Option<u64> = None
+}
+
+@derive(Clone, Debug)
+pub struct FileChange {
+    pub path: String
+    pub before: Option<String>
+    pub after: Option<String>
+}
+
+@derive(Clone, Debug)
+pub struct Location {
+    pub path: String
+    pub line: Option<u64> = None
+}
+
+@derive(Clone, Debug)
+pub struct ToolPicture {
+    pub media_type: String
+    pub base64: String
+}
+
+@derive(Clone, Debug)
+pub struct ToolOutput {
+    pub text: String
+    pub failed: bool = false
+    pub changes: Vec<FileChange> = []
+    pub locations: Vec<Location> = []
+    pub pictures: Vec<ToolPicture> = []
+    pub notices: Vec<String> = []
+    pub command_result: Option<String> = None
+    pub shown: Option<String> = None
+    pub web: Option<WebUse> = None
+    pub warning: Option<String> = None
+    pub aside: Option<String> = None
+}
+
+@derive(Clone, Debug)
+pub enum WebUse {
+    Fetched { url: String, bytes: usize, status: u16, from_cache: bool, artifact: String }
+    Searched { count: usize }
+}
+
+@derive(Clone, Debug, Eq)
+pub enum Need {
+    Nothing
+    ReadFile { path: String }
+    WriteFile { path: String }
+    RunCommand { command: String, folder: String }
+    Fetch { url: String }
+    Named { tool: String, detail: String }
+    LookAt { paths: Vec<String> }
+}
+
+@derive(Clone, Debug)
+pub struct ToolFace {
+    pub name: String
+    pub description: String
+    pub schema: String
+    pub title: String
+    pub kind: String
+}
+
+pub service Progress {
+    fn output(text: str)
+    fn late(card: str, text: str) {}
+    fn stopped(handle: str, size: u64, result: str) {}
+}
+
+pub struct Silent {}
+
+impl Progress for Silent {
+    fn output(self, text: str) {}
+}
+
+pub fn done(text: str) -> ToolOutput
+    needs Alloc
+{
+    ToolOutput { text: text.to_string() }
+}
+
+pub fn refused(text: str) -> ToolOutput
+    needs Alloc
+{
+    ToolOutput { text: text.to_string(), failed: true }
+}

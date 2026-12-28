@@ -1,0 +1,18 @@
+[package]
+name = "vv-desk-colour"
+description = "Colour in the V-O-U-Y VIDEO window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vv-desk-base = { path = "../vv-desk-base" }
+vv-core.workspace = true
+vv-engine.workspace = true
+vv-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+gpui = "0.3.0"

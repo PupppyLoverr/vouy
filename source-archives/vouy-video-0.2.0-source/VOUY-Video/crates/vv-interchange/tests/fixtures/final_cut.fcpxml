@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+
+<fcpxml version="1.11">
+    <resources>
+        <format id="r1" name="FFVideoFormat1080p25" frameDuration="100/2500s" width="1920" height="1080" colorSpace="1-1-1 (Rec. 709)"/>
+        <asset id="r2" name="Interview 1" uid="5AC1B0F1D2" start="3600s" duration="60s" hasVideo="1" format="r1" videoSources="1" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="proxy-media" sig="5AC1B0F1D2" src="file:///Volumes/Raid/Proxy/Interview%201.mov"/>
+            <media-rep kind="original-media" sig="5AC1B0F1D2" src="file:///Volumes/Raid/Interview%201.mov">
+                <bookmark>Ym9vayE=</bookmark>
+            </media-rep>
+            <metadata>
+                <md key="com.apple.proapps.studio.reel" value="A001"/>
+            </metadata>
+        </asset>
+        <format id="r3" name="FFVideoFormat1080p2398" frameDuration="1001/24000s" width="1920" height="1080"/>
+        <asset id="r4" name="Drone" start="0s" duration="240240/24000s" hasVideo="1" format="r3" videoSources="1">
+            <media-rep kind="original-media" src="file:///Volumes/Raid/Drone.mov"/>
+        </asset>
+        <asset id="r5" name="Theme" start="0s" duration="5292000/44100s" hasAudio="1" audioSources="1" audioChannels="2" audioRate="44100">
+            <media-rep kind="original-media" src="file:///Volumes/Raid/Theme.wav"/>
+        </asset>
+        <effect id="r6" name="Basic Title" uid=".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti"/>
+        <effect id="r7" name="Cross Dissolve" uid="FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"/>
+        <effect id="r8" name="Audio Crossfade" uid="FFAudioTransition"/>
+        <media id="r9" name="Opener">
+            <sequence format="r1" duration="4s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                <spine>
+                    <asset-clip ref="r2" offset="0s" name="Interview 1" start="3610s" duration="4s" audioRole="dialogue"/>
+                </spine>
+            </sequence>
+        </media>
+        <media id="r10" name="Two cameras">
+            <multicam format="r1" tcStart="0s" tcFormat="NDF">
+                <mc-angle name="Front" angleID="q1w2">
+                    <asset-clip ref="r2" offset="0s" name="Interview 1" start="3605s" duration="55s" audioRole="dialogue"/>
+                </mc-angle>
+                <mc-angle name="Side" angleID="e3r4">
+                    <gap name="Gap" offset="0s" start="3600s" duration="1s"/>
+                    <asset-clip ref="r4" offset="1s" name="Drone" duration="250/25s" format="r3"/>
+                </mc-angle>
+            </multicam>
+        </media>
+        <effect id="r11" name="Color Adjustments" uid="FFColorAdjustments"/>
+        <format id="r12" name="FFVideoFormatRateUndefined" width="3000" height="2000"/>
+        <asset id="r13" name="Poster" start="0s" duration="0s" hasVideo="1" format="r12" videoSources="1">
+            <media-rep kind="original-media" src="file:///Volumes/Raid/Poster.jpg"/>
+        </asset>
+    </resources>
+    <library location="file:///Users/ana/Movies/Films.fcpbundle/">
+        <event name="Spring" uid="0A1B">
+            <asset-clip ref="r2" name="Interview 1" start="3600s" duration="60s" audioRole="dialogue" format="r1"/>
+            <project name="Cut 4" uid="2C3D" modDate="2024-03-01 10:00:00 +0100">
+                <sequence format="r1" duration="27s" tcStart="3600s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <asset-clip ref="r2" offset="3600s" name="Interview 1" start="3602s" duration="4s" audioRole="dialogue">
+                            <note>First answer</note>
+                            <adjust-transform position="10 -5" scale="1.5 1.5"/>
+                            <adjust-volume amount="-3dB"/>
+                            <title ref="r6" lane="1" offset="3603s" name="Name tag" start="3600s" duration="2s">
+                                <param name="Position" key="9999/999166631/999166633/1/100/101" value="0 -200"/>
+                                <param name="Flatten" key="9999/999166631/999166633/2/351" value="1"/>
+                                <text>
+                                    <text-style ref="ts1">Ana </text-style>
+                                    <text-style ref="ts2">Example</text-style>
+                                </text>
+                                <text-style-def id="ts1">
+                                    <text-style font="Helvetica Neue" fontSize="60" fontFace="Bold Italic" fontColor="1 1 0 1" bold="1" italic="1" alignment="left"/>
+                                </text-style-def>
+                                <text-style-def id="ts2">
+                                    <text-style font="Helvetica" fontSize="60" fontFace="Regular" fontColor="1 1 1 1" alignment="left"/>
+                                </text-style-def>
+                            </title>
+                            <asset-clip ref="r5" lane="-1" offset="3602s" name="Theme" start="5s" duration="12s" audioRole="music.music-1">
+                                <adjust-volume amount="-12dB">
+                                    <param name="amount">
+                                        <fadeIn type="easeIn" duration="1s"/>
+                                        <fadeOut type="easeOut" duration="2s"/>
+                                        <keyframeAnimation>
+                                            <keyframe time="6s" value="-12dB"/>
+                                            <keyframe time="8s" value="-20dB"/>
+                                        </keyframeAnimation>
+                                    </param>
+                                </adjust-volume>
+                            </asset-clip>
+                            <marker start="3604s" duration="100/2500s" value="Look"/>
+                            <chapter-marker start="3605s" duration="100/2500s" value="Part two" posterOffset="11/25s"/>
+                            <marker start="3630s" duration="100/2500s" value="Trimmed away"/>
+                            <keyword start="3600s" duration="60s" value="Ana"/>
+                            <filter-video ref="r11" name="Color Adjustments">
+                                <data key="effectData">AAAA</data>
+                                <param name="Exposure" key="1" value="10"/>
+                            </filter-video>
+                        </asset-clip>
+                        <transition name="Cross Dissolve" offset="90088/25s" duration="24/25s">
+                            <filter-video ref="r7" name="Cross Dissolve">
+                                <data key="effectConfig">AAAA</data>
+                                <param name="Look" key="1" value="11 (Video)"/>
+                            </filter-video>
+                            <filter-audio ref="r8" name="Audio Crossfade"/>
+                        </transition>
+                        <asset-clip ref="r2" offset="3604s" name="Interview 1" start="3620s" duration="4s" audioRole="dialogue">
+                            <caption lane="2" offset="3621s" name="Good morning" start="3600s" duration="2s" role="iTT?captionFormat=ITT.en">
+                                <text placement="bottom">
+                                    <text-style ref="ts3">Good morning</text-style>
+                                </text>
+                                <text-style-def id="ts3">
+                                    <text-style font=".AppleSystemUIFont" fontSize="13" fontFace="Regular" fontColor="1 1 1 1" backgroundColor="0 0 0 1"/>
+                                </text-style-def>
+                            </caption>
+                        </asset-clip>
+                        <asset-clip ref="r4" offset="3608s" name="Drone" start="48/25s" duration="4s" format="r3" tcFormat="NDF">
+                            <conform-rate srcFrameRate="23.98"/>
+                        </asset-clip>
+                        <gap name="Gap" offset="3612s" start="3600s" duration="2s">
+                            <spine lane="1" offset="3601s">
+                                <asset-clip ref="r4" offset="0s" name="Drone" start="48048/24000s" duration="1s" format="r3" tcFormat="NDF">
+                                    <conform-rate scaleEnabled="0"/>
+                                </asset-clip>
+                                <asset-clip ref="r2" offset="1s" name="Cutaway" start="3630s" duration="2s" srcEnable="video"/>
+                            </spine>
+                        </gap>
+                        <ref-clip ref="r9" offset="3614s" name="Opener" start="1s" duration="2s"/>
+                        <asset-clip ref="r2" offset="3616s" name="Slower" start="3604s" duration="4s" audioRole="dialogue">
+                            <timeMap frameSampling="optical-flow" preservesPitch="1">
+                                <timept time="3600s" value="3600s" interp="smooth2"/>
+                                <timept time="3720s" value="3660s" interp="smooth2"/>
+                            </timeMap>
+                            <adjust-stabilization type="inertiaCam"/>
+                        </asset-clip>
+                        <audition offset="3620s">
+                            <asset-clip ref="r2" name="Take 2" start="3640s" duration="1s" audioRole="dialogue"/>
+                            <asset-clip ref="r2" name="Take 1" start="3650s" duration="3s" audioRole="dialogue"/>
+                        </audition>
+                        <sync-clip offset="3621s" name="Synced" start="1s" duration="2s" format="r1" tcFormat="NDF">
+                            <spine>
+                                <asset-clip ref="r4" offset="0s" name="Drone" duration="240240/24000s" format="r3" tcFormat="NDF"/>
+                            </spine>
+                            <asset-clip ref="r5" lane="-1" offset="0s" name="Theme" duration="120s" audioRole="dialogue"/>
+                            <sync-source sourceID="storyline">
+                                <audio-role-source role="dialogue.dialogue-1" active="0"/>
+                            </sync-source>
+                        </sync-clip>
+                        <video ref="r13" offset="3623s" name="Poster" start="3600s" duration="2s">
+                            <adjust-crop mode="pan">
+                                <pan-rect left="0" top="0" right="0" bottom="0"/>
+                                <pan-rect left="10" top="10" right="10" bottom="10"/>
+                            </adjust-crop>
+                        </video>
+                        <mc-clip ref="r10" offset="3625s" name="Two cameras" start="2s" duration="2s">
+                            <mc-source angleID="q1w2" srcEnable="audio"/>
+                            <mc-source angleID="e3r4" srcEnable="video">
+                                <adjust-blend amount="0.5"/>
+                            </mc-source>
+                        </mc-clip>
+                    </spine>
+                </sequence>
+            </project>
+        </event>
+    </library>
+</fcpxml>

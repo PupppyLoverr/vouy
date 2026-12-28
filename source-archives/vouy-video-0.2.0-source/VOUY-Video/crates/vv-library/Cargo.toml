@@ -1,0 +1,13 @@
+[package]
+name = "vv-library"
+description = "Built-in sounds, music, templates and looks for V-O-U-Y VIDEO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vv-core.workspace = true
+vv-audio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true

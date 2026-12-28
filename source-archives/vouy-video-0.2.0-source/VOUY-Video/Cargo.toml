@@ -1,0 +1,352 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/mohameodo/vouy"
+rust-version = "1.98"
+
+[workspace.dependencies]
+vv-core = { path = "crates/vv-core" }
+vv-frame = { path = "crates/vv-frame" }
+vv-media = { path = "crates/vv-media" }
+vv-render = { path = "crates/vv-render" }
+vv-audio = { path = "crates/vv-audio" }
+vv-ai = { path = "crates/vv-ai" }
+vv-library = { path = "crates/vv-library" }
+vv-interchange = { path = "crates/vv-interchange" }
+vv-mcp = { path = "crates/vv-mcp" }
+vv-connect = { path = "crates/vv-connect" }
+vv-engine = { path = "crates/vv-engine" }
+vv-tools = { path = "crates/vv-tools" }
+vv-cli = { path = "crates/vv-cli" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+rayon = "1"
+parking_lot = "0.12"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"
+
+# What is shipped: small, with full speed where pixels, samples and models are worked on. Takes long to build.
+[profile.compact]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+
+[profile.compact.package."*"]
+opt-level = "s"
+
+[profile.compact.package.zbus]
+opt-level = "z"
+
+[profile.compact.package.zbus_macros]
+opt-level = "z"
+
+[profile.compact.package.zvariant]
+opt-level = "z"
+
+[profile.compact.package.zbus_names]
+opt-level = "z"
+
+[profile.compact.package.zvariant_utils]
+opt-level = "z"
+
+[profile.compact.package.ashpd]
+opt-level = "z"
+
+[profile.compact.package.accesskit]
+opt-level = "z"
+
+[profile.compact.package.accesskit_atspi_common]
+opt-level = "z"
+
+[profile.compact.package.accesskit_unix]
+opt-level = "z"
+
+[profile.compact.package.accesskit_consumer]
+opt-level = "z"
+
+[profile.compact.package.atspi]
+opt-level = "z"
+
+[profile.compact.package.atspi-common]
+opt-level = "z"
+
+[profile.compact.package.atspi-proxies]
+opt-level = "z"
+
+[profile.compact.package.http]
+opt-level = "z"
+
+[profile.compact.package.rustls]
+opt-level = "z"
+
+[profile.compact.package.rustls-webpki]
+opt-level = "z"
+
+[profile.compact.package.rustls-pki-types]
+opt-level = "z"
+
+[profile.compact.package.url]
+opt-level = "z"
+
+[profile.compact.package.idna]
+opt-level = "z"
+
+[profile.compact.package.icu_normalizer]
+opt-level = "z"
+
+[profile.compact.package.icu_properties]
+opt-level = "z"
+
+[profile.compact.package.naga]
+opt-level = "z"
+
+[profile.compact.package.wgpu-core]
+opt-level = "z"
+
+[profile.compact.package.wgpu-hal]
+opt-level = "z"
+
+[profile.compact.package.wgpu]
+opt-level = "z"
+
+[profile.compact.package.exr]
+opt-level = "z"
+
+[profile.compact.package.tiff]
+opt-level = "z"
+
+[profile.compact.package.gif]
+opt-level = "z"
+
+[profile.compact.package.ravif]
+opt-level = "z"
+
+[profile.compact.package.rav1e]
+opt-level = "z"
+
+[profile.compact.package.avif-serialize]
+opt-level = "z"
+
+[profile.compact.package.image-webp]
+opt-level = "z"
+
+[profile.compact.package.qoi]
+opt-level = "z"
+
+[profile.compact.package.regex-syntax]
+opt-level = "z"
+
+[profile.compact.package.toml]
+opt-level = "z"
+
+[profile.compact.package.toml_edit]
+opt-level = "z"
+
+[profile.compact.package.serde_json]
+opt-level = "z"
+
+[profile.compact.package.schemars]
+opt-level = "z"
+
+[profile.compact.package.calloop]
+opt-level = "z"
+
+[profile.compact.package.calloop-wayland-source]
+opt-level = "z"
+
+[profile.compact.package.wayland-client]
+opt-level = "z"
+
+[profile.compact.package.wayland-protocols]
+opt-level = "z"
+
+[profile.compact.package.wayland-backend]
+opt-level = "z"
+
+[profile.compact.package.x11rb]
+opt-level = "z"
+
+[profile.compact.package.x11rb-protocol]
+opt-level = "z"
+
+[profile.compact.package.xkbcommon]
+opt-level = "z"
+
+[profile.compact.package.async-io]
+opt-level = "z"
+
+[profile.compact.package.async-process]
+opt-level = "z"
+
+[profile.compact.package.async-executor]
+opt-level = "z"
+
+[profile.compact.package.polling]
+opt-level = "z"
+
+[profile.compact.package.roxmltree]
+opt-level = "z"
+
+[profile.compact.package.xml-rs]
+opt-level = "z"
+
+[profile.compact.package.quick-xml]
+opt-level = "z"
+
+[profile.compact.package.jiff]
+opt-level = "z"
+
+[profile.compact.package.time]
+opt-level = "z"
+
+[profile.compact.package.inventory]
+opt-level = "z"
+
+[profile.compact.package.usvg]
+opt-level = "z"
+
+[profile.compact.package.svgtypes]
+opt-level = "z"
+
+[profile.compact.package.fontdb]
+opt-level = "z"
+
+[profile.compact.package.vv-core]
+opt-level = "s"
+
+[profile.compact.package.vv-engine]
+opt-level = "s"
+
+[profile.compact.package.vv-ai]
+opt-level = "s"
+
+[profile.compact.package.vv-frame]
+opt-level = 3
+
+[profile.compact.package.vv-render]
+opt-level = 3
+
+[profile.compact.package.vv-audio]
+opt-level = 3
+
+[profile.compact.package.vv-media]
+opt-level = 3
+
+[profile.compact.package.rten-gemm]
+opt-level = 3
+
+[profile.compact.package.rten-simd]
+opt-level = 3
+
+[profile.compact.package.rten-vecmath]
+opt-level = 3
+
+[profile.compact.package.rustfft]
+opt-level = "s"
+
+[profile.compact.package.zeno]
+opt-level = 3
+
+[profile.compact.package.rayon]
+opt-level = 3
+
+[profile.compact.package.rayon-core]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package.vv-frame]
+opt-level = 3
+
+[profile.dev.package.vv-render]
+opt-level = 3
+
+[profile.dev.package.vv-audio]
+opt-level = 3
+
+[profile.dev.package.vv-media]
+opt-level = 3
+
+[profile.dev.package.vv-ai]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# The crates of the window are built without optimisation while developing: a change is built and tried about five times
+# sooner, and the window feels the same, because the heavy work is in the crates below it.
+[profile.dev.package.vv-desk-base]
+opt-level = 0
+
+[profile.dev.package.vv-desk-frame]
+opt-level = 0
+
+[profile.dev.package.vv-desk-timeline]
+opt-level = 0
+
+[profile.dev.package.vv-desk-picture]
+opt-level = 0
+
+[profile.dev.package.vv-desk-bottom]
+opt-level = 0
+
+[profile.dev.package.vv-desk-strip]
+opt-level = 0
+
+[profile.dev.package.vv-desk-lists]
+opt-level = 0
+
+[profile.dev.package.vv-desk-words]
+opt-level = 0
+
+[profile.dev.package.vv-desk-details]
+opt-level = 0
+
+[profile.dev.package.vv-desk-effects]
+opt-level = 0
+
+[profile.dev.package.vv-desk-masks]
+opt-level = 0
+
+[profile.dev.package.vv-desk-colour]
+opt-level = 0
+
+[profile.dev.package.vv-desk-sound]
+opt-level = 0
+
+[profile.dev.package.vv-desk-motion]
+opt-level = 0
+
+[profile.dev.package.vv-desk-cameras]
+opt-level = 0
+
+[profile.dev.package.vv-desk-export]
+opt-level = 0
+
+[profile.dev.package.vv-desk-settings]
+opt-level = 0
+
+[profile.dev.package.vv-desk-start]
+opt-level = 0
+
+[profile.dev.package.vv-desk-ai]
+opt-level = 0
+
+[profile.dev.package.vv-desktop]
+opt-level = 0

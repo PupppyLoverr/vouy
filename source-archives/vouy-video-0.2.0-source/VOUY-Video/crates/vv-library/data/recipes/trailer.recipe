@@ -1,0 +1,32 @@
+recipe: trailer
+name: Trailer
+called: a trailer
+about: Short glimpses that build up to one big moment.
+words: trailer | teaser
+also: trailer teaser promo epic action blockbuster intense
+needs: footage
+takes: speech, script, music
+length: 60 (10 to 180)
+shapes: 16:9, 9:16
+mood: trailer  look: cinematic  titles: trailer
+
+shots: 3 calm, 0.65 busy
+talk: 20, statements 1.5 to 5  pause: 1.4  hold: 2
+own sound: none  under speech: -9  music level: 0
+order: 10
+between parts: dip_to_color 0.7, flash 0.4, luma_fade 0.8
+accents: whip 0.35, zoom_in 0.4, shake_cut 0.35  every: 6  accents in: busy parts
+ramps: yes  fades: long  climax: plain cut
+ending: title  captions: by shape  sounds: large
+
+part: Opening  as opening  share 20  energy 0.2
+part: Title  as title  share 7  energy 0.3
+part: Story  as story  share 33  energy 0.6
+part: Climax  as climax  share 28  energy 1
+part: Ending  as ending  share 12  energy 0.25
+
+check: The end of the story is not given away
+check: The loudest moment comes last but one
+
+for the AI:
+Show the world first, then what goes wrong, then what is at stake. Never explain the ending. Shots get shorter up to the climax, then one long shot or black before the title. Few words, large, one line at a time.

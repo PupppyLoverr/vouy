@@ -1,0 +1,31 @@
+Aevora: notes, tasks, calendar and an infinite canvas.
+
+Start
+  Unpack the whole folder to a place that stays, then open aevora.exe.
+  There is nothing to install. For Windows 10 or 11 on a 64-bit PC.
+
+The first start
+  This program is not signed, so Windows SmartScreen may say that it
+  protected your PC. Choose "More info", then "Run anyway", if you trust
+  the place you got it from.
+
+Your files
+  You choose the folder at the first start. The usual one is Aevora in
+  your Documents. Everything in it is plain files that stay on this PC.
+  Settings are in AppData\Roaming\Aevora.
+
+In a terminal
+  aevora.exe --help lists the commands. The terminal does not wait for
+  the answer on its own. In PowerShell write
+      .\aevora.exe status | Out-Host
+  and in the Command Prompt
+      start /wait aevora.exe status
+
+Remove
+  Delete this folder. Your files and settings stay until you delete them.
+  If a reminder was shown, Windows also keeps its sender, one small entry:
+  HKEY_CURRENT_USER\Software\Classes\AppUserModelId\uy.vo.aevora
+
+License
+  AGPL-3.0-or-later. It and the licenses of all parts are in "licenses".
+  Source: https://github.com/mohameodo/vouy

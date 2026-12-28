@@ -1,0 +1,28 @@
+recipe: tutorial
+name: Tutorial
+called: a tutorial
+about: Steps in order, one card or one shot for each.
+words: tutorial | tutorial video | video tutorial | how to video | screencast | screen recording video | screen capture video | software demo | app demo | app walkthrough | software walkthrough | walkthrough video
+needs: words
+takes: photos, footage
+length: 90 (20 to 1200)
+shapes: 16:9, 9:16
+mood: lo_fi
+ask: What should somebody be able to do at the end? | What do they need first?
+says: The steps are shown as cards. The program cannot see where you click, so it does not enlarge anything by itself.
+lacks: I need the steps. Paste them below your request, one line each and numbered. This program cannot record a screen: import your recording and I can cut it.
+offer: Remove the silences
+offer: Add captions
+offer: Add a title saying "{}"
+
+part: What you will make  share 10  energy 0.5  cards statement, picture
+part: What you need  share 10  energy 0.3  cards list
+part: Steps  share 70  energy 0.45  cards step, picture
+part: Done  share 10  energy 0.5  cards end
+
+check: Every step is seen
+check: Small text can be read on a phone
+check: No password or private message is on the screen
+
+for the AI:
+Show the finished result first. One step, one action, in the order it is done. With a recording: remove the pauses, start a chapter at each step, and enlarge the place that is talked about. Look for names, addresses and passwords on the screen before you export, and ask the person to look too.

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<xmeml version="5">
+<sequence id="Reel ">
+	<name>Reel</name>
+	<duration>330</duration>
+	<rate>
+		<ntsc>TRUE</ntsc>
+		<timebase>30</timebase>
+	</rate>
+	<timecode>
+		<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+		<string>01:00:00;00</string>
+		<frame>107892</frame>
+		<source>source</source>
+		<displayformat>DF</displayformat>
+	</timecode>
+	<in>-1</in>
+	<out>-1</out>
+	<media>
+		<video>
+			<format><samplecharacteristics><width>720</width><height>480</height><pixelaspectratio>NTSC-601</pixelaspectratio></samplecharacteristics></format>
+			<track>
+				<!-- 200 % backwards. Times count in the sped up clip, which is 500 frames long. -->
+				<clipitem id="shot ">
+					<name>Reversed</name>
+					<duration>500</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>40</in>
+					<out>100</out>
+					<start>0</start>
+					<end>60</end>
+					<file id="shot1">
+						<name>shot.mov</name>
+						<pathurl>file://localhost/Media/Tape%201/shot.mov</pathurl>
+						<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+						<duration>1000</duration>
+						<media>
+							<video><duration>1000</duration><samplecharacteristics><width>720</width><height>480</height></samplecharacteristics></video>
+							<audio><samplecharacteristics><samplerate>48000</samplerate></samplecharacteristics><channelcount>1</channelcount></audio>
+							<audio><channelcount>1</channelcount></audio>
+						</media>
+					</file>
+					<filter>
+						<enabled>TRUE</enabled><start>-1</start><end>-1</end>
+						<effect id="timeremap">
+							<name>Time Remap</name>
+							<effectid>timeremap</effectid>
+							<effectcategory>motion</effectcategory>
+							<effecttype>motion</effecttype>
+							<mediatype>video</mediatype>
+							<parameter><parameterid>variablespeed</parameterid><name>variablespeed</name><value>0</value></parameter>
+							<parameter><parameterid>speed</parameterid><name>speed</name><value>-200</value></parameter>
+						</effect>
+					</filter>
+					<link><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+					<link><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+					<link><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+				</clipitem>
+				<clipitem id="shot 2">
+					<name>Ramped</name>
+					<duration>1000</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>100</in>
+					<out>160</out>
+					<start>60</start>
+					<end>120</end>
+					<file id="shot1"/>
+					<filter>
+						<effect id="timeremap">
+							<name>Time Remap</name>
+							<effectid>timeremap</effectid>
+							<parameter><parameterid>variablespeed</parameterid><value>1</value></parameter>
+							<parameter><parameterid>speed</parameterid><value>100</value></parameter>
+							<parameter><parameterid>reverse</parameterid><value>FALSE</value></parameter>
+							<parameter><parameterid>frameblending</parameterid><value>TRUE</value></parameter>
+							<parameter>
+								<parameterid>graphdict</parameterid>
+								<value>0</value>
+								<keyframe><when>0</when><value>0</value><speedvirtualkf>TRUE</speedvirtualkf><speedkfstart>TRUE</speedkfstart></keyframe>
+								<keyframe><when>100</when><value>100</value><speedvirtualkf>TRUE</speedvirtualkf><speedkfin>TRUE</speedkfin></keyframe>
+								<keyframe><when>130</when><value>130</value></keyframe>
+								<keyframe><when>160</when><value>220</value><speedvirtualkf>TRUE</speedvirtualkf><speedkfout>TRUE</speedkfout></keyframe>
+							</parameter>
+						</effect>
+					</filter>
+				</clipitem>
+				<clipitem>
+					<name>Held</name>
+					<duration>3601</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>1800</in>
+					<out>1860</out>
+					<start>120</start>
+					<end>180</end>
+					<stillframe>TRUE</stillframe>
+					<stillframeoffset>77</stillframeoffset>
+					<file id="shot1"/>
+				</clipitem>
+				<generatoritem id="Stripes">
+					<name>Stripes</name>
+					<duration>3600</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>1800</in>
+					<out>1900</out>
+					<start>200</start>
+					<end>300</end>
+					<effect><name>Stripes</name><effectid>Stripes</effectid><effectcategory>Render</effectcategory><effecttype>generator</effecttype><mediatype>video</mediatype></effect>
+				</generatoritem>
+				<clipitem id="inner item">
+					<name>Inner</name>
+					<duration>90</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>10</in>
+					<out>40</out>
+					<start>300</start>
+					<end>330</end>
+					<sequence id="Inner ">
+						<name>Inner</name>
+						<duration>90</duration>
+						<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+						<media><video>
+							<format><samplecharacteristics><width>720</width><height>480</height></samplecharacteristics></format>
+							<track><clipitem><name>deep</name><rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate><in>0</in><out>90</out><start>0</start><end>90</end><file id="shot1"/></clipitem></track>
+						</video></media>
+					</sequence>
+				</clipitem>
+				<enabled>TRUE</enabled>
+				<locked>FALSE</locked>
+			</track>
+			<track>
+				<generatoritem id="Outline Text">
+					<name>Outline Text</name>
+					<duration>3600</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>1800</in>
+					<out>1860</out>
+					<start>0</start>
+					<end>60</end>
+					<effect id="subtitle">
+						<name>Outline Text</name>
+						<effectid>Outline Text</effectid>
+						<effectcategory>Text</effectcategory>
+						<effecttype>generator</effecttype>
+						<mediatype>video</mediatype>
+						<parameter><parameterid>str</parameterid><name>Text</name><value>First line</value></parameter>
+						<parameter><parameterid>fontname</parameterid><name>Font</name><value>Futura</value></parameter>
+						<parameter><parameterid>fontsize</parameterid><name>Size</name><value>36</value></parameter>
+						<parameter><parameterid>center</parameterid><name>Center</name><value><horiz>0</horiz><vert>0.34375</vert></value></parameter>
+					</effect>
+				</generatoritem>
+				<generatoritem id="Outline Text1">
+					<name>Outline Text</name>
+					<duration>3600</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>1800</in>
+					<out>1860</out>
+					<start>60</start>
+					<end>120</end>
+					<effect id="subtitle">
+						<parameter><parameterid>str</parameterid><name>Text</name><value>Second&#13;line</value></parameter>
+					</effect>
+				</generatoritem>
+			</track>
+		</video>
+		<audio>
+			<track>
+				<clipitem id="shot 3">
+					<name>Reversed</name>
+					<duration>1000</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>0</in><out>60</out><start>0</start><end>60</end>
+					<file id="shot1"/>
+					<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+					<link><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+					<link><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+				</clipitem>
+			</track>
+			<track>
+				<clipitem id="shot 4">
+					<name>Reversed</name>
+					<duration>1000</duration>
+					<rate><ntsc>TRUE</ntsc><timebase>30</timebase></rate>
+					<in>0</in><out>60</out><start>0</start><end>60</end>
+					<file id="shot1"/>
+					<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+				</clipitem>
+			</track>
+		</audio>
+	</media>
+	<ismasterclip>FALSE</ismasterclip>
+</sequence>
+</xmeml>

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vouy-video": {
+      "command": "/opt/vouy-video/vouy-video",
+      "args": ["mcp"]
+    }
+  }
+}

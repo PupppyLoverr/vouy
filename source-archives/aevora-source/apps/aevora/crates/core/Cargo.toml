@@ -1,0 +1,18 @@
+[package]
+name = "core-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+geometry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+getrandom.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true

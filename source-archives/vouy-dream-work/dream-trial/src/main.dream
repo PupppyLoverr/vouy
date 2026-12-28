@@ -1,0 +1,146 @@
+use windows.programs.{Values, home_folder}
+use windows.process.end_children_with_us
+use windows.place.is_here
+use acp.asking.run_ask
+use acp.server.{Place, serve}
+use agent.route.{Keys, new_key_ring}
+use auth.web.{RealWeb, Web}
+use cli.ask.{AskEnd, AskJob, AskPrinter, AskStart, AskWatch, Showing, start_ask}
+use cli.drafts.{DraftStart, publish_draft, start_draft}
+use cli.command.run_command
+use cli.launch.{Launch, LaunchValues, chosen_values, launch_values, read_acp, read_front}
+use hooks.command.ServerTrust
+use mcp.verbs
+use monitor.command.run_tides
+use process.holder.{HOLD, hold}
+use process.lifeline.end_with_parent
+use core.system.own_program
+use process.desk.{Shells, new_desk}
+use tools.web.pages.{KeptPages, PageCache}
+use config.home.find_home
+use hooks.process.survive_closed_pipes
+use tls.Tls
+use provider.http.load_trust
+use std.alloc.Heap
+use std.signal.Signals
+use std.users.Users
+use std.os.IoError
+
+fn main(args: [str])
+    needs Alloc, Out, Err, Proc, Fs, Io, Env, Clock, Rand, Net, Users, Signals
+    fails IoError
+{
+    provide Alloc = Heap {}
+    if args.len > 2 && args[1] == HOLD { hold(args[2..]) }
+    survive_closed_pipes()
+    end_children_with_us()
+    let own_home = home_folder()
+    provide Env = Values { home: own_home }
+    let (words, launch) = match read_front(args[1..]) {
+        Go { words, launch } => (move words, move launch)
+        Stop(status) => Proc.exit(status)
+    }
+    let command = words.first() else { "" }
+    if command == "acp" {
+        let job = match read_acp(words[1..]) {
+            Serve(job) => move job
+            Stop(status) => Proc.exit(status)
+        }
+        let given = launch_values(launch, Some(job), Proc.folder()?) catch { why => { Err.println("vouy: {why}"); Proc.exit(1) } }
+        var chosen = chosen_values(job, given)
+        if is_here() { chosen.push(("HOME", own_home)) }
+        provide Env = LaunchValues { base: Env.all().collect(), move chosen }
+        let place = find_place()?
+        let input = Fs.standard(Input)?
+        defer Fs.close(move input)
+        let output = Fs.standard(Output)?
+        defer Fs.close(move output)
+        let trust = load_trust()
+        provide Net = Tls { roots: move trust.roots }
+        serve(input, output, Place { trust_problem: trust.problem.clone(), ..place })?
+        return
+    }
+    let folder = Proc.folder()?
+    let given = launch_values(launch, None, folder) catch { why => { Err.println("vouy: {why}"); Proc.exit(1) } }
+    var chosen = chosen_values(AskJob {}, given)
+    if is_here() { chosen.push(("HOME", own_home)) }
+    provide Env = LaunchValues { base: Env.all().collect(), move chosen }
+    let trust = load_trust()
+    let problem = trust.problem.clone()
+    provide Net = Tls { roots: move trust.roots }
+    let watch = Io.spawn(|| end_with_parent()?)
+    defer {
+        Io.cancel(watch)
+        Io.wait(move watch) else {}
+    }
+    if command == "ask" || command == "pr" || command == "issue" { Proc.exit(answer_once(command, words[1..], folder, own_home, problem)?) }
+    provide Web = RealWeb {}
+    if command == "tides" { Proc.exit(run_tides(words[1..])) }
+    provide ServerTrust = SavedTrust {}
+    Proc.exit(run_command(words, folder))
+}
+
+struct SavedTrust {}
+
+impl ServerTrust for SavedTrust {
+    fn approve_all(self, workspace: str)
+        needs Alloc, Clock, Env, Fs, Rand
+        fails String
+    {
+        let home = find_home() catch { e => fail "{e}" }
+        verbs.approve_all(home, workspace) catch { e => fail "{e}" }
+    }
+    fn revoke_all(self, workspace: str) -> bool
+        needs Alloc, Clock, Env, Fs, Rand
+        fails String
+    {
+        let home = find_home() catch { e => fail "{e}" }
+        verbs.revoke_all(home, workspace) catch { e => fail "{e}" }
+    }
+}
+
+fn find_place() -> Place
+    needs Alloc, Err, Proc, Fs, Env
+    fails IoError
+{
+    let home = find_home() catch {
+        e => {
+            Err.println("{e}")
+            Proc.exit(1)
+        }
+    }
+    Place { move home, launch: Proc.folder()?, pid: Proc.id(), trust_problem: None }
+}
+
+fn answer_once(command: str, words: [str], folder: str, home: str, trust_problem: Option<String>) -> i32
+    needs Alloc, Out, Err, Proc, Fs, Io, Env, Clock, Rand, Net, Users
+    fails IoError
+{
+    let (job, printer, publishes) = if command == "ask" {
+        match start_ask(words, folder) {
+            AskStart.End(status) => return status
+            AskStart.Run { job, printer } => (move job, move printer, false)
+        }
+    } else {
+        match start_draft(command, words, folder, home) {
+            DraftStart.End(status) => return status
+            DraftStart.Run { job, create } => (move job, AskPrinter.new(Raw, create), create)
+        }
+    }
+    let place = find_place()?
+    let end = {
+        provide AskWatch = Showing { printer }
+        provide Shells = new_desk(own_program())
+        provide PageCache = KeptPages.new()
+        provide Keys = new_key_ring()
+        let desk = Io.spawn(|| Shells.serve()?)
+        defer {
+            Io.cancel(desk)
+            Io.wait(move desk) else {}
+        }
+        let made = run_ask(job, Place { trust_problem: trust_problem.clone(), ..place }) else { AskEnd { interrupted: true } }
+        made.clone()
+    }
+    let status = printer.finish(end)
+    if publishes && status == 0 { publish_draft(command, printer.last_text(), folder) } else if command != "ask" && status == 2 { 1 } else { status }
+}

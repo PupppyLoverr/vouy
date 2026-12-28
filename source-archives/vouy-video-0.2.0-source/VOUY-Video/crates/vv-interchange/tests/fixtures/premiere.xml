@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<xmeml version="4">
+	<project>
+		<name>Interview</name>
+		<children>
+			<bin>
+				<name>Day 1</name>
+				<children>
+					<clip id="masterclip-1" explodedTracks="true">
+						<uuid>f3b2</uuid>
+						<masterclipid>masterclip-1</masterclipid>
+						<ismasterclip>TRUE</ismasterclip>
+						<duration>2400</duration>
+						<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+						<name>A001.mov</name>
+						<media>
+							<video>
+								<track>
+									<clipitem id="clipitem-90">
+										<masterclipid>masterclip-1</masterclipid>
+										<name>A001.mov</name>
+										<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+										<file id="file-1">
+											<name>A001.mov</name>
+											<pathurl>file://localhost/Volumes/Raid/A001.mov</pathurl>
+											<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+											<duration>2400</duration>
+											<timecode>
+												<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+												<string>01:00:00:00</string>
+												<frame>86400</frame>
+												<displayformat>NDF</displayformat>
+												<reel><name>A001</name></reel>
+											</timecode>
+											<media>
+												<video>
+													<samplecharacteristics>
+														<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+														<width>1920</width>
+														<height>1080</height>
+													</samplecharacteristics>
+												</video>
+												<audio>
+													<samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics>
+													<channelcount>2</channelcount>
+												</audio>
+											</media>
+										</file>
+									</clipitem>
+								</track>
+							</video>
+						</media>
+					</clip>
+				</children>
+			</bin>
+			<sequence id="sequence-1" TL.SQAudioVisibleBase="0" MZ.WorkInPoint="0">
+				<uuid>d1ab</uuid>
+				<duration>224</duration>
+				<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+				<name>Interview v3</name>
+				<media>
+					<video>
+						<format>
+							<samplecharacteristics>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<codec><name>Apple ProRes 422</name></codec>
+								<width>1920</width>
+								<height>1080</height>
+							</samplecharacteristics>
+						</format>
+						<track TL.SQTrackShy="0" MZ.TrackTargeted="1">
+							<clipitem id="clipitem-1">
+								<masterclipid>masterclip-1</masterclipid>
+								<name>A001.mov</name>
+								<enabled>TRUE</enabled>
+								<duration>2400</duration>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<start>0</start>
+								<end>-1</end>
+								<in>48</in>
+								<out>160</out>
+								<pproTicksIn>508540032000</pproTicksIn>
+								<pproTicksOut>1695133440000</pproTicksOut>
+								<file id="file-1"/>
+								<filter>
+									<effect>
+										<name>Basic Motion</name>
+										<effectid>basic</effectid>
+										<effectcategory>motion</effectcategory>
+										<effecttype>motion</effecttype>
+										<mediatype>video</mediatype>
+										<pproBypass>false</pproBypass>
+										<parameter authoringApp="PremierePro">
+											<parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax><value>140</value>
+										</parameter>
+										<parameter authoringApp="PremierePro">
+											<parameterid>center</parameterid><name>Center</name>
+											<value><horiz>0.00104165</horiz><vert>0.117593</vert></value>
+										</parameter>
+									</effect>
+								</filter>
+								<filter>
+									<effect>
+										<name>Lumetri Color</name>
+										<effectid>Lumetri</effectid>
+										<effecttype>filter</effecttype>
+										<mediatype>video</mediatype>
+									</effect>
+								</filter>
+								<link><linkclipref>clipitem-1</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+								<link><linkclipref>clipitem-4</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+								<link><linkclipref>clipitem-5</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+								<labels><label2>Iris</label2></labels>
+							</clipitem>
+							<transitionitem>
+								<start>88</start>
+								<end>112</end>
+								<alignment>center</alignment>
+								<cutPointTicks>127135008000</cutPointTicks>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<effect>
+									<name>Cross Dissolve</name>
+									<effectid>Cross Dissolve</effectid>
+									<effectcategory>Dissolve</effectcategory>
+									<effecttype>transition</effecttype>
+									<mediatype>video</mediatype>
+									<wipecode>0</wipecode>
+								</effect>
+							</transitionitem>
+							<clipitem id="clipitem-2">
+								<name>B002.mov</name>
+								<enabled>TRUE</enabled>
+								<duration>1000</duration>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<start>-1</start>
+								<end>160</end>
+								<in>200</in>
+								<out>272</out>
+								<file id="file-2">
+									<name>B002.mov</name>
+									<pathurl>file://localhost/Volumes/Raid/B%20002.mov</pathurl>
+									<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+									<duration>1000</duration>
+									<media><video><samplecharacteristics><width>3840</width><height>2160</height></samplecharacteristics></video></media>
+								</file>
+								<filter>
+									<effect>
+										<name>Basic Motion</name>
+										<effectid>basic</effectid>
+										<parameter authoringApp="PremierePro"><parameterid>scale</parameterid><name>Scale</name><value>50</value></parameter>
+										<parameter authoringApp="PremierePro"><parameterid>centerOffset</parameterid><name>Anchor Point</name><value><horiz>0</horiz><vert>0</vert></value></parameter>
+									</effect>
+								</filter>
+							</clipitem>
+							<generatoritem id="clipitem-3">
+								<name>Big matte</name>
+								<enabled>TRUE</enabled>
+								<duration>1035764</duration>
+								<start>200</start>
+								<end>224</end>
+								<in>86313</in>
+								<out>86337</out>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<effect>
+									<name>Color</name>
+									<effectid>Color</effectid>
+									<effectcategory>Matte</effectcategory>
+									<effecttype>generator</effecttype>
+									<mediatype>video</mediatype>
+									<parameter authoringApp="PremierePro">
+										<parameterid>fillcolor</parameterid>
+										<name>Color</name>
+										<value><alpha>0</alpha><red>0</red><green>0</green><blue>255</blue></value>
+									</parameter>
+								</effect>
+							</generatoritem>
+							<enabled>TRUE</enabled>
+							<locked>FALSE</locked>
+						</track>
+					</video>
+					<audio>
+						<numOutputChannels>2</numOutputChannels>
+						<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+						<track currentExplodedTrackIndex="0" totalExplodedTrackCount="2" premiereTrackType="Stereo">
+							<clipitem id="clipitem-4" premiereChannelType="stereo">
+								<name>A001.mov</name>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<start>0</start><end>100</end><in>48</in><out>148</out>
+								<file id="file-1"/>
+								<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+								<link><linkclipref>clipitem-1</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+								<link><linkclipref>clipitem-4</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+								<link><linkclipref>clipitem-5</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+							</clipitem>
+							<enabled>TRUE</enabled>
+							<locked>FALSE</locked>
+							<outputchannelindex>1</outputchannelindex>
+						</track>
+						<track currentExplodedTrackIndex="1" totalExplodedTrackCount="2" premiereTrackType="Stereo">
+							<clipitem id="clipitem-5" premiereChannelType="stereo">
+								<name>A001.mov</name>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<start>0</start><end>100</end><in>48</in><out>148</out>
+								<file id="file-1"/>
+								<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+							</clipitem>
+							<enabled>TRUE</enabled>
+							<locked>FALSE</locked>
+							<outputchannelindex>2</outputchannelindex>
+						</track>
+						<track currentExplodedTrackIndex="0" totalExplodedTrackCount="2" premiereTrackType="Stereo">
+							<clipitem id="clipitem-6" premiereChannelType="mono">
+								<name>Music</name>
+								<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+								<start>10</start><end>210</end><in>0</in><out>200</out>
+								<file id="file-3">
+									<name>music.wav</name>
+									<pathurl>file://localhost/Volumes/Raid/music.wav</pathurl>
+									<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+									<media><audio><samplecharacteristics><samplerate>44100</samplerate></samplecharacteristics><channelcount>1</channelcount></audio></media>
+								</file>
+								<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+								<filter>
+									<effect>
+										<name>Audio Levels</name>
+										<effectid>audiolevels</effectid>
+										<parameter authoringApp="PremierePro"><parameterid>level</parameterid><name>Level</name><valuemin>0</valuemin><valuemax>3.98109</valuemax><value>0.5</value></parameter>
+									</effect>
+								</filter>
+							</clipitem>
+							<enabled>TRUE</enabled>
+						</track>
+						<track currentExplodedTrackIndex="1" totalExplodedTrackCount="2" premiereTrackType="Stereo">
+							<enabled>TRUE</enabled>
+						</track>
+					</audio>
+				</media>
+				<timecode>
+					<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+					<string>00:00:00:00</string>
+					<frame>0</frame>
+					<displayformat>NDF</displayformat>
+				</timecode>
+				<marker>
+					<comment>Too dark</comment>
+					<name>Look here</name>
+					<in>33</in>
+					<out>-1</out>
+					<pproColor>4281740498</pproColor>
+				</marker>
+			</sequence>
+		</children>
+	</project>
+</xmeml>
