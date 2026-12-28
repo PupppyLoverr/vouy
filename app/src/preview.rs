@@ -503,15 +503,17 @@ pub use imp::{glide_furry, glide_on_event};
 #[cfg(target_os = "macos")]
 pub use imp::{eyes_copy, eyes_start, eyes_stop, eyes_text, glide_query};
 
-/// The live feed is only on macOS so far. Glide works from the list elsewhere.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub use crate::windows_eyes::{eyes_start,eyes_copy,eyes_stop,eyes_text};
+
+#[cfg(not(any(windows,target_os = "macos")))]
 mod no_eyes {
     pub fn eyes_start() -> bool { false }
     pub fn eyes_stop() {}
     pub fn eyes_copy(_after: u64, _ms: i32, _out: &mut [u8]) -> Option<(u64, usize, usize)> { None }
     pub fn eyes_text() -> serde_json::Value { serde_json::Value::Null }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows,target_os = "macos")))]
 pub use no_eyes::*;
 
 #[cfg(not(target_os = "macos"))]

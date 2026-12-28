@@ -24,6 +24,8 @@ mod ios_sim;
 mod team;
 mod glide;
 mod glide_eyes;
+#[cfg(windows)]
+mod windows_eyes;
 mod glide_hands;
 mod glide_pill;
 mod greet;

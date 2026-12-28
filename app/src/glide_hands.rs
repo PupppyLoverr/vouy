@@ -206,7 +206,9 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
     let mut last: Option<(f64, f64, Instant)> = None;
     let mut looked = false;
     while Instant::now() < end && !stop.load(Ordering::Acquire) {
-        if !frame.renew(60) && !frame.ready() {
+        let fresh = frame.renew(60);
+        if cfg!(windows) && !fresh && frame.ready() { continue; }
+        if !fresh && !frame.ready() {
             if looked {
                 return Err("the live view of the screen is off. Allow Screen Recording for Vouy".into());
             }
@@ -214,6 +216,7 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
             sleep(400);
             continue;
         }
+        if stop.load(Ordering::Acquire) { break; }
         let began = Instant::now();
         let spots = frame.find(w.rgb, 26, w.area);
         let (mx, my) = ((w.area[0] + w.area[2] / 2.0) * frame.w as f64, (w.area[1] + w.area[3] / 2.0) * frame.h as f64);

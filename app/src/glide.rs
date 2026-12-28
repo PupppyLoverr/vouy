@@ -408,7 +408,7 @@ pub fn parse(line: &str) -> Option<Step> {
     })
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max { line } else { format!("{}…", line.chars().take(max - 1).collect::<String>().trim_end()) }
 }
@@ -741,6 +741,13 @@ pub fn instant(task: &str, desk: &mut dyn Desk) -> Option<Vec<Step>> {
     }
     let key = |k: &str| Some(vec![Step::Key(k.into())]);
     match low.as_str() {
+        "go back" | "back" => key(if cfg!(target_os = "macos") { "cmd+[" } else { "alt+left" }),
+        "go forward" => key(if cfg!(target_os = "macos") { "cmd+]" } else { "alt+right" }),
+        "refresh" | "reload" => key(&format!("{ctrl}+r")),
+        "new window" => key(&format!("{ctrl}+n")),
+        "close window" => key(if cfg!(target_os = "macos") { "cmd+w" } else { "alt+f4" }),
+        "zoom in" => key(&format!("{ctrl}+=")),
+        "zoom out" => key(&format!("{ctrl}+-")),
         "scroll down" | "scroll" => Some(vec![Step::Scroll(0, -1, None)]),
         "scroll up" => Some(vec![Step::Scroll(0, 1, None)]),
         "new tab" | "open a new tab" | "open new tab" => key(&format!("{ctrl}+t")),

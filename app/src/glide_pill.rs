@@ -153,7 +153,13 @@ fn build(app: Entity<VouyApp>, window: &mut Window, cx: &mut App) -> Entity<Glid
     window.set_window_title(TITLE);
     let round = shape(window);
     #[cfg(windows)]
-    crate::pet_window::pill(window, round, WIDTH, BAR, cx);
+    {
+        crate::pet_window::pill(window, round, WIDTH, BAR, cx);
+        if let Some(id) = crate::pet_window::id(window) {
+            use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE}};
+            unsafe { let _ = SetWindowDisplayAffinity(HWND(id as _), WDA_EXCLUDEFROMCAPTURE); }
+        }
+    }
     window.set_client_corner_radii(Corners::all(px(round)));
     cx.new(|cx| {
         let input = cx.new(|cx| TextInput::new("What should I do?", cx).translated());

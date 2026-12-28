@@ -2699,8 +2699,9 @@ impl VouyApp {
                 Some(tr("Allow Vouy and Glide to inspect open apps, capture the screen, and automate desktop actions across macOS, Linux, and Windows")),
                 None,
                 toggle("cap-cu", comp, cx)
-                    .on_click(cx.listener(move |_, _, _, cx| {
+                    .on_click(cx.listener(move |app, _, _, cx| {
                         let _ = crate::db::set_pref("computer_use", serde_json::json!(!comp));
+                        if comp { app.stop_glide(cx); }
                         cx.notify();
                     }))
                     .into_any_element(),

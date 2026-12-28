@@ -31,6 +31,7 @@ const PRINT_H: usize = 40;
 impl Frame {
     /// Takes the newest frame after the one it holds. False when nothing changed.
     pub fn renew(&mut self, ms: i32) -> bool {
+        #[cfg(not(windows))]
         if self.px.is_empty() {
             // One pixel for each point of the main screen.
             let size = crate::desktop::call(serde_json::Value::Null, "screen").ok().and_then(|s| Some((s["w"].as_f64()?, s["h"].as_f64()?)));
@@ -73,9 +74,13 @@ impl Frame {
 
     /// Writes it as a JPEG at most `wide` pixels across.
     pub fn save(&self, wide: usize, path: &Path) -> bool {
-        if !self.ready() {
-            return false;
-        }
+        let Some(bytes) = self.jpeg(wide) else { return false };
+        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+        std::fs::write(path, bytes).is_ok()
+    }
+
+    pub fn jpeg(&self, wide: usize) -> Option<Vec<u8>> {
+        if !self.ready() { return None; }
         let w = wide.min(self.w).max(1);
         let h = (self.h * w / self.w).max(1);
         let mut rgb = Vec::with_capacity(w * h * 3);
@@ -96,7 +101,8 @@ impl Frame {
             }
         }
         let mut file = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 74).encode(&rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8).is_ok() && std::fs::write(path, file).is_ok()
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 74).encode(&rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8).ok()?;
+        Some(file)
     }
 
     /// Everything of about this color, the largest first. `area` is x, y, w, h

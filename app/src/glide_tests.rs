@@ -533,3 +533,12 @@ fn it_asks_before_it_wipes_a_document() {
     let mut own = Script { plans: vec!["type one\nkey cmd+a\ntype two\ndone"], ..Default::default() };
     assert!(run(&mut desk, &mut own, "write about the sea", false).1.is_empty());
 }
+
+#[test]
+fn navigation_shortcuts_stay_local() {
+    for command in ["go back", "go forward", "refresh", "new window", "zoom in", "zoom out"] {
+        let mut desk = Fake::default();
+        assert!(matches!(instant(command, &mut desk).as_deref(), Some([Step::Key(_)])), "{command}");
+        assert!(instant(&format!("{command} and type tomorrow"), &mut desk).is_none());
+    }
+}
