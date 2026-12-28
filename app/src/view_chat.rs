@@ -693,7 +693,7 @@ impl VouyApp {
             };
             // Harnesses as an icon-only vertical pill beside the list. Only
             // harnesses with a live model show up in the picker at all.
-            let mut rail = div().flex().flex_col().items_center().gap(px(3.)).py(px(7.)).px(px(5.)).rounded_full().bg(t.menu).border_1().border_color(t.line_strong);
+            let mut rail = div().flex().flex_col().items_center().gap(px(3.)).py(px(7.)).px(px(5.)).rounded_full().bg(t.menu);
             let mut any_rail = false;
             for &(id, _label, logo) in HARNESSES {
                 let selected = self.model_harness == Some(id);

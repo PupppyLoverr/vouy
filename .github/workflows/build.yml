@@ -17,6 +17,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Verify release isolation
+        shell: python
+        run: |
+          import runpy
+          runpy.run_path("scripts/check_candidate.py", run_name="__main__")
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
@@ -69,6 +74,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify release isolation
+        shell: python
+        run: |
+          import runpy
+          runpy.run_path("scripts/check_candidate.py", run_name="__main__")
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
@@ -88,6 +98,8 @@ jobs:
         env:
           VOUY_TEST_RUNNER: ${{ runner.environment }}
         run: python scripts/check_desktop_session.py app/target/release/vouy-app.exe
+      - name: Check Windows MCP profile isolation
+        run: python scripts/test_windows_mcp.py app/target/release/vouy-app.exe
       - name: Sign binaries
         shell: pwsh
         env:
@@ -160,6 +172,11 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Verify release isolation
+        shell: python
+        run: |
+          import runpy
+          runpy.run_path("scripts/check_candidate.py", run_name="__main__")
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1

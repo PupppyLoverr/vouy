@@ -542,3 +542,20 @@ fn navigation_shortcuts_stay_local() {
         assert!(instant(&format!("{command} and type tomorrow"), &mut desk).is_none());
     }
 }
+
+#[test]
+fn twenty_local_commands_do_not_request_a_plan() {
+    for command in [
+        "open Safari", "go to github.com", "search for black cats", "scroll up", "scroll down",
+        "go back", "go forward", "refresh", "new window", "zoom in", "zoom out", "new tab",
+        "close tab", "undo", "copy", "paste", "select all", "save", "press escape", "press enter",
+    ] {
+        let mut desk = Fake::default();
+        let mut mind = Script::default();
+        let (out, _) = run(&mut desk, &mut mind, command, true);
+        assert!(out.error.is_none(), "{command} {:?}",out.error);
+        assert_eq!(out.rounds,0,"{command}");
+        assert!(mind.asked.is_empty(),"{command}");
+        assert_eq!(desk.did.len(),1,"{command}");
+    }
+}
