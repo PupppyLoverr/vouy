@@ -1,0 +1,55 @@
+name: Standalone source checks
+on:
+  push:
+    branches: [imports/source-archives]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/verify_app_sources.py
+  core:
+    needs: integrity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        path:
+          - aevora-source/apps/aevora/crates/core
+          - vouy-video-0.2.0-source/VOUY-Video/crates/vv-core
+          - vouy-design-0.4.0-source-only/vo.uy-design/crates/core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --manifest-path "source-archives/${{ matrix.path }}/Cargo.toml"
+  dream:
+    needs: integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zeronsh/dream
+          ref: 5a583d473f0dc93c167b1ae52fedc59336807246
+          path: compiler
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p dream
+        working-directory: compiler
+      - run: |
+          export DREAM="$PWD/compiler/target/release/dream"
+          export HOME="$(mktemp -d)"
+          sh source-archives/vouy-dream-work/dream-trial/build.sh
+          test -x source-archives/vouy-dream-work/dream-trial/out/vouy-dream
