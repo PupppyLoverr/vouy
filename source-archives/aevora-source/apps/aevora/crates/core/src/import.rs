@@ -1106,7 +1106,8 @@ mod tests {
     fn pages_are_there_after_opening_again() {
         let dir = scratch("import-reopen");
         let mut ws = Workspace::open(&dir, Writer::inline()).unwrap();
-        let from = files("import-reopen-from", &[("a: b.md", b"[[c]]"), ("x:y/c.md", b"# c"), ("x y/C.md", b"")]);
+        let (title, folder) = if cfg!(windows) { ("a+ b.md","x+y/c.md") } else { ("a: b.md","x:y/c.md") };
+        let from = files("import-reopen-from", &[(title, b"[[c]]"), (folder, b"# c"), ("x y/C.md", b"")]);
         let report = markdown(&mut ws, &from, Shelf::Notes).unwrap();
         assert_eq!(report.added.len(), 3);
         let mut before: Vec<_> =

@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn unused_ones_are_only_listed_when_that_is_certain() {
         let mut ws = workspace("unused-certain");
-        for name in ["by hand.png", "a(1).png", "Cafe\u{301}.png", "a&b.png", "a\"b.png", "free one.png"] {
+        for name in ["by hand.png", "a(1).png", "Cafe\u{301}.png", "a&b.png", "a'b.png", "free one.png"] {
             fs::write(ws.attachments().join(name), name).unwrap();
         }
         let text = "50%ff ![](attachments/by%20hand.png) ![](attachments/a\\(1\\).png) ![](attachments/Café.png)";

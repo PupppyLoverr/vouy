@@ -14,3 +14,4 @@ Run `python scripts/verify_app_sources.py` at the repository root. Each snapshot
 ## Suite changes
 
 The pristine four ZIP snapshots remain available at d7b52ed on imports/source-archives. The suite branch also includes the Windows fix for rooted media paths in vv-core/src/persist.rs. The verifier pins the revised blob separately. A path like /media/a.mp4 already has a root on Windows. Loading a project must not prepend the current project drive to that path. Ordinary relative paths still resolve beside the project.
+The Aevora import tests use valid Windows filename characters for punctuation and link-ambiguity cases. The original files remain in the import commit.

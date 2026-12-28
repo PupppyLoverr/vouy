@@ -6,6 +6,13 @@ import subprocess
 from pathlib import Path
 
 
+SUITE_CHANGES = {
+    "source-archives/aevora-source/apps/aevora/crates/core/src/import/attachments.rs": (16119, "63776bc1ad306ad5b344599a486aee45e5bc970ca8d3488ce69ff8f69aca0f29"),
+    "source-archives/aevora-source/apps/aevora/crates/core/src/import.rs": (50458, "759e2ec761f9ad868f134bd3ddd01f4b54bb9a5ecbe082e3dfba626ab63d576b"),
+    "source-archives/vouy-video-0.2.0-source/VOUY-Video/crates/vv-core/src/persist.rs": (14142, "7cf8c3f570228832ad860a56ca115da32f65c370c862068be0c21124ceebf56c"),
+}
+
+
 def verify():
     plan = Path("docs/implementation-plan.md").read_text(encoding="utf-8-sig")
     block = re.findall(r"```csv\n(.*?)\n```", plan, flags=re.S)[-1]
@@ -19,9 +26,8 @@ def verify():
         for row in expected:
             path = "source-archives/" + row["Relative path under source-archives"]
             files.remove(path)
-            if path == "source-archives/vouy-video-0.2.0-source/VOUY-Video/crates/vv-core/src/persist.rs":
-                row["Bytes"] = "14142"
-                row["SHA-256"] = "7cf8c3f570228832ad860a56ca115da32f65c370c862068be0c21124ceebf56c"
+            if path in SUITE_CHANGES:
+                row["Bytes"], row["SHA-256"] = SUITE_CHANGES[path]
             git.stdin.write(("HEAD:" + path + "\n").encode())
             git.stdin.flush()
             _, kind, size = git.stdout.readline().split()
