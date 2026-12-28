@@ -107,3 +107,14 @@ fn fnv_hash_is_stable() {
     assert_eq!(hash_tok("Save"), hash_tok("save"));
     assert_eq!(hash_tok("log in").len(), 2);
 }
+
+#[test]
+fn malformed_checkpoints_are_rejected() {
+    let bytes = include_bytes!("test-model.bin");
+    assert!(nexi_s2::Model::load(&bytes[..3]).is_err());
+    assert!(nexi_s2::Model::load(&bytes[..bytes.len()-4]).is_err());
+    let mut broken = bytes.to_vec();
+    let end = broken.len();
+    broken[end-4..].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(nexi_s2::Model::load(&broken).is_err());
+}

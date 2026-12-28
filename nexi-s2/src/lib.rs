@@ -103,22 +103,45 @@ impl Model {
         if bytes.len() < 4 + hlen { return err("truncated header"); }
         let header = std::str::from_utf8(&bytes[4..4 + hlen]).map_err(|_| Error("bad header utf8".into()))?;
         let (d, heads, layers, entries) = parse_header(header)?;
+        if (d, heads, layers) != (160, 4, 4) || entries.len() != 53 { return err("unsupported S2 architecture"); }
         let floats = &bytes[4 + hlen..];
         if floats.len() % 4 != 0 { return err("data section not f32 aligned"); }
         let all: Vec<f32> = floats
             .chunks_exact(4)
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
+        if all.len() != 1_918_561 || all.iter().any(|v| !v.is_finite()) { return err("invalid S2 parameters"); }
         let mut t = BTreeMap::new();
         for (name, shape, offset) in entries {
-            let len: usize = shape.iter().product();
-            if offset + len > all.len() { return err(format!("tensor {} out of range", name)); }
+            let suffix = if let Some(rest) = name.strip_prefix("enc.layers.") {
+                let Some((index, key)) = rest.split_once('.') else { return err("invalid layer") };
+                if !matches!(index, "0"|"1"|"2"|"3") { return err("invalid layer index"); }
+                key
+            } else { name.as_str() };
+            let expected: &[usize] = match suffix {
+                "emb.weight" => &[4097,160],
+                "norm1.weight" | "norm1.bias" | "norm2.weight" | "norm2.bias" | "self_attn.out_proj.bias" | "linear2.bias" | "cand_pool.bias" => &[160],
+                "self_attn.in_proj_weight" => &[480,160],
+                "self_attn.in_proj_bias" => &[480],
+                "self_attn.out_proj.weight" | "cand_pool.weight" => &[160,160],
+                "linear1.weight" => &[640,160],
+                "linear1.bias" => &[640],
+                "linear2.weight" => &[160,640],
+                "abstain.weight" => &[1,160],
+                "abstain.bias" => &[1],
+                _ => return err("unknown tensor"),
+            };
+            let global = matches!(suffix,"emb.weight"|"cand_pool.weight"|"cand_pool.bias"|"abstain.weight"|"abstain.bias");
+            if global != (suffix == name) || shape != expected || t.contains_key(&name) { return err("invalid tensor"); }
+            let len: usize = expected.iter().product();
+            if offset > all.len() - len { return err(format!("tensor {} out of range", name)); }
             t.insert(name, Tensor { shape, data: all[offset..offset + len].to_vec() });
         }
         Ok(Model { d, heads, layers, t })
     }
 
     pub fn load_file(path: &std::path::Path) -> Result<Model, Error> {
+        if std::fs::metadata(path).map_err(|e| Error(e.to_string()))?.len() > 8_000_000 { return err("checkpoint too large"); }
         let bytes = std::fs::read(path).map_err(|e| Error(format!("read {}: {}", path.display(), e)))?;
         Model::load(&bytes)
     }
@@ -344,6 +367,7 @@ impl Model {
         let abb = self.tensor("abstain.bias")?.data.clone();
         let logit = Self::linear(&ain, abw, &abb)[0];
         let ab_p = 1.0 / (1.0 + (-logit).exp());
+        if !ab_p.is_finite() || exps.iter().any(|p| !p.is_finite()) { return err("invalid model output"); }
         let best = exps.iter().enumerate().max_by(|a, b| a.1.partial_cmp(b.1).unwrap()).map(|(i, _)| i).unwrap();
         Ok(Decision { probs: exps, best, abstain_prob: ab_p })
     }

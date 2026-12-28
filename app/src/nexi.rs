@@ -22,7 +22,7 @@ pub fn available() -> bool {
 
 fn action_of(role: &str) -> &'static str {
     let r = role.to_lowercase();
-    if r.contains("text") || r.contains("input") || r.contains("search") || r.contains("password") {
+    if r == "edit" || r.contains("text") || r.contains("input") || r.contains("search") || r.contains("password") {
         "type"
     } else if r.contains("scroll") {
         "scroll"
@@ -45,6 +45,7 @@ pub fn candidates(scene: &Scene) -> Vec<(usize, String, String)> {
         {
             continue;
         }
+        if role.contains("password") { continue; }
         out.push((i, action_of(&c.role).to_string(), c.name.clone()));
     }
     out.truncate(32); // model's MAX_CANDS
@@ -97,7 +98,7 @@ pub fn pick(task: &str, log: &[String], scene: &Scene) -> Option<FastPick> {
         return None;
     }
     let (scene_idx, action, _) = cands.get(best)?;
-    if action == "type" {
+    if !matches!(action.as_str(), "click" | "select") || !unique(scene,*scene_idx) {
         return None;
     }
     Some(FastPick {
@@ -106,6 +107,11 @@ pub fn pick(task: &str, log: &[String], scene: &Scene) -> Option<FastPick> {
 
         confidence: prob,
     })
+}
+
+fn unique(scene: &Scene, index: usize) -> bool {
+    let Some(target) = scene.controls.get(index) else { return false };
+    scene.controls.iter().filter(|c| c.name.trim().eq_ignore_ascii_case(target.name.trim())).count() == 1
 }
 
 pub fn observe(task: &str, log: &[String], scene: &Scene) {
@@ -158,6 +164,16 @@ mod tests {
         assert!(g.starts_with("save the document [done: "));
         assert!(g.contains("clicked Save"));
         assert!(g.contains("typed in hello"));
+    }
+
+    #[test]
+    fn windows_controls_and_ambiguity() {
+        let scene = Scene { controls: vec![control("Edit","Search"),control("Button","Next"),control("Button","NEXT "),control("Password","Secret")], ..Default::default() };
+        let list = candidates(&scene);
+        assert_eq!(list.len(),3);
+        assert_eq!(list[0].1,"type");
+        assert!(!unique(&scene,1));
+        assert!(!unique(&scene,99));
     }
 
     #[test]
