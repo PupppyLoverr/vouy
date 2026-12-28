@@ -45,6 +45,7 @@ const select_watch = @import("../shared/select_watch.zig");
 const shell_snapshot = @import("../terminal/shell_snapshot.zig");
 const session_title_generation = @import("../session/session_title_generation.zig");
 const config_runtime = @import("../config/config_runtime.zig");
+const request_fragment = @import("../config/request_fragment.zig");
 const terminal_env = @import("../shared/terminal_env.zig");
 const cli_config = @import("cli_config.zig");
 const command_specs = @import("../slash_commands/command_specs.zig");
@@ -451,6 +452,14 @@ fn dupeJsonNotices(alloc: Allocator, notices: []const JsonNotice) ![]JsonNotice 
     return out;
 }
 
+/// The model requests a run sent, by what they were for. `usage` counts the
+/// tokens of the first two; a safety review's tokens are not in it.
+const RequestCounts = struct {
+    turn: u64 = 0,
+    compaction: u64 = 0,
+    safety_review: u64 = 0,
+};
+
 pub const PromptRunResult = struct {
     exit_code: u8,
     assistant_output: []u8,
@@ -483,6 +492,9 @@ pub const PromptRunResult = struct {
     auth_failure: ?auth_runtime.FailureSnapshot = null,
     recovery: ?types.RouteRecoveryStatus = null,
     usage: types.Usage = .{},
+    requests: RequestCounts = .{},
+    /// The reasoning effort the run asked for.
+    effort: types.ReasoningEffort = .auto,
     /// Owned. What each subagent that did work in the run used, in the order
     /// each first ran; empty when none did. Not part of `usage`, which is
     /// main's alone.
@@ -551,6 +563,8 @@ const AskOptions = struct {
     no_save: bool = false,
     /// Only `--system` and the prompt reach the model.
     bare: bool = false,
+    /// A short system prompt, and only the file and shell tools up front.
+    lean: bool = false,
     no_color: bool = false,
     /// `--config key=value` values in order; a later one for a key wins. They
     /// borrow from the arguments.
@@ -738,6 +752,7 @@ const OutputMode = enum {
 
 const RunOptions = struct {
     bare: bool = false,
+    lean: bool = false,
     custom_system: bool = false,
     output_mode: OutputMode,
     prompt_permissions: bool = false,
@@ -981,6 +996,8 @@ const AskContext = struct {
     /// running turn's, and each turn starts it over, so the run's total is
     /// kept here (`takeTurnUsage`).
     usage_total: types.Usage = .{},
+    requests: RequestCounts = .{},
+    reviews_before: u64 = 0,
     web_fetch_runtime: web_fetch_runtime.Runtime = web_fetch_runtime.Runtime.init(.{}),
     web_search_runtime: web_search_runtime.Runtime,
     capability_resolver: gateway_provider.CapabilityResolver = .{},
@@ -1956,6 +1973,7 @@ fn runWithParsedOptions(
         .save_session = !options.no_save,
         .custom_system = options.system_prompt_override != null,
         .bare = options.bare,
+        .lean = options.lean,
         .resume_target = options.resume_target,
         .color_enabled = !no_color,
         .provider_override = options.agent.provider,
@@ -2268,8 +2286,106 @@ fn takeStartupRead(scope: *AskExitScope, provider: model_provider.ProviderId, pr
     return read;
 }
 
+/// Where a noninteractive run offers its tools when neither the settings nor
+/// the command line say. Nobody is there to answer a question, so the question
+/// tool waits in the toolbox, and a lean run sends only the file and shell
+/// tools up front.
+fn askToolPlacement(settings: config_runtime.tool_placement.Overrides, lean: bool) config_runtime.tool_placement.Overrides {
+    var placed = settings;
+    if (placed.get(.ask_user_question) == null) placed.set(.ask_user_question, .on_demand);
+    if (!lean) return placed;
+    for ([_]config_runtime.tool_placement.Tool{ .web_fetch, .web_search, .search_web, .update_plan, .subagent, .read_tool_result }) |tool| {
+        if (placed.get(tool) == null) placed.set(tool, .on_demand);
+    }
+    return placed;
+}
+
+test "a lean run keeps the file and shell tools, and the settings still win" {
+    const placement = config_runtime.tool_placement;
+    const plain = placement.behindToolbox(askToolPlacement(.{}, false), &.{});
+    const lean = placement.behindToolbox(askToolPlacement(.{}, true), &.{});
+    try std.testing.expectEqual(placement.behindToolbox(.{}, &.{}).len + 1, plain.len);
+    try std.testing.expectEqual(plain.len + 6, lean.len);
+    for (lean.slice()) |name| {
+        for ([_][]const u8{ "read_file", "edit_file", "write_file", "shell", "glob_files", "grep_files" }) |kept|
+            try std.testing.expect(!std.mem.eql(u8, name, kept));
+    }
+    var chosen: placement.Overrides = .{};
+    chosen.set(.ask_user_question, .always);
+    chosen.set(.update_plan, .always);
+    try std.testing.expectEqual(lean.len - 2, placement.behindToolbox(askToolPlacement(chosen, true), &.{}).len);
+}
+
+/// The run's provider definitions, with the effort the person named added to
+/// a custom model whose settings do not say which efforts it takes. The OpenAI
+/// protocols have one field for it, so vouy sends the name as given and the
+/// server decides. Null when nothing changes: the settings list the model's
+/// efforts, `{}` included, or the protocol has no such field. `arena` owns the
+/// copy. The saved effort never does this, since a server that does not know
+/// the field may refuse every request.
+fn definitionsWithNamedEffort(
+    arena: Allocator,
+    definitions: []const configured_provider.Definition,
+    provider: model_provider.ProviderId,
+    model: []const u8,
+    effort: types.ReasoningEffort,
+) Allocator.Error!?[]const configured_provider.Definition {
+    if (provider != .configured or effort.isDefault()) return null;
+    for (definitions, 0..) |definition, index| {
+        if (!std.mem.eql(u8, definition.id, provider.label())) continue;
+        const known = definition.metadata_for(model);
+        if (known != null and known.?.reasoning_efforts != null) return null;
+        const name = try arena.dupe(u8, effort.label());
+        const field: request_fragment.Field = switch (definition.protocol) {
+            .@"openai-chat-completions" => .{ .key = "reasoning_effort", .value_json = try arena.print("\"{s}\"", .{name}) },
+            .@"openai-responses" => .{ .key = "reasoning", .value_json = try arena.print("{{\"effort\":\"{s}\"}}", .{name}) },
+            .@"anthropic-messages" => return null,
+        };
+        // The settings' own `request` fields win over a guess.
+        if (known) |metadata| if (metadata.request) |request| if (request.has(field.key)) return null;
+        const levels = try arena.dupe(configured_provider.EffortLevel, &.{.{
+            .name = name,
+            .fields = .{ .fields = try arena.dupe(request_fragment.Field, &.{field}) },
+        }});
+        const copy = try arena.dupe(configured_provider.Definition, definitions);
+        var defaults = copy[index].model_defaults orelse configured_provider.ModelMetadata{ .id = "" };
+        defaults.reasoning_efforts = levels;
+        copy[index].model_defaults = defaults;
+        return copy;
+    }
+    return null;
+}
+
+test "a named effort reaches a custom model whose settings do not list efforts" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const listed = [_]configured_provider.ModelMetadata{.{ .id = "listed", .reasoning_efforts = &.{} }};
+    const definitions = [_]configured_provider.Definition{
+        .{ .id = "local", .protocol = .@"openai-chat-completions", .base_url = "http://localhost:1/v1", .auth = .none, .model_metadata = &listed },
+        .{ .id = "claudeish", .protocol = .@"anthropic-messages", .base_url = "http://localhost:1/v1", .auth = .none },
+    };
+    const local = model_provider.parse("local").?;
+    const low = types.ReasoningEffort.literal("low");
+    const named = (try definitionsWithNamedEffort(arena, &definitions, local, "any", low)).?;
+    const level = named[0].metadata_for("any").?.reasoning_efforts.?[0];
+    try std.testing.expectEqualStrings("low", level.name);
+    try std.testing.expectEqualStrings("reasoning_effort", level.fields.fields[0].key);
+    try std.testing.expectEqualStrings("\"low\"", level.fields.fields[0].value_json);
+    try std.testing.expect(definitions[0].model_defaults == null);
+    // The settings' word, no effort, another protocol, or a built-in provider changes nothing.
+    try std.testing.expect(try definitionsWithNamedEffort(arena, &definitions, local, "listed", low) == null);
+    try std.testing.expect(try definitionsWithNamedEffort(arena, &definitions, local, "any", .auto) == null);
+    try std.testing.expect(try definitionsWithNamedEffort(arena, &definitions, model_provider.parse("claudeish").?, "any", low) == null);
+    try std.testing.expect(try definitionsWithNamedEffort(arena, &definitions, .gateway, "any", low) == null);
+}
+
 fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: ?PermissionMode, initial_cfg: Config, options: RunOptions) !PromptRunResult {
     var cfg = initial_cfg;
+    // Outlives the context, whose provider set borrows from it.
+    var startup_arena = std.heap.ArenaAllocator.init(alloc);
+    defer startup_arena.deinit();
+    const reviews_before = workspace_diagnostics.autoReviewSends();
     var scope: AskExitScope = .{ .alloc = alloc };
     defer scope.release();
     const owned_prompt = try alloc.dupe(u8, prompt);
@@ -2414,12 +2530,16 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     ctx.agent_step_limit = startup.agent_step_limit;
     ctx.context_limits = startup.context_limits;
     ctx.context_limits.applyCommandLine(cfg.context_limit_overrides);
-    ctx.toolbox_behind = config_runtime.tool_placement.behindToolbox(startup.tool_placement, cfg.tool_placement_overrides);
+    ctx.toolbox_behind = config_runtime.tool_placement.behindToolbox(
+        askToolPlacement(startup.tool_placement, options.lean),
+        cfg.tool_placement_overrides,
+    );
     ctx.turn_settings = worker_runtime.AgentTurnSettings.fromStartup(&startup);
     ctx.permission_mode = permission_mode;
     ctx.mode_id = mode_id;
     ctx.permission_rules = try takeCorePermissionRules(alloc, &startup);
     ctx.bare = options.bare;
+    ctx.reviews_before = reviews_before;
     ctx.context_enabled = startup.context_enabled and !options.bare;
     ctx.workspace_capture = startup.workspace_capture;
     ctx.user_hooks = hooks_host.Runtime.init(std.heap.c_allocator, .{
@@ -2664,6 +2784,13 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     // check reads the model's real catalog here, and the run's choices are
     // saved only once the run goes ahead.
     if (options.effort_override) |effort| {
+        if (try definitionsWithNamedEffort(startup_arena.allocator(), ctx.cfg.provider_set.definitions, ctx.provider, ctx.model, effort)) |definitions| {
+            cfg.provider_set.definitions = definitions;
+            ctx.cfg.provider_set.definitions = definitions;
+            var line_buf: [256]u8 = undefined;
+            const line = std.fmt.bufPrint(&line_buf, "the settings do not list this model's efforts, so vouy sends \"{s}\" as named", .{effort.label()}) catch "vouy sends the effort as named";
+            try writeStderrLine(&ctx, "vouy ask: note: ", line);
+        }
         if (try chosenEffortRejection(&ctx, alloc, effort)) |message| {
             defer alloc.free(message);
             if (options.output_mode != .json) try writeStderrLine(&ctx, "vouy ask: ", message);
@@ -2801,7 +2928,7 @@ fn runPromptInternal(alloc: Allocator, prompt: []const u8, permission_override: 
     scope.toolbox_arena_state = &toolbox_arena_state;
     const toolbox_mcp_servers = try toolboxMcpServerNames(toolbox_arena_state.allocator(), &ctx);
     const turn_config: agent_runtime.Config = .{
-        .system_prompt = if (options.bare and !options.custom_system) "" else if (!options.custom_system and std.mem.eql(u8, ctx.model, "apple-on-device")) "Answer directly. Use tools for requested changes. Stop when done." else cfg.prompt_policy.system_prompt,
+        .system_prompt = if (options.bare and !options.custom_system) "" else if (!options.custom_system and std.mem.eql(u8, ctx.model, "apple-on-device")) "Answer directly. Use tools for requested changes. Stop when done." else if (options.lean and !options.custom_system) cfg.prompt_policy.lean_system_prompt orelse cfg.prompt_policy.system_prompt else cfg.prompt_policy.system_prompt,
         .model_prompt_overlay = if (options.bare) null else cfg.prompt_policy.modelPromptOverlay(ctx.model),
         .skill_catalog = .{ .skills = loaded_skills.skills, .diagnostics = loaded_skills.diagnostics },
         .toolbox_mcp_servers = toolbox_mcp_servers,
@@ -3147,6 +3274,12 @@ fn takePromptRunResult(ctx: *AskContext, alloc: Allocator) !PromptRunResult {
         .auth_failure = ctx.auth_failure,
         .recovery = ctx.last_recovery_status,
         .usage = ctx.usage_total,
+        .requests = .{
+            .turn = ctx.requests.turn,
+            .compaction = ctx.requests.compaction,
+            .safety_review = workspace_diagnostics.autoReviewSends() -| ctx.reviews_before,
+        },
+        .effort = ctx.turn_settings.effort,
         .subagents = subagents,
     };
 }
@@ -4459,7 +4592,13 @@ fn pushEvent(raw_ctx: *anyopaque, event: WorkerEvent) !void {
             if (ctx.resolved_provider) |old| ctx.alloc.free(old);
             ctx.resolved_provider = try ctx.alloc.dupe(u8, slug);
         },
-        .model_call => |record| try noteServedModel(ctx, record.served_model),
+        .model_call => |record| {
+            switch (record.purpose) {
+                .turn => ctx.requests.turn += 1,
+                .compaction => ctx.requests.compaction += 1,
+            }
+            try noteServedModel(ctx, record.served_model);
+        },
         .turn_phase_update => |update| {
             if (ctx.presenter) |presenter| {
                 presenter.showTurnPhase(update.phase) catch |err| {
@@ -5593,6 +5732,7 @@ const AskFlag = enum {
     timeout,
     no_save,
     bare,
+    lean,
     no_color,
     @"resume",
     resume_id,
@@ -5661,6 +5801,7 @@ fn parseAskOptions(alloc: Allocator, args: []const [:0]const u8, stdin: StdinSou
                 opts.bare = true;
                 opts.no_save = true;
             },
+            .lean => opts.lean = true,
             .no_color => opts.no_color = true,
             .@"resume" => {
                 const target = std.mem.trim(u8, value, " \t\r\n");
@@ -6037,6 +6178,13 @@ fn writeFinalJsonFields(writer: *std.Io.Writer, result: PromptRunResult) !void {
     }
     try writer.writeAll("],\"usage\":");
     try writeUsageJson(writer, result.usage);
+    // Present once the run sent a request, so a run that failed before one
+    // prints what it always did.
+    const requests = result.requests;
+    if (requests.turn + requests.compaction + requests.safety_review > 0) {
+        try writer.print(",\"requests\":{{\"turn\":{d},\"compaction\":{d},\"safety_review\":{d}}},\"effort\":", .{ requests.turn, requests.compaction, requests.safety_review });
+        try text_utils.writeJsonCompact(if (result.effort.isDefault()) "default" else result.effort.label(), writer);
+    }
     // Present only when a subagent did work, so a run without one prints the
     // same JSON as before the field existed. `name` is null only for a child
     // saved with no name (see `usage_ledger.Entry`).

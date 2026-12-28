@@ -1,0 +1,26 @@
+Vouy
+Copyright © 2026 Woozlit
+
+Desktop application, command line and engine
+
+The GNU Affero General Public License, version 3 or any later version,
+applies to Vouy code distributed under that grant. See the full license
+in LICENSE and LICENSES/AGPL-3.0-or-later.txt. Preserve copyright and
+license notices when sharing copies. Consult sections 4–6 and 13 for
+the terms governing distribution, corresponding source and modified
+versions used over a network.
+
+Separate components
+
+Third-party software, fonts and artwork retain their own licenses.
+See app/assets/licenses/ and the notices supplied with each dependency.
+No website terms or personal-use restrictions change rights granted
+under those licenses. This notice grants no right to claim endorsement
+by Woozlit.
+
+The software is provided without warranty to the extent permitted by
+the applicable licenses and law. The full license texts govern.
+
+Source and release history
+https://github.com/mohameodo/vouy
+https://github.com/mohameodo/vouy/releases

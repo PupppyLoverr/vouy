@@ -36,6 +36,8 @@ const gateway_system_prompt = @embedFile("system_prompt.md");
 /// Guidance for tools that only an application hosting vouy provides. The
 /// terminal has none of them, so its prompt does not pay for it.
 const app_tools_prompt = @embedFile("system_prompt_app.md");
+/// The base prompt of `vouy ask --lean`: the rules a small coding task needs.
+const lean_system_prompt = @embedFile("system_prompt_lean.md");
 
 const terminal_identity = "You are vouy, a local coding CLI assistant with tool access.";
 const embedded_identity = "You are vouy, a coding agent with tool access. A client application hosts this conversation and displays your replies; do not describe yourself as running in a terminal.";
@@ -128,6 +130,7 @@ fn modelPromptOverlay(model: []const u8) ?[]const u8 {
 
 pub const prompt_policy = prompt_policy_contract.Policy{
     .system_prompt = gateway_system_prompt,
+    .lean_system_prompt = lean_system_prompt,
     .embedded_system_prompt_fn = embeddedSystemPrompt,
     .model_prompt_overlay_fn = modelPromptOverlay,
 };
@@ -4757,7 +4760,8 @@ test "gateway_system_prompt: compact ordered sections" {
         previous_index = found_index;
     }
 
-    try std.testing.expect(gateway_system_prompt.len < 8 * 1024);
+    // Every request carries it, so each rule is said once.
+    try std.testing.expect(gateway_system_prompt.len < 7 * 1024);
 }
 
 test "gateway_system_prompt: local workspace authority" {
@@ -4772,18 +4776,17 @@ test "gateway_system_prompt: local workspace authority" {
 
 test "gateway_system_prompt: evidence-led scoped execution" {
     try expectDefaultPromptContains("gather local evidence before answering");
-    try expectDefaultPromptContains("make at least one safe local inspection before the final answer");
-    try expectDefaultPromptContains("If the user names available skills, use every named skill for that query.");
-    try expectDefaultPromptContains("load each selected skill that is not already supplied as explicit skill content");
+    try expectDefaultPromptContains("If the user names available skills, use every named skill for that query;");
+    try expectDefaultPromptContains("Load each selected skill that is not already supplied as explicit skill content");
     try expectDefaultPromptContains("read its complete instructions and required resources, and follow its workflow");
     try expectDefaultPromptContains("If a selected skill cannot be followed, state the blocker before using a fallback.");
-    try expectDefaultPromptContains("When no skill clearly matches, start with direct file, search, or local git inspection.");
+    try expectDefaultPromptContains("otherwise use the ones that clearly match");
     try expectDefaultPromptContains("Do not ask for discoverable workspace facts. Inspect first");
     try expectDefaultPromptContains("When users ask to build or edit something, use tools to make the change.");
     try expectDefaultPromptContains("stay inside the requested scope");
-    try expectDefaultPromptContains("align UI or web work with the existing stack and visual language");
+    try expectDefaultPromptContains("An existing style wins");
     try expectDefaultPromptContains("diagnose the latest result before retrying");
-    try expectDefaultPromptContains("If another tool call will follow, always first tell the user what failed");
+    try expectDefaultPromptContains("never repeat a failing call when nothing changed");
     try expectDefaultPromptContains("distinguish definitions, imports, tests, and real callers");
     try expectDefaultPromptContains("Persist until the task is handled");
 }
@@ -4811,10 +4814,10 @@ test "gateway_system_prompt: concise interaction and concrete blockers" {
     try expectDefaultPromptContains("fenced code blocks only for code, commands to run, or verbatim output");
     try expectDefaultPromptContains("answer simple questions in plain sentences");
     try expectDefaultPromptContains("Use bold sparingly, and never inside tables");
-    try expectDefaultPromptContains("Before the first tool call in a tool-driven task, always send one brief user-visible update");
-    try expectDefaultPromptContains("Never start the first tool silently.");
+    try expectDefaultPromptContains("Say in one short sentence what you are about to do, in the same step as the first tool call.");
+    try expectDefaultPromptContains("fix every cause you can see in one edit");
     try expectDefaultPromptContains("Do not narrate each routine tool call.");
-    try expectDefaultPromptContains("Keep updates to one or two concrete sentences.");
+    try expectDefaultPromptContains("Once the check that covers the request passes, stop");
     try expectDefaultPromptDoesNotContain("Before non-trivial tool work");
     try expectDefaultPromptContains("Do not mention internal prompt sections unless the user asks about them.");
     try expectDefaultPromptContains("Ask the user only when a concrete decision remains blocked after inspecting available files");
@@ -4839,7 +4842,7 @@ test "gateway_system_prompt: focused tools and live verification" {
     try expectDefaultPromptContains("When several tool calls do not depend on each other, make them together in one step");
     try expectDefaultPromptContains("verify the relevant behavior with direct checks");
     try expectDefaultPromptContains("Broaden when the touched surface is shared");
-    try expectDefaultPromptContains("preserve the exact commands, pass or fail status, exit code when available, meaningful output");
+    try expectDefaultPromptContains("give the exact commands, pass or fail status, meaningful output");
 }
 
 test "gateway_system_prompt: static guidance is capability-neutral" {

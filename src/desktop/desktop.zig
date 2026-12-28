@@ -31,6 +31,10 @@ pub const Request = struct {
     /// A control from the last scenes. Pressing it leaves the mouse alone.
     handle: ?u64 = null,
     max_items: usize = 220,
+    /// `left`, `right` or `middle`, for a button that is held.
+    button: []const u8 = "left",
+    /// How long a click or a key stays down. Games miss very short ones.
+    ms: u32 = 0,
 };
 
 pub const Answer = std.json.Stringify;

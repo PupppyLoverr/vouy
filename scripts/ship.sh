@@ -13,13 +13,22 @@ FILES=(Vouy.app.zip Vouy.dmg Vouy.AppImage VouySetup.exe vouy-app.exe vouy-linux
 
 die() { echo "Stopped: $*" >&2; exit 1; }
 notes() { awk -v v="## [$V]" 'index($0, v) == 1 {on = 1; next} on && /^## \[/ {exit} on' CHANGELOG.md; }
-check_files() { for f in "${FILES[@]}" SHA256SUMS; do [ -s "$DIR/$f" ] || die "$DIR/$f is missing. Run: scripts/ship.sh build"; done; (cd "$DIR" && shasum -a 256 -c --quiet SHA256SUMS); }
+# Nobody's own Apple account, Mac folders or email may be inside what people download.
+private_files() {
+  local x; x=$(mktemp -d)
+  ditto -xk "$1/Vouy.app.zip" "$x"
+  if [[ "$(codesign -dvv "$x/Vouy.app" 2>&1 || true)" == *"Authority=Apple Development"* ]]; then rm -rf "$x"; die "Vouy.app is signed with a personal Apple account"; fi
+  if LC_ALL=C grep -rqaF -e "$HOME/" -e "@icloud.com (" "$x" "$1/vouy-app.exe" "$1/VouySetup.exe" "$1/Vouy.AppImage"; then rm -rf "$x"; die "a download names a person or a folder on this Mac"; fi
+  rm -rf "$x"
+}
+check_files() { for f in "${FILES[@]}" SHA256SUMS; do [ -s "$DIR/$f" ] || die "$DIR/$f is missing. Run: scripts/ship.sh build"; done; (cd "$DIR" && shasum -a 256 -c --quiet SHA256SUMS); private_files "$DIR"; }
 
 case "${1:-}" in
 push)
   [ "$(git branch --show-current)" = main ] || die "you are not on main"
   git fetch --quiet origin main
   if git log origin/main..HEAD --format=%B | grep -iE '^co-authored-by:.*(claude|anthropic)|generated with.*claude'; then die "a commit names Claude"; fi
+  if [ -n "$(git log origin/main..HEAD --format='%ae%n%ce' | grep -v 'noreply\.github\.com$' || true)" ]; then die "a commit shows an email address. Use the GitHub noreply one"; fi
   git diff --quiet HEAD || die "some changes are not committed yet"
   git log origin/main..HEAD --oneline
   git push origin main
@@ -70,7 +79,7 @@ live)
     [ "$(curl -fsSL "https://vo.uy/releases/$V/$f" | shasum -a 256 | cut -d' ' -f1)" = "$(shasum -a 256 "$D/$f" | cut -d' ' -f1)" ] || die "$f on vo.uy does not match"
   done
   python3 - "$V" "$NOTE" "$D/SHA256SUMS" <<'PY'
-import json, pathlib, sys
+import json, pathlib, re, sys
 v, note, sums = sys.argv[1:]
 sha = {l.split()[1]: l.split()[0] for l in open(sums)}
 files = {"macos-aarch64": "Vouy.app.zip", "windows-x86_64": "vouy-app.exe", "linux-x86_64": "Vouy.AppImage"}
@@ -80,8 +89,12 @@ for p in pathlib.Path("wiki/out").glob("**/*download*"):
     for q in [p] if p.is_file() else p.glob("*.txt"):
         t = q.read_text()
         q.write_text(t.replace(f"/releases/{old}/", f"/releases/{v}/").replace(f">{old}<", f">{v}<").replace(f'"{old}"', f'"{v}"').replace(f'\\"{old}\\"', f'\\"{v}\\"'))
+# The download buttons keep the version in the page's own code.
+for q in pathlib.Path("wiki/out/_next/static/chunks/app/download").glob("page-*.js"):
+    q.write_text(re.sub(r"/releases/\d+\.\d+\.\d+/", f"/releases/{v}/", q.read_text()))
 open("wiki/out/agents/latest.json", "w").write(text)
 PY
+  python3 scripts/site-seo.py
   (cd wiki && bunx wrangler deploy)
   curl -fsS "https://vo.uy/agents/latest.json?t=$(date +%s)" | grep '"version"'
   ;;

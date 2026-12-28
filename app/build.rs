@@ -86,6 +86,7 @@ fn main() {
 fn build_apple_preview(manifest: &PathBuf) {
     println!("cargo:rerun-if-changed=apple/preview.swift");
     println!("cargo:rerun-if-changed=apple/glide_hud.swift");
+    println!("cargo:rerun-if-changed=apple/glide_eyes.swift");
     println!("cargo:rerun-if-changed=apple/pet.swift");
     println!("cargo:rerun-if-changed=apple/voice.swift");
     println!("cargo:rerun-if-changed=apple/window_glass.swift");
@@ -118,6 +119,7 @@ fn build_apple_preview(manifest: &PathBuf) {
         .arg(&sdk)
         .arg(&source)
         .arg(&glide_source)
+        .arg(manifest.join("apple/glide_eyes.swift"))
         .arg(manifest.join("apple/pet.swift"))
         .arg(manifest.join("apple/voice.swift"))
         .arg(manifest.join("apple/window_glass.swift"))
@@ -171,6 +173,11 @@ fn build_apple_preview(manifest: &PathBuf) {
     println!("cargo:rustc-link-arg=-Wl,-framework,AVFoundation");
     println!("cargo:rustc-link-arg=-Wl,-framework,CoreAudio");
     println!("cargo:rustc-link-arg=-Wl,-framework,CoreGraphics");
+    println!("cargo:rustc-link-arg=-Wl,-framework,CoreMedia");
+    println!("cargo:rustc-link-arg=-Wl,-framework,CoreVideo");
+    println!("cargo:rustc-link-arg=-Wl,-framework,Vision");
+    // Older systems still open the app; the eyes stay closed there.
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
     println!("cargo:rustc-link-arg=-Wl,-framework,ApplicationServices");
 }
 

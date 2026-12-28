@@ -176,6 +176,7 @@ fn claudeNames(vouy_name: []const u8) []const []const u8 {
         .{ .vouy = "grep_files", .names = &.{"Grep"} },
         .{ .vouy = "web_fetch", .names = &.{"WebFetch"} },
         .{ .vouy = "web_search", .names = &.{"WebSearch"} },
+        .{ .vouy = "search_web", .names = &.{"WebSearch"} },
         .{ .vouy = "subagent", .names = &.{ "Task", "Agent" } },
         .{ .vouy = "ask_user_question", .names = &.{"AskUserQuestion"} },
         .{ .vouy = "skill", .names = &.{"Skill"} },

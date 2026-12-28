@@ -560,6 +560,9 @@ fn builtinOffered(tool: tool_dispatch.Tool, kind: BuildKind, tool_set: tool_set_
     if (std.mem.eql(u8, tool.name, "subagent") and !options.subagent_available) return false;
     if (std.mem.eql(u8, tool.name, "monitor") and !options.monitor_available) return false;
     if (tool.provider_executed and !options.provider_tools) return false;
+    // vouy's own web search stands in only where the provider runs none.
+    const own_search = std.mem.eql(u8, tool.name, "search_web");
+    if (own_search and options.provider_tools) return false;
     // vouy calls vision by name while attached images wait; it is never offered.
     if (std.mem.eql(u8, tool.name, "vision")) return false;
     if (options.permission_mode != .yolo) {
@@ -567,6 +570,7 @@ fn builtinOffered(tool: tool_dispatch.Tool, kind: BuildKind, tool_set: tool_set_
         // A deny keyed by the tool's name, and for monitor one keyed by
         // shell, takes it away; admission refuses its calls by the same rule.
         if (permissions.rulesHideTool(options.permission_rules, tool.name)) return false;
+        if (own_search and permissions.rulesHideTool(options.permission_rules, "web_search")) return false;
     }
     return true;
 }

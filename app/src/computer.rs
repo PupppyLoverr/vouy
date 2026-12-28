@@ -851,11 +851,29 @@ fn open_url(input: &Value) -> Value {
     }
 }
 
-/// Shows Vouy's pointer where the next step lands.
+/// How long Vouy's pointer takes to get somewhere: a hand is quicker nearby.
+fn travel(action: &str, input: &Value) -> u64 {
+    if !cfg!(target_os = "macos") || !(action.ends_with("click") || action == "move" || action == "drag") {
+        return 0;
+    }
+    static LAST: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+    let to = (input["x"].as_f64().unwrap_or(0.0), input["y"].as_f64().unwrap_or(0.0));
+    let end = (input["to_x"].as_f64().unwrap_or(to.0), input["to_y"].as_f64().unwrap_or(to.1));
+    let from = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(end).or_else(mouse).unwrap_or(to);
+    let far = (from.0 - to.0).hypot(from.1 - to.1);
+    if far < 6.0 { 0 } else { (70.0 + far.sqrt() * 3.6).min(190.0) as u64 }
+}
+
+/// Shows Vouy's pointer where the next step lands. It is there when the press
+/// happens, not after.
 fn show_pointer(action: &str, input: &Value) {
     let label = doing(action, input);
     #[cfg(target_os = "macos")]
-    crate::preview::glide_exec_action(&json!({"op": "pointer", "x": input["x"], "y": input["y"], "to_x": input["to_x"], "to_y": input["to_y"], "click": action.ends_with("click"), "label": label}).to_string());
+    {
+        let ms = travel(action, input);
+        crate::preview::glide_exec_action(&json!({"op": "pointer", "x": input["x"], "y": input["y"], "to_x": input["to_x"], "to_y": input["to_y"], "click": action.ends_with("click"), "label": label, "ms": ms}).to_string());
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
         let (x, y) = if input["to_x"].is_number() { ("to_x", "to_y") } else { ("x", "y") };
@@ -899,6 +917,52 @@ fn use_input(action: &str, input: &Value) -> Value {
         Err(e) if action == "key" && (e == "BadRequest" || e == "NotFound") => json!({"ok": false, "error": format!("'{}' is not a key Vouy knows", act["combo"].as_str().unwrap_or_default())}),
         Err(e) => json!({"ok": false, "error": refused(&e)}),
     }
+}
+
+/// Steps that hold, draw, throw or react. Places are pixels.
+pub fn hands(step: &crate::glide::Step, at: &[(f64, f64)], stop: &std::sync::atomic::AtomicBool) -> Result<String, String> {
+    use crate::glide::Step;
+    use crate::glide_hands as h;
+    if !crate::config::computer_use_enabled() {
+        return Err(crate::i18n::tr("Computer use is off. Turn it on in Settings."));
+    }
+    #[cfg(target_os = "macos")]
+    crate::preview::glide_exec_action(r#"{"op":"release"}"#);
+    // Vouy's pointer goes along with the hand.
+    let follow = |x: f64, y: f64, down: bool| {
+        #[cfg(target_os = "macos")]
+        crate::preview::glide_exec_action(&json!({"op": "pointer", "x": x, "y": y, "hold": down, "ms": 0}).to_string());
+        #[cfg(not(target_os = "macos"))]
+        let _ = (x, y, down);
+    };
+    let done = match step {
+        Step::Hold(what, secs) => h::hold(what, *secs).map(|_| String::new()),
+        Step::Release(what) => {
+            if what == "all" { h::release_all() } else { h::release(what) }
+            Ok(String::new())
+        }
+        Step::Turn(x, y) => h::turn(*x, *y).map(|_| String::new()),
+        Step::Watch(w) => h::watch(w, stop),
+        Step::Draw(_) => {
+            if let Some(&(x, y)) = at.first() {
+                follow(x, y, true);
+            }
+            let done = h::draw(at, stop, |x, y| follow(x, y, true)).map(|_| String::new());
+            if let Some(&(x, y)) = at.last() {
+                follow(x, y, false);
+            }
+            done
+        }
+        Step::Throw(..) if at.len() == 2 => {
+            show_pointer("drag", &json!({"x": at[0].0, "y": at[0].1, "to_x": at[1].0, "to_y": at[1].1}));
+            h::throw(at[0], at[1]).map(|_| String::new())
+        }
+        _ => Err("BadRequest".into()),
+    };
+    done.map_err(|e| match e.as_str() {
+        "BadRequest" | "NotFound" => "that key or place is not known".into(),
+        _ => refused(&e),
+    })
 }
 
 fn read_ui(input: &Value) -> Value {

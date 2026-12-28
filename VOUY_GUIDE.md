@@ -242,6 +242,7 @@ Vouy combines **15 native Zig engine tools** (`src/builtins/tools.zig`) with up 
 
 - **`web_fetch`** (read-only): Fetches public `http(s)` URLs with URL/DNS policy checks, converts HTML to Markdown, caches results in session state, stores binary payloads as artifacts, and tags output as untrusted.
 - **`web_search`** (read-only, provider-executed): Accepts `query` (min 2 chars), `allowed_domains`, and `blocked_domains`; enforces a `100,000`-character output cap and attaches citation/untrusted-content reminders.
+- **`search_web`** (read-only, runs locally): Web search for every provider that does not run `web_search` itself; only one of the two is ever offered. Accepts `query` and an optional `site`; asks Exa's public search service, without a key or with `EXA_API_KEY`, and returns up to 6 links with short excerpts, tagged as untrusted. A deny rule for `web_search` or `search_web` removes it.
 
 #### 4. Agents, User Questions, Vision, Skills & Compaction Retrieval
 
@@ -383,7 +384,7 @@ Vouy requires **zero forced login**. Onboarding has 7 lightweight screens (steps
 5. **Notifications:** Opt into or skip background completion alerts.
 6. **Done:** **"Start building"** drops straight into the workspace.
 
-### 2. Connecting Providers & Custom Endpoints (`view_settings.rs`, `oauth.rs`, `config.rs`)
+### 2. Connecting Providers & Custom Endpoints (`view_settings.rs`, `view_provider.rs`, `oauth.rs`, `config.rs`)
 
 Open **Settings -> Providers** (`Cmd/Ctrl + ,` or `/providers`) to connect any combination of cloud, account-based, or local models:
 
@@ -396,7 +397,7 @@ Open **Settings -> Providers** (`Cmd/Ctrl + ,` or `/providers`) to connect any c
   - **Ollama Cloud:** Runs `ollama signin` and fetches `-cloud` models from `https://ollama.com/api/tags`.
 - **Apple Intelligence (`apple`):** Auto-detected on-device macOS 26+ Foundation Models (`127.0.0.1:11436/v1`).
 - **61 Built-in Provider Presets:** `copilot`, `openrouter`, `meta-muse`, `anthropic`, `deepseek`, `xai`, `gemini`, `mistral`, `groq`, `cerebras`, `together`, `fireworks`, `deepinfra`, `huggingface`, `nebius`, `sambanova`, `cohere`, `perplexity`, `requesty`, `moonshot`, `kimi-code`, `zai`, `zai-coding`, `qwen`, `minimax`, `mimo`, `opencode-zen`, `inception`, `venice`, `novita`, `chutes`, `baseten`, `siliconflow`, `vercel-ai-gateway`, `nvidia`, `hyperbolic`, `kilo`, `poe`, `nano-gpt`, `wandb`, `digitalocean`, `scaleway`, `ovhcloud`, `friendli`, `featherless`, `parasail`, `upstage`, `arcee`, `stepfun`, `byteplus`, `volcengine`, `zhipu`, `moonshot-cn`, `minimax-cn`, `siliconflow-cn`, `lmstudio`, `ollama-local`, `ollama-cloud`, `llama-cpp`, `vllm`, `jan`. The local ones need no key: `lmstudio` (`:1234`), `ollama-local` (`:11434`), `llama-cpp` (`:9931`), `vllm` (`:8000`), and `jan` (`:1337`).
-- **Custom HTTP & HTTPS Endpoints:** Add any self-hosted or compatible server (`vLLM`, `llama.cpp`, LiteLLM, corporate gateways) using either `http://` or `https://` URLs, choosing from 3 wire protocols (`openai-chat-completions`, `anthropic-messages`, `openai-responses`), a custom model ID, and toggling **"Needs an API key"** on or off. All keys stay locally in `~/.vouy/keys.json` (`0600`).
+- **Custom HTTP & HTTPS Endpoints:** Add any self-hosted or compatible server (`vLLM`, `llama.cpp`, LiteLLM, corporate gateways) using either `http://` or `https://` URLs, choosing from 3 wire protocols (`openai-chat-completions`, `anthropic-messages`, `openai-responses`) and toggling **"Needs an API key"** on or off. One provider holds up to 256 models: **Find models** lists what the server offers, or type the IDs yourself. **Test** checks the connection before you save, and **Edit** changes the provider later. All keys stay locally in `~/.vouy/keys.json` (`0600`).
 
 ### 3. Left Sidebar & Topbar (`view_sidebar.rs`)
 

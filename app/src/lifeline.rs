@@ -252,8 +252,12 @@ mod tests {
         // What the app's death does: the write end closes and nothing calls it off.
         drop(guard.0.0.stdin.take());
         assert!(ends_within(&mut child, Duration::from_secs(5)));
-        let left = Command::new("pgrep").args(["-g", &child.id().to_string()]).output().unwrap();
-        assert!(left.stdout.is_empty(), "the group is still running");
+        // The others in the group end a moment after the first one, or two seconds later by force.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !Command::new("pgrep").args(["-g", &child.id().to_string()]).output().unwrap().stdout.is_empty() {
+            assert!(Instant::now() < deadline, "the group is still running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]

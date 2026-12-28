@@ -34,6 +34,12 @@ pub const State = struct {
     /// The newest update note the conversation holds, or null when the model
     /// has seen only `frozen`.
     known_update: ?[]const u8,
+    /// Whether this turn already compared its first step. Later steps leave
+    /// the worktree line out of the comparison: the agent's own edits flip it
+    /// to dirty, and a whole new copy of the context for that costs more than
+    /// it tells. The next turn's first step still notes the change, and so
+    /// does any other change on a later step.
+    first_step_compared: bool = false,
 
     /// Restores the copy the newest retained turn saved, with the newest
     /// update after it. A compaction summary ends the search: the turns before
@@ -99,12 +105,11 @@ pub const State = struct {
             self.frozen = try messagesFrom(arena, captured);
             if (captured.len > 0) self.captured = captured;
         }
-        if (self.known_update) |known| {
-            if (try matchesUpdate(scratch, current, known)) return null;
-        } else if (sameTexts(current, self.frozen.?)) {
-            return null;
-        }
+        const own_step = self.first_step_compared;
+        self.first_step_compared = true;
         const note = try renderUpdate(arena, current);
+        const seen = self.known_update orelse try renderUpdate(scratch, self.frozen.?);
+        if (if (own_step) sameExceptWorktree(note, seen) else std.mem.eql(u8, note, seen)) return null;
         self.known_update = note;
         return note;
     }
@@ -171,18 +176,18 @@ fn renderUpdateTo(writer: *std.Io.Writer, current: []const ChatMessage) std.Io.W
     try writer.writeAll(update_close_tag);
 }
 
-fn matchesUpdate(scratch: Allocator, current: []const ChatMessage, known: []const u8) Allocator.Error!bool {
-    const rendered = try renderUpdate(scratch, current);
-    defer scratch.free(rendered);
-    return std.mem.eql(u8, rendered, known);
-}
+const worktree_line_prefix = "git_worktree: ";
 
-fn sameTexts(current: []const ChatMessage, frozen: []const ChatMessage) bool {
-    if (current.len != frozen.len) return false;
-    for (current, frozen) |a, b| {
-        if (!std.mem.eql(u8, a.content orelse "", b.content orelse "")) return false;
+/// Whether two rendered contexts differ at most in their worktree lines.
+fn sameExceptWorktree(a: []const u8, b: []const u8) bool {
+    var left = std.mem.splitScalar(u8, a, '\n');
+    var right = std.mem.splitScalar(u8, b, '\n');
+    while (true) {
+        const x = left.next() orelse return right.next() == null;
+        const y = right.next() orelse return false;
+        if (std.mem.eql(u8, x, y)) continue;
+        if (!std.mem.startsWith(u8, x, worktree_line_prefix) or !std.mem.startsWith(u8, y, worktree_line_prefix)) return false;
     }
-    return true;
 }
 
 fn newestUpdate(execution: types.ExecutionMemory) ?[]const u8 {
@@ -244,6 +249,28 @@ test "a session without a saved runtime context captures the current one and sen
         try std.testing.expectEqualStrings(want.content.?, got.content.?);
     }
     try std.testing.expect(try state.refresh(arena, arena, &current) == null);
+}
+
+test "the agent's own edits do not resend the context in the turn, and the next turn notes them" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const clean = systemMessages(&.{ "<vouy-turn-context>\ngit_branch: main\ngit_worktree: clean\n</vouy-turn-context>", "Runtime context: permission mode is ask." });
+    const dirty = systemMessages(&.{ "<vouy-turn-context>\ngit_branch: main\ngit_worktree: dirty\n</vouy-turn-context>", "Runtime context: permission mode is ask." });
+    const branch = systemMessages(&.{ "<vouy-turn-context>\ngit_branch: fix\ngit_worktree: dirty\n</vouy-turn-context>", "Runtime context: permission mode is ask." });
+
+    var state = try State.init(arena, &.{}, null);
+    try std.testing.expect(try state.refresh(arena, arena, &clean) == null);
+    try std.testing.expect(try state.refresh(arena, arena, &dirty) == null);
+    // Any other change in the turn is still noted, with the current worktree.
+    const note = (try state.refresh(arena, arena, &branch)).?;
+    try std.testing.expect(std.mem.find(u8, note, "git_branch: fix\ngit_worktree: dirty") != null);
+
+    var saved = [_][]u8{ @constCast(clean[0].content.?), @constCast(clean[1].content.?) };
+    const history = [_]types.HistoryTurn{assistantTurn(.{ .runtime_context = &saved })};
+    var next = try State.init(arena, &history, null);
+    try std.testing.expect(try next.refresh(arena, arena, &dirty) != null);
+    try std.testing.expect(try next.refresh(arena, arena, &dirty) == null);
 }
 
 test "a later turn sends the saved runtime context and notes a change once" {

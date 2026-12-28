@@ -349,6 +349,13 @@ pub const IdenticalFailureEscalationState = struct {
         self.* = .{};
     }
 
+    /// Forgets every count. A changed file makes the same call a new attempt:
+    /// running the tests again after an edit is how a fix is checked, and a
+    /// note against it sends the model looking for other commands.
+    pub fn filesChanged(self: *IdenticalFailureEscalationState) void {
+        self.counts.clearRetainingCapacity();
+    }
+
     fn failureDigest(call: ToolCall) [32]u8 {
         var hash = std.crypto.hash.sha2.Sha256.init(.{});
         hash.update("vouy.identical-failure.v1\x00");
@@ -920,4 +927,3 @@ fn expectGrantOfferFallbackTrace(
     try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, trace, other_tool_name));
     try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, trace, target_path));
 }
-

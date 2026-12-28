@@ -386,6 +386,7 @@ const ask_option_docs = agentRunOptions("this request", saved_choice, .with_prov
     .{ .flag = "--config <key=value>", .description = "Override a setting for this request, with the keys vouy config set takes; repeatable" },
     .{ .flag = "--no-save", .description = "Do not save the session; incompatible with --resume" },
     .{ .flag = "--bare", .description = "Send only --system and the prompt: no tools, skills, MCP servers, or project context; implies --no-save" },
+    .{ .flag = "--lean", .description = "Spend fewer tokens on a small task: a short system prompt, and only the file and shell tools sent up front; the rest stay available through the toolbox" },
     .{ .flag = "--no-color", .description = "Render TTY output without colors or hyperlinks; NO_COLOR or TERM=dumb also turns color off" },
     .{ .flag = "--resume <last|<id>|<folder>>", .description = "Continue the last session, a session by id, or a session's folder, in the folder that session last worked in" },
     .{ .flag = "--resume-id <id>", .description = "Continue a session by exact id", .replacement = "use --resume <id>" },
@@ -403,7 +404,7 @@ const top_level_specs_src = [_]TopLevelSpec{
     .{
         .kind = .ask,
         .token = "ask",
-        .usage = "ask " ++ agent_run_usage ++ " [--image PATH] [--system TEXT] [--json] [--stream-events] [--quiet] [--prompt-permissions] [--timeout <seconds>] [--config <key=value>] [--no-save] [--bare] [--no-color] [--resume <last|<id>|<folder>>] [--] <prompt>",
+        .usage = "ask " ++ agent_run_usage ++ " [--image PATH] [--system TEXT] [--json] [--stream-events] [--quiet] [--prompt-permissions] [--timeout <seconds>] [--config <key=value>] [--no-save] [--bare] [--lean] [--no-color] [--resume <last|<id>|<folder>>] [--] <prompt>",
         .summary = "Run one noninteractive request",
         .options = &ask_option_docs,
         .details = &.{
@@ -411,6 +412,8 @@ const top_level_specs_src = [_]TopLevelSpec{
             "TTY stdout uses the Minimal transcript presentation; redirected stdout emits raw assistant Markdown.",
             "Operational progress and diagnostics are written to stderr. JSON `output` keeps accumulated assistant Markdown; `final_output` contains only the completed final response, or an empty string when absent. When a failed run produced partial text with no completed final response, `partial` is `true`.",
             "JSON usage sums reported main-agent input_tokens and output_tokens, including with --no-save; unreported counts are null. cache_read_tokens and cache_write_tokens appear only when the provider reports them. Subagent usage and dollar spend are excluded.",
+            "input_tokens includes the cached tokens that cache_read_tokens counts. JSON requests splits the model requests into turn, compaction, and safety_review; usage leaves out the tokens of safety reviews. JSON effort is the reasoning effort the run asked for, or default when vouy sent none.",
+            "A custom provider's model that lists no reasoning_efforts in the settings takes any --effort name, which vouy sends as reasoning_effort. docs/custom-providers.md shows how to set one up.",
             "JSON subagents appears only when a subagent did work in this request. It lists each one in the order it first ran, with its name, id, and usage in the same shape, counted for this request alone. vouy session <session_id>/<name> reads one and prints the same id.",
             ask_tool_call_detail,
             "--system replaces only the built-in base prompt for this request; tool, skill, project, and runtime context still apply.",

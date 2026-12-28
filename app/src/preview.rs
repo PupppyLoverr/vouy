@@ -136,6 +136,12 @@ mod imp {
         fn vouy_glide_on_event(call: extern "C" fn());
         fn vouy_glide_exec_action(json_ptr: *const c_char) -> i32;
         fn vouy_glide_clear_annotations();
+        fn vouy_glide_font(data: *const u8, len: usize);
+        fn vouy_glide_furry(name: *const c_char, px: *const u8, side: i32, count: i32, fps: i32);
+        fn vouy_eyes_start() -> i32;
+        fn vouy_eyes_stop();
+        fn vouy_eyes_copy(after: u64, ms: i32, out: *mut u8, cap: usize, w: *mut i32, h: *mut i32) -> u64;
+        fn vouy_eyes_text(buf: *mut u8, cap: usize) -> usize;
         fn vouy_glide_query(what: *const c_char, name: *const c_char, buf: *mut c_char, cap: usize) -> usize;
     }
 
@@ -351,6 +357,27 @@ mod imp {
         unsafe { vouy_glide_on_event(call) };
     }
 
+    /// Gives the panel and the pointer the real Vouy, once.
+    pub fn glide_furry() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            for name in ["Geist-Regular", "Geist-Medium", "GeistMono-Regular"] {
+                if let Some(font) = crate::assets::Assets::get(&format!("fonts/{name}.ttf")) {
+                    unsafe { vouy_glide_font(font.data.as_ptr(), font.data.len()) };
+                }
+            }
+            std::thread::spawn(|| {
+                for (name, clip) in [("idle", "vouy-idle-small"), ("work", "vouy-work"), ("happy", "vouy-happy-small")] {
+                    if let Some((px, count, fps)) = crate::sprite::reel(clip, 100)
+                        && let Ok(name) = CString::new(name)
+                    {
+                        unsafe { vouy_glide_furry(name.as_ptr(), px.as_ptr(), 100, count as i32, i32::from(fps)) };
+                    }
+                }
+            });
+        });
+    }
+
     pub fn glide_exec_action(json: &str) -> bool {
         let Ok(c) = CString::new(json) else { return false };
         unsafe { vouy_glide_exec_action(c.as_ptr()) != 0 }
@@ -358,6 +385,30 @@ mod imp {
 
     pub fn glide_clear_annotations() {
         unsafe { vouy_glide_clear_annotations() };
+    }
+
+    /// Starts the live feed of the screen. False without the permission.
+    pub fn eyes_start() -> bool {
+        unsafe { vouy_eyes_start() != 0 }
+    }
+
+    pub fn eyes_stop() {
+        unsafe { vouy_eyes_stop() };
+    }
+
+    /// Fills `out` with the newest frame after `after`. Gives back its number and size.
+    pub fn eyes_copy(after: u64, ms: i32, out: &mut [u8]) -> Option<(u64, usize, usize)> {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: the native side writes at most `len` bytes.
+        let number = unsafe { vouy_eyes_copy(after, ms, out.as_mut_ptr(), out.len(), &mut w, &mut h) };
+        (number != 0).then_some((number, w as usize, h as usize))
+    }
+
+    /// The words on the screen, read on this Mac.
+    pub fn eyes_text() -> serde_json::Value {
+        let mut buf = vec![0u8; 65_536];
+        let n = unsafe { vouy_eyes_text(buf.as_mut_ptr(), buf.len()) };
+        serde_json::from_slice(&buf[..n.min(buf.len())]).unwrap_or_default()
     }
 
     /// Asks the native side about the screen: `scene`, `mouse` or `has_app`.
@@ -420,6 +471,10 @@ mod imp {
     pub fn request_screen_capture() -> bool { false }
     #[cfg(target_os = "macos")]
     pub fn glide_query(_what: &str, _name: &str) -> serde_json::Value { serde_json::Value::Null }
+    pub fn eyes_start() -> bool { false }
+    pub fn eyes_stop() {}
+    pub fn eyes_copy(_after: u64, _ms: i32, _out: &mut [u8]) -> Option<(u64, usize, usize)> { None }
+    pub fn eyes_text() -> serde_json::Value { serde_json::Value::Null }
 }
 
 pub use imp::{
@@ -432,10 +487,21 @@ pub use imp::{
 };
 
 #[cfg(vouy_preview)]
-pub use imp::glide_on_event;
+pub use imp::{glide_furry, glide_on_event};
 
 #[cfg(target_os = "macos")]
-pub use imp::glide_query;
+pub use imp::{eyes_copy, eyes_start, eyes_stop, eyes_text, glide_query};
+
+/// The live feed is only on macOS so far. Glide works from the list elsewhere.
+#[cfg(not(target_os = "macos"))]
+mod no_eyes {
+    pub fn eyes_start() -> bool { false }
+    pub fn eyes_stop() {}
+    pub fn eyes_copy(_after: u64, _ms: i32, _out: &mut [u8]) -> Option<(u64, usize, usize)> { None }
+    pub fn eyes_text() -> serde_json::Value { serde_json::Value::Null }
+}
+#[cfg(not(target_os = "macos"))]
+pub use no_eyes::*;
 
 #[cfg(not(target_os = "macos"))]
 pub use imp::frame_version;

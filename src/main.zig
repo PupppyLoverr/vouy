@@ -8781,3 +8781,7 @@ fn runObservedSwitch(alloc: Allocator, who: SwitchedAgent) !void {
     try std.testing.expect(shown);
 }
 
+// Brings every named unit test into the test build (scripts/unit_test_shards.py).
+test {
+    _ = @import("unit_test_files.zig");
+}

@@ -40,6 +40,7 @@ pub fn mapToolKind(tool_name: []const u8) acp_types.ToolCallKind {
     if (std.mem.eql(u8, tool_name, "update_plan")) return .think;
     if (std.mem.eql(u8, tool_name, "web_fetch")) return .fetch;
     if (std.mem.eql(u8, tool_name, "web_search")) return .search;
+    if (std.mem.eql(u8, tool_name, "search_web")) return .search;
     if (file_mutation_contract.isToolName(tool_name)) return .edit;
     if (std.mem.eql(u8, tool_name, "shell")) return .execute;
     if (std.mem.eql(u8, tool_name, "terminal")) return .execute;

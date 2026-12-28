@@ -643,6 +643,15 @@ pub fn set_hidden(path: &str, hide: bool) {
 }
 
 /// Deletes chats for good: the index first, so a failure leaves them whole.
+/// Whether nothing of a chat ever reached the disk. Unsure counts as saved.
+pub fn never_saved(id: &str) -> bool {
+    dirs::home_dir().is_some_and(|home| no_log(&home.join(".vouy/sessions/v2"), id))
+}
+
+fn no_log(root: &Path, id: &str) -> bool {
+    safe_id(id) && std::fs::metadata(root.join(id).join("log.jsonl")).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub fn delete(ids: &[String]) -> Result<(), String> {
     let root = dirs::home_dir().ok_or("no home folder")?.join(".vouy/sessions/v2");
     erase(&root, ids)?;
@@ -694,6 +703,17 @@ pub fn ago(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_chat_without_a_log_was_never_saved() {
+        let root = std::env::temp_dir().join(format!("vouy-never-saved-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("kept")).unwrap();
+        std::fs::write(root.join("kept/log.jsonl"), "x").unwrap();
+        assert!(!no_log(&root, "kept"));
+        assert!(no_log(&root, "gone"));
+        assert!(!no_log(&root, "../gone"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn search_reads_what_was_said_not_how_it_is_stored() {
         let line = |kind: &str, text: &str| serde_json::json!({"type": kind, "data": {"text": text}}).to_string();

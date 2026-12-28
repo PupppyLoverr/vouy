@@ -111,6 +111,7 @@ pub const Tool = enum {
     find_symbol,
     git_history,
     folder_tree,
+    search_web,
 
     pub fn parse(name: []const u8) ?Tool {
         return std.meta.stringToEnum(Tool, name);

@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import CoreAudio
 import Foundation
 import Speech
@@ -124,6 +125,96 @@ final class AnalyzerEar: VoiceEar {
     private var stopped = false
     private let onText: (String) -> Void
     private let onFail: (String) -> Void
+    /// The sound of this utterance, for a second and more careful look.
+    private var sound: [AVAudioPCMBuffer] = []
+    private var length: AVAudioFrameCount = 0
+    private var second: Careful?
+
+    /// Hears a whole utterance again with Apple's better model. That one gets
+    /// names and hard words right, but only when it has the sentence alone:
+    /// in a long stream it often gives nothing but dots.
+    private struct Careful {
+        let locale: Locale
+        let format: AVAudioFormat
+
+        init?(_ language: String) async {
+            guard SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) else { return nil }
+            locale = l
+            let m = Self.model(l)
+            guard await AnalyzerEar.installed(m), let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [m]) else { return nil }
+            format = f
+        }
+
+        private static func model(_ l: Locale) -> SpeechTranscriber {
+            SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+        }
+
+        func read(_ sound: [AVAudioPCMBuffer]) async -> String? {
+            let m = Self.model(locale)
+            let analyzer = SpeechAnalyzer(modules: [m], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+            let names = AnalysisContext()
+            names.contextualStrings[.general] = voiceContext()
+            try? await analyzer.setContext(names)
+            let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+            let words = Task { () -> String in
+                var all = ""
+                for try await r in m.results { all += String(r.text.characters) }
+                return all
+            }
+            do {
+                try await analyzer.start(inputSequence: stream)
+                var turn: AVAudioConverter?
+                for b in sound {
+                    if b.format == format {
+                        input.yield(AnalyzerInput(buffer: b))
+                    } else {
+                        if turn == nil { turn = AVAudioConverter(from: b.format, to: format); turn?.primeMethod = .none }
+                        if let turn, let out = voiceConvert(b, turn) { input.yield(AnalyzerInput(buffer: out)) }
+                    }
+                }
+                input.finish()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                return try await words.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch {
+                words.cancel()
+                return nil
+            }
+        }
+
+        /// The careful words, unless they are late or clearly lost something.
+        func check(_ quick: String, _ sound: [AVAudioPCMBuffer]) async -> String {
+            let count = { (t: String) in t.unicodeScalars.filter(CharacterSet.alphanumerics.contains).count }
+            let had = count(quick)
+            guard had > 0, !sound.isEmpty else { return quick }
+            let better: String? = await withCheckedContinuation { back in
+                let once = NSLock()
+                var told = false
+                let tell: (String?) -> Void = { t in
+                    if once.withLock({ defer { told = true }; return told }) { return }
+                    back.resume(returning: t)
+                }
+                Task { tell(await self.read(sound)) }
+                Task { try? await Task.sleep(nanoseconds: 340_000_000); tell(nil) }
+            }
+            guard let better else { return quick }
+            let has = count(better)
+            return has * 10 >= had * 6 && has * 10 <= had * 18 ? better : quick
+        }
+    }
+
+    /// Keeps the sound of what is being said, and a little from before it.
+    private func keep(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock {
+            guard second != nil else { return }
+            sound.append(buffer)
+            length += buffer.frameLength
+            let most = AVAudioFrameCount(buffer.format.sampleRate * (parts.isEmpty ? 2.5 : 90))
+            while length > most, let old = sound.first {
+                length -= old.frameLength
+                sound.removeFirst()
+            }
+        }
+    }
 
     /// The recogniser for a language. The one for dictation comes first: with
     /// short commands its words arrive sooner, and SpeechTranscriber often
@@ -163,7 +254,7 @@ final class AnalyzerEar: VoiceEar {
         return await AssetInventory.status(forModules: [module]) == .installed
     }
 
-    init?(_ module: any SpeechModule, onText: @escaping (String) -> Void, onFail: @escaping (String) -> Void) async {
+    init?(_ module: any SpeechModule, language: String? = nil, onText: @escaping (String) -> Void, onFail: @escaping (String) -> Void) async {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else { return nil }
         self.format = format
         self.onText = onText
@@ -172,7 +263,7 @@ final class AnalyzerEar: VoiceEar {
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         self.input = input
         let context = AnalysisContext()
-        context.contextualStrings[.general] = voiceNames
+        context.contextualStrings[.general] = voiceContext()
         try? await analyzer.setContext(context)
         do {
             try await analyzer.prepareToAnalyze(in: format)
@@ -192,6 +283,18 @@ final class AnalyzerEar: VoiceEar {
             }
         }
         lock.withLock { tasks.append(read) }
+        // Ready in the background: the first words do not wait for it.
+        if let language, module is DictationTranscriber {
+            let warm = Task { [weak self] in
+                guard let careful = await Careful(language) else { return }
+                if let quiet = AVAudioPCMBuffer(pcmFormat: careful.format, frameCapacity: 8000) {
+                    quiet.frameLength = 8000
+                    _ = await careful.read([quiet])
+                }
+                self?.lock.withLock { self?.second = careful }
+            }
+            lock.withLock { tasks.append(warm) }
+        }
     }
 
     private func failed(_ error: Error) {
@@ -215,6 +318,7 @@ final class AnalyzerEar: VoiceEar {
 
     func feed(_ buffer: AVAudioPCMBuffer) {
         if buffer.format == format {
+            keep(buffer)
             input.yield(AnalyzerInput(buffer: buffer))
             return
         }
@@ -223,12 +327,17 @@ final class AnalyzerEar: VoiceEar {
             converter?.primeMethod = .none
         }
         guard let converter, let out = voiceConvert(buffer, converter) else { return }
+        keep(out)
         input.yield(AnalyzerInput(buffer: out))
     }
 
     func flush(_ done: @escaping (String) -> Void) {
         Task { [weak self] in
             guard let self else { return }
+            let (sound, second): ([AVAudioPCMBuffer], Careful?) = self.lock.withLock {
+                defer { self.sound = []; self.length = 0 }
+                return (self.sound, self.second)
+            }
             try? await self.analyzer.finalize(through: nil)
             // The last result can arrive just after finalize returns.
             for _ in 0..<12 where self.lock.withLock({ self.parts.contains { !$0.final } }) {
@@ -240,7 +349,7 @@ final class AnalyzerEar: VoiceEar {
                 self.parts = []
                 return t
             }
-            done(text)
+            done(await second?.check(text, sound) ?? text)
         }
     }
 
@@ -294,7 +403,7 @@ final class ClassicEar: VoiceEar {
         t.request.requiresOnDeviceRecognition = onDevice
         t.request.shouldReportPartialResults = true
         t.request.taskHint = .dictation
-        t.request.contextualStrings = voiceNames
+        t.request.contextualStrings = voiceContext()
         if #available(macOS 13.0, *) { t.request.addsPunctuation = true }
         take = t
         t.task = recognizer.recognitionTask(with: t.request) { [weak self, weak t] result, error in
@@ -379,7 +488,13 @@ final class ClassicEar: VoiceEar {
     }
 }
 
-private let voiceNames = ["Vouy", "Glide", "GitHub", "Xcode", "SwiftUI", "TypeScript", "macOS", "Codex"]
+/// Names it should expect: the usual ones and what is open right now.
+private func voiceContext() -> [String] {
+    let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
+    return Array(Set(voiceNames + open)).sorted()
+}
+
+private let voiceNames = ["Vouy", "Glide", "GitHub", "Xcode", "SwiftUI", "TypeScript", "macOS", "Codex", "Safari", "Chrome", "Discord", "YouTube", "Minecraft", "Finder", "Spotify", "Roblox", "TikTok"]
 
 func voiceConvert(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) -> AVAudioPCMBuffer? {
     let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
@@ -548,6 +663,8 @@ private final class GlideVoiceHost {
     private var lastMs: Int64 = 0
     private var ear: VoiceEar?
     private var early: [AVAudioPCMBuffer] = []
+    /// Any sound at all came in since the microphone opened.
+    private var alive = false
 
     // Used on `queue` only.
     private var engine: AVAudioEngine?
@@ -662,7 +779,7 @@ private final class GlideVoiceHost {
         let onFail: (String) -> Void = { [weak self] in self?.fail(e, $0) }
         var made: VoiceEar?
         if #available(macOS 26.0, *), let module = await AnalyzerEar.module(language), await AnalyzerEar.installed(module) {
-            made = await AnalyzerEar(module, onText: onText, onFail: onFail)
+            made = await AnalyzerEar(module, language: language, onText: onText, onFail: onFail)
         }
         if made == nil, let r = SFSpeechRecognizer(locale: Locale(identifier: language)), r.isAvailable {
             if r.supportsOnDeviceRecognition || !live {
@@ -743,6 +860,16 @@ private final class GlideVoiceHost {
         }
         self.engine = engine
         self.player = player
+        lock.withLock { alive = false }
+        if cancelled {
+            // With some microphones, an iPhone for one, the echo canceller
+            // opens fine and then gives only silence. Go on without it.
+            queue.asyncAfter(deadline: .now() + 1.5) { [weak self, weak engine] in
+                guard let self, let engine, engine === self.engine, self.current(e), !self.lock.withLock({ self.alive }) else { return }
+                self.closeMic()
+                if let problem = self.tryOpenMic(useVoiceProcessing: false, e: e) { self.fail(e, problem) }
+            }
+        }
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
             self?.queue.asyncAfter(deadline: .now() + 0.2) { self?.changed(e) }
         }
@@ -802,6 +929,7 @@ private final class GlideVoiceHost {
                 return nil
             }
             send = live
+            if rms > 0 { alive = true }
             level = level * 0.62 + min(1, rms * 11) * 0.38
             if self.ear == nil {
                 early.append(copy)

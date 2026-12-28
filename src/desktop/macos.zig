@@ -225,12 +225,21 @@ fn scene(arena: Allocator, req: desktop.Request, json: *desktop.Answer) Failure!
     defer for (held.items) |h| c.CFRelease(h);
     var queue: std.ArrayList(Node) = .empty;
     var title: []const u8 = "";
+    var window: Rect = .{ .at = .{ .x = 0, .y = 0 }, .size = .{ .w = 0, .h = 0 } };
     if (read(root, name("AXFocusedWindow")) orelse read(root, name("AXMainWindow"))) |win| {
         try held.append(arena, win);
         if (is(win, c.AXUIElementGetTypeID())) {
             if (read(win, name("AXTitle"))) |t| {
                 defer c.CFRelease(t);
                 title = try copyText(arena, t, 160);
+            }
+            if (read(win, name("AXPosition"))) |v| {
+                defer c.CFRelease(v);
+                if (is(v, c.AXValueGetTypeID())) _ = c.AXValueGetValue(v, 1, &window.at);
+            }
+            if (read(win, name("AXSize"))) |v| {
+                defer c.CFRelease(v);
+                if (is(v, c.AXValueGetTypeID())) _ = c.AXValueGetValue(v, 2, &window.size);
             }
             try queue.append(arena, .{ .el = win, .owner = null, .top = true });
         }
@@ -330,6 +339,7 @@ fn scene(arena: Allocator, req: desktop.Request, json: *desktop.Answer) Failure!
     std.mem.sort(Item, items.items, {}, before);
     try field(json, "app", app.title);
     try field(json, "title", title);
+    try field(json, "window", [4]f64{ window.at.x, window.at.y, window.size.w, window.size.h });
     try json.objectField("elements");
     try json.beginArray();
     var rows: std.StringHashMapUnmanaged(void) = .empty;
@@ -344,6 +354,8 @@ fn scene(arena: Allocator, req: desktop.Request, json: *desktop.Answer) Failure!
             .focused = it.focused,
             .cx = @round(it.box.at.x + it.box.size.w / 2),
             .cy = @round(it.box.at.y + it.box.size.h / 2),
+            .w = @round(it.box.size.w),
+            .h = @round(it.box.size.h),
             .handle = Known.keep(it.el),
         });
     }
@@ -421,11 +433,55 @@ fn press(handle: u64) bool {
     return done == 0 or done == -25204;
 }
 
+/// What is held down now. Later events must carry it, as real ones do.
+const Held = struct {
+    var button: ?u32 = null;
+    var flags: u64 = 0;
+};
+
 const Mouse = struct {
+    /// The event kinds of a button: down, up and dragged.
+    fn kinds(button: u32) [3]u32 {
+        return switch (button) {
+            0 => .{ 1, 2, 6 },
+            1 => .{ 3, 4, 7 },
+            else => .{ 25, 26, 27 },
+        };
+    }
+
+    fn where() Failure!Point {
+        const ev = c.CGEventCreate(null) orelse return error.Refused;
+        defer c.CFRelease(ev);
+        return c.CGEventGetLocation(ev);
+    }
+
+    /// Goes to a place, dragging when a button is down.
+    fn go(at: Point) Failure!void {
+        const from = try where();
+        return shift(at, at.x - from.x, at.y - from.y);
+    }
+
+    /// Games that hide the mouse only read how far it moved.
+    fn shift(at: Point, dx: f64, dy: f64) Failure!void {
+        const kind = if (Held.button) |b| kinds(b)[2] else 5;
+        const ev = c.CGEventCreateMouseEvent(source(), kind, at, Held.button orelse 0) orelse return error.Refused;
+        defer c.CFRelease(ev);
+        c.CGEventSetIntegerValueField(ev, 4, whole(dx));
+        c.CGEventSetIntegerValueField(ev, 5, whole(dy));
+        c.CGEventSetFlags(ev, Held.flags);
+        c.CGEventPost(0, ev);
+    }
+
+    fn set(at: Point, which: u32, down: bool, clicks: i64) Failure!void {
+        try post(kinds(which)[if (down) 0 else 1], at, which, clicks);
+        Held.button = if (down) which else null;
+    }
+
     fn post(kind: u32, at: Point, button: u32, clicks: i64) Failure!void {
         const ev = c.CGEventCreateMouseEvent(source(), kind, at, button) orelse return error.Refused;
         defer c.CFRelease(ev);
         if (clicks > 0) c.CGEventSetIntegerValueField(ev, 1, clicks);
+        if (Held.flags != 0) c.CGEventSetFlags(ev, Held.flags);
         c.CGEventPost(0, ev);
     }
 };
@@ -477,9 +533,43 @@ fn typeText(text: []const u8) Failure!void {
 }
 
 fn stroke(code: u16, flags: u64, units: []const u16) Failure!void {
-    try keyEvent(code, true, flags, units);
-    try keyEvent(code, false, flags, units);
-    _ = c.usleep(1500);
+    try keyEvent(code, true, flags | Held.flags, units);
+    try keyEvent(code, false, flags | Held.flags, units);
+    _ = c.usleep(2500);
+}
+
+/// Shift, Control, Option and Command as keys of their own: games use them.
+fn modifier(text: []const u8) ?Found {
+    const keys = std.StaticStringMap(Found).initComptime(.{
+        .{ "shift", Found{ .code = 56, .flags = shift_flag } },   .{ "ctrl", Found{ .code = 59, .flags = 1 << 18 } },
+        .{ "control", Found{ .code = 59, .flags = 1 << 18 } },    .{ "alt", Found{ .code = 58, .flags = option_flag } },
+        .{ "option", Found{ .code = 58, .flags = option_flag } }, .{ "cmd", Found{ .code = 55, .flags = 1 << 20 } },
+        .{ "command", Found{ .code = 55, .flags = 1 << 20 } },
+    });
+    return keys.get(text);
+}
+
+/// Lets the keys of a shortcut go as well. Without this macOS goes on thinking
+/// Command is down, and the person's next click or letter is a shortcut.
+fn letGo(flags: u64) void {
+    const all = [_]Found{ .{ .code = 56, .flags = shift_flag }, .{ .code = 59, .flags = 1 << 18 }, .{ .code = 58, .flags = option_flag }, .{ .code = 55, .flags = 1 << 20 } };
+    var left = flags & ~Held.flags;
+    for (all) |m| {
+        if (left & m.flags == 0) continue;
+        left &= ~m.flags;
+        keyEvent(m.code, false, left | Held.flags, &.{}) catch {};
+    }
+}
+
+/// Puts one key down or lets it go. The caller lets go of what it holds.
+fn holdKey(text: []const u8, down: bool) Failure!void {
+    if (modifier(text)) |m| {
+        if (down) Held.flags |= m.flags else Held.flags &= ~m.flags;
+        return keyEvent(m.code, down, Held.flags, &.{});
+    }
+    const key = try find(text);
+    defer if (!down) letGo(key.flags);
+    return keyEvent(key.code, down, key.flags | Held.flags, &.{});
 }
 
 const shift_flag = 1 << 17;
@@ -520,7 +610,7 @@ fn inLayout(layout: *const anyopaque, char: u21) ?Found {
     return null;
 }
 
-fn pressKey(text: []const u8) Failure!void {
+fn find(text: []const u8) Failure!Found {
     const combo = desktop.parseCombo(text) orelse return error.BadRequest;
     const key: Found = switch (combo.key) {
         .char => |ch| keyFor(ch) orelse return error.NotFound,
@@ -537,7 +627,22 @@ fn pressKey(text: []const u8) Failure!void {
     if (combo.mods.ctrl) flags |= 1 << 18;
     if (combo.mods.alt) flags |= option_flag;
     if (combo.mods.super) flags |= 1 << 20;
-    try stroke(key.code, flags, &.{});
+    return .{ .code = key.code, .flags = flags };
+}
+
+fn pressKey(text: []const u8, ms: u32) Failure!void {
+    if (modifier(text) != null) {
+        try holdKey(text, true);
+        defer holdKey(text, false) catch {};
+        _ = c.usleep(@max(ms, 12) * 1000);
+        return;
+    }
+    const key = try find(text);
+    defer letGo(key.flags);
+    try keyEvent(key.code, true, key.flags | Held.flags, &.{});
+    defer keyEvent(key.code, false, key.flags | Held.flags, &.{}) catch {};
+    // An app that looks at the keys once a frame needs to see it down.
+    _ = c.usleep(@as(c_uint, @min(@max(ms, 12), 400)) * 1000);
 }
 
 fn whole(v: f64) i32 {
@@ -545,10 +650,10 @@ fn whole(v: f64) i32 {
 }
 
 pub fn call(arena: Allocator, req: desktop.Request, json: *desktop.Answer) Failure!void {
-    const Action = enum { scene, trusted, screen, mouse, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key };
+    const Action = enum { scene, trusted, screen, mouse, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key, mouse_down, mouse_up, nudge, key_down, key_up };
     const action = std.meta.stringToEnum(Action, req.action) orelse return error.Unsupported;
     switch (action) {
-        .click, .double_click, .right_click, .middle_click, .move, .drag, .scroll, .type, .key => try makeReady(arena),
+        .click, .double_click, .right_click, .middle_click, .move, .drag, .scroll, .type, .key, .mouse_down, .key_down => try makeReady(arena),
         else => {},
     }
     switch (action) {
@@ -577,37 +682,65 @@ pub fn call(arena: Allocator, req: desktop.Request, json: *desktop.Answer) Failu
         .click, .double_click, .right_click, .middle_click => {
             if (action == .click) if (req.handle) |h| if (press(h)) return field(json, "pressed", true);
             const at: Point = .{ .x = req.x orelse return error.BadRequest, .y = req.y orelse return error.BadRequest };
-            const down: u32, const button: u32 = switch (action) {
-                .right_click => .{ 3, 1 },
-                .middle_click => .{ 25, 2 },
-                else => .{ 1, 0 },
+            const button: u32 = switch (action) {
+                .right_click => 1,
+                .middle_click => 2,
+                else => 0,
             };
-            try Mouse.post(5, at, 0, 0);
+            try Mouse.go(at);
+            // What is under the mouse has to notice it before the press counts.
+            _ = c.usleep(if (req.ms > 0 and req.ms < 12) 1000 else 14_000);
+            const hold: c_uint = if (req.ms > 0) @min(req.ms, 400) else 24;
             for (1..@as(usize, if (action == .double_click) 3 else 2)) |n| {
-                try Mouse.post(down, at, button, @intCast(n));
-                try Mouse.post(down + 1, at, button, @intCast(n));
+                if (n > 1) _ = c.usleep(45_000);
+                try Mouse.set(at, button, true, @intCast(n));
+                _ = c.usleep(hold * 1000);
+                try Mouse.set(at, button, false, @intCast(n));
             }
         },
-        .move => try Mouse.post(5, .{ .x = req.x orelse return error.BadRequest, .y = req.y orelse return error.BadRequest }, 0, 0),
+        .move => try Mouse.go(.{ .x = req.x orelse return error.BadRequest, .y = req.y orelse return error.BadRequest }),
+        .nudge => {
+            const at = try Mouse.where();
+            try Mouse.shift(.{ .x = at.x + req.dx, .y = at.y + req.dy }, req.dx, req.dy);
+        },
+        .mouse_down, .mouse_up => {
+            const at: Point = if (req.x != null and req.y != null) .{ .x = req.x.?, .y = req.y.? } else try Mouse.where();
+            const which: u32 = if (std.mem.eql(u8, req.button, "right")) 1 else if (std.mem.eql(u8, req.button, "middle")) 2 else 0;
+            try Mouse.set(at, which, action == .mouse_down, 1);
+        },
+        .key_down, .key_up => try holdKey(req.combo, action == .key_down),
         .drag => {
             const a: Point = .{ .x = req.x orelse return error.BadRequest, .y = req.y orelse return error.BadRequest };
             const b: Point = .{ .x = req.to_x orelse return error.BadRequest, .y = req.to_y orelse return error.BadRequest };
-            try Mouse.post(1, a, 0, 1);
+            try Mouse.go(a);
+            _ = c.usleep(30_000);
+            try Mouse.set(a, 0, true, 1);
             // Never leaves the button down.
-            defer Mouse.post(2, b, 0, 1) catch {};
-            for (1..13) |i| {
-                const t = @as(f64, @floatFromInt(i)) / 12;
-                try Mouse.post(6, .{ .x = a.x + (b.x - a.x) * t, .y = a.y + (b.y - a.y) * t }, 0, 1);
+            defer Mouse.set(b, 0, false, 1) catch {};
+            _ = c.usleep(70_000);
+            for (1..25) |i| {
+                const t = @as(f64, @floatFromInt(i)) / 24;
+                const ease = t * t * (3 - 2 * t);
+                try Mouse.go(.{ .x = a.x + (b.x - a.x) * ease, .y = a.y + (b.y - a.y) * ease });
                 _ = c.usleep(8000);
             }
+            // The place it is dropped on lights up first.
+            _ = c.usleep(90_000);
         },
         .scroll => {
-            const ev = c.CGEventCreateScrollWheelEvent2(source(), 0, 2, whole(req.dy), whole(req.dx), 0) orelse return error.Refused;
-            defer c.CFRelease(ev);
-            c.CGEventPost(0, ev);
+            if (req.x != null and req.y != null) {
+                try Mouse.go(.{ .x = req.x.?, .y = req.y.? });
+                _ = c.usleep(12_000);
+            }
+            for (0..8) |_| {
+                const ev = c.CGEventCreateScrollWheelEvent2(source(), 0, 2, whole(req.dy / 8), whole(req.dx / 8), 0) orelse return error.Refused;
+                defer c.CFRelease(ev);
+                c.CGEventPost(0, ev);
+                _ = c.usleep(7000);
+            }
         },
         .type => if (req.text.len == 0) return error.BadRequest else try typeText(req.text),
-        .key => try pressKey(req.combo),
+        .key => try pressKey(req.combo, req.ms),
     }
 }
 

@@ -129,6 +129,24 @@ fn transcript_window(items: &[Item], keep: usize) -> (usize, usize) {
 }
 
 
+/// One answer to a question, with its number. A detail sits at the right.
+pub(crate) fn answer_row(id: impl Into<gpui::ElementId>, i: usize, name: String, detail: String, t: &Theme) -> gpui::Stateful<gpui::Div> {
+    let hover = t.hover;
+    div()
+        .id(id)
+        .px(px(10.))
+        .py(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(9.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().rounded(px(6.)).bg(t.hover).text_size(px(12.)).text_color(t.muted).child(format!("{}", i + 1)))
+        .child(div().flex_1().min_w_0().text_size(px(13.5)).text_color(t.text).child(name))
+        .when(!detail.is_empty(), |d| d.child(div().flex_none().max_w(gpui::relative(0.55)).truncate().text_size(px(12.)).text_color(t.muted).child(detail)))
+}
+
 impl VouyApp {
     fn render_user(&self, idx: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = *Theme::get(cx);
@@ -223,18 +241,7 @@ impl VouyApp {
             for (i, (id, name, _)) in p.options.iter().enumerate() {
                 let id2 = id.clone();
                 rows = rows.child(
-                    div()
-                        .id(SharedString::from(format!("q-{id}")))
-                        .px(px(10.))
-                        .py(px(7.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .rounded(px(9.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(t.hover))
-                        .child(div().size(px(20.)).flex_none().flex().items_center().justify_center().rounded(px(6.)).bg(t.hover).text_size(px(12.)).text_color(t.muted).child(format!("{}", i + 1)))
-                        .child(div().flex_1().text_size(px(13.5)).text_color(t.text).child(name.clone()))
+                    answer_row(SharedString::from(format!("q-{id}")), i, name.clone(), String::new(), &t)
                         .on_click(cx.listener(move |this, _, _, cx| this.answer(Some(id2.clone()), cx))),
                 );
             }
@@ -266,6 +273,7 @@ impl VouyApp {
             "edit" => (tr("Allow Vouy to edit this file?"), Act::Edit),
             "delete" => (tr("Allow Vouy to delete this?"), Act::Delete),
             "fetch" => (tr("Allow Vouy to open this link?"), Act::Page),
+            "computer" => (tr("Allow Vouy to use this tool?"), Act::Computer),
             _ => (tr("Allow Vouy to use this tool?"), Act::Other),
         };
         let tint = act.tint(&t);
@@ -348,7 +356,7 @@ impl VouyApp {
                 .text_size(px(13.5))
                 .line_height(px(20.))
                 .text_color(t.text)
-                .child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger)))
+                .when(!crate::engine::says_provider_lost(e), |d| d.child(div().h(px(20.)).flex().items_center().child(icon("alert", 16., t.danger))))
                 .child(div().flex_1().min_w_0().child(tr(e)))
                 .into_any_element(),
         }
@@ -549,7 +557,7 @@ impl VouyApp {
                         .flex_col()
                         .children(out)
                         .when(empty, |d| d.children(self.render_sub_empty(cx)))
-                        .when(!s.loaded, |d| d.child(crate::ui::working_indicator("load-task", tr("Opening task"), cx)))
+                        .when(!s.loaded && !matches!(s.items.last(), Some(Item::Error(_))), |d| d.child(crate::ui::working_indicator("load-task", tr("Opening task"), cx)))
                         .when(running && perm.is_none(), |d| d.child(div().pt(px(12.)).child(self.render_status(s, cx))))
                         .when(!running && perm.is_none(), |d| d.children(self.render_continue(s, cx)))
                         .when_some(s.recovery.clone().filter(|_| running), |d, msg| d.child(crate::ui::appear("recovery", div().pt(px(8.)).flex().items_center().gap(px(8.)).child(icon("alert", 13., t.danger)).child(div().text_size(px(12.5)).text_color(t.danger).child(msg)).child(div().text_size(px(12.5)).text_color(t.faint).child(tr("Press stop to cancel"))), 4.)))
@@ -646,6 +654,9 @@ impl VouyApp {
         if self.crew.open && let Some(id) = self.crew.selected.as_ref()
             && let Some(name) = self.crew.bots.iter().find(|b| &b.id == id).and_then(|b| b.model.as_ref()) {
             model.current = name.clone();
+        }
+        if !self.crew.open && !self.glide.open && let Some(next) = self.model_after_reload() {
+            model.current = next;
         }
         let open = self.menu.as_deref() == Some("model");
         let (provider, current_id) = match model.current.split_once('/') {
@@ -2060,7 +2071,7 @@ fn inferred_efforts_for_model(id: &str) -> Option<Vec<(String, String)>> {
     }
 }
 
-fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
+pub(crate) fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
     let prov_of = |v: &str| v.split_once('/').map(|x| x.0.to_string()).unwrap_or_default();
     let effort_lookup = |full_value: &str, id: &str| -> Option<Vec<(String, String)>> {
         options

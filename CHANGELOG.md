@@ -6,6 +6,79 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-27
+
+### Added
+- **Glide works live.** On a Mac it watches the screen while it works, so it can draw, drag, throw, hold keys, look around in games and react to a color by itself.
+- **Glide asks on your screen.** Questions, folders and permissions show up as cards you can click. It can also hand bigger work to Vouy in the background, after you allow it, and go on with the screen.
+- **Long tasks in Glide** show their todo list and steps like a chat does. Glide keeps notes on the way, and its chat is still there after you close Vouy.
+- **A new pointer:** Vouy follows it and says what it is doing.
+
+### Changed
+- Glide's panel is clear liquid glass. It turns dark or light with what is behind it, so the text stays easy to read.
+- Glide's voice bars move with your voice, and the panel no longer shows a timer.
+- Glide starts sooner, picks a small and quick model by itself, and uses a stronger one only when it is stuck. It never picks the most expensive one for you.
+
+### Fixed
+- Glide clicked too fast for many apps, dragged from the wrong place, scrolled the wrong area and gave up on long tasks.
+- Glide cut people off in the middle of a sentence. It now waits through short pauses, hears names better, and joins a sentence that came in two parts.
+- Glide asks before it replaces what is written in an open document, and no longer leaves Command pressed after a shortcut.
+
+## [0.1.44] - 2026-12-26
+
+### Added
+- **Web search for every model:** Vouy can now search the web with any provider, including Codex, Claude, custom and local models. No key or account needed. Searches go to Exa, a search service: only the search words and the site you limit it to are sent. Set `EXA_API_KEY` to use your own Exa limits, or block it with a deny rule for `web_search`.
+- **Lean mode:** `vouy ask --lean` starts with much shorter instructions and fewer tools, for small models and quick coding tasks.
+- **See what a run used:** `vouy ask --json` now shows how many requests went to the task, to shortening a long chat and to safety checks, and which effort was used.
+- **A guide to adding your own provider**, with examples you can copy.
+- **A 3D skill for websites**, and new versions of the website and motion skills.
+
+### Changed
+- Vouy uses fewer tokens and fewer requests for the same work.
+- Auto mode no longer pauses for a safety check before common test, build and lint commands inside your project. Anything else is still checked.
+
+### Fixed
+- Vouy was told to stop retrying a test even after it had changed the code.
+- `--effort` was refused for models from your own provider that did not list their levels.
+- A chat that could not be saved because the disk was full kept saying so after you freed space. Your next message now opens it again and goes through.
+
+## [0.1.43] - 2026-12-26
+
+### Added
+- **Several Models per Custom Provider:** "Add a custom provider" in Settings > Providers now takes the API key and several models: find them on the server, search and pick them, or type their IDs. Test checks the connection before you save.
+- **Edit Custom Providers:** Change the format, address, key or models of a provider you added, without removing it first.
+
+### Changed
+- **Model Menu:** A custom provider shows exactly the models you picked for it.
+
+### Fixed
+- **Custom Provider Addresses:** A pasted endpoint such as `/chat/completions` is cleaned up, `/v1` is added for the Anthropic format, and a name, address or model list the engine would refuse is caught before it is saved.
+- **Newer Models on Custom Providers:** OpenAI's newer models no longer refuse to answer, and short messages no longer fail with the Anthropic format. Test finds out which settings a server accepts.
+- **New Providers in an Open Chat:** A provider you just added can be picked in a chat that is already open. A message you send while the chat gets ready waits and goes to the model you picked.
+- **A Default Model That Cannot Start:** When the default model has no working provider, a custom provider you add becomes the default, and so does a provider with a suggested model once you save its key. Removing the default provider switches to another connected provider that has a model.
+- **Saved Keys Stay With Their Server:** When you change a custom provider's address, Vouy asks for the key again instead of sending the old one to the new server.
+- **Chats That Lost Their Provider:** A chat whose provider was changed or removed says so in plain words, and no longer shows "Opening task" forever.
+
+## [0.1.42] - 2026-12-24
+
+### Added
+- **Search in all tasks:** Find what was said in any task and go right to it.
+- **Go to a message:** List what you asked in the open task and jump back to it.
+- **Waiting messages:** Reorder, change or remove messages you sent while Vouy was working.
+- **What you did today:** See the day's tasks and changed files, and copy them for a report.
+- **Saved prompts** can have blanks to fill in each time. Write `{{name}}` where one goes.
+- **Browser on Windows:** Pages open inside Vouy with the same engine as Edge.
+
+### Changed
+- **Glide** waits only until the screen is quiet, so tasks take less time. The panel is new and works as a small chat, and it remembers more of a long one.
+- **Glide on Windows and Linux** controls the computer itself instead of starting separate scripts.
+- **Voice** starts to answer while the rest of the reply is still being written.
+
+### Fixed
+- Glide typed wrong symbols on keyboards that are not US English, and typed links instead of opening them.
+- Glide sent messages with a keyboard shortcut without asking. It now asks, as it does for a Send button.
+- Glide showed an error as its answer when the saved model no longer works. It now uses one that does.
+
 ## [0.1.41] - 2026-12-23
 
 ### Security
