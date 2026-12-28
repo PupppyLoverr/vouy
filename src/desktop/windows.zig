@@ -16,7 +16,7 @@ const Answer = desktop.Answer;
 /// What a scene holds at most.
 const most = 220;
 
-const Action = enum { scene, screen, mouse, has_app, open_app, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key, list_windows, focus_window, pointer, hide_overlay, capturing };
+const Action = enum { scene, screen, mouse, has_app, open_app, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key, key_down, key_up, mouse_down, mouse_up, nudge, list_windows, focus_window, pointer, hide_overlay, capturing };
 
 pub fn call(arena: std.mem.Allocator, req: Request, json: *Answer) Failure!void {
     const before = api.realPixels();
@@ -58,6 +58,12 @@ pub fn call(arena: std.mem.Allocator, req: Request, json: *Answer) Failure!void 
             try send(&.{input.move(to, area)});
             try put(json, "x", to.x);
             try put(json, "y", to.y);
+        },
+        .key_down, .key_up => try holdKeys(req.combo, action == .key_down),
+        .mouse_down, .mouse_up => try holdButton(req.button, action == .mouse_down),
+        .nudge => {
+            _ = try makeReady();
+            try send(&.{try relative(req.dx, req.dy)});
         },
         .drag => try drag(req),
         .scroll => try scroll(req),
@@ -476,4 +482,80 @@ fn pressKeys(text: []const u8) Failure!void {
     for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
     letGo();
     try send(keys);
+}
+
+fn relative(dx: f64, dy: f64) Failure!input.Input {
+    if (!std.math.isFinite(dx) or !std.math.isFinite(dy) or @abs(dx) > 32767 or @abs(dy) > 32767) return error.BadRequest;
+    return .{ .kind = 0, .data = .{ .mouse = .{ .flags = 1, .dx = @intFromFloat(@round(dx)), .dy = @intFromFloat(@round(dy)) } } };
+}
+
+const HeldChord = struct {
+    text: [96]u8 = undefined,
+    len: usize = 0,
+    up: [4]input.Input = undefined,
+    count: usize = 0,
+};
+var chords: [32]HeldChord = @splat(.{});
+var buttons: [3]?input.Button = @splat(null);
+
+fn holdButton(name: []const u8, down: bool) Failure!void {
+    const which = std.meta.stringToEnum(input.Button, name) orelse return error.BadRequest;
+    const held = &buttons[@backingInt(which)];
+    if (!down) {
+        if (held.*) |b| try send(&.{input.up(b)});
+        held.* = null;
+        return;
+    }
+    if (held.* != null) return;
+    var point: api.POINT = undefined;
+    if (api.GetCursorPos(&point) == 0) return error.Refused;
+    try notVouy(.{ .x = point.x, .y = point.y });
+    const b = main(which);
+    if (api.GetAsyncKeyState(switch (b) {
+        .left => 1,
+        .right => 2,
+        .middle => 4,
+    }) < 0) return error.Refused;
+    try send(&.{input.down(b)});
+    held.* = b;
+}
+
+fn holdKeys(text: []const u8, down: bool) Failure!void {
+    if (text.len == 0 or text.len > 96) return error.BadRequest;
+    var free: ?*HeldChord = null;
+    for (&chords) |*slot| {
+        if (slot.len == 0) free = slot;
+        if (!std.mem.eql(u8, slot.text[0..slot.len], text)) continue;
+        if (!down) {
+            try send(slot.up[0..slot.count]);
+            slot.len = 0;
+        }
+        return;
+    }
+    if (!down) return;
+    const slot = free orelse return error.Refused;
+    const front = try makeReady();
+    const layout = api.GetKeyboardLayout(api.GetWindowThreadProcessId(front, null));
+    const combo = desktop.parseCombo(text) orelse return error.BadRequest;
+    const code: i16 = switch (combo.key) {
+        .char => |c| if (c < 0x10000) api.VkKeyScanExW(@intCast(c), layout) else -1,
+        .named => -1,
+    };
+    var buf: [8]input.Input = undefined;
+    const keys = input.chord(combo, code, &buf) orelse return error.BadRequest;
+    for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
+    const n = keys.len / 2;
+    for (keys[0..n]) |k| if (api.GetAsyncKeyState(k.data.key.vk) < 0) return error.Refused;
+    try send(keys[0..n]);
+    @memcpy(slot.text[0..text.len], text);
+    @memcpy(slot.up[0..n], keys[n..]);
+    slot.count = n;
+    slot.len = text.len;
+}
+
+test "relative pointer motion rejects nonfinite and excessive distances" {
+    try std.testing.expectError(error.BadRequest, relative(std.math.nan(f64), 0));
+    try std.testing.expectError(error.BadRequest, relative(0, 1e10));
+    const m = (try relative(-4.8, 7.3)).data.mouse;
+    try std.testing.expect(m.dx == -5 and m.dy == 7 and m.flags == 1);
 }
