@@ -968,3 +968,21 @@ test "project config write and read return NotDir when parent or ancestor is a r
     try std.testing.expectError(error.NotDir, write(std.testing.failing_allocator, .project, ancestor_blocked, "{}"));
     try std.testing.expectError(error.NotDir, read(alloc, ancestor_blocked));
 }
+
+test "profile editor preserves managed comment and accepts explicit stdio metadata" {
+    const alloc = std.testing.allocator;
+    const text = "{\"_comment\":\"nexiloop-managed\",\"mcpServers\":{\"nexiloop-agent-desktop\":{\"command\":\"/usr/bin/cutefish-computer-use\",\"args\":[],\"transport\":\"stdio\"}}}";
+    try std.testing.expect(has(alloc, .profile, text, "nexiloop-agent-desktop"));
+
+    var loaded = try project_config.parseProfileDocument(alloc, text, null);
+    defer loaded.deinit(alloc);
+    try std.testing.expectEqual(@as(usize, 1), loaded.configs.items.len);
+    try std.testing.expectEqual(project_config.McpTransport.stdio, loaded.configs.items[0].transport);
+
+    const updated = try add(alloc, .profile, text, "another-server", .{ .stdio = .{ .command = "node" } });
+    defer alloc.free(updated);
+    const value = try std.json.parseFromSliceLeaky(std.json.Value, alloc, updated, .{});
+    try std.testing.expectEqualStrings("nexiloop-managed", value.object.get("_comment").?.string);
+    try std.testing.expect(has(alloc, .profile, updated, "nexiloop-agent-desktop"));
+    try std.testing.expect(has(alloc, .profile, updated, "another-server"));
+}

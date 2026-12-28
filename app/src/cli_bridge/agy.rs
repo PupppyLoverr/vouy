@@ -1,8 +1,7 @@
-//! Drives Antigravity through its own Agent Client Protocol server, `agy acp`.
+//! Drives agent CLIs through the Agent Client Protocol.
 //!
 //! Its steps are already what the chat takes, so this keeps the names of the
 //! arguments in line with the engine's and drops the repeats.
-//! `fixtures/agy.jsonl` is a recorded run of version 1.6.3.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
@@ -46,7 +45,7 @@ fn request(id: u64, method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 }
 
-/// The engine's names for the arguments, next to Antigravity's own.
+/// The engine's names for the arguments, next to the agent's own.
 fn known(input: &Value) -> Value {
     let mut out = frames::small_input(input);
     for (ours, theirs) in [
@@ -184,7 +183,6 @@ impl Reader {
                 }
                 return;
             }
-            // The effort is a wish. A model without levels refuses it.
             if id != EFFORT {
                 let kind = if id == MODEL { "model_not_found" } else { "" };
                 let detail = e["data"].as_str().or_else(|| e["data"]["details"].as_str()).unwrap_or("");
@@ -197,13 +195,30 @@ impl Reader {
             NEW => {
                 self.session = v["result"]["sessionId"].as_str().unwrap_or("").into();
                 let s = &self.session;
-                out.push(Event::Send(request(MODEL, "session/set_model", json!({"sessionId": s, "modelId": self.model}))));
-                if let Some(e) = &self.effort {
-                    out.push(Event::Send(request(EFFORT, "session/set_config_option", json!({"sessionId": s, "configId": "thought_level", "value": e}))));
+                if s.is_empty() {
+                    out.push(Event::Failed(explain(self.cli, &self.model, "", "ACP did not return a session ID")));
+                    return;
                 }
-                let mode = if matches!(self.access, Some(Access::Auto | Access::Full)) { "auto" } else { "default" };
-                out.push(Event::Send(request(MODE, "session/set_mode", json!({"sessionId": s, "modeId": mode}))));
+                if self.cli == Cli::Agy {
+                    out.push(Event::Send(request(MODEL, "session/set_model", json!({"sessionId": s, "modelId": self.model}))));
+                    if let Some(e) = &self.effort {
+                        out.push(Event::Send(request(EFFORT, "session/set_config_option", json!({"sessionId": s, "configId": "thought_level", "value": e}))));
+                    }
+                    let mode = if matches!(self.access, Some(Access::Auto | Access::Full)) { "auto" } else { "default" };
+                    out.push(Event::Send(request(MODE, "session/set_mode", json!({"sessionId": s, "modeId": mode}))));
+                    return;
+                }
+                super::remember_models(self.cli, &v["result"]);
+                if self.model == "default" || v["result"]["models"]["currentModelId"] == self.model {
+                    self.reply(&json!({"id": MODE, "result": {}}), out);
+                } else if let Some(config) = super::model_config(&v["result"]) {
+                    out.push(Event::Send(request(MODEL, "session/set_config_option", json!({"sessionId": s, "configId": config["id"], "value": self.model}))));
+                } else {
+                    out.push(Event::Send(request(MODEL, "session/set_model", json!({"sessionId": s, "modelId": self.model}))));
+                }
+                return;
             }
+            MODEL if self.cli != Cli::Agy => self.reply(&json!({"id": MODE, "result": {}}), out),
             MODE => {
                 if let Some(content) = self.first.take() {
                     out.push(Event::Step(json!({"sessionUpdate": "cli_info", "name": self.cli.label(), "model": self.model})));
@@ -227,7 +242,6 @@ impl Reader {
             }
             "agent_thought_chunk" => out.extend(u["content"]["text"].as_str().filter(|t| !t.is_empty()).map(|t| Event::Note(t.into()))),
             "plan" => out.push(Event::Step(json!({"sessionUpdate": "plan", "entries": u["entries"]}))),
-            "usage_update" if self.words.first.is_none() => self.words.first = usage(&u["_meta"]["antigravity"]["turnUsage"]),
             "tool_call" | "tool_call_update" => self.tool(u, out),
             _ => {}
         }
@@ -277,4 +291,54 @@ fn usage(u: &Value) -> Option<Usage> {
     let cached = n("cachedReadTokens");
     let usage = Usage { prompt: n("inputTokens") + cached, cached, output: n("outputTokens") };
     (usage.prompt > 0).then_some(usage)
+}
+
+#[cfg(test)]
+mod acp_tests {
+    use super::*;
+
+    #[test]
+    fn opencode_waits_for_model_selection_before_prompting() {
+        let mut reader = Reader::new(Cli::OpenCode, "local/one", None, None, "/tmp");
+        reader.start(vec![]);
+        let events = reader.read(&json!({"id": NEW, "result": {"sessionId": "a", "configOptions": [{"id":"model_key","category":"model"}]}}));
+        assert!(matches!(events.as_slice(), [Event::Send(v)] if v["method"] == "session/set_config_option" && v["params"]["configId"] == "model_key"));
+        let sent = reader.read(&json!({"id":MODEL,"result":{}}));
+        assert!(matches!(sent.last(), Some(Event::Send(v)) if v["method"] == "session/prompt"));
+    }
+
+    #[test]
+    fn acp_default_starts_after_session_setup() {
+        for cli in [Cli::Gemini, Cli::Codex, Cli::Copilot, Cli::Custom, Cli::OpenCode, Cli::Cursor, Cli::Devin, Cli::Grok, Cli::Hermes, Cli::Pi, Cli::Fx] {
+            let mut reader = Reader::new(cli, "default", None, None, "/tmp");
+            reader.start(vec![]);
+            let sent = reader.read(&json!({"id": NEW, "result": {"sessionId": "a"}}));
+            assert!(matches!(sent.as_slice(), [Event::Step(_), Event::Send(v)] if v["method"] == "session/prompt"));
+        }
+    }
+
+    #[test]
+    fn acp_turns_stream_text_steps_permissions_and_usage() {
+        let mut reader = Reader::new(Cli::Devin, "default", None, None, "/tmp");
+        assert_eq!(reader.start(vec![])["method"], "initialize");
+        reader.read(&json!({"id": INIT, "result": {}}));
+        let setup = reader.read(&json!({"id": NEW, "result": {"sessionId": "s"}}));
+        assert!(matches!(setup.last(), Some(Event::Send(v)) if v["method"] == "session/prompt"));
+
+        let text = reader.read(&json!({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "agent_message_chunk", "messageId": "m", "content": {"text": "Hello"}}}}));
+        assert!(matches!(text.as_slice(), [Event::Text(t)] if t == "Hello"));
+        let call = reader.read(&json!({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"CommandLine": "echo hi"}, "status": "in_progress"}}}));
+        assert!(matches!(call.as_slice(), [Event::Step(v)] if v["rawInput"]["command"] == "echo hi"));
+        let done = reader.read(&json!({"method": "session/update", "params": {"sessionId": "s", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "t", "kind": "execute", "rawInput": {"CommandLine": "echo hi"}, "rawOutput": {"exit_code": 0}, "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "hi"}}]}}}));
+        assert!(matches!(done.as_slice(), [Event::Step(v)] if v["status"] == "completed" && v["content"][0]["content"]["text"] == "hi"));
+
+        reader.read(&json!({"jsonrpc": "2.0", "id": 20, "method": "session/request_permission", "params": {"sessionId": "s", "toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"CommandLine": "echo hi"}}, "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]}}));
+        assert_eq!(reader.ask().unwrap().call["rawInput"]["command"], "echo hi");
+        let answer = reader.answered(Some("allow".into()));
+        assert!(matches!(answer.as_slice(), [Event::Send(v)] if v["id"] == 20 && v["result"]["outcome"]["optionId"] == "allow"));
+
+        let finished = reader.read(&json!({"id": 10, "result": {"usage": {"inputTokens": 7, "cachedReadTokens": 2, "outputTokens": 3}}}));
+        assert!(matches!(finished.as_slice(), [Event::Done]));
+        assert_eq!(reader.usage(), Some(Usage { prompt: 9, cached: 2, output: 3 }));
+    }
 }

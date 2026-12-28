@@ -85,6 +85,7 @@ pub struct VouyApp {
     pub sky_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     pub sky_hover: Option<(f32, f32, Instant)>,
     pub sky_wave: Option<(f32, f32, Instant)>,
+    pub last_input: Instant,
     pub glyph_cache: crate::backdrop::GlyphCache,
     pub setup_langs: bool,
     pub wave_clock: Instant,
@@ -207,6 +208,7 @@ pub struct VouyApp {
     pub plan_open: bool,
     pub link_seq: u64,
     pub model_search: Entity<TextInput>,
+    pub model_harness: Option<&'static str>,
     pub catalog_at: Option<Instant>,
     pub archived: std::collections::HashSet<String>,
     pub pinned_threads: std::collections::HashSet<String>,
@@ -218,7 +220,8 @@ pub struct VouyApp {
     pub onboarding_at: Instant,
     /// Next redraw of the moving sky.
     pub sky_tick: Option<gpui::Task<()>>,
-    pub(crate) sky_ahead: Option<(bool, usize)>,
+    pub(crate) sky_cache_key: Option<(bool, usize, bool)>,
+    pub(crate) resting: Option<gpui::Task<()>>,
     pub(crate) restoring: bool,
     composer_chrome: ComposerChrome,
     pub(crate) drafts: HashMap<String, String>,
@@ -259,7 +262,7 @@ fn normalize_attachment_image(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn local_file_uri(path: &std::path::Path) -> String {
-    let absolute = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
+    let absolute = if path.has_root() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
     let mut text = absolute.to_string_lossy().to_string();
     if cfg!(windows) { text = text.replace('\\', "/"); }
     // Windows: `\\?\C:\x` and `C:\x` both become `/C:/x`, so the URI reads file:///C:/x.
@@ -350,6 +353,7 @@ impl VouyApp {
             }
         })
         .detach();
+        crate::ram::watch(window, cx);
         cx.set_global(crate::markdown::LinkRequest(None, 0));
         cx.defer_in(window, |app, window, cx| {
             app.start_tray(cx);
@@ -370,28 +374,33 @@ impl VouyApp {
         })
         .detach();
         let input = cx.new(|cx| TextInput::new("Ask anything, / for commands", cx).translated().multiline().colored(crate::commands::ranges));
-        let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| match ev {
-            InputEvent::Submit(text) => this.send(text.clone(), cx),
-            InputEvent::PastedImage(path) => {
-                let p = path.display().to_string();
-                if !this.attachments.contains(&p) {
-                    this.attachments.push(p);
-                }
-                cx.notify();
-            }
-            InputEvent::Changed => {
-                if this.dictation.active && this.input.read(cx).text() != this.dictation.rendered {
-                    this.finish_dictation(false, cx);
-                }
-                let text = this.input.read(cx).text();
-                let chrome = composer_chrome(text);
-                if this.is_empty_thread() && !this.restoring && !this.dictation.active {
-                    this.save_draft(text.to_string());
-                }
-                if this.composer_chrome != chrome || cfg!(debug_assertions) && std::env::var_os("VOUY_COMPACT_COMPOSER").is_some() {
-                    this.composer_chrome = chrome;
-                    this.popup_index = 0;
+        let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
+            this.last_input = Instant::now();
+            match ev {
+                InputEvent::Submit(text) => this.send(text.clone(), cx),
+                InputEvent::PastedImage(path) => {
+                    let p = path.display().to_string();
+                    if !this.attachments.contains(&p) {
+                        this.attachments.push(p);
+                    }
                     cx.notify();
+                }
+                InputEvent::Changed => {
+                    if this.dictation.active && this.input.read(cx).text() != this.dictation.rendered {
+                        this.finish_dictation(false, cx);
+                    }
+                    let text = this.input.read(cx).text();
+                    let chrome = composer_chrome(text);
+                    if this.is_empty_thread() && !this.restoring && !this.dictation.active {
+                        this.save_draft(text.to_string());
+                    }
+                    if this.composer_chrome != chrome || cfg!(debug_assertions) && std::env::var_os("VOUY_COMPACT_COMPOSER").is_some() {
+                        this.composer_chrome = chrome;
+                        this.popup_index = 0;
+                        cx.notify();
+                    } else if this.sky_tick.is_none() {
+                        cx.notify();
+                    }
                 }
             }
         });
@@ -531,6 +540,7 @@ impl VouyApp {
             sky_origin: Default::default(),
             sky_hover: None,
             sky_wave: None,
+            last_input: Instant::now(),
             glyph_cache: Default::default(),
             setup_langs: false,
             wave_clock: Instant::now(),
@@ -647,6 +657,7 @@ impl VouyApp {
             plan_open: false,
             link_seq: 0,
             model_search,
+            model_harness: None,
             catalog_at: None,
             archived: crate::threads::archived(),
             pinned_threads: crate::db::pref("pinned_threads")
@@ -658,7 +669,8 @@ impl VouyApp {
             mention_files: None,
             onboarding_at: Instant::now(),
             sky_tick: None,
-            sky_ahead: None,
+            sky_cache_key: None,
+            resting: None,
             restoring: false,
             composer_chrome: ComposerChrome::default(),
             drafts: HashMap::new(),
@@ -1671,6 +1683,9 @@ impl VouyApp {
     }
 
     pub fn check_update(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        if crate::config::offline_enabled() {
+            return;
+        }
         if matches!(self.update, crate::update::State::Checking | crate::update::State::Installing) {
             return;
         }
@@ -1823,6 +1838,9 @@ impl VouyApp {
     }
 
     pub fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        if crate::config::offline_enabled() {
+            return;
+        }
         if self.catalog_at.is_some_and(|t| t.elapsed().as_secs() < 60) {
             return;
         }

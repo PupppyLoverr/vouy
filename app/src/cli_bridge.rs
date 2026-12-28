@@ -1,6 +1,6 @@
-//! Lets the user's own signed-in Claude Code and Antigravity CLIs answer as
-//! providers. It is a small OpenAI-compatible server on loopback that runs the
-//! CLI once per request, in the project folder, and streams what it says.
+//! Lets the user's installed agent CLIs answer as providers. It is a small
+//! OpenAI-compatible server on loopback that runs the CLI once per request, in
+//! the project folder, and streams what it says.
 //!
 //! What to know before changing it:
 //! - The project folder and the access mode come from the engine's own system
@@ -12,8 +12,6 @@
 //!   as Vouy's own card (`asks`). Auto and Full access both run the CLI's own
 //!   `auto` mode. The skip-permissions flags are never passed, so Full access
 //!   here is still checked by the CLI.
-//! - `claude -p` runs a repository's hooks and MCP servers without its trust
-//!   question. A folder never trusted in Claude Code runs without them.
 //! - Steps travel inside the reasoning (`frames`).
 //! - A CLI stays for a few minutes after its answer. When the next message
 //!   continues exactly the conversation it knows, it gets only that message, so
@@ -23,6 +21,7 @@
 //! - The address holds a secret, and a request from a web page is refused.
 
 mod agy;
+mod antigravity_eligibility;
 mod asks;
 mod claude;
 mod frames;
@@ -73,10 +72,53 @@ const LIMITS: Limits = Limits { start: Duration::from_secs(120), idle: Duration:
 static PORT: AtomicU16 = AtomicU16::new(0);
 static SECRET: OnceLock<String> = OnceLock::new();
 
+pub const OPENCODE_PROVIDER: &str = "opencode";
 pub const CLAUDE_PROVIDER: &str = "claude-code";
 pub const AGY_PROVIDER: &str = "antigravity";
-pub const OPENCODE_PROVIDER: &str = "opencode";
-pub const CLAUDE_DEFAULT_MODEL: &str = "sonnet";
+pub const CURSOR_PROVIDER: &str = "cursor";
+pub const DEVIN_PROVIDER: &str = "devin";
+pub const GROK_PROVIDER: &str = "grok-cli";
+pub const HERMES_PROVIDER: &str = "hermes";
+pub const PI_PROVIDER: &str = "pi";
+pub const FX_PROVIDER: &str = "fx";
+
+pub fn is_harness_only_model(model: &str) -> bool {
+    matches!(model.split_once('/').map_or(model, |(provider, _)| provider), CLAUDE_PROVIDER | AGY_PROVIDER)
+}
+
+pub fn selected_model_is_harness_only(model: Option<&str>) -> bool {
+    let model = model.filter(|model| !model.trim().is_empty());
+    if model.is_some_and(|model| is_harness_only_model(model) || model.contains('/')) {
+        return model.is_some_and(is_harness_only_model);
+    }
+    let provider = crate::config::providers().0;
+    selected_model_is_harness_only_for(model, provider.as_deref())
+}
+
+fn selected_model_is_harness_only_for(model: Option<&str>, default_provider: Option<&str>) -> bool {
+    match model.filter(|model| !model.trim().is_empty()) {
+        Some(model) if is_harness_only_model(model) => true,
+        Some(model) if model.contains('/') => false,
+        Some(_) | None => default_provider.is_some_and(is_harness_only_model),
+    }
+}
+
+/// Every bridge CLI as (provider id, variant), in one place so the tables stay in step.
+pub const CLIS: &[(&str, Cli)] = &[
+    (CLAUDE_PROVIDER, Cli::Claude),
+    (AGY_PROVIDER, Cli::Agy),
+    ("gemini-cli", Cli::Gemini),
+    ("codex-acp", Cli::Codex),
+    ("copilot-acp", Cli::Copilot),
+    ("custom-acp", Cli::Custom),
+    (OPENCODE_PROVIDER, Cli::OpenCode),
+    (CURSOR_PROVIDER, Cli::Cursor),
+    (DEVIN_PROVIDER, Cli::Devin),
+    (GROK_PROVIDER, Cli::Grok),
+    (HERMES_PROVIDER, Cli::Hermes),
+    (PI_PROVIDER, Cli::Pi),
+    (FX_PROVIDER, Cli::Fx),
+];
 
 static BIN_CACHE: OnceLock<Mutex<HashMap<String, (Instant, Option<PathBuf>)>>> = OnceLock::new();
 
@@ -87,7 +129,6 @@ struct ModelsCache {
     refreshing: bool,
 }
 
-static AGY_MODELS_CACHE: OnceLock<Mutex<ModelsCache>> = OnceLock::new();
 static OPENCODE_MODELS_CACHE: OnceLock<Mutex<ModelsCache>> = OnceLock::new();
 
 fn cached_binary(binary: &str) -> Option<PathBuf> {
@@ -169,16 +210,16 @@ pub fn start() {
     });
     PORT.store(p, Ordering::Relaxed);
     // The port and the secret can differ from the saved address.
-    crate::config::refresh_bridge_urls(&[CLAUDE_PROVIDER, AGY_PROVIDER, OPENCODE_PROVIDER], base_url_for, answers);
+    crate::config::refresh_bridge_urls(&CLIS.iter().map(|(name, _)| *name).collect::<Vec<_>>(), base_url_for, answers);
     // Warm binary & model caches in the background so UI/model lookups stay instant.
     std::thread::spawn(|| {
-        let _ = cached_binary("claude");
-        if cached_binary("agy").is_some() {
-            let _ = agy_models();
-        }
         if cached_binary("opencode").is_some() {
             let _ = opencode_models();
         }
+    });
+    std::thread::spawn(|| loop {
+        probe_acp_models_all();
+        std::thread::sleep(Duration::from_secs(600));
     });
 }
 
@@ -189,7 +230,6 @@ pub fn clear_models_cache(binary: &str) {
         guard.remove(binary);
     }
     let target = match binary {
-        "agy" => AGY_MODELS_CACHE.get(),
         "opencode" => OPENCODE_MODELS_CACHE.get(),
         _ => None,
     };
@@ -198,6 +238,12 @@ pub fn clear_models_cache(binary: &str) {
     {
         guard.updated_at = None;
         guard.models.clear();
+    }
+    if binary == "antigravity"
+        && let Some(cache) = ACP_MODELS.get()
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.remove(binary);
     }
 }
 
@@ -299,94 +345,6 @@ pub fn opencode_models() -> Vec<(String, String)> {
     snapshot
 }
 
-fn fetch_agy_models_uncached() -> Vec<(String, String)> {
-    let Some(bin) = cached_binary("agy") else { return vec![] };
-    let Ok(out) = crate::engine::silent_cmd(bin).arg("models").stdin(Stdio::null()).stderr(Stdio::null()).output() else {
-        return vec![];
-    };
-    if !out.status.success() {
-        return vec![];
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with("Fetching") {
-                return None;
-            }
-            let (id, label) = line.split_once('\t').unwrap_or((line, line));
-            let id = id.trim();
-            if id.is_empty() || id.contains(' ') {
-                return None;
-            }
-            Some((id.to_string(), label.trim().to_string()))
-        })
-        .collect()
-}
-
-pub fn agy_models() -> Vec<(String, String)> {
-    let cache = AGY_MODELS_CACHE.get_or_init(|| Mutex::new(ModelsCache::default()));
-    let (should_sync, should_bg, snapshot) = {
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        match guard.updated_at {
-            Some(ts) if ts.elapsed() < CACHE_TTL => return guard.models.clone(),
-            Some(_) => {
-                let bg = !guard.refreshing;
-                if bg {
-                    guard.refreshing = true;
-                }
-                (false, bg, guard.models.clone())
-            }
-            None => {
-                if guard.refreshing {
-                    return guard.models.clone();
-                }
-                guard.refreshing = true;
-                (true, false, Vec::new())
-            }
-        }
-    };
-    if should_bg {
-        std::thread::spawn(move || {
-            let fresh = fetch_agy_models_uncached();
-            let cache = AGY_MODELS_CACHE.get_or_init(|| Mutex::new(ModelsCache::default()));
-            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-            if !fresh.is_empty() || guard.models.is_empty() {
-                guard.models = fresh;
-            }
-            guard.updated_at = Some(Instant::now());
-            guard.refreshing = false;
-        });
-        return snapshot;
-    }
-    if should_sync {
-        let fresh = fetch_agy_models_uncached();
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        guard.models = fresh.clone();
-        guard.updated_at = Some(Instant::now());
-        guard.refreshing = false;
-        return fresh;
-    }
-    snapshot
-}
-
-/// The aliases follow whatever the installed CLI calls newest, so they are first.
-pub fn claude_models() -> Vec<(String, String)> {
-    [
-        ("opus", "Claude Opus (latest)"),
-        ("sonnet", "Claude Sonnet (latest)"),
-        ("haiku", "Claude Haiku (latest)"),
-        ("claude-fable-5-2", "Claude Fable 5.2"),
-        ("claude-opus-5-6", "Claude Opus 5.6"),
-        ("claude-opus-5-5", "Claude Opus 5.5"),
-        ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
-        ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-        ("claude-haiku-5-5", "Claude Haiku 5.5"),
-    ]
-    .map(|(id, label)| (id.to_string(), label.to_string()))
-    .to_vec()
-}
-
 fn read_chunked_body<R: BufRead>(reader: &mut R) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
@@ -423,6 +381,7 @@ struct Request {
     method: String,
     path: String,
     host: String,
+    harness_purpose: Option<String>,
     /// A page in a browser sent this. Nothing Vouy runs does.
     from_browser: bool,
     body: Vec<u8>,
@@ -441,7 +400,7 @@ fn read_http(stream: &TcpStream) -> Result<Request, ReadError> {
     head.read_line(&mut first).map_err(closed)?;
     let mut parts = first.split_whitespace();
     let (Some(method), Some(path)) = (parts.next(), parts.next()) else { return Err(ReadError::Closed) };
-    let mut req = Request { method: method.into(), path: path.into(), host: String::new(), from_browser: false, body: vec![] };
+    let mut req = Request { method: method.into(), path: path.into(), host: String::new(), harness_purpose: None, from_browser: false, body: vec![] };
     let mut len = 0usize;
     let mut chunked = false;
     loop {
@@ -458,6 +417,13 @@ fn read_http(stream: &TcpStream) -> Result<Request, ReadError> {
             "content-length" => len = v.parse().map_err(|_| ReadError::Closed)?,
             "transfer-encoding" => chunked = v.to_ascii_lowercase().contains("chunked"),
             "host" => req.host = v.to_ascii_lowercase(),
+            "x-vouy-model-purpose" => {
+                if req.harness_purpose.is_some() {
+                    req.harness_purpose = Some(String::new());
+                } else {
+                    req.harness_purpose = Some(v.to_ascii_lowercase());
+                }
+            }
             "origin" | "referer" | "sec-fetch-site" | "sec-fetch-mode" => req.from_browser = true,
             _ => {}
         }
@@ -494,7 +460,7 @@ fn parse_route<'a>(path: &'a str, secret: &str) -> Option<(Option<Cli>, &'a str)
     if secret.is_empty() || !same_secret(given, secret) {
         return None;
     }
-    for (name, cli) in [(AGY_PROVIDER, Cli::Agy), (CLAUDE_PROVIDER, Cli::Claude), (OPENCODE_PROVIDER, Cli::OpenCode)] {
+    for &(name, cli) in CLIS {
         if let Some(sub) = rest.strip_prefix(name).and_then(|r| r.strip_prefix('/')) {
             return Some((Some(cli), sub));
         }
@@ -514,15 +480,35 @@ fn respond(stream: &mut TcpStream, status: &str, body: &Value) {
 enum Cli {
     Claude,
     Agy,
+    Gemini,
+    Codex,
+    Copilot,
+    Custom,
     OpenCode,
+    Cursor,
+    Devin,
+    Grok,
+    Hermes,
+    Pi,
+    Fx,
 }
 
 impl Cli {
     fn binary(self) -> &'static str {
         match self {
             Cli::Claude => "claude",
-            Cli::Agy => "agy",
+            Cli::Agy => "antigravity",
             Cli::OpenCode => "opencode",
+            Cli::Custom => "vouy-acp",
+            Cli::Copilot => "copilot",
+            Cli::Codex => "codex-acp",
+            Cli::Gemini => "gemini",
+            Cli::Cursor => "cursor-agent",
+            Cli::Devin => "devin",
+            Cli::Grok => "grok",
+            Cli::Hermes => "hermes",
+            Cli::Pi => "pi-acp",
+            Cli::Fx => "fx",
         }
     }
 
@@ -531,14 +517,34 @@ impl Cli {
             Cli::Claude => "Claude Code",
             Cli::Agy => "Antigravity",
             Cli::OpenCode => "OpenCode",
+            Cli::Custom => "Custom ACP",
+            Cli::Copilot => "Copilot CLI",
+            Cli::Codex => "Codex ACP",
+            Cli::Gemini => "Gemini CLI",
+            Cli::Cursor => "Cursor",
+            Cli::Devin => "Devin",
+            Cli::Grok => "Grok",
+            Cli::Hermes => "Hermes",
+            Cli::Pi => "Pi",
+            Cli::Fx => "fx",
         }
     }
 
     fn sign_in(self) -> &'static str {
         match self {
             Cli::Claude => "Run `claude` once in a terminal to sign in, then send again.",
-            Cli::Agy => "Run `agy login` in a terminal to sign in, then send again.",
+            Cli::Agy => "Use Settings → Providers to sign in to Antigravity, then send again.",
             Cli::OpenCode => "Run `opencode auth login` in a terminal to sign in, then send again.",
+            Cli::Custom => "Set up Custom ACP in your terminal before sending again.",
+            Cli::Copilot => "Set up Copilot CLI in your terminal before sending again.",
+            Cli::Codex => "Set up Codex ACP in your terminal before sending again.",
+            Cli::Gemini => "Set up Gemini CLI in your terminal before sending again.",
+            Cli::Cursor => "Run `cursor-agent login` in a terminal to sign in, then send again.",
+            Cli::Devin => "Run `devin auth login` in a terminal to sign in, then send again.",
+            Cli::Grok => "Run `grok` once in a terminal to sign in, then send again.",
+            Cli::Hermes => "Set up Hermes in your terminal before sending again.",
+            Cli::Pi => "Set up Pi in your terminal before sending again.",
+            Cli::Fx => "Set up fx in your terminal before sending again.",
         }
     }
 }
@@ -770,21 +776,6 @@ fn working_folder(turn: &Turn) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Whether the user said yes to this folder, or the repository it is in, in
-/// Claude Code's own trust question.
-fn claude_trusts(folder: &Path, config: &Value) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/").trim_end_matches('/').to_string();
-    let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
-    let repo = real.ancestors().find(|a| a.join(".git").exists());
-    let mine: Vec<String> = [Some(folder), Some(real.as_path()), repo].into_iter().flatten().map(norm).collect();
-    config["projects"].as_object().into_iter().flatten().any(|(k, v)| v["hasTrustDialogAccepted"] == true && mine.contains(&norm(Path::new(k))))
-}
-
-fn claude_config() -> Value {
-    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(dirs::home_dir).unwrap_or_default();
-    std::fs::read_to_string(dir.join(".claude.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
-}
-
 /// Everything one run needs besides the prompt.
 struct Plan {
     cli: Cli,
@@ -793,15 +784,122 @@ struct Plan {
     effort: Option<String>,
     folder: PathBuf,
     access: Option<Access>,
-    trusted: bool,
-    /// The engine offered no tools, so it wants words only, as when it compacts.
-    words_only: bool,
-    /// Options an older Claude Code doesn't know.
-    newest: bool,
+    resume_session: Option<String>,
+}
+
+fn arguments(plan: &Plan) -> Vec<String> {
+    if plan.cli == Cli::Claude {
+        let mut args = vec![
+            "--print".into(),
+            "--input-format".into(),
+            "stream-json".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+            "--verbose".into(),
+            "--include-partial-messages".into(),
+            "--replay-user-messages".into(),
+            "--thinking-display".into(),
+            "summarized".into(),
+            "--permission-prompt-tool".into(),
+            "stdio".into(),
+        ];
+        if !plan.model.is_empty() && plan.model != "default" {
+            args.extend(["--model".into(), plan.model.clone()]);
+        }
+        if let Some(effort) = &plan.effort {
+            args.extend(["--effort".into(), effort.clone()]);
+        }
+        match plan.access {
+            Some(Access::Ask) => args.extend(["--permission-mode".into(), "default".into()]),
+            Some(Access::Auto | Access::Full) => args.extend(["--permission-mode".into(), "auto".into()]),
+            None => {}
+        }
+        return args;
+    }
+    if plan.cli == Cli::Agy {
+        return antigravity_launch_args(&plan.bin);
+    }
+    match plan.cli {
+        Cli::Gemini => return vec!["--acp".into()],
+        Cli::Copilot => return vec!["--acp".into(), "--stdio".into()],
+        Cli::Codex | Cli::Custom | Cli::Pi => return vec![],
+        Cli::Grok => return vec!["--no-auto-update".into(), "agent".into(), "--no-leader".into(), "stdio".into()],
+        Cli::Fx => return vec!["acp".into()],
+        _ => {}
+    }
+    if matches!(plan.cli, Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes) {
+        return vec!["acp".into()];
+    }
+    vec![]
+}
+
+pub(crate) const ANTIGRAVITY_SSH_FILE_STORAGE_VALUE: &str = "127.0.0.1 0 127.0.0.1 0";
+
+pub(crate) fn is_unified_antigravity_cli(bin: &Path) -> bool {
+    let Some(name) = bin.file_name().and_then(|s| s.to_str()) else { return false };
+    let name = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name).to_ascii_lowercase();
+    name == "antigravity" || name.starts_with("cli_")
+}
+
+pub(crate) fn antigravity_home() -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_default();
+    let Some(configured) = std::env::var_os("GEMINI_HOME") else {
+        return home.join(".gemini");
+    };
+    let configured = PathBuf::from(configured);
+    if configured.is_absolute() {
+        return configured;
+    }
+    if configured == Path::new("~") {
+        return home;
+    }
+    if let Ok(path) = configured.strip_prefix("~/") {
+        return home.join(path);
+    }
+    home.join(configured)
+}
+
+fn antigravity_launch_args(bin: &Path) -> Vec<String> {
+    if !is_unified_antigravity_cli(bin) {
+        let name = bin.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        return if name.starts_with("agy_acp_server") { vec![] } else { vec!["acp".into()] };
+    }
+    vec![
+        "acp".into(),
+        "--disable-telemetry".into(),
+        "--gemini-dir".into(),
+        antigravity_home().to_string_lossy().into_owned(),
+        "--app-data-dir".into(),
+        "antigravity-acp".into(),
+    ]
+}
+
+fn configure_cli_environment(cmd: &mut std::process::Command, cli: Cli, bin: &Path) {
+    if cli == Cli::Claude {
+        cmd.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1")
+            .env("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1");
+    }
+    if cli == Cli::Agy {
+        let home = antigravity_home();
+        configure_antigravity_environment(cmd, bin, &home);
+    }
+}
+
+fn configure_antigravity_environment(cmd: &mut std::process::Command, bin: &Path, home: &Path) {
+    cmd.env("GEMINI_HOME", home);
+    if is_unified_antigravity_cli(bin) {
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
+        if home.join("antigravity-acp/antigravity-oauth-token").is_file() {
+            cmd.env("SSH_CONNECTION", ANTIGRAVITY_SSH_FILE_STORAGE_VALUE);
+        }
+    }
+}
+
+fn resume_args(session: &str) -> Vec<String> {
+    vec!["--resume".into(), session.into()]
 }
 
 fn effort_for(cli: Cli, model: &str, effort: &str) -> Option<String> {
-    // Antigravity puts the level in most model names, and that choice stands.
     if cli == Cli::Agy && ["-low", "-medium", "-high", "-xhigh", "-max"].iter().any(|s| model.ends_with(s)) {
         return None;
     }
@@ -813,54 +911,26 @@ fn effort_for(cli: Cli, model: &str, effort: &str) -> Option<String> {
     Some(level.to_string())
 }
 
-fn arguments(plan: &Plan) -> Vec<String> {
-    // Antigravity and OpenCode get model, effort and mode through ACP.
-    if matches!(plan.cli, Cli::Agy | Cli::OpenCode) {
-        return vec!["acp".into()];
-    }
-    let mut args = vec![
-        "-p",
-        "--input-format",
-        "stream-json",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        // Else every turn adds an entry to the user's own `claude --resume` list.
-        "--no-session-persistence",
-    ];
-    if plan.newest {
-        // Without this it streams thinking as empty text.
-        args.extend(["--thinking-display", "summarized"]);
-    }
-    match plan.access {
-        Some(Access::Ask) => args.extend(["--permission-mode", "manual"]),
-        Some(Access::Auto | Access::Full) => args.extend(["--permission-mode", "auto"]),
-        None => {}
-    }
-    if !plan.trusted {
-        args.extend(["--setting-sources", "user"]);
-    }
-    if plan.words_only {
-        args.extend(["--strict-mcp-config", "--tools", ""]);
-    } else {
-        // It asks over the same pipe, as it does for its SDK.
-        args.extend(["--permission-prompt-tool", "stdio"]);
-    }
-    args.extend(["--model", &plan.model]);
-    if let Some(e) = &plan.effort {
-        args.extend(["--effort", e]);
-    }
-    args.into_iter().map(str::to_string).collect()
+fn is_title_generation_request(req: &Value) -> bool {
+    req["messages"].as_array().is_some_and(|messages| {
+        messages.iter().any(|message| {
+            matches!(message["role"].as_str(), Some("system" | "developer"))
+                && message["content"].as_str().is_some_and(|text| {
+                    let text = text.to_ascii_lowercase();
+                    text.contains("generate a short title for a conversation that begins with the user message below.")
+                        || text.contains("generate a short title for the conversation below, from its most recent messages.")
+                })
+        })
+    })
 }
 
-fn blocks(cli: Cli, parts: &[Part]) -> Vec<Value> {
+fn blocks(parts: &[Part], cli: Cli) -> Vec<Value> {
     parts
         .iter()
-        .map(|p| match (p, cli) {
-            (Part::Text(t), _) => json!({"type": "text", "text": t}),
-            (Part::Image { mime, data }, Cli::Claude) => json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}),
-            (Part::Image { mime, data }, Cli::Agy | Cli::OpenCode) => json!({"type": "image", "mimeType": mime, "data": data}),
+        .map(|p| match p {
+            Part::Text(t) => json!({"type": "text", "text": t}),
+            Part::Image { mime, data } if cli == Cli::Claude => json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}),
+            Part::Image { mime, data } => json!({"type": "image", "mimeType": mime, "data": data}),
         })
         .collect()
 }
@@ -887,7 +957,6 @@ enum Event {
     Step(Value),
     /// A line for the CLI.
     Send(Value),
-    /// The CLI took back what it asked.
     Withdrawn,
     Done,
     Failed(Failure),
@@ -900,7 +969,6 @@ struct Words {
     /// The message whose text is arriving, and the bytes of it already sent.
     current: String,
     sent: usize,
-    first: Option<Usage>,
     total: Option<Usage>,
 }
 
@@ -931,13 +999,9 @@ impl Words {
         out.push(if self.said { Event::Done } else { Event::Failed(explain(cli, model, "", "")) });
     }
 
-    /// The prompt is the first model call's, the output the whole run's. A run
-    /// with tools adds its prompts up in the CLI's own total, and Vouy would
-    /// take that sum for a full context and compact a short conversation.
+    /// Usage reported by ACP when the turn finishes.
     fn usage(&self) -> Option<Usage> {
-        let total = self.total.or(self.first)?;
-        let first = self.first.unwrap_or(total);
-        Some(Usage { output: total.output.max(first.output), ..first })
+        self.total
     }
 }
 
@@ -975,84 +1039,78 @@ fn target(input: &Value) -> String {
         "file_path", "notebook_path", "command", "pattern", "path", "url", "query", "description", "skill", "TargetFile", "AbsolutePath", "CommandLine", "DirectoryPath", "SearchPath", "Query", "Pattern", "Url",
         "file",
     ];
-    // Antigravity's names for these aren't documented, so any text will do.
     let any = || input.as_object()?.values().find_map(|v| v.as_str().filter(|t| !t.is_empty()));
     let found = KEYS.iter().find_map(|k| input[*k].as_str()).or_else(any).unwrap_or("");
     clip(found.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), 120)
 }
 
-/// Reads one CLI's output and says what to write to it.
 enum Driver {
+    Acp { cli: Cli, reader: agy::Reader },
     Claude(claude::Reader),
-    Agy(agy::Reader),
 }
 
 impl Driver {
     fn new(plan: &Plan) -> Self {
-        match plan.cli {
-            Cli::Claude => Self::Claude(claude::Reader::new(&plan.model, plan.access)),
-            Cli::Agy | Cli::OpenCode => Self::Agy(agy::Reader::new(plan.cli, &plan.model, plan.effort.clone(), plan.access, &plan.folder.to_string_lossy())),
+        if plan.cli == Cli::Claude {
+            Self::Claude(claude::Reader::new(&plan.model, plan.access))
+        } else {
+            Self::Acp {
+                cli: plan.cli,
+                reader: agy::Reader::new(plan.cli, &plan.model, plan.effort.clone(), plan.access, &plan.folder.to_string_lossy()),
+            }
         }
     }
 
     fn start(&mut self, parts: &[Part]) -> Value {
         match self {
-            Self::Claude(r) => {
-                r.next_turn();
-                r.prompt(blocks(Cli::Claude, parts))
+            Self::Acp { cli, reader } => reader.start(blocks(parts, *cli)),
+            Self::Claude(reader) => {
+                reader.next_turn();
+                reader.prompt(blocks(parts, Cli::Claude))
             }
-            Self::Agy(r) => r.start(blocks(Cli::Agy, parts)),
         }
     }
 
     fn read(&mut self, v: &Value) -> Vec<Event> {
         match self {
-            Self::Claude(r) => r.read(v),
-            Self::Agy(r) => r.read(v),
+            Self::Acp { reader, .. } => reader.read(v),
+            Self::Claude(reader) => reader.read(v),
         }
     }
 
     fn ask(&self) -> Option<asks::Ask> {
         match self {
-            Self::Claude(r) => r.ask(),
-            Self::Agy(r) => r.ask(),
+            Self::Acp { reader, .. } => reader.ask(),
+            Self::Claude(reader) => reader.ask(),
         }
     }
 
     fn answered(&mut self, choice: Option<String>) -> Vec<Event> {
         match self {
-            Self::Claude(r) => r.answered(choice),
-            Self::Agy(r) => r.answered(choice),
+            Self::Acp { reader, .. } => reader.answered(choice),
+            Self::Claude(reader) => reader.answered(choice),
         }
     }
 
     fn usage(&self) -> Option<Usage> {
         match self {
-            Self::Claude(r) => r.usage(),
-            Self::Agy(r) => r.usage(),
+            Self::Acp { reader, .. } => reader.usage(),
+            Self::Claude(reader) => reader.usage(),
         }
     }
 
-    /// Subagents still work after the answer, or it is about to say what they
-    /// found.
-    fn more(&self) -> bool {
-        matches!(self, Self::Claude(r) if r.working() || r.follows())
-    }
-
-    fn working(&self) -> bool {
-        matches!(self, Self::Claude(r) if r.working())
-    }
-
-    fn api_error(&mut self) -> String {
+    fn cancel(&self) -> Option<Value> {
         match self {
-            Self::Claude(r) => r.api_error().unwrap_or_default(),
-            Self::Agy(_) => String::new(),
+            Self::Acp { reader, .. } => reader.cancel(),
+            Self::Claude(_) => None,
         }
     }
 
-    /// A line that means it went on by itself after its answer.
-    fn unasked(&self, line: &[u8]) -> bool {
-        matches!(self, Self::Claude(_)) && serde_json::from_slice::<Value>(line).is_ok_and(|v| matches!(v["type"].as_str(), Some("assistant" | "stream_event" | "result" | "control_request")))
+    fn session_id(&self) -> Option<&str> {
+        match self {
+            Self::Acp { .. } => None,
+            Self::Claude(reader) => reader.session_id(),
+        }
     }
 }
 
@@ -1227,6 +1285,10 @@ fn read_lines(out: std::process::ChildStdout) -> std::sync::mpsc::Receiver<Vec<u
 fn spawn(plan: &Plan) -> Result<Running, Failure> {
     let mut cmd = crate::engine::silent_cmd(&plan.bin);
     cmd.args(arguments(plan));
+    if let Some(session) = &plan.resume_session {
+        cmd.args(resume_args(session));
+    }
+    configure_cli_environment(&mut cmd, plan.cli, &plan.bin);
     // An app opened from the desktop has a short PATH, and an npm install needs
     // the `node` that sits next to it.
     let mut path: Vec<PathBuf> = plan.bin.parent().map(Path::to_path_buf).into_iter().collect();
@@ -1236,8 +1298,6 @@ fn spawn(plan: &Plan) -> Result<Running, Failure> {
     if let Ok(joined) = std::env::join_paths(path) {
         cmd.env("PATH", joined);
     }
-    // Set when Vouy itself was started from inside Claude Code.
-    cmd.env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT");
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let child = cmd
@@ -1292,9 +1352,6 @@ impl Live {
             return false;
         }
         while let Ok(line) = self.lines.try_recv() {
-            if self.driver.unasked(&line) {
-                return false;
-            }
             if let Ok(v) = serde_json::from_slice(&line) {
                 let _ = self.driver.read(&v);
             }
@@ -1311,6 +1368,7 @@ struct Warm {
 }
 
 static WARM: Mutex<Vec<Warm>> = Mutex::new(Vec::new());
+static CLAUDE_SESSIONS: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
 
 fn warm() -> std::sync::MutexGuard<'static, Vec<Warm>> {
     WARM.lock().unwrap_or_else(|e| e.into_inner())
@@ -1348,12 +1406,32 @@ fn keep_warm(w: Warm) {
 }
 
 fn key_of(plan: &Plan, notes: &str) -> u64 {
-    let what = [plan.bin.to_string_lossy().into_owned(), plan.folder.to_string_lossy().into_owned(), plan.model.clone(), format!("{:?} {:?} {:?}", plan.effort, plan.access, arguments(plan)), notes.to_string()];
+    let what = [plan.bin.to_string_lossy().into_owned(), plan.folder.to_string_lossy().into_owned(), plan.model.clone(), format!("{:?} {:?}", plan.access, arguments(plan)), notes.to_string()];
     what.iter().fold(0, |h, w| mix(h, "", w))
 }
 
-/// Set once the installed Claude Code refused the newest options.
-static OLD_CLAUDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn session_key(plan: &Plan, notes: &str, history: u64) -> u64 {
+    mix(key_of(plan, notes), "claude-session", &history.to_string())
+}
+
+fn claude_session(history_key: u64) -> Option<String> {
+    CLAUDE_SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner()).remove(&history_key)
+}
+
+fn remember_claude_session(history_key: u64, session: String) {
+    let mut sessions = CLAUDE_SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if sessions.len() >= 100
+        && let Some(oldest) = sessions.keys().next().copied()
+    {
+        sessions.remove(&oldest);
+    }
+    sessions.insert(history_key, session);
+}
+
+fn resume_rejected(failure: &Failure) -> bool {
+    let message = failure.message.to_ascii_lowercase();
+    failure.code == "cli_failed" && ["resume", "session", "conversation"].iter().any(|word| message.contains(word))
+}
 
 enum End {
     Done,
@@ -1363,36 +1441,74 @@ enum End {
 
 fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
     let key = key_of(plan, &turn.notes);
-    let known = turn.before.filter(|_| !turn.fresh.is_empty()).and_then(|b| take_warm(key, b));
+    let before = turn.before.filter(|_| !turn.fresh.is_empty());
+    let known = before.and_then(|b| take_warm(key, b));
+    if plan.cli == Cli::Claude
+        && let Some(before) = before
+    {
+        let session_key = session_key(plan, &turn.notes, before);
+        plan.resume_session = if known.is_some() {
+            let _ = claude_session(session_key);
+            None
+        } else {
+            claude_session(session_key)
+        };
+    }
     let (mut live, parts) = match known {
         Some(live) => (live, &turn.fresh),
-        None => match Live::start(plan) {
-            Ok(live) => (live, &turn.parts),
-            Err(f) => return reply.fail(&f),
-        },
+        None => {
+            let parts = if plan.resume_session.is_some() { &turn.fresh } else { &turn.parts };
+            match Live::start(plan) {
+                Ok(live) => (live, parts),
+                Err(_) if plan.resume_session.is_some() => {
+                    plan.resume_session = None;
+                    match Live::start(plan) {
+                        Ok(live) => (live, &turn.parts),
+                        Err(f) => return reply.fail(&f),
+                    }
+                }
+                Err(f) => return reply.fail(&f),
+            }
+        }
     };
     let mut end = answer(plan, &mut live, parts, reply, limits);
-    if let End::Failed(f) = &end
-        && f.code == "cli_outdated" && plan.newest && !reply.open
+    if matches!(&end, End::Failed(f) if plan.resume_session.is_some() && reply.text.is_empty() && resume_rejected(f)) {
+        live.running.stop();
+        plan.resume_session = None;
+        match Live::start(plan) {
+            Ok(mut replay) => {
+                end = answer(plan, &mut replay, &turn.parts, reply, limits);
+                live = replay;
+            }
+            Err(f) => {
+                reply.fail(&f);
+                return;
+            }
+        }
+    }
+    if plan.cli == Cli::Agy
+        && (reply.text.contains("Verify your account to continue")
+            || matches!(&end, End::Failed(f) if f.message.contains("Verify your account to continue")))
+        && let Some(message) = antigravity_eligibility::explain_refusal()
     {
-        OLD_CLAUDE.store(true, Ordering::Relaxed);
-        plan.newest = false;
-        live = match Live::start(plan) {
-            Ok(live) => live,
-            Err(f) => return reply.fail(&f),
-        };
-        end = answer(plan, &mut live, &turn.parts, reply, limits);
+        end = End::Failed(explain(plan.cli, &plan.model, "", &message));
     }
     match end {
         End::Done => {
             let _ = reply.done(live.driver.usage());
-            if !plan.words_only && matches!(live.running.child.try_wait(), Ok(None)) {
+            if plan.cli == Cli::Claude
+                && let Some(session) = live.driver.session_id()
+            {
+                let history = mix(turn.all, "assistant", &format!("{} 0 ", reply.text));
+                remember_claude_session(session_key(plan, &turn.notes, history), session.to_string());
+            }
+            if matches!(live.running.child.try_wait(), Ok(None)) {
                 keep_warm(Warm { key: key_of(plan, &turn.notes), knows: mix(turn.all, "assistant", &format!("{} 0 ", reply.text)), since: Instant::now(), live });
             }
         }
         End::Failed(f) => reply.fail(&f),
         End::Gone => {
-            if let Driver::Agy(r) = &live.driver && let Some(stop) = r.cancel() {
+            if let Some(stop) = live.driver.cancel() {
                 let _ = live.to.send(stop);
                 std::thread::sleep(TICK);
             }
@@ -1439,7 +1555,7 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
             }
             Err(RecvTimeoutError::Timeout) => {
                 let quiet = heard.elapsed();
-                if done && quiet >= limits.settle && !live.driver.working() {
+                if done && quiet >= limits.settle {
                     return End::Done;
                 }
                 if open.is_none() && quiet >= if any { limits.idle } else { limits.start } {
@@ -1458,8 +1574,8 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
             Err(RecvTimeoutError::Disconnected) if done => return End::Done,
             Err(RecvTimeoutError::Disconnected) => {
                 live.running.stop();
-                let (kind, err) = (live.driver.api_error(), live.said_on_stderr());
-                return End::Failed(explain(plan.cli, &plan.model, &kind, if err.is_empty() { &plain } else { &err }));
+                let err = live.said_on_stderr();
+                return End::Failed(explain(plan.cli, &plan.model, "", if err.is_empty() { &plain } else { &err }));
             }
         };
 
@@ -1482,17 +1598,17 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
         }
         for event in events {
             match event {
+                Event::Withdrawn => {
+                    if let Some((ask, _)) = open.take() {
+                        if reply.send(&over(ask.id())).is_err() {
+                            return End::Gone;
+                        }
+                    }
+                }
                 Event::Done => done = true,
                 Event::Failed(f) => return End::Failed(f),
                 Event::Send(v) => {
                     let _ = live.to.send(v);
-                }
-                Event::Withdrawn => {
-                    if let Some((ask, _)) = open.take()
-                        && reply.send(&over(ask.id())).is_err()
-                    {
-                        return End::Gone;
-                    }
                 }
                 e => {
                     done = false;
@@ -1522,35 +1638,17 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
                 }
             }
         }
-        if done && !live.driver.more() {
+        if done {
             return End::Done;
         }
     }
 }
 
-/// Whether this Antigravity has the protocol server Vouy drives it through.
-fn agy_ready(bin: &Path) -> Result<(), Failure> {
-    static SEEN: Mutex<Option<PathBuf>> = Mutex::new(None);
-    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if seen().as_deref() == Some(bin) {
-        return Ok(());
-    }
-    let out = crate::engine::silent_cmd(bin).arg("--help").stdin(Stdio::null()).output();
-    let out = out.map_err(|e| Failure { code: "cli_not_started", message: format!("Couldn't start Antigravity: {e}") })?;
-    let help = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    // Not kept when it is too old, so an update counts at once.
-    if !help.lines().any(|l| l.trim_start().starts_with("acp ")) {
-        return Err(explain(Cli::Agy, "", "unknown flag", ""));
-    }
-    *seen() = Some(bin.to_path_buf());
-    Ok(())
-}
-
-fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
+fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_purpose: Option<&str>) {
     let bad = |stream: &mut TcpStream, code: &str, message: String| respond(stream, "400 Bad Request", &json!({"error": {"message": message, "type": "cli_error", "code": code}}));
     let Ok(req) = serde_json::from_slice::<Value>(body) else { return bad(stream, "invalid_request_error", "The request isn't valid JSON.".into()) };
     let asked = req["model"].as_str().unwrap_or("").to_string();
-    let named = [("antigravity/", Cli::Agy), ("claude-code/", Cli::Claude), ("opencode/", Cli::OpenCode)].into_iter().find_map(|(p, c)| asked.strip_prefix(p).map(|m| (c, m.to_string())));
+    let named = CLIS.iter().map(|(name, cli)| (format!("{name}/"), *cli)).collect::<Vec<_>>().into_iter().find_map(|(p, c)| asked.strip_prefix(&p).map(|m| (c, m.to_string())));
     let (cli, model) = match (route, named) {
         (Some(c), Some((n, m))) if c == n => (c, m),
         (Some(c), _) => (c, asked.clone()),
@@ -1560,6 +1658,29 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
     // It becomes an argument, so it can't look like a flag.
     if model.is_empty() || model.starts_with('-') || model.chars().any(char::is_control) {
         return bad(stream, "model_not_found", format!("Pick a {} model first.", cli.label()));
+    }
+    let title_request = matches!(cli, Cli::Claude | Cli::Agy) && is_harness_title_request(harness_purpose, &req);
+    if title_request {
+        let title = local_harness_title(&req);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let mut reply = Reply {
+            stream,
+            id: format!("chatcmpl-cli-{}", random_hex(8).unwrap_or_else(|| now.to_string())),
+            now,
+            model: asked,
+            streaming: req["stream"] == true,
+            include_usage: req["stream_options"]["include_usage"] == true,
+            open: false,
+            wrote: Instant::now(),
+            text: String::new(),
+            steps: 0,
+        };
+        let _ = reply.send(&Event::Text(title));
+        let _ = reply.done(None);
+        return;
+    }
+    if !harness_request_allowed(cli, harness_purpose, &req) {
+        return bad(stream, "harness_chat_only", "Claude Code and Antigravity are only available for chat turns, not background model work.".into());
     }
     let Some(bin) = cached_binary(cli.binary()) else {
         return bad(stream, "cli_not_installed", format!("{} isn't installed on this computer. Install it from Settings, Providers, then send again.", cli.label()));
@@ -1572,19 +1693,13 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
         Ok(f) => f,
         Err(e) => return bad(stream, "invalid_request_error", e),
     };
-    if cli == Cli::Agy && let Err(f) = agy_ready(&bin) {
-        return bad(stream, f.code, f.message);
-    }
-    let effort = req["reasoning_effort"].as_str().or_else(|| req["reasoning"]["effort"].as_str()).and_then(|e| effort_for(cli, &model, e.trim()));
     let mut plan = Plan {
         cli,
         bin,
-        effort,
-        trusted: cli == Cli::Claude && claude_trusts(&folder, &claude_config()),
         folder,
         access: turn.access,
-        words_only: req["tools"].as_array().is_none_or(Vec::is_empty),
-        newest: !OLD_CLAUDE.load(Ordering::Relaxed),
+        effort: req["reasoning_effort"].as_str().and_then(|e| effort_for(cli, &model, e)),
+        resume_session: None,
         model,
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -1603,16 +1718,207 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8]) {
     run(&mut plan, &turn, &mut reply, LIMITS);
 }
 
+fn is_harness_title_request(purpose: Option<&str>, req: &Value) -> bool {
+    purpose == Some("title") && req["tools"].as_array().is_none_or(Vec::is_empty) && is_title_generation_request(req)
+}
+
+fn local_harness_title(req: &Value) -> String {
+    let first = req["messages"]
+        .as_array()
+        .and_then(|messages| messages.iter().find(|message| message["role"] == "user"))
+        .map(|message| text_of(&message["content"]))
+        .and_then(|text| text.lines().next().map(|line| line.trim().to_string()))
+        .filter(|line| !line.is_empty())
+        .unwrap_or_else(|| "New conversation".into());
+    let chars: Vec<char> = first.chars().collect();
+    if chars.len() <= 48 {
+        return first;
+    }
+    let prefix: String = chars[..48].iter().collect();
+    let clipped = prefix.rfind(char::is_whitespace).filter(|at| *at > 0).map_or_else(|| prefix.clone(), |at| prefix[..at].to_string());
+    clipped.trim_end().to_string()
+}
+
+fn harness_request_allowed(cli: Cli, purpose: Option<&str>, _req: &Value) -> bool {
+    !matches!(cli, Cli::Claude | Cli::Agy) || purpose == Some("agent")
+}
+
+type AcpCatalog = HashMap<&'static str, Vec<(String, String)>>;
+static ACP_MODELS: OnceLock<Mutex<AcpCatalog>> = OnceLock::new();
+
+/// The arguments that put an ACP CLI in its serving mode, mirrored from
+/// `arguments` so the prober launches exactly what a turn would.
+fn acp_launch_args(cli: Cli, bin: &Path) -> Vec<String> {
+    if cli == Cli::Agy {
+        return antigravity_launch_args(bin);
+    }
+    match cli {
+        Cli::Gemini => vec!["--acp".into()],
+        Cli::Copilot => vec!["--acp".into(), "--stdio".into()],
+        Cli::Grok => vec!["--no-auto-update".into(), "agent".into(), "--no-leader".into(), "stdio".into()],
+        Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes | Cli::Fx => vec!["acp".into()],
+        _ => vec![],
+    }
+}
+
+/// The models a `session/new` answer advertises, however the agent lists them.
+fn extract_models(session: &Value) -> Vec<(String, String)> {
+    let mut models = Vec::new();
+    for item in session["models"]["availableModels"].as_array().into_iter().flatten() {
+        if let Some(id) = item["modelId"].as_str() {
+            models.push((id.to_owned(), item["name"].as_str().unwrap_or(id).to_owned()));
+        }
+    }
+    if let Some(config) = model_config(session) {
+        for item in config["options"].as_array().into_iter().flatten() {
+            if let Some(id) = item["value"].as_str() && !models.iter().any(|(m, _)| m == id) {
+                models.push((id.to_owned(), item["name"].as_str().unwrap_or(id).to_owned()));
+            }
+        }
+    }
+    models
+}
+
+/// Handshakes an ACP CLI once to learn its real model list: initialize, one
+/// session in the home folder, then gone. Empty when the CLI is missing, not
+/// signed in, or too slow — the caller keeps whatever it already knows.
+fn probe_acp_models(cli: Cli) -> Vec<(String, String)> {
+    let Some(bin) = cached_binary(cli.binary()) else { return vec![] };
+    let mut cmd = crate::engine::silent_cmd(&bin);
+    cmd.args(acp_launch_args(cli, &bin));
+    configure_cli_environment(&mut cmd, cli, &bin);
+    let mut path: Vec<PathBuf> = bin.parent().map(Path::to_path_buf).into_iter().collect();
+    path.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
+    #[cfg(unix)]
+    path.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    if let Ok(joined) = std::env::join_paths(path) {
+        cmd.env("PATH", joined);
+    }
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut child = match cmd
+        .current_dir(&home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return vec![],
+    };
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        return vec![];
+    };
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if tx.send(line.clone()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let mut write = |v: Value| {
+        let mut line = v.to_string();
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).is_ok() && stdin.flush().is_ok()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let read_reply = |rx: &std::sync::mpsc::Receiver<String>, id: u64, deadline: Instant| -> Option<Value> {
+        while let Ok(left) = deadline.checked_duration_since(Instant::now()).ok_or(()) {
+            let line = match rx.recv_timeout(left.min(Duration::from_millis(500))) {
+                Ok(l) => l,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => return None,
+            };
+            let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+            if v["id"].as_u64() == Some(id) {
+                return Some(v);
+            }
+        }
+        None
+    };
+    let mut out = vec![];
+    'done: {
+        if !write(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": true, "writeTextFile": true}}}})) {
+            break 'done;
+        }
+        if read_reply(&rx, 1, deadline).is_none() {
+            break 'done;
+        }
+        if !write(json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": home, "mcpServers": []}})) {
+            break 'done;
+        }
+        if let Some(v) = read_reply(&rx, 2, deadline) {
+            out = extract_models(&v["result"]);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    out
+}
+
+/// Fills the model cache with each installed ACP CLI's real, current model
+/// list. Runs in parallel and again every ten minutes; a CLI that answers
+/// nothing keeps its previous list.
+fn probe_acp_models_all() {
+    let clis: Vec<Cli> = CLIS
+        .iter()
+        .map(|(_, cli)| *cli)
+        .filter(|cli| !matches!(cli, Cli::OpenCode | Cli::Claude) && cached_binary(cli.binary()).is_some())
+        .collect();
+    std::thread::scope(|scope| {
+        for cli in clis {
+            scope.spawn(move || {
+                let models = probe_acp_models(cli);
+                if !models.is_empty() {
+                    ACP_MODELS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).insert(cli.binary(), models);
+                }
+            });
+        }
+    });
+}
+
+fn remember_models(cli: Cli, session: &Value) {
+    let models = extract_models(session);
+    if !models.is_empty() {
+        ACP_MODELS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).insert(cli.binary(), models);
+    }
+}
+
+fn model_config(session: &Value) -> Option<&Value> {
+    session["configOptions"].as_array()?.iter().find(|c| c["category"] == "model" || c["id"] == "model")
+}
+
 fn models(route: Option<Cli>) -> Value {
     let mut data = vec![];
-    for (cli, provider) in [(Cli::Agy, AGY_PROVIDER), (Cli::Claude, CLAUDE_PROVIDER), (Cli::OpenCode, OPENCODE_PROVIDER)] {
+    for &(provider, cli) in CLIS {
         if route.is_some_and(|r| r != cli) || cached_binary(cli.binary()).is_none() {
             continue;
         }
         let list = match cli {
-            Cli::Agy => agy_models(),
-            Cli::Claude => claude_models(),
-            Cli::OpenCode => opencode_models(),
+            Cli::OpenCode => {
+                let known = ACP_MODELS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).get(cli.binary()).cloned();
+                let mut items = known.unwrap_or_else(opencode_models);
+                if !items.iter().any(|(id, _)| id == "default") {
+                    items.insert(0, ("default".into(), "OpenCode default".into()));
+                }
+                items
+            }
+            _ => {
+                let mut items = vec![("default".into(), format!("{} default", cli.label()))];
+                if let Some(known) = ACP_MODELS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).get(cli.binary()) {
+                    items.extend(known.iter().filter(|(id, _)| id != "default").cloned());
+                }
+                items
+            }
         };
         for (id, label) in list {
             let id = if route.is_some() { id } else { format!("{provider}/{id}") };
@@ -1640,7 +1946,7 @@ fn serve(mut stream: TcpStream, secret: &str) {
     match (req.method.as_str(), sub.strip_prefix("v1/").unwrap_or(sub)) {
         ("GET", "ping") => respond(&mut stream, "200 OK", &json!({"service": "vouy-cli-bridge"})),
         ("GET", "models") => respond(&mut stream, "200 OK", &models(route)),
-        ("POST", "chat/completions") => complete(&mut stream, route, &req.body),
+        ("POST", "chat/completions") => complete(&mut stream, route, &req.body, req.harness_purpose.as_deref()),
         _ => refuse(&mut stream, "404 Not Found", "Not found"),
     }
 }
@@ -1648,6 +1954,80 @@ fn serve(mut stream: TcpStream, secret: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harness_only_models_are_chat_providers_and_titles_match_engine_instructions() {
+        assert!(is_harness_only_model("claude-code/default"));
+        assert!(is_harness_only_model("antigravity/gemini-3-pro"));
+        assert!(selected_model_is_harness_only(Some("claude-code/default")));
+        assert!(selected_model_is_harness_only(Some("antigravity/gemini-3-pro")));
+        assert!(selected_model_is_harness_only_for(Some("default"), Some(CLAUDE_PROVIDER)));
+        assert!(selected_model_is_harness_only_for(None, Some(AGY_PROVIDER)));
+        assert!(!selected_model_is_harness_only_for(Some("anthropic/claude-sonnet-4-5"), Some(AGY_PROVIDER)));
+        assert!(!is_harness_only_model("anthropic/claude-sonnet-4-5"));
+        assert!(!is_harness_only_model("google/gemini-3-pro"));
+        assert!(!selected_model_is_harness_only(Some("anthropic/claude-sonnet-4-5")));
+
+        for instruction in [
+            "Generate a short title for a conversation that begins with the user message below.",
+            "Generate a short title for the conversation below, from its most recent messages.",
+        ] {
+            assert!(is_title_generation_request(&json!({
+                "messages": [{"role": "system", "content": instruction}]
+            })));
+        }
+        assert!(!is_title_generation_request(&json!({
+            "messages": [{"role": "system", "content": "Summarize what happened in this conversation."}]
+        })));
+        assert!(!is_title_generation_request(&json!({
+            "messages": [{"role": "user", "content": "Generate a short title for a conversation that begins with the user message below."}]
+        })));
+    }
+
+    #[test]
+    fn harness_requests_are_limited_to_main_turns_and_chat_titles() {
+        let turn_with_tools = json!({"tools": [{"type": "function"}]});
+        let title = json!({
+            "tools": [],
+            "messages": [
+                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
+                {"role": "user", "content": "A useful title starts here\nand this line is ignored."}
+            ]
+        });
+        let title_with_tools = json!({
+            "tools": [{"type": "function"}],
+            "messages": [{"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."}]
+        });
+
+        assert!(harness_request_allowed(Cli::Claude, Some("agent"), &turn_with_tools));
+        assert!(is_harness_title_request(Some("title"), &title));
+        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title));
+        assert!(!is_harness_title_request(Some("agent"), &title));
+        assert!(!harness_request_allowed(Cli::Claude, Some("compaction"), &turn_with_tools));
+        assert!(!harness_request_allowed(Cli::Agy, Some("compaction"), &title));
+        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title_with_tools));
+        assert!(!harness_request_allowed(Cli::Claude, None, &turn_with_tools));
+        assert!(!harness_request_allowed(Cli::Agy, Some("auxiliary"), &turn_with_tools));
+        assert!(harness_request_allowed(Cli::Devin, Some("auxiliary"), &turn_with_tools));
+    }
+
+    #[test]
+    fn harness_titles_use_the_first_user_line_and_clip_at_a_word_boundary() {
+        let first_line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+        let title = json!({
+            "messages": [
+                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
+                {"role": "user", "content": format!("{first_line}\nThis line is ignored.")}
+            ]
+        });
+        let generated = local_harness_title(&title);
+        assert!(generated.chars().count() <= 48);
+        assert!(first_line.starts_with(&generated));
+        assert!(first_line[generated.len()..].starts_with(char::is_whitespace));
+
+        let short = json!({"messages": [{"role": "user", "content": "Fix the edge case"}]});
+        assert_eq!(local_harness_title(&short), "Fix the edge case");
+    }
 
     /// A private folder, gone when the test is over.
     struct TempDir(PathBuf);
@@ -1666,46 +2046,15 @@ mod tests {
         }
     }
 
-    fn events(lines: &[Value]) -> (Vec<Event>, claude::Reader) {
-        let mut r = claude::Reader::new("m", Some(Access::Ask));
-        let out = lines.iter().flat_map(|l| r.read(l)).collect();
-        (out, r)
-    }
-
-    fn steps(events: &[Event]) -> Vec<&Value> {
-        events.iter().filter_map(|e| if let Event::Step(u) = e { Some(u) } else { None }).collect()
-    }
-
-    fn words(events: &[Event]) -> String {
-        events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
-    }
-
-    fn sent(events: &[Event]) -> Vec<&Value> {
-        events.iter().filter_map(|e| if let Event::Send(v) = e { Some(v) } else { None }).collect()
-    }
-
-    fn recorded(text: &str) -> Vec<Value> {
-        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
-    }
-
-    fn delta(text: &str) -> Value {
-        json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}})
-    }
-
-    fn start(id: &str, input: u64) -> Value {
-        json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": id, "usage": {"input_tokens": input, "cache_read_input_tokens": 100, "output_tokens": 1}}}})
-    }
-
     #[test]
     fn routes_need_the_secret() {
-        assert_eq!(parse_route("/k/abc/claude-code/v1/chat/completions", "abc"), Some((Some(Cli::Claude), "v1/chat/completions")));
-        assert_eq!(parse_route("/k/abc/antigravity/v1/models?x=1", "abc"), Some((Some(Cli::Agy), "v1/models")));
+        assert_eq!(parse_route("/k/abc/devin/v1/chat/completions", "abc"), Some((Some(Cli::Devin), "v1/chat/completions")));
         assert_eq!(parse_route("/k/abc/opencode/v1/models", "abc"), Some((Some(Cli::OpenCode), "v1/models")));
         let oc = parse_opencode_models_output("\x1b[36mopencode/claude-sonnet-4-5\x1b[0m\nanthropic/claude-opus-4-5  200k\nAvailable models:\nhttps://opencode.ai\n");
         assert_eq!(oc, vec![("opencode/claude-sonnet-4-5".into(), "opencode/claude-sonnet-4-5".into()), ("anthropic/claude-opus-4-5".into(), "anthropic/claude-opus-4-5".into())]);
-        assert_eq!(parse_route("/k/abd/claude-code/v1/models", "abc"), None);
-        assert_eq!(parse_route("/claude-code/v1/models", "abc"), None);
-        assert_eq!(parse_route("/k//claude-code/v1/models", ""), None);
+        assert_eq!(parse_route("/k/abd/devin/v1/models", "abc"), None);
+        assert_eq!(parse_route("/devin/v1/models", "abc"), None);
+        assert_eq!(parse_route("/k//devin/v1/models", ""), None);
     }
 
     #[test]
@@ -1779,174 +2128,112 @@ mod tests {
         let text: String = t.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.as_str()) } else { None }).collect();
         assert!(text.starts_with("[Note from Vouy]") && text.ends_with("[The user]\n/clear") && text.len() < 8000);
         assert!(text.contains("Read /p/a") && !text.contains("hm"));
-        assert_eq!(blocks(Cli::Claude, &t.parts).last().unwrap()["source"], json!({"type": "base64", "media_type": "image/png", "data": "AAAA"}));
-        assert_eq!(blocks(Cli::Agy, &t.parts).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
+        assert_eq!(blocks(&t.parts, Cli::Devin).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
 
         assert!(build_turn(&[json!({"role": "system", "content": "x"})]).is_err());
         assert!(build_turn(&[json!({"role": "user", "content": [{"image_url": {"url": "data:image/svg+xml;base64,AA"}}]})]).is_err());
     }
 
     fn plan(cli: Cli, access: Option<Access>) -> Plan {
-        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, trusted: false, words_only: false, newest: true }
+        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, resume_session: None }
     }
 
     #[test]
-    fn permissions_are_never_skipped() {
-        for cli in [Cli::Claude, Cli::Agy] {
-            for access in [None, Some(Access::Ask), Some(Access::Auto), Some(Access::Full)] {
-                let args = arguments(&plan(cli, access)).join(" ");
-                assert!(!args.contains("skip") && !args.contains("bypass") && !args.contains("yolo"), "{args}");
-            }
+    fn claude_arguments_use_stream_json_without_a_raw_title_mode() {
+        let mut plan = plan(Cli::Claude, Some(Access::Ask));
+        plan.model = "sonnet".into();
+        plan.effort = Some("high".into());
+        let chat = arguments(&plan);
+        for arg in [
+            "--print",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "--verbose",
+            "--include-partial-messages",
+            "--replay-user-messages",
+            "--thinking-display",
+            "summarized",
+            "--permission-prompt-tool",
+            "stdio",
+            "--model",
+            "sonnet",
+            "--effort",
+            "high",
+            "--permission-mode",
+            "default",
+        ] {
+            assert!(chat.iter().any(|value| value.as_str() == arg), "missing {arg}: {chat:?}");
         }
-        assert!(arguments(&plan(Cli::Claude, Some(Access::Ask))).join(" ").contains("--permission-mode manual"));
-        assert!(arguments(&plan(Cli::Claude, Some(Access::Full))).join(" ").contains("--permission-mode auto"));
-        for (access, mode) in [(Access::Ask, "default"), (Access::Auto, "auto"), (Access::Full, "auto")] {
-            let mut r = agy::Reader::new(Cli::Agy, "m", None, Some(access), "/p");
-            r.start(vec![]);
-            let out = r.read(&json!({"id": 2, "result": {"sessionId": "s"}}));
-            assert!(sent(&out).iter().any(|v| v["method"] == "session/set_mode" && v["params"]["modeId"] == mode));
-        }
-        assert!(arguments(&plan(Cli::Claude, None)).join(" ").contains("--setting-sources user"));
-        assert!(!arguments(&Plan { trusted: true, ..plan(Cli::Claude, None) }).join(" ").contains("--setting-sources"));
+        assert!(!chat.iter().any(|value| matches!(value.as_str(), "--no-session-persistence" | "--tools")));
+
     }
 
     #[test]
-    fn trust_is_exact() {
-        let dir = TempDir::new();
-        let sub = dir.0.join("sub");
-        std::fs::create_dir(&sub).unwrap();
-        let yes = json!({"projects": {dir.0.to_string_lossy(): {"hasTrustDialogAccepted": true}}});
-        assert!(claude_trusts(&dir.0, &yes));
-        assert!(!claude_trusts(&sub, &yes));
-        std::fs::create_dir(dir.0.join(".git")).unwrap();
-        assert!(claude_trusts(&dir.0, &yes));
-        assert!(!claude_trusts(&dir.0, &json!({"projects": {dir.0.to_string_lossy(): {"hasTrustDialogAccepted": false}}})));
-        assert!(!claude_trusts(&dir.0, &Value::Null));
+    fn antigravity_arguments_distinguish_unified_cli_from_legacy_server() {
+        let mut unified = plan(Cli::Agy, None);
+        unified.bin = "/opt/antigravity".into();
+        let args = arguments(&unified);
+        assert_eq!(args.first().map(String::as_str), Some("acp"));
+        assert_eq!(args.get(1).map(String::as_str), Some("--disable-telemetry"));
+        assert_eq!(args.get(2).map(String::as_str), Some("--gemini-dir"));
+        assert!(args.iter().any(|arg| arg.as_str() == "--app-data-dir"));
+
+        let mut legacy_cli = plan(Cli::Agy, None);
+        legacy_cli.bin = "/opt/agy".into();
+        assert_eq!(arguments(&legacy_cli), vec!["acp"]);
+
+        let mut legacy = plan(Cli::Agy, None);
+        legacy.bin = "/opt/agy_acp_server.par".into();
+        assert!(arguments(&legacy).is_empty());
     }
 
     #[test]
-    fn claude_words_come_once() {
-        let (out, r) = events(&[
-            start("a", 10),
-            delta("Hel"),
-            delta("lo"),
-            json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text": "Hello"}]}}),
-            json!({"type": "assistant", "parent_tool_use_id": "t1", "message": {"id": "s", "content": [{"type": "text", "text": "subagent"}]}}),
-            start("b", 5000),
-            delta("Done"),
-            json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done", "usage": {"input_tokens": 5010, "cache_read_input_tokens": 200, "output_tokens": 42}}),
-        ]);
-        assert_eq!(out, [Event::Text("Hel".into()), Event::Text("lo".into()), Event::Text("\n\nDone".into()), Event::Done]);
-        // The first call's prompt, not the sum of both, and the whole output.
-        assert_eq!(r.usage(), Some(Usage { prompt: 110, cached: 100, output: 42 }));
+    fn fx_uses_its_native_acp_subcommand() {
+        let plan = plan(Cli::Fx, None);
+        let args = arguments(&plan);
+        assert_eq!(args.len(), 1);
+        assert_eq!(args[0].as_str(), "acp");
+        let acp_args = acp_launch_args(Cli::Fx, Path::new("/usr/local/bin/fx"));
+        assert_eq!(acp_args.first().map(String::as_str), Some("acp"));
     }
 
     #[test]
-    fn a_recorded_claude_run_shows_every_step() {
-        let mut r = claude::Reader::new("haiku", Some(Access::Ask));
-        let (mut out, mut turns) = (vec![], vec![]);
-        for line in recorded(include_str!("cli_bridge/fixtures/claude.jsonl")) {
-            out.extend(r.read(&line));
-            while let Some(ask) = r.ask() {
-                let choice = if ask.question { "Red" } else { "deny" };
-                assert!(ask.options.as_array().unwrap().iter().any(|o| o["optionId"] == choice), "{ask:?}");
-                out.extend(r.answered(Some(choice.into())));
-            }
-            if out.last() == Some(&Event::Done) {
-                turns.push(std::mem::take(&mut out));
-                r.next_turn();
-            }
-        }
-        let [first, second] = &turns[..] else { panic!("{} turns", turns.len()) };
-        assert_eq!(words(second), "Beta");
-        let ups = steps(first);
-        assert_eq!((ups[0]["name"].as_str(), ups[0]["model"].as_str()), (Some("Claude Code"), Some("claude-haiku-5-5")));
-        let calls: Vec<_> = ups.iter().filter(|u| u["sessionUpdate"] == "tool_call").collect();
-        assert_eq!(calls.iter().map(|u| u["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Read", "Bash", "Write", "subagent", "Bash"]);
-        let end = |i: usize| *ups.iter().rfind(|u| u["sessionUpdate"] == "tool_call_update" && u["toolCallId"] == calls[i]["toolCallId"]).unwrap();
-        assert_eq!(end(0)["content"][0]["content"]["text"], "1\talpha\n2\tbeta\n3");
-        assert_eq!((end(1)["status"].as_str(), end(1)["content"][0]["content"]["text"].as_str()), (Some("completed"), Some("hi")));
-        assert_eq!((calls[2]["kind"].as_str(), calls[2]["content"][0]["newText"].as_str(), end(2)["status"].as_str()), (Some("edit"), Some("x"), Some("failed")));
-        // The subagent's report without the notes around it, and its own step under it.
-        assert!(end(3)["content"][0]["content"]["text"].as_str().unwrap().starts_with("ok\n"));
-        assert_eq!(end(3)["_meta"]["vouy"]["tokens"], 13994);
-        assert_eq!(calls[4]["_meta"]["vouy"]["parent"], calls[3]["toolCallId"]);
-        let replies = sent(first);
-        assert_eq!(replies[0]["response"]["response"]["behavior"], "deny");
-        assert_eq!(replies[1]["response"]["response"]["updatedInput"]["answers"]["Do you like red or blue?"], "Red");
-        // The user said no on the card, so it isn't told again.
-        assert!(!ups.iter().any(|u| u["sessionUpdate"] == "notice"));
-    }
+    fn cli_environment_adds_harness_settings_without_credentials() {
+        let mut claude = std::process::Command::new("claude");
+        configure_cli_environment(&mut claude, Cli::Claude, Path::new("/usr/local/bin/claude"));
+        let claude_env = claude.get_envs().collect::<Vec<_>>();
+        assert!(claude_env.iter().any(|(key, value)| {
+            key.to_str() == Some("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(claude_env.iter().any(|(key, value)| {
+            key.to_str() == Some("CLAUDE_CODE_DISABLE_TERMINAL_TITLE") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(!claude_env.iter().any(|(key, _)| key.to_str() == Some("ANTHROPIC_API_KEY")));
 
-    #[test]
-    fn a_recorded_antigravity_run_shows_every_step() {
-        let mut r = agy::Reader::new(Cli::Agy, "m", None, Some(Access::Ask), "/p");
-        assert_eq!(r.start(vec![json!({"type": "text", "text": "one"})])["method"], "initialize");
-        let (mut out, mut turns) = (vec![], vec![]);
-        for line in recorded(include_str!("cli_bridge/fixtures/agy.jsonl")) {
-            out.extend(r.read(&line));
-            if let Some(ask) = r.ask() {
-                let edit = ask.call["kind"] == "edit";
-                out.extend(r.answered(Some(if edit { "deny" } else { "allow" }.into())));
-            }
-            if out.last() == Some(&Event::Done) {
-                turns.push((std::mem::take(&mut out), r.usage()));
-                assert_eq!(r.start(vec![json!({"type": "text", "text": "two"})])["method"], "session/prompt");
-            }
-        }
-        let [(first, used), (second, _)] = &turns[..] else { panic!("{} turns", turns.len()) };
-        assert_eq!(words(second), "beta");
-        assert_eq!(words(first), "You said no, so I stopped here.");
-        assert_eq!(used.unwrap(), Usage { prompt: 14387, cached: 0, output: 676 });
-        let calls: Vec<_> = steps(first).into_iter().filter(|u| u["sessionUpdate"] == "tool_call").collect();
-        assert_eq!(calls.iter().map(|u| u["name"].as_str().unwrap()).collect::<Vec<_>>(), ["read_file", "run_command", "write_file"]);
-        assert_eq!((calls[0]["rawInput"]["path"].as_str(), calls[1]["rawInput"]["command"].as_str()), (Some("/p/notes.txt"), Some("echo hi")));
-        let ends: Vec<_> = steps(first).into_iter().filter(|u| u["sessionUpdate"] == "tool_call_update").collect();
-        assert_eq!(ends.iter().map(|u| u["status"].as_str().unwrap()).collect::<Vec<_>>(), ["completed", "completed", "failed"]);
-        assert_eq!(ends[1]["content"][0]["content"]["text"], "hi");
-        assert!(sent(first).iter().any(|v| v["method"] == "session/prompt"));
-        assert!(first.iter().any(|e| matches!(e, Event::Note(n) if n.starts_with("Request dictates"))));
-    }
+        let home = TempDir::new();
+        let mut antigravity = std::process::Command::new("antigravity");
+        configure_antigravity_environment(&mut antigravity, Path::new("/usr/local/bin/antigravity"), &home.0);
+        let agy_env = antigravity.get_envs().collect::<Vec<_>>();
+        assert!(agy_env.iter().any(|(key, value)| {
+            key.to_str() == Some("AGY_CLI_DISABLE_AUTO_UPDATE") && value.is_some_and(|value| value.to_str() == Some("1"))
+        }));
+        assert!(!agy_env.iter().any(|(key, _)| key.to_str() == Some("SSH_CONNECTION")));
+        assert!(agy_env.iter().any(|(key, _)| key.to_str() == Some("GEMINI_HOME")));
 
-    #[test]
-    fn a_list_claude_keeps_is_a_checklist() {
-        let call = |id: &str, name: &str, input: Value| json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}});
-        let (out, _) = events(&[
-            call("1", "TaskCreate", json!({"subject": "Check"})),
-            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1", "content": "ok"}]}, "tool_use_result": {"task": {"id": "7"}}}),
-            call("2", "TaskUpdate", json!({"taskId": "7", "status": "completed"})),
-            call("3", "TodoWrite", json!({"todos": [{"content": "One", "status": "in_progress"}]})),
-        ]);
-        let plans: Vec<_> = steps(&out).iter().map(|u| u["entries"][0].clone()).collect();
-        assert_eq!(plans, [json!({"content": "Check", "status": "pending"}), json!({"content": "Check", "status": "completed"}), json!({"content": "One", "status": "in_progress"})]);
-    }
-
-    #[test]
-    fn allowing_for_the_chat_never_reaches_the_users_settings() {
-        let (_, mut r) = events(&[json!({"type": "control_request", "request_id": "q", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t", "input": {"command": "make"}, "permission_suggestions": [{"type": "addRules", "destination": "localSettings"}]}})]);
-        assert_eq!(r.ask().unwrap().call["rawInput"]["command"], "make");
-        let out = r.answered(Some("always".into()));
-        assert_eq!(sent(&out)[0]["response"]["response"]["updatedPermissions"][0]["destination"], "session");
-        let (_, mut r) = events(&[json!({"type": "control_request", "request_id": "q", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}})]);
-        assert_eq!(r.read(&json!({"type": "control_cancel_request", "request_id": "q"})), [Event::Withdrawn]);
-        assert!(r.ask().is_none());
+        let token = home.0.join("antigravity-acp/antigravity-oauth-token");
+        std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+        std::fs::write(&token, "{}").unwrap();
+        let mut file_storage = std::process::Command::new("antigravity");
+        configure_antigravity_environment(&mut file_storage, Path::new("/usr/local/bin/antigravity"), &home.0);
+        assert!(file_storage.get_envs().any(|(key, value)| {
+            key.to_str() == Some("SSH_CONNECTION") && value.is_some_and(|value| value.to_str() == Some(ANTIGRAVITY_SSH_FILE_STORAGE_VALUE))
+        }));
     }
 
     #[test]
     fn an_error_is_never_an_answer() {
-        let (out, _) = events(&[
-            json!({"type": "assistant", "error": "model_not_found", "is_api_error_message": true, "message": {"id": "x", "content": [{"type": "text", "text": "There's an issue"}]}}),
-            json!({"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "result": "There's an issue with the selected model (m)."}),
-        ]);
-        let [Event::Failed(f)] = &out[..] else { panic!("{out:?}") };
-        assert_eq!(f.code, "model_not_found");
-
-        // It ended well and said nothing.
-        let (out, _) = events(&[json!({"type": "result", "subtype": "success", "result": ""})]);
-        assert!(matches!(&out[..], [Event::Failed(_)]), "{out:?}");
-        let (out, _) = events(&[json!({"type": "result", "subtype": "error_during_execution", "errors": ["boom"]})]);
-        assert!(matches!(&out[..], [Event::Failed(f)] if f.message.contains("boom")), "{out:?}");
-        let mut r = agy::Reader::new(Cli::Agy, "m", None, None, "/p");
+        let mut r = agy::Reader::new(Cli::Devin, "m", None, Some(Access::Ask), "/p");
         r.start(vec![]);
         let out = r.read(&json!({"id": 1, "error": {"code": -32000, "message": "RESOURCE_EXHAUSTED: weekly quota"}}));
         assert!(matches!(&out[..], [Event::Failed(f)] if f.code == "cli_usage_limit"), "{out:?}");
@@ -1955,34 +2242,12 @@ mod tests {
     #[test]
     fn failures_say_what_to_do() {
         let code = |cli, text: &str| explain(cli, "m", "", text).code;
-        assert_eq!(code(Cli::Claude, "Not logged in · Please run /login"), "cli_not_signed_in");
-        assert_eq!(code(Cli::Claude, "You've hit your limit · resets 3pm"), "cli_usage_limit");
-        assert_eq!(code(Cli::Claude, "Prompt is too long"), "context_length_exceeded");
-        assert_eq!(code(Cli::Claude, "error: unknown option '--input-format'"), "cli_outdated");
-        assert_eq!(code(Cli::Agy, "invalid model selection (--model zzz)"), "model_not_found");
+        assert_eq!(code(Cli::Devin, "Not logged in · Please run /login"), "cli_not_signed_in");
+        assert_eq!(code(Cli::Devin, "You've hit your limit · resets 3pm"), "cli_usage_limit");
+        assert_eq!(code(Cli::Devin, "Prompt is too long"), "context_length_exceeded");
+        assert_eq!(code(Cli::Devin, "error: unknown option '--input-format'"), "cli_outdated");
+        assert_eq!(code(Cli::Devin, "invalid model selection (--model zzz)"), "model_not_found");
         assert_eq!(target(&json!({"limit": 5, "FileToRead": "/p/a"})), "/p/a");
-        assert!(explain(Cli::Agy, "m", "", "authentication required").message.contains("agy login"));
-    }
-
-    #[test]
-    fn what_claude_refused_by_itself_is_shown() {
-        let (out, _) = events(&[start("a", 1), delta("ok"), json!({"type": "result", "subtype": "success", "result": "ok", "permission_denials": [{"tool_name": "Bash", "tool_input": {"command": "rm x"}}]})]);
-        assert!(steps(&out)[0]["title"].as_str().unwrap().contains("Bash rm x"), "{out:?}");
-    }
-
-    #[test]
-    fn effort_maps() {
-        assert_eq!(effort_for(Cli::Claude, "opus", "minimal").as_deref(), Some("low"));
-        assert_eq!(effort_for(Cli::Claude, "opus", "banana"), None);
-        assert_eq!(effort_for(Cli::Agy, "gemini-4-neon-high", "low"), None);
-        assert_eq!(effort_for(Cli::Agy, "gemini-4-neon", "low").as_deref(), Some("low"));
-    }
-
-    #[test]
-    fn claude_aliases_come_first() {
-        let ids: Vec<String> = claude_models().into_iter().map(|m| m.0).collect();
-        assert_eq!(ids[..3], ["opus", "sonnet", "haiku"]);
-        assert!(ids.iter().any(|i| i == CLAUDE_DEFAULT_MODEL));
     }
 
     fn http(head: &str) -> String {
@@ -2006,11 +2271,11 @@ mod tests {
             "GET /k/abc/ping HTTP/1.1\r\nHost: evil.example\r\n\r\n",
             "GET /k/abc/ping HTTP/1.1\r\n\r\n",
             "GET /k/nope/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
-            "GET /claude-code/v1/models HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
+            "GET /retired/v1/models HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
         ] {
             assert!(http(bad).starts_with("HTTP/1.1 403"), "{bad}");
         }
-        assert!(http("POST /k/abc/claude-code/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999999\r\n\r\n").starts_with("HTTP/1.1 413"));
+        assert!(http("POST /k/abc/devin/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999999\r\n\r\n").starts_with("HTTP/1.1 413"));
     }
 
     /// Runs a shell script in place of the CLI, over a real socket.
@@ -2042,83 +2307,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_run_streams_from_the_project_folder() {
-        let script = r#"read -r line
-printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"a","usage":{"input_tokens":7}}}}\n'
-printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"%s"}}}\n' "$(pwd -P)"
-printf '{"type":"result","subtype":"success","result":"x","usage":{"input_tokens":7,"output_tokens":3}}\n'"#;
-        let (client, t, dir) = fake(script, LIMITS, Cli::Claude);
-        let real = dir.0.canonicalize().unwrap();
-        let out = all(client);
-        t.join().unwrap();
-        assert!(out.starts_with("HTTP/1.1 200") && out.contains(real.to_str().unwrap()), "{out}");
-        assert!(out.contains(r#""finish_reason":"stop""#) && out.contains(r#""prompt_tokens":7"#) && out.trim_end().ends_with("[DONE]"), "{out}");
-    }
-
-    /// The whole way of a question: the CLI asks, the chat shows a card, the
-    /// user allows, the CLI gets it.
-    #[cfg(unix)]
-    #[test]
-    fn a_question_reaches_the_chat_and_its_answer_the_cli() {
-        let script = r#"read -r a; read -r b
-printf '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"}}}\n'
-read -r c
-case "$c" in *'"behavior":"allow"'*) w=yes;; *) w=no;; esac
-printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"%s"}}}\n' $w
-printf '{"type":"result","subtype":"success","result":"x"}\n'"#;
-        let (mut client, t, _dir) = fake(script, LIMITS, Cli::Claude);
-        let mut out = String::new();
-        let mut buf = [0u8; 4096];
-        while !out.contains("cli-ask-") {
-            let n = client.read(&mut buf).unwrap();
-            assert!(n > 0, "{out}");
-            out.push_str(&String::from_utf8_lossy(&buf[..n]));
-        }
-        let at = out.find("cli-ask-").unwrap();
-        let id = out[at..at + "cli-ask-".len() + 16].to_string();
-        assert!(ask_seen(&id));
-        assert!(answer_ask(&json!(id), &json!({"outcome": {"outcome": "selected", "optionId": "allow"}})));
-        assert!(!ask_seen(&id) && !answer_ask(&json!("1"), &Value::Null));
-        let rest = all(client);
-        t.join().unwrap();
-        assert!(rest.contains(r#""content":"yes""#), "{rest}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_older_claude_is_asked_without_the_newest_options() {
-        let script = r#"case "$*" in *thinking-display*) echo "error: unknown option '--thinking-display'" >&2; exit 1;; esac
-printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"fine"}}}\n{"type":"result","subtype":"success","result":"x"}\n'"#;
-        let (client, t, _dir) = fake(script, LIMITS, Cli::Claude);
-        let out = all(client);
-        t.join().unwrap();
-        assert!(out.contains("fine") && out.contains("[DONE]"), "{out}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_cli_that_dies_is_an_error() {
-        let (client, t, _dir) = fake("echo 'Not logged in. Please run /login' >&2; exit 1", LIMITS, Cli::Claude);
-        let out = all(client);
-        t.join().unwrap();
-        assert!(out.starts_with("HTTP/1.1 400") && out.contains("cli_not_signed_in"), "{out}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_error_after_words_does_not_end_as_a_full_answer() {
-        let script = r#"printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"half"}}}\n'; exit 1"#;
-        let (client, t, _dir) = fake(script, LIMITS, Cli::Claude);
-        let out = all(client);
-        t.join().unwrap();
-        assert!(out.contains("half") && out.contains(r#"data: {"error""#) && !out.contains(r#""stop""#), "{out}");
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn a_silent_cli_is_stopped() {
         let short = Limits { start: Duration::from_millis(600), ..LIMITS };
-        let (client, t, _dir) = fake("sleep 60", short, Cli::Claude);
+        let (client, t, _dir) = fake("sleep 60", short, Cli::Devin);
         let begun = Instant::now();
         let out = all(client);
         t.join().unwrap();
@@ -2129,7 +2320,7 @@ printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"t
     #[cfg(unix)]
     #[test]
     fn a_silent_cli_and_its_children_die_with_the_client() {
-        let (client, t, dir) = fake("sleep 61 & echo $! > child; wait", LIMITS, Cli::Claude);
+        let (client, t, dir) = fake("sleep 61 & echo $! > child; wait", LIMITS, Cli::Devin);
         let file = dir.0.join("child");
         let begun = Instant::now();
         while std::fs::read_to_string(&file).map_or(true, |s| !s.ends_with('\n')) {

@@ -6,6 +6,7 @@
 const std = @import("std");
 const fmt_rt = @import("../../shared/fmt_rt.zig");
 const io_mod = @import("../../shared/io.zig");
+const offline = @import("../../shared/offline.zig");
 const secret = @import("../../auth/secret.zig");
 const gateway_client = @import("../../../gateway/client.zig");
 const credentials = @import("credentials.zig");
@@ -125,6 +126,10 @@ pub fn requestWithin(
     call: Call,
     deadline_ms: i64,
 ) RequestError!Response {
+    if (offline.enabled()) {
+        traceFailure(trace, call.step, error.TransportFailed);
+        return error.TransportFailed;
+    }
     const response = perform(alloc, cancel_flag, base, real, call, deadline_ms) catch |err| {
         const mapped = mapError(err);
         traceFailure(trace, call.step, mapped);
@@ -259,4 +264,3 @@ const test_now: i64 = 1_800_000_000;
 fn loopbackOrigin(buffer: []u8, port_number: u16) ![]const u8 {
     return fmt_rt.bufPrint(buffer, "http://127.0.0.1:{d}", .{port_number});
 }
-

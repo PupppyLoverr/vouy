@@ -9,6 +9,14 @@ use crate::ui::{icon, spacer};
 use crate::view_chat::{WIDTH, greeting_type};
 
 impl VouyApp {
+    fn home_sprite(&self, size: f32) -> crate::sprite::Sprite {
+        if self.last_input.elapsed() < std::time::Duration::from_secs(6) {
+            crate::wardrobe::home(size)
+        } else {
+            crate::wardrobe::home_static(size)
+        }
+    }
+
     fn project_suggestions(&self) -> Vec<(String,String)> {
         let cwd=self.active_cwd();
         let project=self.projects.iter().find(|p|p.path==cwd);
@@ -128,7 +136,7 @@ impl VouyApp {
                         .flex_col()
                         .items_center()
                         .gap(px(10.))
-                        .when(!short && crate::wardrobe::home_shown(), |d| d.child(crate::wardrobe::home(250.)))
+                        .when(!short && crate::wardrobe::home_shown(), |d| d.child(self.home_sprite(250.)))
                         .child(div().text_center().text_size(px(44.)).line_height(px(56.)).child(greeting_type(tr("What shall we make?"), t.text)))
                         .child(
                             div().pt(px(18.)).w_full().flex().gap(px(10.)).children([
@@ -206,7 +214,7 @@ impl VouyApp {
                     .child(div().flex().items_end().px(px(if short {0.} else {12.})).gap(px(12.))
                         .when(show_title, |d| d.child(hero))
                         .when(!show_title, |d| d.child(spacer()))
-                        .when(!short && crate::wardrobe::home_shown(), |d| d.child(crate::wardrobe::home(150.).ml(px(-40.)).mr(px(-14.)).mb(px(-38.)))))
+                        .when(!short && crate::wardrobe::home_shown(), |d| d.child(self.home_sprite(150.).ml(px(-40.)).mr(px(-14.)).mb(px(-38.)))))
                     .child(self.render_composer(cx))
                     .when(!suggestions.is_empty(), |d| {
                         d.child(div().flex().flex_col().gap(px(2.)).px(px(4.))

@@ -147,7 +147,11 @@ impl VouyApp {
     fn connect_choices(&self) -> Vec<Choice> {
         let known = |name: &str| self.prefs.providers.iter().find(|p| p.name == name).cloned();
         let mut out = vec![];
-        for (binary, name, label) in [("claude", crate::cli_bridge::CLAUDE_PROVIDER, "Claude Code"), ("agy", crate::cli_bridge::AGY_PROVIDER, "Antigravity"), ("opencode", crate::cli_bridge::OPENCODE_PROVIDER, "OpenCode")] {
+        for (binary, name, label) in [
+            ("opencode", crate::cli_bridge::OPENCODE_PROVIDER, "OpenCode"),
+            ("claude", crate::cli_bridge::CLAUDE_PROVIDER, "Claude Code"),
+            ("antigravity", crate::cli_bridge::AGY_PROVIDER, "Antigravity"),
+        ] {
             let connected = known(name).is_some();
             if connected || self.prefs.cli_status.get(binary).is_some_and(|s| s.0) {
                 out.push(Choice { name: name.into(), label: label.into(), model: String::new(), connected, how: How::Cli(binary) });

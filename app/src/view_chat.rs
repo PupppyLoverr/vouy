@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use gpui::{Focusable, Anchor, AnimationExt, AnyElement, ClipboardItem, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, anchored, deferred, div, prelude::*, px};
 
 use crate::app::VouyApp;
@@ -671,9 +673,59 @@ impl VouyApp {
         let menu = if open {
             let mut left: Vec<AnyElement> = vec![div().px(px(4.)).pt(px(2.)).pb(px(6.)).child(self.model_search.clone()).into_any_element()];
             let query = self.model_search.read(cx).text().trim().to_lowercase();
-            let options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
+            let mut options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
+            if self.crew.open {
+                options.retain(|choice| !crate::cli_bridge::selected_model_is_harness_only(Some(&choice.value)));
+            }
+            const HARNESSES: &[(&str, &str, &str)] = &[
+                ("vouy", "Vouy", ""),
+                ("codex-acp", "Codex", "openai"), ("gemini-cli", "Gemini", "gemini"),
+                ("opencode", "OpenCode", "opencode"), ("copilot-acp", "Copilot", "githubcopilot"),
+                ("custom-acp", "ACP", ""),
+                ("cursor", "Cursor", "cursor"), ("devin", "Devin", "devin"),
+                ("grok-cli", "Grok", "grok"), ("hermes", "Hermes", "hermes"), ("pi", "Pi", "pi"),
+                ("claude-code", "Claude Code", "claude"), ("antigravity", "Antigravity", "antigravity"),
+                ("fx", "fx", ""), ("meta-muse", "Muse", "meta"),
+            ];
+            let group_for = |value: &str| {
+                let provider = value.split_once('/').map(|v| v.0).unwrap_or("");
+                HARNESSES.iter().find(|h| h.0 == provider).map_or("vouy", |h| h.0)
+            };
+            // Harnesses as an icon-only vertical pill beside the list. Only
+            // harnesses with a live model show up in the picker at all.
+            let mut rail = div().flex().flex_col().items_center().gap(px(3.)).py(px(7.)).px(px(5.)).rounded_full().bg(t.menu).border_1().border_color(t.line_strong);
+            let mut any_rail = false;
+            for &(id, _label, logo) in HARNESSES {
+                let selected = self.model_harness == Some(id);
+                let available = options.iter().any(|c| group_for(&c.value) == id);
+                if !available {
+                    continue;
+                }
+                any_rail = true;
+                let ink = if selected { t.text } else { t.soft };
+                let glyph = match id {
+                    "vouy" => crate::ui::mark(15., ink),
+                    "custom-acp" | "fx" => icon("terminal", 13., ink),
+                    _ => icon(&crate::brand::icon_path(logo), 13., ink),
+                };
+                rail = rail.child(div().id(SharedString::from(format!("harness-{id}")))
+                    .size(px(30.)).flex().items_center().justify_center().rounded_full()
+                    .text_color(ink).cursor_pointer()
+                    .when(selected, |d| d.bg(t.selected))
+                    .hover(|d| d.bg(t.hover))
+                    .child(glyph)
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.model_harness = (!selected).then_some(id);
+                        app.model_search.update(cx, |i, cx| i.clear(cx));
+                        cx.notify();
+                    })));
+            }
+            let rail = any_rail.then(|| rail.into_any_element());
             let total = options.len();
-            let options: Vec<crate::session::Choice> = options.into_iter().filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query) || c.value.to_lowercase().contains(&query)).collect();
+            let options: Vec<_> = options.into_iter().filter(|c| {
+                self.model_harness.is_none_or(|h| group_for(&c.value) == h)
+                    && (query.is_empty() || c.name.to_lowercase().contains(&query) || c.value.to_lowercase().contains(&query))
+            }).collect();
             if options.is_empty() {
                 left.push(div().px(px(10.)).py(px(8.)).text_size(px(12.5)).text_color(t.faint).child(if total == 0 { tr("No models yet") } else { tr("No matching models") }).into_any_element());
             }
@@ -743,11 +795,28 @@ impl VouyApp {
             });
             let below = self.crew.open || self.is_empty_thread() && !self.glide.open && !self.settings_open && !crate::theme::show_task_title();
             let panel = div()
-                .w(px(256.))
+                .w(px(310.))
                 .flex()
                 .flex_col()
                 .rounded(px(16.))
                 .bg(t.menu)
+                .child(
+                    div()
+                        .id("model-col")
+                        .w_full()
+                        .max_h(px(if below {232.} else {360.}))
+                        .overflow_y_scroll()
+                        .p(px(5.))
+                        .children(left),
+                )
+                .children(slider);
+            let wrapper = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .children(rail)
+                .child(panel)
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.menu = None;
@@ -755,17 +824,8 @@ impl VouyApp {
                     this.hover_model = None;
                     this.pending_composer_focus = true;
                     cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("model-col")
-                        .max_h(px(if below {152.} else {296.}))
-                        .overflow_y_scroll()
-                        .p(px(5.))
-                        .children(left),
-                )
-                .children(slider);
-            Some(deferred(anchored().anchor(if below {Anchor::TopLeft} else {Anchor::BottomLeft}).snap_to_window_with_margin(px(8.)).child(div().when(below,|d|d.pt(px(10.))).when(!below,|d|d.pb(px(35.))).child(crate::ui::appear("pop-model", panel, if below {-4.} else {4.})))).priority(1).into_any_element())
+                }));
+            Some(deferred(anchored().anchor(if below {Anchor::TopLeft} else {Anchor::BottomLeft}).snap_to_window_with_margin(px(8.)).child(div().when(below,|d|d.pt(px(10.))).when(!below,|d|d.pb(px(35.))).child(crate::ui::appear("pop-model", wrapper, if below {-4.} else {4.})))).priority(1).into_any_element())
         } else {
             None
         };
@@ -797,6 +857,7 @@ impl VouyApp {
                             this.menu = opening.then(|| "model".to_string());
                             this.hover_model = None;
                             if opening {
+                                this.model_harness = None;
                                 this.model_search.update(cx, |i, cx| i.clear(cx));
                                 window.focus(&gpui::Focusable::focus_handle(this.model_search.read(cx), cx), cx);
                                 this.refresh_catalog(cx);
@@ -1203,6 +1264,9 @@ impl VouyApp {
 
     pub(crate) fn render_composer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *Theme::get(cx);
+        let glass = crate::theme::glass_input();
+        let surface = if glass { t.composer.opacity(if t.is_dark() { 0.66 } else { 0.74 }) } else { t.composer };
+        let shine = t.composer.opacity(if t.is_dark() { 0.82 } else { 0.91 });
         let sub = self.sub.is_open();
         if let Some(why) = self.sub_read_only() {
             return div().px(px(15.)).py(px(13.)).text_size(px(12.5)).text_color(t.muted).child(tr(why));
@@ -1393,7 +1457,8 @@ impl VouyApp {
                             if key == "escape" { app.finish_dictation(true, cx); } else { app.accept_dictation(cx); }
                         }
                     }))
-                    .w_full().h(px(46.)).px(px(9.)).rounded_full().bg(t.composer)
+                    .w_full().h(px(46.)).px(px(9.)).rounded_full().bg(surface)
+                    .when(glass, |d| d.bg(gpui::linear_gradient(165., gpui::linear_color_stop(shine, 0.), gpui::linear_color_stop(surface, 1.))))
                     .flex().items_center().gap(px(8.))
                     .child(icon_button("discard-voice", "close", 16., cx, cx.listener(|app, _, _, cx| app.finish_dictation(true, cx))).rounded_full())
                     .child(div().flex_1().min_w_0().h(px(26.)).child(gpui::canvas(|_,_,_| (), move |bounds, _, window, _| {
@@ -1437,7 +1502,8 @@ impl VouyApp {
                     .pt(px(if compact { 8. } else { 12. }))
                     .pb(px(if compact { 8. } else { 7. }))
                     .rounded(px(24.))
-                    .bg(t.composer)
+                    .bg(surface)
+                    .when(glass, |d| d.bg(gpui::linear_gradient(165., gpui::linear_color_stop(shine, 0.), gpui::linear_color_stop(surface, 1.))))
                     // Out of the flow, so nothing moves when the menu opens.
                     .children(slash.map(|menu| div().absolute().left_0().map(|d| if below { d.top(gpui::relative(1.)) } else { d.top_0() }).child(menu)))
                     .children(tide)
@@ -1622,20 +1688,23 @@ impl Render for VouyApp {
         if self.dictation.active && (self.settings_open || self.attention_open || self.crew.open || self.tides.open || self.glide.open || self.onboarding.is_some()) {
             self.finish_dictation(false, cx);
         }
+        let background = crate::theme::bg_image();
+        let show_sky = background.is_none() && !self.settings_open && !self.attention_open
+            && !self.tides.open && !self.crew.open && !self.glide.open
+            && self.is_empty_thread() && crate::theme::dither_backdrop();
+        let sky_recently_touched = self.last_input.elapsed() < std::time::Duration::from_secs(6);
         self.pixel_active = window.is_window_active() && !cx.reduce_motion() && !crate::config::reduced_motion_enabled()
-            && (self.onboarding.is_some()
-                || (!self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.glide.open
-                    && self.menu.is_none() && self.media_viewer.is_none() && crate::theme::dither_backdrop() && crate::theme::idle_pixel()
-                    && self.is_empty_thread()));
-        if self.sky_ahead.is_some() && self.onboarding.is_none() && !self.is_empty_thread() {
-            self.sky_ahead = None;
+            && (self.onboarding.is_some() || (show_sky && self.menu.is_none()
+                && self.media_viewer.is_none() && crate::theme::idle_pixel() && sky_recently_touched));
+        if self.sky_cache_key.is_some() && self.onboarding.is_none() && !show_sky {
+            self.sky_cache_key = None;
             crate::backdrop::release_sky(cx);
         }
-        if !self.pixel_active {
+        if !self.pixel_active || !sky_recently_touched {
             self.sky_tick = None;
         } else if self.sky_tick.is_none() {
             let touched = self.sky_hover.is_some_and(|p| p.2.elapsed().as_secs_f32() < 0.7) || self.sky_wave.is_some_and(|p| p.2.elapsed().as_secs_f32() < 1.2);
-            let gap = std::time::Duration::from_millis(if touched { 50 } else { 90 });
+            let gap = std::time::Duration::from_millis(if touched { 50 } else { 167 });
             self.sky_tick = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(gap).await;
                 let _ = this.update(cx, |app, cx| {
@@ -1810,6 +1879,24 @@ impl Render for VouyApp {
                 fallbacks: Some(crate::assets::emoji_fallbacks()),
                 ..gpui::font("Geist")
             })
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, cx| {
+                this.last_input = Instant::now();
+                if this.sky_tick.is_none() {
+                    cx.notify();
+                }
+            }))
             .when(self.right_resizing, |d| {
                 let max_right = (win_w - 260.).clamp(760., 1600.);
                 d.on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
@@ -1868,13 +1955,13 @@ impl Render for VouyApp {
                         window.refresh();
                         cx.notify();
                     }))
-                    .when_some(crate::theme::bg_image(), |d, path| {
+                    .when_some(background, |d, path| {
                         let mut veil = t.canvas;
-                        veil.a = 0.78;
+                        veil.a = 1. - crate::theme::wallpaper_strength() as f32 * 0.01;
                         d.child(gpui::img(path).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Cover).when(framed, |img| img.rounded_l(left).rounded_r(right)))
                             .child(div().absolute().top_0().left_0().size_full().bg(veil).when(framed, |d| d.rounded_l(left).rounded_r(right)))
                     })
-                    .when(empty && !self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.glide.open && crate::theme::dither_backdrop(), |d| {
+                    .when(show_sky, |d| {
                         d.child(self.render_dither_backdrop(win_w - width.unwrap_or_default() - right_width.unwrap_or_default(), window.viewport_size().height.into(), (left, right), cx))
                     })
                     .child(self.render_topbar(cx))
@@ -2073,6 +2160,8 @@ fn inferred_efforts_for_model(id: &str) -> Option<Vec<(String, String)>> {
 
 pub(crate) fn merged_models(options: &[crate::session::Choice], live: &crate::model_catalog::Live, current: &str) -> Vec<crate::session::Choice> {
     let prov_of = |v: &str| v.split_once('/').map(|x| x.0.to_string()).unwrap_or_default();
+    let offline = crate::config::offline_enabled();
+    let local_providers = crate::config::offline_local_providers();
     let effort_lookup = |full_value: &str, id: &str| -> Option<Vec<(String, String)>> {
         options
             .iter()
@@ -2084,6 +2173,9 @@ pub(crate) fn merged_models(options: &[crate::session::Choice], live: &crate::mo
     let mut seen_prov: Vec<String> = vec![];
     for c in options {
         let prov = prov_of(&c.value);
+        if offline && !local_providers.contains(&prov) {
+            continue;
+        }
         if live.offline.contains(&prov) && c.value != current {
             continue;
         }
@@ -2107,7 +2199,7 @@ pub(crate) fn merged_models(options: &[crate::session::Choice], live: &crate::mo
         }
         out.push(c.clone());
     }
-    let mut extra: Vec<(&String, &Vec<String>)> = live.models.iter().filter(|(p, _)| !seen_prov.contains(p) && !options.iter().any(|c| prov_of(&c.value) == **p)).collect();
+    let mut extra: Vec<(&String, &Vec<String>)> = live.models.iter().filter(|(p, _)| (!offline || local_providers.contains(*p)) && !seen_prov.contains(p) && !options.iter().any(|c| prov_of(&c.value) == **p)).collect();
     extra.sort_by(|a, b| a.0.cmp(b.0));
     for (prov, ids) in extra {
         out.extend(ids.iter().map(|id| {

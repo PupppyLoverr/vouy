@@ -2076,6 +2076,19 @@ test "profile document accepts mcpServers alias and preserves strict entry parsi
     try std.testing.expect(try misspelledKey(alloc, text) == null);
 }
 
+test "profile document ignores managed comment and accepts stdio transport metadata" {
+    const alloc = std.testing.allocator;
+    const text = "{\"_comment\":\"nexiloop-managed\",\"mcpServers\":{\"nexiloop-agent-desktop\":{\"command\":\"/usr/bin/cutefish-computer-use\",\"args\":[],\"transport\":\"stdio\"}}}";
+    var result = try parseProfileDocument(alloc, text, null);
+    defer result.deinit(alloc);
+
+    try std.testing.expectEqual(@as(usize, 1), result.configs.items.len);
+    try std.testing.expectEqualStrings("nexiloop-agent-desktop", result.configs.items[0].name);
+    try std.testing.expectEqualStrings("/usr/bin/cutefish-computer-use", result.configs.items[0].command.?);
+    try std.testing.expectEqual(McpTransport.stdio, result.configs.items[0].transport);
+    try std.testing.expect(result.diagnostic == null);
+}
+
 test "profile document keeps canonical mcp and reports ignored nonempty alias" {
     const alloc = std.testing.allocator;
     const text = "{\"mcp\":{\"canonical\":{\"command\":\"one\"}},\"mcpServers\":{\"ignored\":{\"command\":\"two\"}}}";

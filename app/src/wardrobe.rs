@@ -168,6 +168,11 @@ pub fn home(size: f32) -> crate::sprite::Sprite {
     crate::sprite::sprite("home-vouy", hello(&look), size).once_then(format!("{look}-idle"))
 }
 
+pub fn home_static(size: f32) -> crate::sprite::Sprite {
+    let look = home_look();
+    crate::sprite::sprite("home-vouy", format!("{look}-idle"), size).still()
+}
+
 type Change = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Fur colours and every piece of clothing, each shown on this character.

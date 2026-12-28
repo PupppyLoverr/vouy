@@ -195,9 +195,10 @@ const session_fork_option_docs = [_]command_specs.OptionDoc{
 
 const acp_option_docs = agentRunOptions("sessions this server starts", "", .without_provider_order) ++ [_]command_specs.OptionDoc{
     .{ .flag = "--log-file <path>", .description = "Write ACP logs to a file" },
+    .{ .flag = "--offline", .description = "Use only local model providers and disable network services" },
 };
 
-pub const acp_usage = "acp " ++ agent_run_usage_base ++ " [--log-file <path>]";
+pub const acp_usage = "acp " ++ agent_run_usage_base ++ " [--log-file <path>] [--offline]";
 
 const pr_option_docs = agentRunOptions("this request", saved_choice, .with_provider_order) ++ [_]command_specs.OptionDoc{
     .{ .flag = "--create", .description = "Publish the drafted pull request via the GitHub CLI" },
@@ -380,7 +381,8 @@ const ask_option_docs = agentRunOptions("this request", saved_choice, .with_prov
     .{ .flag = "--system TEXT", .description = "Replace the built-in system prompt for this request" },
     json_option,
     .{ .flag = "--stream-events", .description = "Stream JSON Lines lifecycle events on stdout as they happen" },
-    .{ .flag = "--quiet", .description = "Suppress assistant output" },
+    .{ .flag = "--quiet", .description = "Stream plain assistant text without terminal progress" },
+    .{ .flag = "--offline", .description = "Use only local model providers and disable network services" },
     .{ .flag = "--prompt-permissions", .description = "Prompt for Y/N permission approval when stdin is a TTY" },
     .{ .flag = "--timeout <seconds>", .description = "Time limit for each shell command the agent runs" },
     .{ .flag = "--config <key=value>", .description = "Override a setting for this request, with the keys vouy config set takes; repeatable" },
@@ -410,7 +412,8 @@ const top_level_specs_src = [_]TopLevelSpec{
         .details = &.{
             "The prompt may be passed as arguments or piped on stdin when no prompt args are given.",
             "TTY stdout uses the Minimal transcript presentation; redirected stdout emits raw assistant Markdown.",
-            "Operational progress and diagnostics are written to stderr. JSON `output` keeps accumulated assistant Markdown; `final_output` contains only the completed final response, or an empty string when absent. When a failed run produced partial text with no completed final response, `partial` is `true`.",
+            "Operational progress and diagnostics are written to stderr except in text-only --quiet mode, which streams plain assistant Markdown and reports failures as one `vouy:` line. Denied permission actions remain noted on stderr.",
+            "JSON `output` keeps accumulated assistant Markdown; `final_output` contains only the completed final response, or an empty string when absent. When a failed run produced partial text with no completed final response, `partial` is `true`.",
             "JSON usage sums reported main-agent input_tokens and output_tokens, including with --no-save; unreported counts are null. cache_read_tokens and cache_write_tokens appear only when the provider reports them. Subagent usage and dollar spend are excluded.",
             "input_tokens includes the cached tokens that cache_read_tokens counts. JSON requests splits the model requests into turn, compaction, and safety_review; usage leaves out the tokens of safety reviews. JSON effort is the reasoning effort the run asked for, or default when vouy sent none.",
             "A custom provider's model that lists no reasoning_efforts in the settings takes any --effort name, which vouy sends as reasoning_effort. docs/custom-providers.md shows how to set one up.",

@@ -1,4 +1,5 @@
 const std = @import("std");
+const observation = @import("../core/agent/runtime/observation.zig");
 const codec = @import("chat_completions_protocol.zig");
 const definitions = @import("../core/config/configured_provider.zig");
 const streams = @import("../core/agent/stream_provider.zig");
@@ -234,7 +235,42 @@ fn stream(raw: ?*anyopaque, alloc: Allocator, request: streams.ModelRequest) !st
     const payload = request.prepared_request_body orelse try build(raw, alloc, request.data());
     defer if (request.prepared_request_body == null) alloc.free(payload);
     const definition = definition_at(raw);
+    if (cliBridgePurposeHeader(definition.id, request.purpose, request.parent_call_id, request.agent_trace)) |header| {
+        return transport.sendWith(alloc, definition, request, payload, consumer(definition.protocol), &.{header});
+    }
     return transport.send(alloc, definition, request, payload, consumer(definition.protocol));
+}
+
+fn cliBridgePurposeHeader(
+    definition_id: []const u8,
+    purpose: observation.ModelPurpose,
+    parent_call_id: ?[]const u8,
+    agent_trace: ?streams.AgentTrace,
+) ?transport.ExtraHeader {
+    if (!std.mem.eql(u8, definition_id, "claude-code") and !std.mem.eql(u8, definition_id, "antigravity")) return null;
+    const main_agent_turn = purpose == .agent and
+        parent_call_id == null and
+        agent_trace != null and
+        agent_trace.?.kind == .main;
+    const value = if (main_agent_turn)
+        "agent"
+    else if (purpose == .agent)
+        "subagent"
+    else
+        @tagName(purpose);
+    return .{ .name = "X-Vouy-Model-Purpose", .value = @constCast(value) };
+}
+
+test "CLI bridge requests carry their purpose without marking subagents as chat turns" {
+    const main = cliBridgePurposeHeader("claude-code", .agent, null, .{ .kind = .main }).?;
+    try std.testing.expectEqualStrings("agent", main.value);
+
+    const child = cliBridgePurposeHeader("claude-code", .agent, null, .{ .kind = .subagent }).?;
+    try std.testing.expectEqualStrings("subagent", child.value);
+
+    const compaction = cliBridgePurposeHeader("antigravity", .compaction, null, .{ .kind = .main }).?;
+    try std.testing.expectEqualStrings("compaction", compaction.value);
+    try std.testing.expect(cliBridgePurposeHeader("devin", .agent, null, .{ .kind = .main }) == null);
 }
 
 /// Sends a Copilot request to the model and endpoint `copilot.route` finds.

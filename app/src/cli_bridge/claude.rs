@@ -1,7 +1,4 @@
 //! Reads Claude Code's `stream-json` output and answers what it asks.
-//!
-//! The protocol is the one its SDK uses. `fixtures/claude.jsonl` is a recorded
-//! run of version 2.1.345, with ids and paths shortened.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
@@ -12,7 +9,6 @@ use super::asks::Ask;
 use super::frames;
 use super::{Access, Cli, Event, Usage, Words, explain, target, text_of};
 
-/// Bookkeeping of the CLI itself, nothing the user would look for.
 const HIDDEN: [&str; 9] = ["ToolSearch", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "AskUserQuestion", "ExitPlanMode", "EnterPlanMode"];
 
 struct Pending {
@@ -61,7 +57,6 @@ impl Pending {
     }
 }
 
-/// A call as the engine describes its own: a title, a kind and arguments.
 fn describe(name: &str, input: &Value) -> Value {
     let (title, kind) = match name {
         "Read" | "NotebookRead" => ("Read".to_string(), "read"),
@@ -105,15 +100,14 @@ pub struct Reader {
     words: Words,
     calls: HashMap<String, Call>,
     todo: Vec<(String, String, String)>,
-    /// Subagents it left running. Its answer comes again when they are done.
     background: HashSet<String>,
     follows: bool,
     asks: VecDeque<Pending>,
-    /// What the user refused on a card, which needs no second mention.
     refused: HashSet<String>,
     told_model: bool,
     retrying: bool,
     api_error: Option<String>,
+    session_id: Option<String>,
 }
 
 impl Reader {
@@ -131,6 +125,7 @@ impl Reader {
             told_model: false,
             retrying: false,
             api_error: None,
+            session_id: None,
         }
     }
 
@@ -146,6 +141,10 @@ impl Reader {
 
     pub fn prompt(&self, content: Vec<Value>) -> Value {
         json!({"type": "user", "message": {"role": "user", "content": content}})
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
     }
 
     pub fn usage(&self) -> Option<Usage> {
@@ -187,7 +186,6 @@ impl Reader {
         match choice.as_deref() {
             Some("allow") => vec![p.respond(json!({"behavior": "allow", "updatedInput": p.input}))],
             Some("always") => {
-                // Never written to the user's own settings.
                 let rules: Vec<Value> = p.suggestions.as_array().into_iter().flatten().cloned().map(|mut s| { s["destination"] = json!("session"); s }).collect();
                 vec![p.respond(json!({"behavior": "allow", "updatedInput": p.input, "updatedPermissions": rules}))]
             }
@@ -195,7 +193,6 @@ impl Reader {
                 self.refused.insert(p.call.clone());
                 deny(&p, "The user said no to this. Don't try it another way.")
             }
-            // Typed under a plan.
             Some(words) => {
                 self.refused.insert(p.call.clone());
                 deny(&p, words)
@@ -214,7 +211,6 @@ impl Reader {
             return;
         }
         self.calls.insert(id.into(), Call { name: name.into(), input: input.clone(), begun: Instant::now() });
-        // A subagent's own list isn't the task's.
         if name == "TodoWrite" && parent.is_null() {
             self.todo = input["todos"].as_array().into_iter().flatten().filter_map(|t| Some((String::new(), t["content"].as_str()?.into(), t["status"].as_str().unwrap_or("pending").into()))).collect();
             out.push(self.plan());
@@ -255,7 +251,6 @@ impl Reader {
             return;
         }
         let agent = matches!(call.name.as_str(), "Agent" | "Task");
-        // The hand-back text wraps the report in notes meant for the model.
         let text = if agent && !failed && extra["content"].is_array() { text_of(&extra["content"]) } else { text_of(&block["content"]) };
         let text = text.strip_prefix("<tool_use_error>").and_then(|t| t.strip_suffix("</tool_use_error>")).unwrap_or(&text).to_string();
         let mut content = vec![frames::text_content(&text)];
@@ -268,7 +263,6 @@ impl Reader {
             meta["tokens"] = extra["totalTokens"].clone();
             meta["tools"] = extra["totalToolUseCount"].clone();
         }
-        // Its words for a command that failed.
         let exit = if call.name != "Bash" { None } else if failed { text.strip_prefix("Exit code ").and_then(|t| t.lines().next()?.trim().parse::<i64>().ok()) } else { Some(0) };
         out.push(Event::Step(json!({
             "sessionUpdate": "tool_call_update", "command_result": {"exit_code": exit}, "toolCallId": id, "content": content,
@@ -285,8 +279,8 @@ impl Reader {
                 match ev["type"].as_str().unwrap_or("") {
                     "message_start" => {
                         self.words.start(ev["message"]["id"].as_str().unwrap_or("message"));
-                        if self.words.first.is_none() {
-                            self.words.first = usage(&ev["message"]["usage"]);
+                        if self.words.total.is_none() {
+                            self.words.total = usage(&ev["message"]["usage"]);
                         }
                         if std::mem::take(&mut self.retrying) {
                             out.push(recovery("done", ""));
@@ -311,7 +305,6 @@ impl Reader {
                     return out;
                 }
                 let id = msg["id"].as_str().unwrap_or("message").to_string();
-                // With partial messages on, its words already came in as deltas.
                 let streamed = self.words.current == id;
                 for b in msg["content"].as_array().into_iter().flatten() {
                     match b["type"].as_str().unwrap_or("") {
@@ -342,7 +335,6 @@ impl Reader {
                         answers: Default::default(),
                     });
                 } else {
-                    // Left unanswered, it would wait for good.
                     out.push(Event::Send(json!({"type": "control_response", "response": {"subtype": "error", "request_id": request, "error": "Vouy doesn't support this."}})));
                 }
             }
@@ -363,9 +355,12 @@ impl Reader {
     fn system(&mut self, v: &Value, out: &mut Vec<Event>) {
         let task = || v["task_id"].as_str().unwrap_or("").to_string();
         match v["subtype"].as_str().unwrap_or("") {
-            "init" if !self.told_model => {
-                self.told_model = true;
-                out.push(Event::Step(json!({"sessionUpdate": "cli_info", "name": Cli::Claude.label(), "model": v["model"]})));
+            "init" => {
+                self.session_id = v["session_id"].as_str().filter(|id| !id.is_empty()).map(str::to_string);
+                if !self.told_model {
+                    self.told_model = true;
+                    out.push(Event::Step(json!({"sessionUpdate": "cli_info", "name": Cli::Claude.label(), "model": v["model"]})));
+                }
             }
             "api_retry" => {
                 self.retrying = true;
@@ -426,4 +421,20 @@ fn usage(u: &Value) -> Option<Usage> {
     let cached = n("cache_read_input_tokens");
     let usage = Usage { prompt: n("input_tokens") + n("cache_creation_input_tokens") + cached, cached, output: n("output_tokens") };
     (usage.prompt > 0).then_some(usage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captures_session_and_builds_resume_arguments_from_fixture() {
+        let mut reader = Reader::new("sonnet", None);
+        for line in include_str!("fixtures/claude.jsonl").lines() {
+            let event: Value = serde_json::from_str(line).unwrap();
+            reader.read(&event);
+        }
+        assert_eq!(reader.session_id(), Some("session-fixture"));
+        assert_eq!(super::super::resume_args("session-fixture"), vec!["--resume".to_string(), "session-fixture".to_string()]);
+    }
 }

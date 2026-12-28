@@ -7,6 +7,7 @@ const tool_dispatch = @import("../../core/tooling/tool_dispatch.zig");
 const tool_result_errors = @import("../../core/tooling/tool_result_errors.zig");
 const web_search_contract = @import("../../core/tooling/web_search_contract.zig");
 const web_search_runtime = @import("../../core/tooling/web_search_runtime.zig");
+const offline = @import("../../core/shared/offline.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -25,6 +26,7 @@ pub const ResultItem = web_search_contract.ResultItem;
 pub const Output = web_search_contract.Output;
 
 pub fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) tool_dispatch.DispatchError!tool_dispatch.ToolResult {
+    if (offline.enabled()) return .{ .failure = try ctx.allocator.dupe(u8, "web_search is disabled while offline") };
     const backend = ctx.web_search_backend orelse return unavailableBackend(ctx.allocator);
     const input = erased.as(Input);
     var execution = backend.execute(ctx, .{

@@ -130,6 +130,8 @@ mod imp {
         fn vouy_voice_state(flags: *mut i32, level: *mut f32, last_ms: *mut i64, buf: *mut c_char, cap: usize) -> usize;
         fn vouy_glide_hud_show(models_json: *const c_char, selected: *const c_char);
         fn vouy_glide_hud_hide();
+        fn vouy_glide_hud_start_escape_monitor();
+        fn vouy_glide_hud_stop_escape_monitor();
         fn vouy_glide_hud_is_open() -> i32;
         fn vouy_glide_hud_set_state(status: *const c_char, transcript: *const c_char, flags: i32, level: f32);
         fn vouy_glide_hud_poll_event(buf: *mut c_char, cap: usize) -> usize;
@@ -333,6 +335,14 @@ mod imp {
         unsafe { vouy_glide_hud_hide() };
     }
 
+    pub fn glide_hud_start_escape_monitor() {
+        unsafe { vouy_glide_hud_start_escape_monitor() };
+    }
+
+    pub fn glide_hud_stop_escape_monitor() {
+        unsafe { vouy_glide_hud_stop_escape_monitor() };
+    }
+
     pub fn glide_hud_is_open() -> bool {
         unsafe { vouy_glide_hud_is_open() != 0 }
     }
@@ -481,6 +491,7 @@ pub use imp::{
     audit_viewport, back, console_clear, console_logs, create, destroy, dom_summary, error_count,
     forward, glide_clear_annotations, glide_exec_action, glide_hud_hide,
     glide_hud_is_open, glide_hud_poll_event, glide_hud_set_state, glide_hud_show,
+    glide_hud_start_escape_monitor, glide_hud_stop_escape_monitor,
     load, reload, request_screen_capture, screen_capture_allowed,
     set_inspect, snapshot, state, sync_frame, take_inspected,
     voice_clear_transcript, voice_start_in, voice_state, voice_stop,

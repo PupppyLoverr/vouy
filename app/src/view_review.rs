@@ -172,6 +172,9 @@ fn counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
 fn ask_model(model: Option<&str>, low: bool, prompt: &str, dir: &Path) -> Result<String, String> {
     use std::io::Write;
     use std::process::Stdio;
+    if crate::cli_bridge::selected_model_is_harness_only(model) {
+        return Err(tr("Claude Code and Antigravity are chat-only and cannot write commit messages."));
+    }
     let mut c = crate::engine::command();
     c.args(["ask", "--no-save", "--ask"]).env("VOUY_READ_ONLY", "1");
     if low {

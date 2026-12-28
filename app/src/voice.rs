@@ -1,9 +1,8 @@
 //! Glide's voice, the same on every system: it hears, and it speaks.
 //! Everything happens on this computer. Nothing here blocks the caller.
 //!
-//! macOS uses Apple's own recogniser and voices (`apple/voice.swift`). Linux
-//! and Windows run open models on the processor (`voice_engine.rs`). Windows
-//! has its built-in speech until those are installed.
+//! macOS uses Sherpa after install and Apple's recogniser before it (`apple/voice.swift`).
+//! Linux and Windows run open models on the processor (`voice_engine.rs`).
 //! What to do with all they report is decided once, here.
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -15,10 +14,10 @@ pub mod logic;
 #[cfg(any(target_os = "linux", windows, test))]
 #[path = "voice_engine.rs"]
 pub mod engine;
-#[cfg(any(target_os = "linux", windows, test))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos", test))]
 #[path = "voice_install.rs"]
 pub mod install_files;
-#[cfg(any(target_os = "linux", windows, test))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos", test))]
 #[path = "voice_sherpa.rs"]
 mod sherpa;
 #[cfg(target_os = "linux")]
@@ -457,6 +456,9 @@ pub fn on_change(call: fn()) {
 /// Fetches the missing speech model. Only after the person asked for it.
 #[allow(dead_code)]
 pub fn install() {
+    if crate::config::offline_enabled() {
+        return;
+    }
     let language = core().language.clone();
     sys::install(if language.is_empty() { crate::i18n::code() } else { &language });
 }
