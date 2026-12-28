@@ -1,0 +1,3 @@
+<col name="Code" w=390 h=844 px=24 py=64 gap=20 fill=$bg>
+<text size=26 weight=600 color=$ink >Check your email</text><text size=16 color=$muted w=fill leading=1.5>Enter the six digits we sent you.</text><row w=fill justify=between><row w=52 h=60 radius=14 fill=$soft align=center justify=center><text size=24 weight=600 color=$ink >4</text></row><row w=52 h=60 radius=14 fill=$soft align=center justify=center><text size=24 weight=600 color=$ink >8</text></row><row w=52 h=60 radius=14 fill=$soft align=center justify=center><text size=24 weight=600 color=$ink >2</text></row><row w=52 h=60 radius=14 border="1 $line"/><row w=52 h=60 radius=14 border="1 $line"/><row w=52 h=60 radius=14 border="1 $line"/></row><button w=fill size=lg>Confirm</button>
+</col>

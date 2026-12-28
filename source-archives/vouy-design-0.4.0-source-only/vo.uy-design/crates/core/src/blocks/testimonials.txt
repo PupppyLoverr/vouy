@@ -1,0 +1,5 @@
+<col name="Testimonials" w=1440 px=80 py=96 gap=48 fill=$soft>
+<col w=fill gap=14 align=center><text size=40 weight=700 tracking=-1.2 color=$ink>People like it</text></col><row w=fill gap=24><component name="Testimonial" dir=col w=fill p=28 gap=20 radius=20 fill=$surface border="1 $line"><text size=18 leading=1.5 w=fill color=$ink prop="P1">I moved my whole studio over in one afternoon.</text><col gap=2><text size=15 weight=600 color=$ink prop="P2">Alex Berg</text><text size=14 color=$muted prop="P3">Studio owner</text></col></component>
+<instance of="Testimonial" w=fill><prop name="P1" value="The first tool my clients understand without a call."/><prop name="P2" value="Carmen Diaz"/><prop name="P3" value="Freelance designer"/></instance>
+<instance of="Testimonial" w=fill><prop name="P1" value="We stopped sending files back and forth."/><prop name="P2" value="Eli Fox"/><prop name="P3" value="Product lead"/></instance></row>
+</col>

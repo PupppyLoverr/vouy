@@ -1,0 +1,3 @@
+<col name="Segments" w=390 p=20 gap=20 fill=$bg>
+<row w=fill p=4 gap=4 radius=14 fill=$soft><row w=fill h=44 radius=10 fill=$surface align=center justify=center><text size=15 weight=600 color=$ink>Day</text></row><row w=fill h=44 radius=10  align=center justify=center><text size=15 weight=500 color=$muted>Week</text></row><row w=fill h=44 radius=10  align=center justify=center><text size=15 weight=500 color=$muted>Month</text></row></row>
+</col>

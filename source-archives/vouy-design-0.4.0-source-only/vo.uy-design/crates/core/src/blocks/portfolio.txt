@@ -1,0 +1,17 @@
+<vars collection="Theme" keep><var name="accent" light="#B4432A" dark="#F2A48F"/><var name="accent-soft" light="#FBEAE5" dark="#3A211B"/><var name="bg" light="#FBFAF7" dark="#12110F"/></vars>
+<col name="Portfolio" w=1440 fill=$bg>
+  <row name="Top" w=fill h=96 px=80 justify=between align=center><text size=18 weight=700 tracking=-0.3 color=$ink>Your name</text><row gap=32><text size=16 weight=500 color=$ink>Work</text><text size=16 weight=500 color=$ink>About</text><text size=16 weight=500 color=$accent>Write to me</text></row></row>
+  <col name="Intro" w=fill px=80 pt=96 pb=120 gap=32>
+    <text size=88 weight=700 leading=1.02 tracking=-3.4 w=1080 color=$ink>I make things that are easy to use.</text>
+    <text size=21 leading=1.5 w=620 color=$muted>A line about what you do, for whom, and what you like to work on. A second one about where people can find you.</text>
+  </col>
+  <col name="Work" w=fill px=80 pb=120 gap=64>
+    <grid cols=2 gap=32 row-gap=64>
+      <col name="A timetable" gap=20><frame name="Picture" w=fill h=440 radius=24 clip fill="linear(70, #F4D9C6, #E9A98A)"><ellipse x=170 y=70 size=300 fill=#A23A22/><rect x=0 y=250 w=700 h=200 fill=#F4D9C6/><ellipse x=250 y=150 size=140 fill=#FFF4EA/></frame><col gap=6><text size=22 weight=700 tracking=-0.4 color=$ink>A timetable</text><text size=16 color=$muted>Poster, print</text></col></col>
+      <col name="A small shop" gap=20><frame name="Picture" w=fill h=440 radius=24 clip fill="linear(90, #DDE5DC, #B9C9B9)"><col x=95 y=80 w=434 h=400 p=28 gap=18 radius=18 fill=#FFFFFF><rect w=90 h=12 radius=6 fill=#2E4A3A/><rect w=fill h=150 radius=12 fill=#DDE5DC/><row w=fill gap=14><rect w=fill h=96 radius=12 fill=#EEF2ED/><rect w=fill h=96 radius=12 fill=#EEF2ED/><rect w=fill h=96 radius=12 fill=#EEF2ED/></row></col></frame><col gap=6><text size=22 weight=700 tracking=-0.4 color=$ink>A small shop</text><text size=16 color=$muted>Website</text></col></col>
+      <col name="Signs for a library" gap=20><frame name="Picture" w=fill h=440 radius=24 clip fill="linear(110, #2B3350, #161B2E)"><ellipse x=112 y=20 size=400 arc="0 180 0.6" fill=#F2C14E/><ellipse x=112 y=20 size=400 arc="180 360 0.6" fill=#EDEFF7/></frame><col gap=6><text size=22 weight=700 tracking=-0.4 color=$ink>Signs for a library</text><text size=16 color=$muted>Signs, print</text></col></col>
+      <col name="A recipe app" gap=20><frame name="Picture" w=fill h=440 radius=24 clip fill="linear(60, #FBE7A9, #F2C14E)"><col x=202 y=64 w=220 h=420 p=18 gap=14 radius=32 fill=#FFFFFF><rect w=fill h=150 radius=18 fill=#F6D77C/><rect w=130 h=12 radius=6 fill=#5B4310/><rect w=fill h=8 radius=4 fill=#EADFC0/><rect w=150 h=8 radius=4 fill=#EADFC0/><rect w=fill h=40 radius=12 fill=#5B4310/></col></frame><col gap=6><text size=22 weight=700 tracking=-0.4 color=$ink>A recipe app</text><text size=16 color=$muted>App</text></col></col>
+    </grid>
+  </col>
+  <row name="End" w=fill px=80 py=80 border="1 0 0 0 $line" justify=between align=center><text size=40 weight=700 tracking=-1.2 color=$ink>Do you have a project?</text><button size=lg radius=26>Write to me</button></row>
+</col>

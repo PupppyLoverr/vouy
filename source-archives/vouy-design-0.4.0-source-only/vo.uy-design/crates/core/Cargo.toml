@@ -1,0 +1,28 @@
+[package]
+name = "vouy-design-core"
+version = "0.4.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "Editor, file format, tools and bridge of vo.uy Design, free of any user interface"
+publish = false
+
+[dependencies]
+vds-doc.workspace = true
+vds-engine.workspace = true
+vds-render.workspace = true
+vds-fonts.workspace = true
+ttf-parser = "0.25"
+vds-svg.workspace = true
+vds-export.workspace = true
+vds-fig.workspace = true
+vouy-design-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+image = { workspace = true, features = ["jpeg", "gif", "webp"] }
+base64 = "0.22"
+gif = "0.14"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11"
+unicode-segmentation = "1"
+ring = "0.17"

@@ -1,0 +1,13 @@
+<col name="Home" x=0 y=0 w=390 fill=$bg>
+@wallet
+@transactions
+@tab-bar
+</col>
+<col name="Goals" x=490 y=0 w=390 fill=$bg>
+@progress
+@stat-tiles
+</col>
+<col name="Cards" x=980 y=0 w=390 fill=$bg>
+@app-bar
+@plans-mobile
+</col>

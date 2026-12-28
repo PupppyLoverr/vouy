@@ -1,0 +1,28 @@
+<col name="Product page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<row name="Product" w=fill px=80 py=72 gap=80 fill=$bg>
+<frame name="Picture" w=640 h=640 radius=28 clip fill="linear(60, #E2E8F0, #94A3B8)"/>
+<col w=fill gap=24><row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=14 weight=600 color=$accent>In stock</text></row><text size=48 weight=700 leading=1.06 tracking=-2 w=fill  color=$ink>Desk lamp</text><text size=32 weight=600 color=$ink >$48</text><text size=16 color=$muted w=fill leading=1.5>A small lamp with a warm light and a heavy foot, so it stays where you put it.</text><col gap=10><text size=14 color=$muted >Colour</text><row gap=10><row h=44 px=18 radius=22 fill=$accent align=center><text size=14 weight=500 color=$on-accent>Sand</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Black</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Green</text></row></row></col><row gap=12><button size=lg>Add to cart</button><button size=lg variant=secondary icon=heart>Save</button></row></col>
+</row>
+<col name="Testimonials" w=fill px=80 py=96 gap=48 fill=$soft>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>People like it</text></col><row w=fill gap=24><component name="Testimonial" dir=col w=fill p=28 gap=20 radius=20 fill=$surface border="1 $line"><text size=16 leading=1.5 w=fill color=$ink prop="P1">I moved my whole studio over in one afternoon.</text><col gap=2><text size=14 weight=600 color=$ink prop="P2">Alex Berg</text><text size=14 color=$muted prop="P3">Studio owner</text></col></component>
+<instance of="Testimonial" w=fill><prop name="P1" value="The first tool my clients understand without a call."/><prop name="P2" value="Carmen Diaz"/><prop name="P3" value="Freelance designer"/></instance>
+<instance of="Testimonial" w=fill><prop name="P1" value="We stopped sending files back and forth."/><prop name="P2" value="Eli Fox"/><prop name="P3" value="Product lead"/></instance></row>
+</col>
+<col name="Questions" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>Good to know</text></col><grid cols=2 gap=40 w=fill><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I try it first?</text><text size=16 color=$muted w=fill leading=1.5>Yes. The free plan has no end date.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Where are my files?</text><text size=16 color=$muted w=fill leading=1.5>On your computer, unless you share them.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I leave?</text><text size=16 color=$muted w=fill leading=1.5>At any time, and you keep everything.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Is there a student price?</text><text size=16 color=$muted w=fill leading=1.5>Write to us and we set it up.</text></col></grid>
+</col>
+<col name="Footer" w=fill px=80 pt=72 pb=40 gap=64 fill=$bg border="1 0 0 0 $line">
+  <row w=fill gap=80>
+    <col w=fill gap=16><row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row><text size=14 leading=1.5 w=280 color=$muted>One sentence about who you are and what you make.</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Product</text><text size=14 color=$muted>Overview</text><text size=14 color=$muted>Pricing</text><text size=14 color=$muted>What is new</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Help</text><text size=14 color=$muted>Questions</text><text size=14 color=$muted>Guides</text><text size=14 color=$muted>Contact</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Company</text><text size=14 color=$muted>About</text><text size=14 color=$muted>Jobs</text><text size=14 color=$muted>Privacy</text></col>
+  </row>
+  <row w=fill justify=between align=center><text size=14 color=$muted>© Your name</text><row gap=20><icon name=mail size=20 color=$muted/><icon name=globe size=20 color=$muted/><icon name=message size=20 color=$muted/></row></row>
+</col>
+</col>

@@ -1,0 +1,6 @@
+<col name="Team" w=1440 px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=40 weight=700 tracking=-1.2 color=$ink>The people behind it</text></col><row w=fill gap=24><component name="Team member" dir=col w=fill gap=12><frame name="Picture" w=fill h=300 radius=20 clip fill="linear(60, #E9D5FF, #A78BFA)"/><col gap=2><text size=18 weight=600 color=$ink prop="P1">Alex Berg</text><text size=15 color=$muted prop="P2">Design</text></col></component>
+<instance of="Team member" w=fill><prop name="P1" value="Carmen Diaz"/><prop name="P2" value="Words"/></instance>
+<instance of="Team member" w=fill><prop name="P1" value="Eli Fox"/><prop name="P2" value="Engineering"/></instance>
+<instance of="Team member" w=fill><prop name="P1" value="Gia Hart"/><prop name="P2" value="Support"/></instance></row>
+</col>

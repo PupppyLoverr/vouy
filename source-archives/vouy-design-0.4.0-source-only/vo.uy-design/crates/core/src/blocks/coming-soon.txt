@@ -1,0 +1,11 @@
+<col name="Coming soon" w=1440 fill=$bg>
+<col name="Waitlist" w=fill h=900 px=80 gap=28 align=center justify=center fill=$soft>
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><text size=48 weight=700 leading=1.06 tracking=-2 w=800 align=center color=$ink>Something new is coming</text><text size=16 leading=1.55 w=640 align=center color=$muted>Leave your address and hear first.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Join the list</button></row>
+</col>
+<col name="Three steps" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>How it works</text></col><row w=fill gap=48><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>1</text><text size=20 weight=600 color=$ink >Make a file</text><text size=16 color=$muted w=fill leading=1.5>Start empty or from a template.</text></col><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>2</text><text size=20 weight=600 color=$ink >Design it</text><text size=16 color=$muted w=fill leading=1.5>Drag in blocks and change the words.</text></col><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>3</text><text size=20 weight=600 color=$ink >Share it</text><text size=16 color=$muted w=fill leading=1.5>Send a link or publish a website.</text></col></row>
+</col>
+<row name="Footer" w=fill h=96 px=80 fill=$bg align=center justify=between border="1 0 0 0 $line">
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row gap=28><text size=14 weight=500 color=$muted>Privacy</text><text size=14 weight=500 color=$muted>Terms</text><text size=14 weight=500 color=$muted>Help</text></row><text size=14 color=$muted >Your name, this year</text>
+</row>
+</col>

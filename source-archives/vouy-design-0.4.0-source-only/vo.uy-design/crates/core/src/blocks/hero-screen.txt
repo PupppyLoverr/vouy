@@ -1,0 +1,31 @@
+<col name="Hero, with product" w=1440 px=80 pt=112 gap=64 fill=$soft align=center clip>
+  <col w=820 gap=28 align=center>
+    <col w=fill gap=20 align=center>
+      <text size=64 weight=700 leading=1.06 tracking=-2 align=center w=fill color=$ink>Show the product first</text>
+      <text size=18 leading=1.5 align=center w=580 color=$muted>One sentence is enough. The screen below does the talking.</text>
+    </col>
+    <row gap=12><button size=lg>Try it</button><button size=lg variant=secondary>Book a call</button></row>
+  </col>
+  <row name="Window" w=1120 h=520 radius="20 20 0 0" fill=$surface border="1 1 0 1 $line" shadow=xl clip>
+    <col name="Side" w=232 h=fill p=20 gap=4 border="0 1 0 0 $line">
+      <row gap=10 h=36 align=center px=8><rect size=20 radius=6 fill=$accent/><text size=15 weight=700 color=$ink>Workspace</text></row>
+      <spacer size=12/>
+      <row w=fill h=38 px=10 gap=10 radius=9 fill=$accent-soft align=center><icon name=home size=18 color=$accent/><text size=15 weight=600 color=$accent>Overview</text></row>
+      <row w=fill h=38 px=10 gap=10 align=center><icon name=file size=18 color=$muted/><text size=15 weight=500 color=$muted>Documents</text></row>
+      <row w=fill h=38 px=10 gap=10 align=center><icon name=calendar size=18 color=$muted/><text size=15 weight=500 color=$muted>Calendar</text></row>
+      <row w=fill h=38 px=10 gap=10 align=center><icon name=users size=18 color=$muted/><text size=15 weight=500 color=$muted>People</text></row>
+    </col>
+    <col name="Main" w=fill h=fill p=32 gap=24>
+      <row w=fill justify=between align=center><text size=28 weight=700 tracking=-0.4 color=$ink>Overview</text><button h=38 size=sm icon=plus>New</button></row>
+      <grid cols=3 gap=16>
+        <col p=18 gap=10 radius=14 border="1 $line"><text size=13 color=$muted>Open</text><text size=28 weight=700 color=$ink>12</text></col>
+        <col p=18 gap=10 radius=14 border="1 $line"><text size=13 color=$muted>In review</text><text size=28 weight=700 color=$ink>4</text></col>
+        <col p=18 gap=10 radius=14 border="1 $line"><text size=13 color=$muted>Done</text><text size=28 weight=700 color=$ink>36</text></col>
+      </grid>
+      <row name="Chart" w=fill h=fill p=20 gap=14 radius=14 border="1 $line" align=end>
+        <rect w=fill h=84 radius=6 fill=$accent/35/><rect w=fill h=128 radius=6 fill=$accent/35/><rect w=fill h=104 radius=6 fill=$accent/35/><rect w=fill h=156 radius=6 fill=$accent/35/>
+        <rect w=fill h=140 radius=6 fill=$accent/35/><rect w=fill h=190 radius=6 fill=$accent/><rect w=fill h=150 radius=6 fill=$accent/35/><rect w=fill h=120 radius=6 fill=$accent/35/>
+      </row>
+    </col>
+  </row>
+</col>

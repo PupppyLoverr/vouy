@@ -1,0 +1,6 @@
+<col name="Schedule" w=1440 px=80 py=96 align=center fill=$bg>
+<col w=900><col w=fill gap=14><text size=40 weight=700 tracking=-1.2 color=$ink>Saturday</text></col><row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=18 weight=600 w=100 color=$accent>09:00</text><text size=20 weight=600 w=fill color=$ink>Doors and coffee</text><text size=15 color=$muted >Hall</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=18 weight=600 w=100 color=$accent>10:00</text><text size=20 weight=600 w=fill color=$ink>Designing with less</text><text size=15 color=$muted >Room one</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=18 weight=600 w=100 color=$accent>11:30</text><text size=20 weight=600 w=fill color=$ink>A small team, a big tool</text><text size=15 color=$muted >Room two</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center><text size=18 weight=600 w=100 color=$accent>13:00</text><text size=20 weight=600 w=fill color=$ink>Lunch</text><text size=15 color=$muted >Garden</text></row></col>
+</col>

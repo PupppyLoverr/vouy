@@ -1,0 +1,8 @@
+<col name="Hero, centered" w=1440 px=80 py=136 gap=40 fill=$bg align=center>
+  <col w=880 gap=24 align=center>
+    <row name="Badge" h=36 px=14 gap=8 radius=18 fill=$accent-soft align=center><icon name=sparkle size=16 color=$accent/><text size=14 weight=600 color=$accent>New: say what changed</text></row>
+    <text size=72 weight=700 leading=1.05 tracking=-2.4 align=center w=fill color=$ink>Say in one line what people get from it</text>
+    <text size=20 leading=1.5 align=center w=640 color=$muted>Then explain it in two sentences. Use the words that your readers use, and leave out what they already know.</text>
+  </col>
+  <row gap=12><button size=lg>Get started</button><button size=lg variant=secondary icon=play>See how it works</button></row>
+</col>

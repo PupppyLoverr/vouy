@@ -1,0 +1,6 @@
+<row name="Tab bar" w=390 h=72 px=8 fill=$bg border="1 0 0 0 $line" align=center>
+  <col name="Tab Home" w=fill h=56 gap=4 align=center justify=center><icon name=home color=$accent/><text size=12 weight=600 color=$accent>Home</text></col>
+  <col name="Tab Search" w=fill h=56 gap=4 align=center justify=center><icon name=search color=$muted/><text size=12 weight=500 color=$muted>Search</text></col>
+  <col name="Tab Saved" w=fill h=56 gap=4 align=center justify=center><icon name=bookmark color=$muted/><text size=12 weight=500 color=$muted>Saved</text></col>
+  <col name="Tab Profile" w=fill h=56 gap=4 align=center justify=center><icon name=user color=$muted/><text size=12 weight=500 color=$muted>Profile</text></col>
+</row>

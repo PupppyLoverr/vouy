@@ -1,0 +1,3 @@
+<col name="Success screen" w=390 h=844 p=24 fill=$bg>
+<col w=fill h=fill gap=16 align=center justify=center><row w=88 h=88 radius=44 fill=$accent-soft align=center justify=center><icon name=check size=44 color=$accent/></row><text size=22 weight=600 color=$ink >All done</text><text size=15 leading=1.5 align=center w=280 color=$muted>Your order is placed. We sent the details by email.</text></col><button w=fill size=lg>Back to the start</button>
+</col>

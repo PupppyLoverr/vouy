@@ -1,0 +1,6 @@
+<col name="Posts" w=1440 px=80 py=96 align=center fill=$bg>
+<col w=800 gap=0><row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=15 w=140 color=$muted>March 3</text><text size=24 weight=600 w=fill color=$ink>Small tools, long lives</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=15 w=140 color=$muted>February 18</text><text size=24 weight=600 w=fill color=$ink>Why we removed a feature</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=15 w=140 color=$muted>January 30</text><text size=24 weight=600 w=fill color=$ink>Notes from a year of shipping</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center><text size=15 w=140 color=$muted>January 6</text><text size=24 weight=600 w=fill color=$ink>Designing with fewer colours</text><icon name=arrow-right size=24 color=$accent/></row></col>
+</col>

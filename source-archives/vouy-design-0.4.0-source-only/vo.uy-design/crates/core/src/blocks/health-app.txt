@@ -1,0 +1,10 @@
+<col name="Today" x=0 y=0 w=390 fill=$bg>
+@activity
+@tab-bar
+</col>
+<col name="Habits" x=490 y=0 w=390 fill=$bg>
+@habits
+</col>
+<col name="Outside" x=980 y=0 w=390 fill=$bg>
+@weather
+</col>

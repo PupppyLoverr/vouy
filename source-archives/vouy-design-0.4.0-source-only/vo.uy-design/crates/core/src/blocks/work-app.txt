@@ -1,0 +1,10 @@
+<col name="Today" x=0 y=0 w=390 fill=$bg>
+@todo
+@poll
+</col>
+<col name="Board" x=490 y=0 w=390 fill=$bg>
+@board-column
+</col>
+<col name="Talk" x=980 y=0 w=390 fill=$bg>
+@comments
+</col>

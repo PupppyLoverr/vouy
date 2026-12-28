@@ -1,0 +1,261 @@
+*, ::before, ::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body, h1, h2, h3, p, ul, ol {
+  margin: 0;
+}
+
+body {
+  font-family: $FONT;
+  font-optical-sizing: none;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-size: inherit;
+  font-weight: 400;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+.list {
+  padding-left: 1.5em;
+  list-style: revert;
+}
+
+.list.inner {
+  padding-left: 3em;
+}
+
+img, picture {
+  display: block;
+  max-width: 100%;
+}
+
+picture > img, .fill {
+  width: 100%;
+  height: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+input, select, textarea {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+textarea {
+  resize: vertical;
+}
+
+input[type="checkbox"] {
+  flex-shrink: 0;
+  accent-color: currentColor;
+}
+
+option {
+  color: #000;
+  background: #fff;
+}
+
+.prose > * + * {
+  margin-top: 1em;
+}
+
+.prose h2, .prose h3, .prose h4 {
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.prose h2 {
+  font-size: 1.5em;
+}
+
+.prose h3 {
+  font-size: 1.25em;
+}
+
+.prose h4 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.prose > * + h4 {
+  margin-top: 1em;
+}
+
+.prose a {
+  text-decoration: underline;
+}
+
+.prose strong {
+  font-weight: 700;
+}
+
+.prose img {
+  height: auto;
+}
+
+.prose blockquote {
+  margin: 0;
+  padding-left: 1em;
+  border-left: 2px solid currentColor;
+}
+
+.prose > * + blockquote {
+  margin-top: 1em;
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid currentColor;
+  opacity: 0.3;
+}
+
+.prose pre {
+  margin: 0;
+  padding: 1em;
+  overflow-x: auto;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.prose > * + pre {
+  margin-top: 1em;
+}
+
+.prose code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: 3px;
+}
+
+.main {
+  display: contents;
+}
+
+.still {
+  flex-shrink: 0 !important;
+}
+
+.overlay {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  border: 0;
+  overflow: auto;
+}
+
+.overlay:not(:popover-open) {
+  display: none;
+}
+
+.overlay::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.menu {
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: inherit;
+  background: none;
+  position: static;
+}
+
+.menu-button {
+  display: none;
+  order: 99;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.menu-button > span {
+  width: 22px;
+  height: 8px;
+  border-block: 2px solid currentColor;
+}
+
+.missing {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  text-align: center;
+}
+
+.missing h1 {
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.missing p {
+  margin: 12px 0 24px;
+}
+
+.missing a {
+  text-decoration: underline;
+}
+
+@media (min-width: $ABOVE_TABLETpx) {
+  .only-tablet, .only-phone, .not-desktop {
+    display: none !important;
+  }
+}
+
+@media (max-width: $TABLETpx) and (min-width: $ABOVE_PHONEpx) {
+  .only-desktop, .only-phone, .not-tablet {
+    display: none !important;
+  }
+}
+
+@media (max-width: $PHONEpx) {
+  .only-desktop, .only-tablet, .not-phone {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}

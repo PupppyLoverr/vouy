@@ -1,0 +1,7 @@
+<frame name="Dialog over a screen" w=390 h=844 fill=#0E0E10/60>
+  <col name="Dialog" x=24 y=264 w=342 p=24 gap=20 radius=24 fill=$surface shadow=xl>
+    <row w=48 h=48 radius=24 fill=#D92D20/14 align=center justify=center><icon name=trash color=#D92D20/></row>
+    <col w=fill gap=8><text size=20 weight=700 color=$ink>Delete this note?</text><text size=15 leading=1.5 w=fill color=$muted>It goes to the bin first. You have 30 days to take it back.</text></col>
+    <row w=fill gap=12><button w=fill variant=secondary>Keep</button><button w=fill fill=#D92D20 color=#FFFFFF>Delete</button></row>
+  </col>
+</frame>

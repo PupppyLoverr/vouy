@@ -1,0 +1,8 @@
+<col name="Steps" w=1440 px=80 py=96 gap=56 fill=$soft align=center>
+  <text size=44 weight=700 tracking=-1.2 align=center color=$ink>Three steps to begin</text>
+  <grid cols=3 gap=48>
+    <col gap=20 pt=28 border="1 0 0 0 $line"><text size=15 weight=600 color=$accent>Step 1</text><col w=fill gap=10><text size=28 weight=700 tracking=-0.4 color=$ink>Tell us about it</text><text size=16 leading=1.55 w=fill color=$muted>Answer a few questions. It takes no more than a cup of tea.</text></col></col>
+    <col gap=20 pt=28 border="1 0 0 0 $line"><text size=15 weight=600 color=$accent>Step 2</text><col w=fill gap=10><text size=28 weight=700 tracking=-0.4 color=$ink>Look at a draft</text><text size=16 leading=1.55 w=fill color=$muted>You see the first version and say what should be different.</text></col></col>
+    <col gap=20 pt=28 border="1 0 0 0 $line"><text size=15 weight=600 color=$accent>Step 3</text><col w=fill gap=10><text size=28 weight=700 tracking=-0.4 color=$ink>Put it to work</text><text size=16 leading=1.55 w=fill color=$muted>Share it with others when you are happy with it, not before.</text></col></col>
+  </grid>
+</col>

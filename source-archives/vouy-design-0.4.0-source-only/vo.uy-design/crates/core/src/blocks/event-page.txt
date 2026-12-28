@@ -1,0 +1,28 @@
+<col name="Event page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Hero email" w=fill px=80 py=128 gap=24 align=center fill=$bg>
+<row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=14 weight=600 color=$accent>Open to everyone</text></row><text size=48 weight=700 leading=1.06 tracking=-2 w=900 align=center color=$ink>One place for all of your notes</text><text size=16 leading=1.55 w=640 align=center color=$muted>Write, sort and share without setting anything up.</text><row gap=10 align=center><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Sign up</button></row><text size=14 color=$muted >No card needed. Leave at any time.</text>
+</col>
+<col name="Schedule" w=fill px=80 py=96 align=center fill=$bg>
+<col w=900><col w=fill gap=14><text size=48 weight=700 tracking=-1.2 color=$ink>Saturday</text></col><row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=16 weight=600 w=100 color=$accent>09:00</text><text size=20 weight=600 w=fill color=$ink>Doors and coffee</text><text size=14 color=$muted >Hall</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=16 weight=600 w=100 color=$accent>10:00</text><text size=20 weight=600 w=fill color=$ink>Designing with less</text><text size=14 color=$muted >Room one</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center border="0 0 1 0 $line"><text size=16 weight=600 w=100 color=$accent>11:30</text><text size=20 weight=600 w=fill color=$ink>A small team, a big tool</text><text size=14 color=$muted >Room two</text></row>
+<row name="Talk" w=fill h=88 gap=32 align=center><text size=16 weight=600 w=100 color=$accent>13:00</text><text size=20 weight=600 w=fill color=$ink>Lunch</text><text size=14 color=$muted >Garden</text></row></col>
+</col>
+<col name="Team" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>The people behind it</text></col><row w=fill gap=24><component name="Team member" dir=col w=fill gap=12><frame name="Picture" w=fill h=300 radius=20 clip fill="linear(60, #E9D5FF, #A78BFA)"/><col gap=2><text size=16 weight=600 color=$ink prop="P1">Alex Berg</text><text size=14 color=$muted prop="P2">Design</text></col></component>
+<instance of="Team member" w=fill><prop name="P1" value="Carmen Diaz"/><prop name="P2" value="Words"/></instance>
+<instance of="Team member" w=fill><prop name="P1" value="Eli Fox"/><prop name="P2" value="Engineering"/></instance>
+<instance of="Team member" w=fill><prop name="P1" value="Gia Hart"/><prop name="P2" value="Support"/></instance></row>
+</col>
+<col name="Questions" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>Good to know</text></col><grid cols=2 gap=40 w=fill><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I try it first?</text><text size=16 color=$muted w=fill leading=1.5>Yes. The free plan has no end date.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Where are my files?</text><text size=16 color=$muted w=fill leading=1.5>On your computer, unless you share them.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I leave?</text><text size=16 color=$muted w=fill leading=1.5>At any time, and you keep everything.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Is there a student price?</text><text size=16 color=$muted w=fill leading=1.5>Write to us and we set it up.</text></col></grid>
+</col>
+<row name="Footer" w=fill h=96 px=80 fill=$bg align=center justify=between border="1 0 0 0 $line">
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row gap=28><text size=14 weight=500 color=$muted>Privacy</text><text size=14 weight=500 color=$muted>Terms</text><text size=14 weight=500 color=$muted>Help</text></row><text size=14 color=$muted >Your name, this year</text>
+</row>
+</col>

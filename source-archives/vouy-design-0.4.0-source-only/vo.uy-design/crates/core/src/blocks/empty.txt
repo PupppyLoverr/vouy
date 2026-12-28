@@ -1,0 +1,5 @@
+<col name="Empty state" w=390 h=480 px=40 gap=24 fill=$bg align=center justify=center>
+  <row w=88 h=88 radius=28 fill=$accent-soft align=center justify=center><icon name=folder size=40 color=$accent/></row>
+  <col w=fill gap=8 align=center><text size=20 weight=700 color=$ink>Nothing here yet</text><text size=15 leading=1.5 w=fill align=center color=$muted>What you save shows up in this place. Start with your first one.</text></col>
+  <button icon=plus>Add one</button>
+</col>

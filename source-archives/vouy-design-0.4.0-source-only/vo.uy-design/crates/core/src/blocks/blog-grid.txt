@@ -1,0 +1,5 @@
+<col name="Blog" w=1440 px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14><text size=40 weight=700 tracking=-1.2 color=$ink>From the journal</text></col><row w=fill gap=28><component name="Post card" dir=col w=fill gap=14><frame name="Picture" w=fill h=220 radius=18 clip fill="linear(60, #FECACA, #F87171)"/><col w=fill gap=8><text size=13 weight=600 color=$accent prop="P1">Craft</text><text size=22 weight=600 w=fill color=$ink prop="P2">How we pick a colour</text><text size=15 color=$muted prop="P3">4 min read</text></col></component>
+<instance of="Post card" w=fill><prop name="P1" value="News"/><prop name="P2" value="What changed this spring"/><prop name="P3" value="2 min read"/></instance>
+<instance of="Post card" w=fill><prop name="P1" value="Guide"/><prop name="P2" value="Your first design in ten minutes"/><prop name="P3" value="6 min read"/></instance></row>
+</col>

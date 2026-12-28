@@ -1,0 +1,11 @@
+vo.uy Design for Windows, portable copy
+
+Start vouy-design.exe. Nothing is installed, and .vouydesign files are not
+linked to this copy.
+
+Settings and recovery copies are still kept in %APPDATA%\vo.uy Design. To keep
+them somewhere else, set the variable VOUY_DESIGN_HOME to a full path.
+
+The program is not signed, so Windows can warn before the first start.
+
+The licenses are in the folder licenses. Web: https://vo.uy

@@ -1,0 +1,22 @@
+<col name="Blog home" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg align=center justify=between border="0 0 1 0 $line">
+<row w=320 gap=28><text size=14 weight=500 color=$muted>Work</text><text size=14 weight=500 color=$muted>About</text></row><row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row w=320 gap=28 justify=end align=center><text size=14 weight=500 color=$muted>Journal</text><button>Contact</button></row>
+</row>
+<col name="Blog" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14><text size=48 weight=700 tracking=-1.2 color=$ink>From the journal</text></col><row w=fill gap=28><component name="Post card" dir=col w=fill gap=14><frame name="Picture" w=fill h=220 radius=18 clip fill="linear(60, #FECACA, #F87171)"/><col w=fill gap=8><text size=14 weight=600 color=$accent prop="P1">Craft</text><text size=20 weight=600 w=fill color=$ink prop="P2">How we pick a colour</text><text size=14 color=$muted prop="P3">4 min read</text></col></component>
+<instance of="Post card" w=fill><prop name="P1" value="News"/><prop name="P2" value="What changed this spring"/><prop name="P3" value="2 min read"/></instance>
+<instance of="Post card" w=fill><prop name="P1" value="Guide"/><prop name="P2" value="Your first design in ten minutes"/><prop name="P3" value="6 min read"/></instance></row>
+</col>
+<col name="Posts" w=fill px=80 py=96 align=center fill=$bg>
+<col w=800 gap=0><row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=14 w=140 color=$muted>March 3</text><text size=20 weight=600 w=fill color=$ink>Small tools, long lives</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=14 w=140 color=$muted>February 18</text><text size=20 weight=600 w=fill color=$ink>Why we removed a feature</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center border="0 0 1 0 $line"><text size=14 w=140 color=$muted>January 30</text><text size=20 weight=600 w=fill color=$ink>Notes from a year of shipping</text><icon name=arrow-right size=24 color=$accent/></row>
+<row name="Post" w=fill h=104 gap=32 align=center><text size=14 w=140 color=$muted>January 6</text><text size=20 weight=600 w=fill color=$ink>Designing with fewer colours</text><icon name=arrow-right size=24 color=$accent/></row></col>
+</col>
+<col name="Newsletter" w=fill px=80 py=64 fill=$soft>
+<col name="Card" w=fill p=56 gap=18 align=center radius=18 fill=$surface border="1 $line"><text size=32 weight=600 color=$ink >One letter a month</text><text size=16 color=$muted >New things we made and what we learned.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Subscribe</button></row></col>
+</col>
+<row name="Footer" w=fill h=96 px=80 fill=$bg align=center justify=between border="1 0 0 0 $line">
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row gap=28><text size=14 weight=500 color=$muted>Privacy</text><text size=14 weight=500 color=$muted>Terms</text><text size=14 weight=500 color=$muted>Help</text></row><text size=14 color=$muted >Your name, this year</text>
+</row>
+</col>

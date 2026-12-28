@@ -1,0 +1,6 @@
+<col name="Call to action" w=1440 px=80 py=80 fill=$bg>
+  <col w=fill py=96 px=64 gap=36 radius=36 fill=$accent align=center>
+    <col gap=16 w=720 align=center><text size=44 weight=700 leading=1.1 tracking=-1.6 align=center w=fill color=$on-accent>Ready when you are</text><text size=18 leading=1.5 align=center w=fill color=$on-accent>Start with one small project and see how it feels.</text></col>
+    <button size=lg fill=$on-accent color=$accent>Get started</button>
+  </col>
+</col>

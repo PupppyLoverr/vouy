@@ -1,0 +1,20 @@
+<row name="Hero, with picture" w=1440 px=80 py=104 gap=88 fill=$bg align=center>
+  <col w=fill gap=32>
+    <col w=fill gap=20>
+      <text size=64 weight=700 leading=1.06 tracking=-2 w=fill color=$ink>A headline next to a picture</text>
+      <text size=19 leading=1.55 w=fill color=$muted>Two sentences that say who this is for and what gets easier. The picture shows the thing itself.</text>
+    </col>
+    <row gap=12><button size=lg>Get started</button><button size=lg variant=ghost icon-end=arrow-right>Read more</button></row>
+    <row gap=24>
+      <row gap=8 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$muted>First reason</text></row>
+      <row gap=8 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$muted>Second reason</text></row>
+      <row gap=8 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$muted>Third reason</text></row>
+    </row>
+  </col>
+  <frame name="Picture" w=600 h=560 radius=32 clip fill="linear(70, #DDE4FF, #A9B8FA)">
+    <ellipse x=380 y=72 size=120 fill=#FFFFFF/90/>
+    <ellipse x=-160 y=300 w=640 h=460 fill=#7C90EE/>
+    <ellipse x=200 y=350 w=640 h=460 fill=#4D63CE/>
+    <ellipse x=-80 y=440 w=700 h=360 fill=#2F429B/>
+  </frame>
+</row>

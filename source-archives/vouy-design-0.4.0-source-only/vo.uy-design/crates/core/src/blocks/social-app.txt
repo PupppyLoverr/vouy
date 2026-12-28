@@ -1,0 +1,12 @@
+<col name="Feed" x=0 y=0 w=390 fill=$bg>
+@stories
+@feed-post
+@tab-bar
+</col>
+<col name="Inbox" x=490 y=0 w=390 fill=$bg>
+@inbox
+</col>
+<col name="Profile" x=980 y=0 w=390 fill=$bg>
+@profile
+@product-grid
+</col>

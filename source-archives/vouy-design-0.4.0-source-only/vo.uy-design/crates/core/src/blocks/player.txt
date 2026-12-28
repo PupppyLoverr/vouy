@@ -1,0 +1,3 @@
+<col name="Player" w=390 p=20 gap=24 fill=$bg>
+<frame name="Picture" w=fill h=350 radius=28 clip fill="linear(60, #FFD3B6, #FF8A8A)"/><col w=fill gap=4><text size=22 weight=600 color=$ink >Name of the song</text><text size=16 color=$muted >Name of the artist</text></col><col w=fill gap=8><row w=fill h=6 radius=3 fill=$soft><rect w=130 h=6 radius=3 fill=$accent/></row><row w=fill justify=between><text size=13 color=$muted >1:24</text><text size=13 color=$muted >3:48</text></row></col><row w=fill justify=center gap=44 align=center><icon name=arrow-left size=28 color=$ink/><row w=72 h=72 radius=36 fill=$accent align=center justify=center><icon name=play size=30 color=$on-accent/></row><icon name=arrow-right size=28 color=$ink/></row>
+</col>

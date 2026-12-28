@@ -1,0 +1,60 @@
+
+[hidden] {
+  display: none !important;
+}
+
+[data-zoom] {
+  cursor: zoom-in;
+}
+
+.lightbox {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.lightbox img {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+}
+
+.lightbox::backdrop {
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.list-tools, .list-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.list-tools input, .list-tools button, .list-pages button {
+  padding: 8px 14px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.list-tools button[aria-pressed="true"], .list-pages button[aria-current] {
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.toc ul {
+  padding-left: 0;
+}
+
+.toc .toc-sub {
+  padding-left: 1em;
+}
+
+.languages {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+  font-size: 14px;
+}

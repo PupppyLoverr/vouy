@@ -1,0 +1,11 @@
+<col name="Landing page" w=1440 fill=$bg>
+@nav
+@hero-screen
+@features
+@steps
+@quote
+@pricing
+@faq
+@cta
+@footer
+</col>
