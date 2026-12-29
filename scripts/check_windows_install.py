@@ -56,15 +56,15 @@ def remove():
     print("running before the removal:", len(running()))
     subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], check=True, timeout=300)
     end = time.monotonic() + 60
-    # The uninstaller goes on in a copy of itself: the program goes first and the
-    # entry in the list of Windows last.
-    while ((APP / "Vouy.exe").exists() or listed()) and time.monotonic() < end:
+    # The uninstaller goes on in a copy of itself: the program goes first, then the
+    # entry in the list of Windows, and the uninstaller itself last.
+    while (APP.exists() or listed()) and time.monotonic() < end:
         time.sleep(0.5)
     assert not (APP / "Vouy.exe").exists(), "Vouy.exe stayed"
     assert not running(), "Vouy still runs"
     assert listed() is None, f"Windows still lists {listed()}"
-    left = sorted(p.name for p in APP.iterdir()) if APP.exists() else []
-    print("removed, left in the folder:", left)
+    left = sorted(p.name for p in APP.rglob("*")) if APP.exists() else []
+    assert not left, f"left in the folder: {left}"
 
 
 def main():
