@@ -53,12 +53,14 @@ Results of 2026-12-29, medians with the 95th percentile in brackets. Official is
 | Pictures of a moving scene each second | no live feed | not measured | 33 | 55 |
 | Sending one input | not measured | not measured | 0.16 (0.22) ms | 0.90 (1.29) ms |
 | Known command to the other program | not measured | not measured | 0.5 (0.8) ms | 323 (359) ms |
+| One step decided until the screen is read again, live view | not measured | not measured | 110 (114) ms | not measured |
+| The same without pictures of the screen | not measured | not measured | 82 (95) ms | not measured |
 | Target appears until it is pressed | no live feed | not measured | 34 (49) ms | not measured |
 | Last sound until the words are there | not measured | not measured | 1025 (1080) ms | not measured |
 
 - The voice row gives the median and the longest of eight spoken commands.
 - No target was missed or pressed twice, including 4,320 in a soak of 30 minutes. Memory stayed at 22 to 27 MB there and handles at 291 to 294.
-- 60 pictures a second are not shown yet. On the same computer Windows Graphics Capture reached 36 to 42, with older pictures at the 95th percentile. A computer with a graphics card has to show the rest. Fetching a second picture while the first is still being copied was tried and taken out again. It gave 21 pictures a second instead of 35.
+- 60 pictures a second are not shown yet. On the same computer Windows Graphics Capture reached 36 to 42, with older pictures at the 95th percentile. A computer with a graphics card has to show the rest. The number depends on the computer the CI gives out: the same code reached 33, 35 and 58 in three runs. Fetching a second picture while the first is still being copied was tried in one run and taken out again. Copying took 30 ms there instead of 16.
 - The processor share at rest is high for the official version because CI draws without a graphics card.
 - The Mac of the CI does not pass clicks on to the test window. How the reactions of Windows and Mac compare is still open.
 
