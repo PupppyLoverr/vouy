@@ -42,6 +42,26 @@ The voice test `spoken_words_are_understood_once_and_soon` speaks commands with 
 
 CI computers draw without a graphics card. Their numbers find mistakes and compare versions on the same kind of machine. They say little about a real screen, and nothing about how Windows compares with a Mac.
 
+Results of 2026-12-29, medians with the 95th percentile in brackets. Official is `cc62896`, restored is `a3382a3`, and each app version ran on its own CI computer:
+
+| What | Official | Restored | This version | Mac in CI |
+| --- | ---: | ---: | ---: | ---: |
+| Window there, first start | 113 ms | 122 ms | 115 ms | not measured |
+| Window there, later starts | 69 (74) ms | 61 (111) ms | 73 (83) ms | not measured |
+| Processor at rest, share of one core | 78% | 0.2% | 0.5% | not measured |
+| Private memory at rest | 67 MB | 47 MB | 47 MB | not measured |
+| Pictures of a moving scene each second | no live feed | not measured | 33 | 55 |
+| Sending one input | not measured | not measured | 0.16 (0.22) ms | 0.90 (1.29) ms |
+| Known command to the other program | not measured | not measured | 0.5 (0.8) ms | 323 (359) ms |
+| Target appears until it is pressed | no live feed | not measured | 34 (49) ms | not measured |
+| Last sound until the words are there | not measured | not measured | 1025 (1080) ms | not measured |
+
+- The voice row gives the median and the longest of eight spoken commands.
+- No target was missed or pressed twice, including 4,320 in a soak of 30 minutes. Memory stayed at 22 to 27 MB there and handles at 291 to 294.
+- 60 pictures a second are not shown yet. On the same computer Windows Graphics Capture reached 36 to 42, with older pictures at the 95th percentile. A computer with a graphics card has to show the rest.
+- The processor share at rest is high for the official version because CI draws without a graphics card.
+- The Mac of the CI does not pass clicks on to the test window. How the reactions of Windows and Mac compare is still open.
+
 Check by hand, because CI cannot: screens with different scaling, a turned screen, sleep and wake, a locked screen, and unplugging the microphone.
 
 ## Measurements
