@@ -608,7 +608,10 @@ mod tests {
         let mouth = Mouth::new(&files).unwrap();
         let say = |text: &str| {
             let (samples, rate) = mouth.speak(text, "en", &|| true).unwrap();
-            at_16k(&samples, rate)
+            let sound = at_16k(&samples, rate);
+            // The voice leaves some silence on both sides. The pauses here are exact.
+            let loud = |s: &f32| s.abs() > 0.02;
+            sound[sound.iter().position(loud).unwrap()..=sound.iter().rposition(loud).unwrap()].to_vec()
         };
         let gap = |ms: usize| vec![0.; 16 * ms];
         let mut samples = vec![];
