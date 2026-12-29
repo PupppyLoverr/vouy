@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 SUITE_CHANGES = {
+    "source-archives/aevora-source/apps/aevora/crates/core/src/history.rs": (32935, "09f951d227b88f476714affe05c19a107f0faf46577fbf092a1c39ad76b17e2a"),
     "source-archives/vouy-design-0.4.0-source-only/vo.uy-design/crates/core/src/versions.rs": (10931, "9f521016a75b07a445018989fad3ab1446fa49db9a1d2941f25be0ea73e4c026"),
     "source-archives/aevora-source/apps/aevora/crates/core/src/import/attachments.rs": (16119, "63776bc1ad306ad5b344599a486aee45e5bc970ca8d3488ce69ff8f69aca0f29"),
     "source-archives/aevora-source/apps/aevora/crates/core/src/import.rs": (50458, "759e2ec761f9ad868f134bd3ddd01f4b54bb9a5ecbe082e3dfba626ab63d576b"),

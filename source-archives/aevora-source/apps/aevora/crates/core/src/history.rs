@@ -704,7 +704,8 @@ mod tests {
     fn the_text_of_an_old_page_stays_after_a_change() {
         let dir = scratch("history-old-page");
         fs::create_dir_all(dir.join("notes")).unwrap();
-        let head = format!("---\nid: n_old\ncreated: {0}\nupdated: {0}\n---\nthe old text", days_ago(200));
+        let original = days_ago(200);
+        let head = format!("---\nid: n_old\ncreated: {0}\nupdated: {0}\n---\nthe old text", original);
         fs::write(dir.join("notes/A.md"), head).unwrap();
         let mut ws = open(&dir);
         ws.pages.history.limits.days = KEEP_DAYS;
@@ -712,7 +713,7 @@ mod tests {
         ws.pages.set_body(&id, "gone wrong", Author::You);
         ws.pages.close_version(&id, &ws.writer);
         assert_eq!(texts(&ws, &id), ["gone wrong", "the old text"]);
-        assert_eq!(ws.pages.versions(&id, &ws.writer)[1].at.as_second(), days_ago(200).as_second());
+        assert_eq!(ws.pages.versions(&id, &ws.writer)[1].at.as_second(), original.as_second());
     }
 
     #[test]
