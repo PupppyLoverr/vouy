@@ -582,7 +582,7 @@ mod tests {
             let quiet = vec![0.; 16000 * 3];
             for (i, c) in sound.chunks_exact(CHUNK).chain(quiet.chunks_exact(CHUNK)).enumerate() {
                 std::thread::sleep((begin + Duration::from_millis(20 * i as u64)).saturating_duration_since(Instant::now()));
-                if c.iter().any(|s| s.abs() > 0.02) {
+                if c.iter().any(|s| s.abs() > 0.01) {
                     *loud.lock().unwrap() = Instant::now();
                 }
                 send.send(c.try_into().unwrap()).unwrap();
@@ -609,9 +609,11 @@ mod tests {
         let say = |text: &str| {
             let (samples, rate) = mouth.speak(text, "en", &|| true).unwrap();
             let sound = at_16k(&samples, rate);
-            // The voice leaves some silence on both sides. The pauses here are exact.
-            let loud = |s: &f32| s.abs() > 0.02;
-            sound[sound.iter().position(loud).unwrap()..=sound.iter().rposition(loud).unwrap()].to_vec()
+            // The voice leaves some silence on both sides. The pauses here are nearly
+            // exact: a soft first or last sound has to stay.
+            let loud = |s: &f32| s.abs() > 0.01;
+            let (from, to) = (sound.iter().position(loud).unwrap(), sound.iter().rposition(loud).unwrap());
+            sound[from.saturating_sub(1600)..(to + 1600).min(sound.len())].to_vec()
         };
         let gap = |ms: usize| vec![0.; 16 * ms];
         let mut samples = vec![];

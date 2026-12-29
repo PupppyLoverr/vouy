@@ -4,6 +4,8 @@
 """
 import ctypes
 import json
+import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -64,6 +66,24 @@ def used(proc):
             "gdi": user.GetGuiResources(handle, 0), "user": user.GetGuiResources(handle, 1)}
 
 
+def rest(exe, picture, minimized=False):
+    """What it uses while nobody touches it."""
+    proc, _ = start(exe)
+    if minimized:
+        time.sleep(3)
+        user.ShowWindow(w.HWND(window(proc.pid)), 6)
+    time.sleep(REST)
+    first, begin = used(proc), time.perf_counter()
+    if picture:
+        from PIL import ImageGrab
+
+        ImageGrab.grab().save(picture)
+    time.sleep(WATCH)
+    last, secs = used(proc), time.perf_counter() - begin
+    end(proc)
+    return {"cpu_percent_of_one_core": (last["cpu"] - first["cpu"]) / secs * 100, **last}
+
+
 def main():
     exe, out = sys.argv[1:3]
     opened = []
@@ -72,19 +92,16 @@ def main():
         opened.append(ms)
         time.sleep(1)
         end(proc)
-    proc, _ = start(exe)
-    time.sleep(REST)
-    first, begin = used(proc), time.perf_counter()
-    if len(sys.argv) > 3:
-        from PIL import ImageGrab
-
-        ImageGrab.grab().save(sys.argv[3])
-    time.sleep(WATCH)
-    last, secs = used(proc), time.perf_counter() - begin
-    end(proc)
+    # The welcome moves all the time, and a computer without a graphics card
+    # draws it with its processor.
+    welcome = rest(exe, None)
+    with sqlite3.connect(os.path.join(os.path.expanduser("~"), ".vouy", "vouy.db")) as db:
+        db.execute("INSERT OR REPLACE INTO prefs(key, value) VALUES('onboarded', 'true')")
+    normal = rest(exe, sys.argv[3] if len(sys.argv) > 3 else None)
+    small = rest(exe, None, minimized=True)
     warm = sorted(opened[1:])
     result = {"cold_ms": opened[0], "warm_median_ms": warm[len(warm) // 2], "warm_p95_ms": warm[int(len(warm) * 0.95)],
-              "idle_cpu_percent_of_one_core": (last["cpu"] - first["cpu"]) / secs * 100, "idle": last, "samples_ms": opened}
+              "welcome": welcome, "window": normal, "minimized": small, "samples_ms": opened}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({k: v for k, v in result.items() if k != "samples_ms"}, indent=1))
