@@ -407,10 +407,12 @@ impl Desk for Clock {
 fn a_ticking_clock_does_not_slow_it_down() {
     let mut desk = Clock(0, (0..40).map(|i| control("AXButton", &format!("Button {i}"), i as f64)).collect());
     let mut mind = Script { plans: vec!["click 1\nclick 2\nclick 3\nlook", "say There.\ndone"], ..Default::default() };
-    let (stop, start) = (AtomicBool::new(false), Instant::now());
+    let stop = AtomicBool::new(false);
     let out = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true).go("press three", "", &mut mind);
     assert_eq!((out.steps, out.say.as_str()), (3, "There."));
-    assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
+    // Looks are counted, not milliseconds, so a busy computer does not fail this.
+    // One at the start and two after each click.
+    assert!(desk.0 <= 7, "{} looks", desk.0);
 }
 
 #[test]
