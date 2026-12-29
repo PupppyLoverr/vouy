@@ -290,11 +290,6 @@ impl VouyApp {
             return self.next_answer(cx);
         }
         let model = bot.model.clone().or_else(|| self.config("model").map(|m| m.current.clone())).filter(|m| !m.is_empty());
-        if crate::cli_bridge::selected_model_is_harness_only(model.as_deref()) {
-            self.crew.problem = Some(tr("Claude Code and Antigravity are chat-only and cannot be used by teammates."));
-            cx.notify();
-            return;
-        }
         let project = self.crew.project.clone().filter(|p| std::path::Path::new(p).is_dir());
         let live = self.crew.run.as_ref().map(|r| r.relay.clone());
         let (talk, cast, opener) = (self.crew.chat.talk.clone(), self.crew.bots.clone(), ask.opener.clone());

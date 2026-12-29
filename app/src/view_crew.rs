@@ -390,17 +390,9 @@ impl VouyApp {
 
     /// Runs the relay's current leg, then the next one, until it ends.
     fn run_leg(&mut self, relay: Relay, cx: &mut Context<Self>) {
-        let model = self.config("model").map(|m| m.current.clone()).filter(|m| !m.is_empty());
-        if crate::cli_bridge::selected_model_is_harness_only(model.as_deref())
-            || self.crew.bots.iter().any(|bot| crate::cli_bridge::selected_model_is_harness_only(bot.model.as_deref()))
-        {
-            self.crew.problem = Some(tr("Claude Code and Antigravity are chat-only and cannot run teammate tasks."));
-            self.crew.view = Some(relay);
-            cx.notify();
-            return;
-        }
         self.remember_relay(&relay);
         let cancel = Arc::new(AtomicBool::new(false));
+        let model = self.config("model").map(|m| m.current.clone()).filter(|m| !m.is_empty());
         self.crew.run = Some(LiveRun { relay: relay.clone(), cancel: cancel.clone(), tools: vec![], waiting: false, started: Instant::now() });
         self.crew.show_all_tools = false;
         cx.notify();
@@ -520,11 +512,6 @@ impl VouyApp {
 
     /// The model menu, for the one teammate it was opened for.
     pub fn set_crew_model(&mut self, model: Option<String>, cx: &mut Context<Self>) {
-        if crate::cli_bridge::selected_model_is_harness_only(model.as_deref()) {
-            self.crew.problem = Some(tr("Claude Code and Antigravity are chat-only and cannot be assigned to teammates."));
-            cx.notify();
-            return;
-        }
         let ids: Vec<String> = self.crew.selected.iter().cloned().collect();
         self.crew.problem = None;
         for id in ids {

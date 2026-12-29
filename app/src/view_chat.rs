@@ -673,10 +673,7 @@ impl VouyApp {
         let menu = if open {
             let mut left: Vec<AnyElement> = vec![div().px(px(4.)).pt(px(2.)).pb(px(6.)).child(self.model_search.clone()).into_any_element()];
             let query = self.model_search.read(cx).text().trim().to_lowercase();
-            let mut options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
-            if self.crew.open {
-                options.retain(|choice| !crate::cli_bridge::selected_model_is_harness_only(Some(&choice.value)));
-            }
+            let options = merged_models(&model.options, cx.global::<crate::model_catalog::Live>(), &model.current);
             const HARNESSES: &[(&str, &str, &str)] = &[
                 ("vouy", "Vouy", ""),
                 ("codex-acp", "Codex", "openai"), ("gemini-cli", "Gemini", "gemini"),

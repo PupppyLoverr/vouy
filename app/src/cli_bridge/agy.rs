@@ -183,6 +183,7 @@ impl Reader {
                 }
                 return;
             }
+            // The effort is a wish. A model without levels refuses it.
             if id != EFFORT {
                 let kind = if id == MODEL { "model_not_found" } else { "" };
                 let detail = e["data"].as_str().or_else(|| e["data"]["details"].as_str()).unwrap_or("");
@@ -242,6 +243,7 @@ impl Reader {
             }
             "agent_thought_chunk" => out.extend(u["content"]["text"].as_str().filter(|t| !t.is_empty()).map(|t| Event::Note(t.into()))),
             "plan" => out.push(Event::Step(json!({"sessionUpdate": "plan", "entries": u["entries"]}))),
+            "usage_update" if self.words.first.is_none() => self.words.first = usage(&u["_meta"]["antigravity"]["turnUsage"]),
             "tool_call" | "tool_call_update" => self.tool(u, out),
             _ => {}
         }

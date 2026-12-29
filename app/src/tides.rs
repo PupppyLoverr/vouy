@@ -143,9 +143,6 @@ pub fn list() -> Vec<Tide> {
 }
 
 pub fn create(name: &str, prompt: &str, folder: &str, model: Option<&str>, access: &str, schedule: &str) -> Result<(), String> {
-    if crate::cli_bridge::selected_model_is_harness_only(model) {
-        return Err(tr("Claude Code and Antigravity are chat-only and cannot run Tides."));
-    }
     let prompt = prompt.trim().trim_start_matches('-').trim();
     if prompt.is_empty() {
         return Err(tr("A prompt is required"));
@@ -170,11 +167,6 @@ pub fn set_paused(id: &str, paused: bool) -> Result<(), String> {
 }
 
 pub fn run_now(id: &str) -> Result<(), String> {
-    if let Some(tide) = list().into_iter().find(|tide| tide.id == id)
-        && crate::cli_bridge::selected_model_is_harness_only(tide.model.as_deref())
-    {
-        return Err(tr("Claude Code and Antigravity are chat-only and cannot run Tides."));
-    }
     let status = engine::command().args(["tides", "run", id]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| e.to_string())?;
     if status.success() { Ok(()) } else { Err(tr("The Tide could not run")) }
 }
@@ -310,9 +302,6 @@ pub fn access_label(access: &str) -> String {
 }
 
 fn run_turn(t: &Tide, session: &mut String) -> Result<(), String> {
-    if crate::cli_bridge::selected_model_is_harness_only(t.model.as_deref()) {
-        return Err(tr("Claude Code and Antigravity are chat-only and cannot run Tides."));
-    }
     let mut cmd = engine::command();
     cmd.arg("acp").current_dir(home()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     if std::env::var_os("VOUY_MAX_AGENT_STEPS").is_none() {

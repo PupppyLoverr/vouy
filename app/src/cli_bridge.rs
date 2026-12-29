@@ -12,6 +12,8 @@
 //!   as Vouy's own card (`asks`). Auto and Full access both run the CLI's own
 //!   `auto` mode. The skip-permissions flags are never passed, so Full access
 //!   here is still checked by the CLI.
+//! - `claude -p` runs a repository's hooks and MCP servers without its trust
+//!   question. A folder never trusted in Claude Code runs without them.
 //! - Steps travel inside the reasoning (`frames`).
 //! - A CLI stays for a few minutes after its answer. When the next message
 //!   continues exactly the conversation it knows, it gets only that message, so
@@ -81,27 +83,6 @@ pub const GROK_PROVIDER: &str = "grok-cli";
 pub const HERMES_PROVIDER: &str = "hermes";
 pub const PI_PROVIDER: &str = "pi";
 pub const FX_PROVIDER: &str = "fx";
-
-pub fn is_harness_only_model(model: &str) -> bool {
-    matches!(model.split_once('/').map_or(model, |(provider, _)| provider), CLAUDE_PROVIDER | AGY_PROVIDER)
-}
-
-pub fn selected_model_is_harness_only(model: Option<&str>) -> bool {
-    let model = model.filter(|model| !model.trim().is_empty());
-    if model.is_some_and(|model| is_harness_only_model(model) || model.contains('/')) {
-        return model.is_some_and(is_harness_only_model);
-    }
-    let provider = crate::config::providers().0;
-    selected_model_is_harness_only_for(model, provider.as_deref())
-}
-
-fn selected_model_is_harness_only_for(model: Option<&str>, default_provider: Option<&str>) -> bool {
-    match model.filter(|model| !model.trim().is_empty()) {
-        Some(model) if is_harness_only_model(model) => true,
-        Some(model) if model.contains('/') => false,
-        Some(_) | None => default_provider.is_some_and(is_harness_only_model),
-    }
-}
 
 /// Every bridge CLI as (provider id, variant), in one place so the tables stay in step.
 pub const CLIS: &[(&str, Cli)] = &[
@@ -343,6 +324,23 @@ pub fn opencode_models() -> Vec<(String, String)> {
         return fresh;
     }
     snapshot
+}
+
+/// The aliases follow whatever the installed CLI calls newest, so they are first.
+pub fn claude_models() -> Vec<(String, String)> {
+    [
+        ("opus", "Claude Opus (latest)"),
+        ("sonnet", "Claude Sonnet (latest)"),
+        ("haiku", "Claude Haiku (latest)"),
+        ("claude-fable-5-2", "Claude Fable 5.2"),
+        ("claude-opus-5-6", "Claude Opus 5.6"),
+        ("claude-opus-5-5", "Claude Opus 5.5"),
+        ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
+        ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ("claude-haiku-5-5", "Claude Haiku 5.5"),
+    ]
+    .map(|(id, label)| (id.to_string(), label.to_string()))
+    .to_vec()
 }
 
 fn read_chunked_body<R: BufRead>(reader: &mut R) -> Option<Vec<u8>> {
@@ -776,6 +774,21 @@ fn working_folder(turn: &Turn) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Whether the user said yes to this folder, or the repository it is in, in
+/// Claude Code's own trust question.
+fn claude_trusts(folder: &Path, config: &Value) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/").trim_end_matches('/').to_string();
+    let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let repo = real.ancestors().find(|a| a.join(".git").exists());
+    let mine: Vec<String> = [Some(folder), Some(real.as_path()), repo].into_iter().flatten().map(norm).collect();
+    config["projects"].as_object().into_iter().flatten().any(|(k, v)| v["hasTrustDialogAccepted"] == true && mine.contains(&norm(Path::new(k))))
+}
+
+fn claude_config() -> Value {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(dirs::home_dir).unwrap_or_default();
+    std::fs::read_to_string(dir.join(".claude.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+}
+
 /// Everything one run needs besides the prompt.
 struct Plan {
     cli: Cli,
@@ -784,53 +797,49 @@ struct Plan {
     effort: Option<String>,
     folder: PathBuf,
     access: Option<Access>,
+    trusted: bool,
+    /// The engine offered no tools, so it wants words only, as when it compacts.
+    words_only: bool,
+    /// Options an older Claude Code doesn't know.
+    newest: bool,
     resume_session: Option<String>,
 }
 
+fn claude_arguments(plan: &Plan) -> Vec<String> {
+    let mut args = vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
+    if plan.words_only {
+        // A chat keeps its session, so it can go on after the CLI has closed.
+        args.push("--no-session-persistence");
+    }
+    if plan.newest {
+        // Without this it streams thinking as empty text.
+        args.extend(["--thinking-display", "summarized"]);
+    }
+    match plan.access {
+        Some(Access::Ask) => args.extend(["--permission-mode", "manual"]),
+        Some(Access::Auto | Access::Full) => args.extend(["--permission-mode", "auto"]),
+        None => {}
+    }
+    if !plan.trusted {
+        args.extend(["--setting-sources", "user"]);
+    }
+    if plan.words_only {
+        args.extend(["--strict-mcp-config", "--tools", ""]);
+    } else {
+        // It asks over the same pipe, as it does for its SDK.
+        args.extend(["--permission-prompt-tool", "stdio"]);
+    }
+    if plan.model != "default" {
+        args.extend(["--model", &plan.model]);
+    }
+    if let Some(e) = &plan.effort {
+        args.extend(["--effort", e]);
+    }
+    args.into_iter().map(str::to_string).collect()
+}
+
 fn arguments(plan: &Plan) -> Vec<String> {
-    if plan.cli == Cli::Claude {
-        let mut args = vec![
-            "--print".into(),
-            "--input-format".into(),
-            "stream-json".into(),
-            "--output-format".into(),
-            "stream-json".into(),
-            "--verbose".into(),
-            "--include-partial-messages".into(),
-            "--replay-user-messages".into(),
-            "--thinking-display".into(),
-            "summarized".into(),
-            "--permission-prompt-tool".into(),
-            "stdio".into(),
-        ];
-        if !plan.model.is_empty() && plan.model != "default" {
-            args.extend(["--model".into(), plan.model.clone()]);
-        }
-        if let Some(effort) = &plan.effort {
-            args.extend(["--effort".into(), effort.clone()]);
-        }
-        match plan.access {
-            Some(Access::Ask) => args.extend(["--permission-mode".into(), "default".into()]),
-            Some(Access::Auto | Access::Full) => args.extend(["--permission-mode".into(), "auto".into()]),
-            None => {}
-        }
-        return args;
-    }
-    if plan.cli == Cli::Agy {
-        return antigravity_launch_args(&plan.bin);
-    }
-    match plan.cli {
-        Cli::Gemini => return vec!["--acp".into()],
-        Cli::Copilot => return vec!["--acp".into(), "--stdio".into()],
-        Cli::Codex | Cli::Custom | Cli::Pi => return vec![],
-        Cli::Grok => return vec!["--no-auto-update".into(), "agent".into(), "--no-leader".into(), "stdio".into()],
-        Cli::Fx => return vec!["acp".into()],
-        _ => {}
-    }
-    if matches!(plan.cli, Cli::OpenCode | Cli::Cursor | Cli::Devin | Cli::Hermes) {
-        return vec!["acp".into()];
-    }
-    vec![]
+    if plan.cli == Cli::Claude { claude_arguments(plan) } else { acp_launch_args(plan.cli, &plan.bin) }
 }
 
 pub(crate) const ANTIGRAVITY_SSH_FILE_STORAGE_VALUE: &str = "127.0.0.1 0 127.0.0.1 0";
@@ -900,6 +909,7 @@ fn resume_args(session: &str) -> Vec<String> {
 }
 
 fn effort_for(cli: Cli, model: &str, effort: &str) -> Option<String> {
+    // Antigravity puts the level in most model names, and that choice stands.
     if cli == Cli::Agy && ["-low", "-medium", "-high", "-xhigh", "-max"].iter().any(|s| model.ends_with(s)) {
         return None;
     }
@@ -957,6 +967,7 @@ enum Event {
     Step(Value),
     /// A line for the CLI.
     Send(Value),
+    /// The CLI took back what it asked.
     Withdrawn,
     Done,
     Failed(Failure),
@@ -969,6 +980,7 @@ struct Words {
     /// The message whose text is arriving, and the bytes of it already sent.
     current: String,
     sent: usize,
+    first: Option<Usage>,
     total: Option<Usage>,
 }
 
@@ -999,9 +1011,13 @@ impl Words {
         out.push(if self.said { Event::Done } else { Event::Failed(explain(cli, model, "", "")) });
     }
 
-    /// Usage reported by ACP when the turn finishes.
+    /// The prompt is the first model call's, the output the whole run's. A run
+    /// with tools adds its prompts up in the CLI's own total, and Vouy would
+    /// take that sum for a full context and compact a short conversation.
     fn usage(&self) -> Option<Usage> {
-        self.total
+        let total = self.total.or(self.first)?;
+        let first = self.first.unwrap_or(total);
+        Some(Usage { output: total.output.max(first.output), ..first })
     }
 }
 
@@ -1097,6 +1113,28 @@ impl Driver {
             Self::Acp { reader, .. } => reader.usage(),
             Self::Claude(reader) => reader.usage(),
         }
+    }
+
+    /// Subagents still work after the answer, or it is about to say what they
+    /// found.
+    fn more(&self) -> bool {
+        matches!(self, Self::Claude(r) if r.working() || r.follows())
+    }
+
+    fn working(&self) -> bool {
+        matches!(self, Self::Claude(r) if r.working())
+    }
+
+    fn api_error(&mut self) -> String {
+        match self {
+            Self::Claude(r) => r.api_error().unwrap_or_default(),
+            Self::Acp { .. } => String::new(),
+        }
+    }
+
+    /// A line that means it went on by itself after its answer.
+    fn unasked(&self, line: &[u8]) -> bool {
+        matches!(self, Self::Claude(_)) && serde_json::from_slice::<Value>(line).is_ok_and(|v| matches!(v["type"].as_str(), Some("assistant" | "stream_event" | "result" | "control_request")))
     }
 
     fn cancel(&self) -> Option<Value> {
@@ -1298,6 +1336,8 @@ fn spawn(plan: &Plan) -> Result<Running, Failure> {
     if let Ok(joined) = std::env::join_paths(path) {
         cmd.env("PATH", joined);
     }
+    // Set when Vouy itself was started from inside Claude Code.
+    cmd.env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT");
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let child = cmd
@@ -1352,6 +1392,9 @@ impl Live {
             return false;
         }
         while let Ok(line) = self.lines.try_recv() {
+            if self.driver.unasked(&line) {
+                return false;
+            }
             if let Ok(v) = serde_json::from_slice(&line) {
                 let _ = self.driver.read(&v);
             }
@@ -1406,9 +1449,12 @@ fn keep_warm(w: Warm) {
 }
 
 fn key_of(plan: &Plan, notes: &str) -> u64 {
-    let what = [plan.bin.to_string_lossy().into_owned(), plan.folder.to_string_lossy().into_owned(), plan.model.clone(), format!("{:?} {:?}", plan.access, arguments(plan)), notes.to_string()];
+    let what = [plan.bin.to_string_lossy().into_owned(), plan.folder.to_string_lossy().into_owned(), plan.model.clone(), format!("{:?} {:?} {:?}", plan.effort, plan.access, arguments(plan)), notes.to_string()];
     what.iter().fold(0, |h, w| mix(h, "", w))
 }
+
+/// Set once the installed Claude Code refused the newest options.
+static OLD_CLAUDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn session_key(plan: &Plan, notes: &str, history: u64) -> u64 {
     mix(key_of(plan, notes), "claude-session", &history.to_string())
@@ -1444,6 +1490,7 @@ fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
     let before = turn.before.filter(|_| !turn.fresh.is_empty());
     let known = before.and_then(|b| take_warm(key, b));
     if plan.cli == Cli::Claude
+        && !plan.words_only
         && let Some(before) = before
     {
         let session_key = session_key(plan, &turn.notes, before);
@@ -1472,6 +1519,17 @@ fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
         }
     };
     let mut end = answer(plan, &mut live, parts, reply, limits);
+    if let End::Failed(f) = &end
+        && f.code == "cli_outdated" && plan.newest && !reply.open
+    {
+        OLD_CLAUDE.store(true, Ordering::Relaxed);
+        plan.newest = false;
+        live = match Live::start(plan) {
+            Ok(live) => live,
+            Err(f) => return reply.fail(&f),
+        };
+        end = answer(plan, &mut live, if plan.resume_session.is_some() { &turn.fresh } else { &turn.parts }, reply, limits);
+    }
     if matches!(&end, End::Failed(f) if plan.resume_session.is_some() && reply.text.is_empty() && resume_rejected(f)) {
         live.running.stop();
         plan.resume_session = None;
@@ -1497,12 +1555,13 @@ fn run(plan: &mut Plan, turn: &Turn, reply: &mut Reply, limits: Limits) {
         End::Done => {
             let _ = reply.done(live.driver.usage());
             if plan.cli == Cli::Claude
+                && !plan.words_only
                 && let Some(session) = live.driver.session_id()
             {
                 let history = mix(turn.all, "assistant", &format!("{} 0 ", reply.text));
                 remember_claude_session(session_key(plan, &turn.notes, history), session.to_string());
             }
-            if matches!(live.running.child.try_wait(), Ok(None)) {
+            if !plan.words_only && matches!(live.running.child.try_wait(), Ok(None)) {
                 keep_warm(Warm { key: key_of(plan, &turn.notes), knows: mix(turn.all, "assistant", &format!("{} 0 ", reply.text)), since: Instant::now(), live });
             }
         }
@@ -1555,7 +1614,7 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
             }
             Err(RecvTimeoutError::Timeout) => {
                 let quiet = heard.elapsed();
-                if done && quiet >= limits.settle {
+                if done && quiet >= limits.settle && !live.driver.working() {
                     return End::Done;
                 }
                 if open.is_none() && quiet >= if any { limits.idle } else { limits.start } {
@@ -1574,8 +1633,8 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
             Err(RecvTimeoutError::Disconnected) if done => return End::Done,
             Err(RecvTimeoutError::Disconnected) => {
                 live.running.stop();
-                let err = live.said_on_stderr();
-                return End::Failed(explain(plan.cli, &plan.model, "", if err.is_empty() { &plain } else { &err }));
+                let (kind, err) = (live.driver.api_error(), live.said_on_stderr());
+                return End::Failed(explain(plan.cli, &plan.model, &kind, if err.is_empty() { &plain } else { &err }));
             }
         };
 
@@ -1638,7 +1697,7 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
                 }
             }
         }
-        if done {
+        if done && !live.driver.more() {
             return End::Done;
         }
     }
@@ -1679,9 +1738,6 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_pur
         let _ = reply.done(None);
         return;
     }
-    if !harness_request_allowed(cli, harness_purpose, &req) {
-        return bad(stream, "harness_chat_only", "Claude Code and Antigravity are only available for chat turns, not background model work.".into());
-    }
     let Some(bin) = cached_binary(cli.binary()) else {
         return bad(stream, "cli_not_installed", format!("{} isn't installed on this computer. Install it from Settings, Providers, then send again.", cli.label()));
     };
@@ -1693,12 +1749,16 @@ fn complete(stream: &mut TcpStream, route: Option<Cli>, body: &[u8], harness_pur
         Ok(f) => f,
         Err(e) => return bad(stream, "invalid_request_error", e),
     };
+    let effort = req["reasoning_effort"].as_str().or_else(|| req["reasoning"]["effort"].as_str()).and_then(|e| effort_for(cli, &model, e.trim()));
     let mut plan = Plan {
         cli,
         bin,
+        effort,
+        trusted: cli == Cli::Claude && claude_trusts(&folder, &claude_config()),
         folder,
         access: turn.access,
-        effort: req["reasoning_effort"].as_str().and_then(|e| effort_for(cli, &model, e)),
+        words_only: req["tools"].as_array().is_none_or(Vec::is_empty),
+        newest: !OLD_CLAUDE.load(Ordering::Relaxed),
         resume_session: None,
         model,
     };
@@ -1739,15 +1799,10 @@ fn local_harness_title(req: &Value) -> String {
     clipped.trim_end().to_string()
 }
 
-fn harness_request_allowed(cli: Cli, purpose: Option<&str>, _req: &Value) -> bool {
-    !matches!(cli, Cli::Claude | Cli::Agy) || purpose == Some("agent")
-}
-
 type AcpCatalog = HashMap<&'static str, Vec<(String, String)>>;
 static ACP_MODELS: OnceLock<Mutex<AcpCatalog>> = OnceLock::new();
 
-/// The arguments that put an ACP CLI in its serving mode, mirrored from
-/// `arguments` so the prober launches exactly what a turn would.
+/// The arguments that put an ACP CLI in its serving mode.
 fn acp_launch_args(cli: Cli, bin: &Path) -> Vec<String> {
     if cli == Cli::Agy {
         return antigravity_launch_args(bin);
@@ -1912,6 +1967,11 @@ fn models(route: Option<Cli>) -> Value {
                 }
                 items
             }
+            Cli::Claude => {
+                let mut items = vec![("default".into(), "Claude Code default".into())];
+                items.extend(claude_models());
+                items
+            }
             _ => {
                 let mut items = vec![("default".into(), format!("{} default", cli.label()))];
                 if let Some(known) = ACP_MODELS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).get(cli.binary()) {
@@ -1955,80 +2015,6 @@ fn serve(mut stream: TcpStream, secret: &str) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn harness_only_models_are_chat_providers_and_titles_match_engine_instructions() {
-        assert!(is_harness_only_model("claude-code/default"));
-        assert!(is_harness_only_model("antigravity/gemini-3-pro"));
-        assert!(selected_model_is_harness_only(Some("claude-code/default")));
-        assert!(selected_model_is_harness_only(Some("antigravity/gemini-3-pro")));
-        assert!(selected_model_is_harness_only_for(Some("default"), Some(CLAUDE_PROVIDER)));
-        assert!(selected_model_is_harness_only_for(None, Some(AGY_PROVIDER)));
-        assert!(!selected_model_is_harness_only_for(Some("anthropic/claude-sonnet-4-5"), Some(AGY_PROVIDER)));
-        assert!(!is_harness_only_model("anthropic/claude-sonnet-4-5"));
-        assert!(!is_harness_only_model("google/gemini-3-pro"));
-        assert!(!selected_model_is_harness_only(Some("anthropic/claude-sonnet-4-5")));
-
-        for instruction in [
-            "Generate a short title for a conversation that begins with the user message below.",
-            "Generate a short title for the conversation below, from its most recent messages.",
-        ] {
-            assert!(is_title_generation_request(&json!({
-                "messages": [{"role": "system", "content": instruction}]
-            })));
-        }
-        assert!(!is_title_generation_request(&json!({
-            "messages": [{"role": "system", "content": "Summarize what happened in this conversation."}]
-        })));
-        assert!(!is_title_generation_request(&json!({
-            "messages": [{"role": "user", "content": "Generate a short title for a conversation that begins with the user message below."}]
-        })));
-    }
-
-    #[test]
-    fn harness_requests_are_limited_to_main_turns_and_chat_titles() {
-        let turn_with_tools = json!({"tools": [{"type": "function"}]});
-        let title = json!({
-            "tools": [],
-            "messages": [
-                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
-                {"role": "user", "content": "A useful title starts here\nand this line is ignored."}
-            ]
-        });
-        let title_with_tools = json!({
-            "tools": [{"type": "function"}],
-            "messages": [{"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."}]
-        });
-
-        assert!(harness_request_allowed(Cli::Claude, Some("agent"), &turn_with_tools));
-        assert!(is_harness_title_request(Some("title"), &title));
-        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title));
-        assert!(!is_harness_title_request(Some("agent"), &title));
-        assert!(!harness_request_allowed(Cli::Claude, Some("compaction"), &turn_with_tools));
-        assert!(!harness_request_allowed(Cli::Agy, Some("compaction"), &title));
-        assert!(!harness_request_allowed(Cli::Agy, Some("title"), &title_with_tools));
-        assert!(!harness_request_allowed(Cli::Claude, None, &turn_with_tools));
-        assert!(!harness_request_allowed(Cli::Agy, Some("auxiliary"), &turn_with_tools));
-        assert!(harness_request_allowed(Cli::Devin, Some("auxiliary"), &turn_with_tools));
-    }
-
-    #[test]
-    fn harness_titles_use_the_first_user_line_and_clip_at_a_word_boundary() {
-        let first_line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
-        let title = json!({
-            "messages": [
-                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
-                {"role": "user", "content": format!("{first_line}\nThis line is ignored.")}
-            ]
-        });
-        let generated = local_harness_title(&title);
-        assert!(generated.chars().count() <= 48);
-        assert!(first_line.starts_with(&generated));
-        assert!(first_line[generated.len()..].starts_with(char::is_whitespace));
-
-        let short = json!({"messages": [{"role": "user", "content": "Fix the edge case"}]});
-        assert_eq!(local_harness_title(&short), "Fix the edge case");
-    }
-
     /// A private folder, gone when the test is over.
     struct TempDir(PathBuf);
 
@@ -2046,15 +2032,46 @@ mod tests {
         }
     }
 
+    fn events(lines: &[Value]) -> (Vec<Event>, claude::Reader) {
+        let mut r = claude::Reader::new("m", Some(Access::Ask));
+        let out = lines.iter().flat_map(|l| r.read(l)).collect();
+        (out, r)
+    }
+
+    fn steps(events: &[Event]) -> Vec<&Value> {
+        events.iter().filter_map(|e| if let Event::Step(u) = e { Some(u) } else { None }).collect()
+    }
+
+    fn words(events: &[Event]) -> String {
+        events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
+    }
+
+    fn sent(events: &[Event]) -> Vec<&Value> {
+        events.iter().filter_map(|e| if let Event::Send(v) = e { Some(v) } else { None }).collect()
+    }
+
+    fn recorded(text: &str) -> Vec<Value> {
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn delta(text: &str) -> Value {
+        json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}})
+    }
+
+    fn start(id: &str, input: u64) -> Value {
+        json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": id, "usage": {"input_tokens": input, "cache_read_input_tokens": 100, "output_tokens": 1}}}})
+    }
+
     #[test]
     fn routes_need_the_secret() {
-        assert_eq!(parse_route("/k/abc/devin/v1/chat/completions", "abc"), Some((Some(Cli::Devin), "v1/chat/completions")));
+        assert_eq!(parse_route("/k/abc/claude-code/v1/chat/completions", "abc"), Some((Some(Cli::Claude), "v1/chat/completions")));
+        assert_eq!(parse_route("/k/abc/antigravity/v1/models?x=1", "abc"), Some((Some(Cli::Agy), "v1/models")));
         assert_eq!(parse_route("/k/abc/opencode/v1/models", "abc"), Some((Some(Cli::OpenCode), "v1/models")));
         let oc = parse_opencode_models_output("\x1b[36mopencode/claude-sonnet-4-5\x1b[0m\nanthropic/claude-opus-4-5  200k\nAvailable models:\nhttps://opencode.ai\n");
         assert_eq!(oc, vec![("opencode/claude-sonnet-4-5".into(), "opencode/claude-sonnet-4-5".into()), ("anthropic/claude-opus-4-5".into(), "anthropic/claude-opus-4-5".into())]);
-        assert_eq!(parse_route("/k/abd/devin/v1/models", "abc"), None);
-        assert_eq!(parse_route("/devin/v1/models", "abc"), None);
-        assert_eq!(parse_route("/k//devin/v1/models", ""), None);
+        assert_eq!(parse_route("/k/abd/claude-code/v1/models", "abc"), None);
+        assert_eq!(parse_route("/claude-code/v1/models", "abc"), None);
+        assert_eq!(parse_route("/k//claude-code/v1/models", ""), None);
     }
 
     #[test]
@@ -2128,45 +2145,391 @@ mod tests {
         let text: String = t.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.as_str()) } else { None }).collect();
         assert!(text.starts_with("[Note from Vouy]") && text.ends_with("[The user]\n/clear") && text.len() < 8000);
         assert!(text.contains("Read /p/a") && !text.contains("hm"));
-        assert_eq!(blocks(&t.parts, Cli::Devin).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
+        assert_eq!(blocks(&t.parts, Cli::Claude).last().unwrap()["source"], json!({"type": "base64", "media_type": "image/png", "data": "AAAA"}));
+        assert_eq!(blocks(&t.parts, Cli::Agy).last().unwrap(), &json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}));
 
         assert!(build_turn(&[json!({"role": "system", "content": "x"})]).is_err());
         assert!(build_turn(&[json!({"role": "user", "content": [{"image_url": {"url": "data:image/svg+xml;base64,AA"}}]})]).is_err());
     }
 
     fn plan(cli: Cli, access: Option<Access>) -> Plan {
-        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, resume_session: None }
+        Plan { cli, bin: "x".into(), model: "m".into(), effort: None, folder: std::env::temp_dir(), access, trusted: false, words_only: false, newest: true, resume_session: None }
     }
 
     #[test]
-    fn claude_arguments_use_stream_json_without_a_raw_title_mode() {
-        let mut plan = plan(Cli::Claude, Some(Access::Ask));
-        plan.model = "sonnet".into();
-        plan.effort = Some("high".into());
-        let chat = arguments(&plan);
-        for arg in [
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "--verbose",
-            "--include-partial-messages",
-            "--replay-user-messages",
-            "--thinking-display",
-            "summarized",
-            "--permission-prompt-tool",
-            "stdio",
-            "--model",
-            "sonnet",
-            "--effort",
-            "high",
-            "--permission-mode",
-            "default",
-        ] {
-            assert!(chat.iter().any(|value| value.as_str() == arg), "missing {arg}: {chat:?}");
+    fn permissions_are_never_skipped() {
+        for cli in [Cli::Claude, Cli::Agy] {
+            for access in [None, Some(Access::Ask), Some(Access::Auto), Some(Access::Full)] {
+                let args = arguments(&plan(cli, access)).join(" ");
+                assert!(!args.contains("skip") && !args.contains("bypass") && !args.contains("yolo"), "{args}");
+            }
         }
-        assert!(!chat.iter().any(|value| matches!(value.as_str(), "--no-session-persistence" | "--tools")));
+        assert!(arguments(&plan(Cli::Claude, Some(Access::Ask))).join(" ").contains("--permission-mode manual"));
+        assert!(arguments(&plan(Cli::Claude, Some(Access::Full))).join(" ").contains("--permission-mode auto"));
+        for (access, mode) in [(Access::Ask, "default"), (Access::Auto, "auto"), (Access::Full, "auto")] {
+            let mut r = agy::Reader::new(Cli::Agy, "m", None, Some(access), "/p");
+            r.start(vec![]);
+            let out = r.read(&json!({"id": 2, "result": {"sessionId": "s"}}));
+            assert!(sent(&out).iter().any(|v| v["method"] == "session/set_mode" && v["params"]["modeId"] == mode));
+        }
+        assert!(arguments(&plan(Cli::Claude, None)).join(" ").contains("--setting-sources user"));
+        assert!(!arguments(&Plan { trusted: true, ..plan(Cli::Claude, None) }).join(" ").contains("--setting-sources"));
+    }
 
+    #[test]
+    fn trust_is_exact() {
+        let dir = TempDir::new();
+        let sub = dir.0.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let yes = json!({"projects": {dir.0.to_string_lossy(): {"hasTrustDialogAccepted": true}}});
+        assert!(claude_trusts(&dir.0, &yes));
+        assert!(!claude_trusts(&sub, &yes));
+        std::fs::create_dir(dir.0.join(".git")).unwrap();
+        assert!(claude_trusts(&dir.0, &yes));
+        assert!(!claude_trusts(&dir.0, &json!({"projects": {dir.0.to_string_lossy(): {"hasTrustDialogAccepted": false}}})));
+        assert!(!claude_trusts(&dir.0, &Value::Null));
+    }
+
+    #[test]
+    fn claude_words_come_once() {
+        let (out, r) = events(&[
+            start("a", 10),
+            delta("Hel"),
+            delta("lo"),
+            json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text": "Hello"}]}}),
+            json!({"type": "assistant", "parent_tool_use_id": "t1", "message": {"id": "s", "content": [{"type": "text", "text": "subagent"}]}}),
+            start("b", 5000),
+            delta("Done"),
+            json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done", "usage": {"input_tokens": 5010, "cache_read_input_tokens": 200, "output_tokens": 42}}),
+        ]);
+        assert_eq!(out, [Event::Text("Hel".into()), Event::Text("lo".into()), Event::Text("\n\nDone".into()), Event::Done]);
+        // The first call's prompt, not the sum of both, and the whole output.
+        assert_eq!(r.usage(), Some(Usage { prompt: 110, cached: 100, output: 42 }));
+    }
+
+    #[test]
+    fn a_recorded_claude_run_shows_every_step() {
+        let mut r = claude::Reader::new("haiku", Some(Access::Ask));
+        let (mut out, mut turns) = (vec![], vec![]);
+        for line in recorded(include_str!("cli_bridge/fixtures/claude.jsonl")) {
+            out.extend(r.read(&line));
+            while let Some(ask) = r.ask() {
+                let choice = if ask.question { "Red" } else { "deny" };
+                assert!(ask.options.as_array().unwrap().iter().any(|o| o["optionId"] == choice), "{ask:?}");
+                out.extend(r.answered(Some(choice.into())));
+            }
+            if out.last() == Some(&Event::Done) {
+                turns.push(std::mem::take(&mut out));
+                r.next_turn();
+            }
+        }
+        let [first, second] = &turns[..] else { panic!("{} turns", turns.len()) };
+        assert_eq!(words(second), "Beta");
+        let ups = steps(first);
+        assert_eq!((ups[0]["name"].as_str(), ups[0]["model"].as_str()), (Some("Claude Code"), Some("claude-haiku-5-5")));
+        let calls: Vec<_> = ups.iter().filter(|u| u["sessionUpdate"] == "tool_call").collect();
+        assert_eq!(calls.iter().map(|u| u["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Read", "Bash", "Write", "subagent", "Bash"]);
+        let end = |i: usize| *ups.iter().rfind(|u| u["sessionUpdate"] == "tool_call_update" && u["toolCallId"] == calls[i]["toolCallId"]).unwrap();
+        assert_eq!(end(0)["content"][0]["content"]["text"], "1\talpha\n2\tbeta\n3");
+        assert_eq!((end(1)["status"].as_str(), end(1)["content"][0]["content"]["text"].as_str()), (Some("completed"), Some("hi")));
+        assert_eq!((calls[2]["kind"].as_str(), calls[2]["content"][0]["newText"].as_str(), end(2)["status"].as_str()), (Some("edit"), Some("x"), Some("failed")));
+        // The subagent's report without the notes around it, and its own step under it.
+        assert!(end(3)["content"][0]["content"]["text"].as_str().unwrap().starts_with("ok\n"));
+        assert_eq!(end(3)["_meta"]["vouy"]["tokens"], 13994);
+        assert_eq!(calls[4]["_meta"]["vouy"]["parent"], calls[3]["toolCallId"]);
+        let replies = sent(first);
+        assert_eq!(replies[0]["response"]["response"]["behavior"], "deny");
+        assert_eq!(replies[1]["response"]["response"]["updatedInput"]["answers"]["Do you like red or blue?"], "Red");
+        // The user said no on the card, so it isn't told again.
+        assert!(!ups.iter().any(|u| u["sessionUpdate"] == "notice"));
+    }
+
+    #[test]
+    fn a_recorded_antigravity_run_shows_every_step() {
+        let mut r = agy::Reader::new(Cli::Agy, "m", None, Some(Access::Ask), "/p");
+        assert_eq!(r.start(vec![json!({"type": "text", "text": "one"})])["method"], "initialize");
+        let (mut out, mut turns) = (vec![], vec![]);
+        for line in recorded(include_str!("cli_bridge/fixtures/agy.jsonl")) {
+            out.extend(r.read(&line));
+            if let Some(ask) = r.ask() {
+                let edit = ask.call["kind"] == "edit";
+                out.extend(r.answered(Some(if edit { "deny" } else { "allow" }.into())));
+            }
+            if out.last() == Some(&Event::Done) {
+                turns.push((std::mem::take(&mut out), r.usage()));
+                assert_eq!(r.start(vec![json!({"type": "text", "text": "two"})])["method"], "session/prompt");
+            }
+        }
+        let [(first, used), (second, _)] = &turns[..] else { panic!("{} turns", turns.len()) };
+        assert_eq!(words(second), "beta");
+        assert_eq!(words(first), "You said no, so I stopped here.");
+        assert_eq!(used.unwrap(), Usage { prompt: 14387, cached: 0, output: 676 });
+        let calls: Vec<_> = steps(first).into_iter().filter(|u| u["sessionUpdate"] == "tool_call").collect();
+        assert_eq!(calls.iter().map(|u| u["name"].as_str().unwrap()).collect::<Vec<_>>(), ["read_file", "run_command", "write_file"]);
+        assert_eq!((calls[0]["rawInput"]["path"].as_str(), calls[1]["rawInput"]["command"].as_str()), (Some("/p/notes.txt"), Some("echo hi")));
+        let ends: Vec<_> = steps(first).into_iter().filter(|u| u["sessionUpdate"] == "tool_call_update").collect();
+        assert_eq!(ends.iter().map(|u| u["status"].as_str().unwrap()).collect::<Vec<_>>(), ["completed", "completed", "failed"]);
+        assert_eq!(ends[1]["content"][0]["content"]["text"], "hi");
+        assert!(sent(first).iter().any(|v| v["method"] == "session/prompt"));
+        assert!(first.iter().any(|e| matches!(e, Event::Note(n) if n.starts_with("Request dictates"))));
+    }
+
+    #[test]
+    fn a_list_claude_keeps_is_a_checklist() {
+        let call = |id: &str, name: &str, input: Value| json!({"type": "assistant", "message": {"id": "a", "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}});
+        let (out, _) = events(&[
+            call("1", "TaskCreate", json!({"subject": "Check"})),
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1", "content": "ok"}]}, "tool_use_result": {"task": {"id": "7"}}}),
+            call("2", "TaskUpdate", json!({"taskId": "7", "status": "completed"})),
+            call("3", "TodoWrite", json!({"todos": [{"content": "One", "status": "in_progress"}]})),
+        ]);
+        let plans: Vec<_> = steps(&out).iter().map(|u| u["entries"][0].clone()).collect();
+        assert_eq!(plans, [json!({"content": "Check", "status": "pending"}), json!({"content": "Check", "status": "completed"}), json!({"content": "One", "status": "in_progress"})]);
+    }
+
+    #[test]
+    fn allowing_for_the_chat_never_reaches_the_users_settings() {
+        let (_, mut r) = events(&[json!({"type": "control_request", "request_id": "q", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t", "input": {"command": "make"}, "permission_suggestions": [{"type": "addRules", "destination": "localSettings"}]}})]);
+        assert_eq!(r.ask().unwrap().call["rawInput"]["command"], "make");
+        let out = r.answered(Some("always".into()));
+        assert_eq!(sent(&out)[0]["response"]["response"]["updatedPermissions"][0]["destination"], "session");
+        let (_, mut r) = events(&[json!({"type": "control_request", "request_id": "q", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}})]);
+        assert_eq!(r.read(&json!({"type": "control_cancel_request", "request_id": "q"})), [Event::Withdrawn]);
+        assert!(r.ask().is_none());
+    }
+
+    #[test]
+    fn an_error_is_never_an_answer() {
+        let (out, _) = events(&[
+            json!({"type": "assistant", "error": "model_not_found", "is_api_error_message": true, "message": {"id": "x", "content": [{"type": "text", "text": "There's an issue"}]}}),
+            json!({"type": "result", "subtype": "success", "is_error": true, "api_error_status": 404, "result": "There's an issue with the selected model (m)."}),
+        ]);
+        let [Event::Failed(f)] = &out[..] else { panic!("{out:?}") };
+        assert_eq!(f.code, "model_not_found");
+
+        // It ended well and said nothing.
+        let (out, _) = events(&[json!({"type": "result", "subtype": "success", "result": ""})]);
+        assert!(matches!(&out[..], [Event::Failed(_)]), "{out:?}");
+        let (out, _) = events(&[json!({"type": "result", "subtype": "error_during_execution", "errors": ["boom"]})]);
+        assert!(matches!(&out[..], [Event::Failed(f)] if f.message.contains("boom")), "{out:?}");
+        let mut r = agy::Reader::new(Cli::Agy, "m", None, None, "/p");
+        r.start(vec![]);
+        let out = r.read(&json!({"id": 1, "error": {"code": -32000, "message": "RESOURCE_EXHAUSTED: weekly quota"}}));
+        assert!(matches!(&out[..], [Event::Failed(f)] if f.code == "cli_usage_limit"), "{out:?}");
+    }
+
+    #[test]
+    fn failures_say_what_to_do() {
+        let code = |cli, text: &str| explain(cli, "m", "", text).code;
+        assert_eq!(code(Cli::Claude, "Not logged in · Please run /login"), "cli_not_signed_in");
+        assert_eq!(code(Cli::Claude, "You've hit your limit · resets 3pm"), "cli_usage_limit");
+        assert_eq!(code(Cli::Claude, "Prompt is too long"), "context_length_exceeded");
+        assert_eq!(code(Cli::Claude, "error: unknown option '--input-format'"), "cli_outdated");
+        assert_eq!(code(Cli::Agy, "invalid model selection (--model zzz)"), "model_not_found");
+        assert_eq!(target(&json!({"limit": 5, "FileToRead": "/p/a"})), "/p/a");
+        assert!(explain(Cli::Agy, "m", "", "authentication required").message.contains("Settings → Providers"));
+    }
+
+    #[test]
+    fn what_claude_refused_by_itself_is_shown() {
+        let (out, _) = events(&[start("a", 1), delta("ok"), json!({"type": "result", "subtype": "success", "result": "ok", "permission_denials": [{"tool_name": "Bash", "tool_input": {"command": "rm x"}}]})]);
+        assert!(steps(&out)[0]["title"].as_str().unwrap().contains("Bash rm x"), "{out:?}");
+    }
+
+    #[test]
+    fn effort_maps() {
+        assert_eq!(effort_for(Cli::Claude, "opus", "minimal").as_deref(), Some("low"));
+        assert_eq!(effort_for(Cli::Claude, "opus", "banana"), None);
+        assert_eq!(effort_for(Cli::Agy, "gemini-4-neon-high", "low"), None);
+        assert_eq!(effort_for(Cli::Agy, "gemini-4-neon", "low").as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn claude_aliases_come_first() {
+        let ids: Vec<String> = claude_models().into_iter().map(|m| m.0).collect();
+        assert_eq!(ids[..3], ["opus", "sonnet", "haiku"]);
+        assert!(ids.iter().any(|i| i == "sonnet"));
+    }
+
+    fn http(head: &str) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || serve(l.accept().unwrap().0, "abc"));
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.write_all(head.as_bytes()).unwrap();
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out
+    }
+
+    #[test]
+    fn web_pages_are_refused() {
+        let ok = http("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n");
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains("vouy-cli-bridge"), "{ok}");
+        for bad in [
+            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nOrigin: https://evil.example\r\n\r\n",
+            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nSec-Fetch-Site: cross-site\r\n\r\n",
+            "GET /k/abc/ping HTTP/1.1\r\nHost: evil.example\r\n\r\n",
+            "GET /k/abc/ping HTTP/1.1\r\n\r\n",
+            "GET /k/nope/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
+            "GET /claude-code/v1/models HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
+        ] {
+            assert!(http(bad).starts_with("HTTP/1.1 403"), "{bad}");
+        }
+        assert!(http("POST /k/abc/claude-code/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999999\r\n\r\n").starts_with("HTTP/1.1 413"));
+    }
+
+    /// Runs a shell script in place of the CLI, over a real socket.
+    #[cfg(unix)]
+    fn fake(script: &str, limits: Limits, cli: Cli) -> (TcpStream, std::thread::JoinHandle<()>, TempDir) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new();
+        let bin = dir.0.join("cli");
+        std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut server = l.accept().unwrap().0;
+        let mut plan = Plan { bin, folder: dir.0.clone(), ..plan(cli, Some(Access::Ask)) };
+        let t = std::thread::spawn(move || {
+            let mut reply = Reply { stream: &mut server, id: "i".into(), now: 1, model: "m".into(), streaming: true, include_usage: true, open: false, wrote: Instant::now(), text: String::new(), steps: 0 };
+            run(&mut plan, &build_turn(&[json!({"role": "user", "content": "hi"})]).unwrap(), &mut reply, limits);
+        });
+        (client, t, dir)
+    }
+
+    #[cfg(unix)]
+    fn all(mut s: TcpStream) -> String {
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_streams_from_the_project_folder() {
+        let script = r#"read -r line
+printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"a","usage":{"input_tokens":7}}}}\n'
+printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"%s"}}}\n' "$(pwd -P)"
+printf '{"type":"result","subtype":"success","result":"x","usage":{"input_tokens":7,"output_tokens":3}}\n'"#;
+        let (client, t, dir) = fake(script, LIMITS, Cli::Claude);
+        let real = dir.0.canonicalize().unwrap();
+        let out = all(client);
+        t.join().unwrap();
+        assert!(out.starts_with("HTTP/1.1 200") && out.contains(real.to_str().unwrap()), "{out}");
+        assert!(out.contains(r#""finish_reason":"stop""#) && out.contains(r#""prompt_tokens":7"#) && out.trim_end().ends_with("[DONE]"), "{out}");
+    }
+
+    /// The whole way of a question: the CLI asks, the chat shows a card, the
+    /// user allows, the CLI gets it.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_reaches_the_chat_and_its_answer_the_cli() {
+        let script = r#"read -r a; read -r b
+printf '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"}}}\n'
+read -r c
+case "$c" in *'"behavior":"allow"'*) w=yes;; *) w=no;; esac
+printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"%s"}}}\n' $w
+printf '{"type":"result","subtype":"success","result":"x"}\n'"#;
+        let (mut client, t, _dir) = fake(script, LIMITS, Cli::Claude);
+        let mut out = String::new();
+        let mut buf = [0u8; 4096];
+        while !out.contains("cli-ask-") {
+            let n = client.read(&mut buf).unwrap();
+            assert!(n > 0, "{out}");
+            out.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        let at = out.find("cli-ask-").unwrap();
+        let id = out[at..at + "cli-ask-".len() + 16].to_string();
+        assert!(ask_seen(&id));
+        assert!(answer_ask(&json!(id), &json!({"outcome": {"outcome": "selected", "optionId": "allow"}})));
+        assert!(!ask_seen(&id) && !answer_ask(&json!("1"), &Value::Null));
+        let rest = all(client);
+        t.join().unwrap();
+        assert!(rest.contains(r#""content":"yes""#), "{rest}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_older_claude_is_asked_without_the_newest_options() {
+        let script = r#"case "$*" in *thinking-display*) echo "error: unknown option '--thinking-display'" >&2; exit 1;; esac
+printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"fine"}}}\n{"type":"result","subtype":"success","result":"x"}\n'"#;
+        let (client, t, _dir) = fake(script, LIMITS, Cli::Claude);
+        let out = all(client);
+        t.join().unwrap();
+        assert!(out.contains("fine") && out.contains("[DONE]"), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cli_that_dies_is_an_error() {
+        let (client, t, _dir) = fake("echo 'Not logged in. Please run /login' >&2; exit 1", LIMITS, Cli::Claude);
+        let out = all(client);
+        t.join().unwrap();
+        assert!(out.starts_with("HTTP/1.1 400") && out.contains("cli_not_signed_in"), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_error_after_words_does_not_end_as_a_full_answer() {
+        let script = r#"printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"text":"half"}}}\n'; exit 1"#;
+        let (client, t, _dir) = fake(script, LIMITS, Cli::Claude);
+        let out = all(client);
+        t.join().unwrap();
+        assert!(out.contains("half") && out.contains(r#"data: {"error""#) && !out.contains(r#""stop""#), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_cli_is_stopped() {
+        let short = Limits { start: Duration::from_millis(600), ..LIMITS };
+        let (client, t, _dir) = fake("sleep 60", short, Cli::Claude);
+        let begun = Instant::now();
+        let out = all(client);
+        t.join().unwrap();
+        assert!(out.contains("cli_timeout"), "{out}");
+        assert!(begun.elapsed() < Duration::from_secs(15));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_cli_and_its_children_die_with_the_client() {
+        let (client, t, dir) = fake("sleep 61 & echo $! > child; wait", LIMITS, Cli::Claude);
+        let file = dir.0.join("child");
+        let begun = Instant::now();
+        while std::fs::read_to_string(&file).map_or(true, |s| !s.ends_with('\n')) {
+            assert!(begun.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let pid = std::fs::read_to_string(&file).unwrap().trim().to_string();
+        drop(client);
+        t.join().unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(15));
+        let state = || String::from_utf8_lossy(&std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap().stdout).trim().to_string();
+        let gone = (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            state().is_empty() || state().starts_with('Z')
+        });
+        assert!(gone, "{pid} is still {}", state());
+    }
+
+    #[test]
+    fn harness_titles_use_the_first_user_line_and_clip_at_a_word_boundary() {
+        let first_line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+        let title = json!({
+            "messages": [
+                {"role": "system", "content": "Generate a short title for a conversation that begins with the user message below."},
+                {"role": "user", "content": format!("{first_line}\nThis line is ignored.")}
+            ]
+        });
+        let generated = local_harness_title(&title);
+        assert!(generated.chars().count() <= 48);
+        assert!(first_line.starts_with(&generated));
+        assert!(first_line[generated.len()..].starts_with(char::is_whitespace));
+
+        let short = json!({"messages": [{"role": "user", "content": "Fix the edge case"}]});
+        assert_eq!(local_harness_title(&short), "Fix the edge case");
     }
 
     #[test]
@@ -2232,110 +2595,41 @@ mod tests {
     }
 
     #[test]
-    fn an_error_is_never_an_answer() {
-        let mut r = agy::Reader::new(Cli::Devin, "m", None, Some(Access::Ask), "/p");
-        r.start(vec![]);
-        let out = r.read(&json!({"id": 1, "error": {"code": -32000, "message": "RESOURCE_EXHAUSTED: weekly quota"}}));
-        assert!(matches!(&out[..], [Event::Failed(f)] if f.code == "cli_usage_limit"), "{out:?}");
-    }
-
-    #[test]
-    fn failures_say_what_to_do() {
-        let code = |cli, text: &str| explain(cli, "m", "", text).code;
-        assert_eq!(code(Cli::Devin, "Not logged in · Please run /login"), "cli_not_signed_in");
-        assert_eq!(code(Cli::Devin, "You've hit your limit · resets 3pm"), "cli_usage_limit");
-        assert_eq!(code(Cli::Devin, "Prompt is too long"), "context_length_exceeded");
-        assert_eq!(code(Cli::Devin, "error: unknown option '--input-format'"), "cli_outdated");
-        assert_eq!(code(Cli::Devin, "invalid model selection (--model zzz)"), "model_not_found");
-        assert_eq!(target(&json!({"limit": 5, "FileToRead": "/p/a"})), "/p/a");
-    }
-
-    fn http(head: &str) -> String {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = l.local_addr().unwrap();
-        std::thread::spawn(move || serve(l.accept().unwrap().0, "abc"));
-        let mut s = TcpStream::connect(addr).unwrap();
-        s.write_all(head.as_bytes()).unwrap();
-        let mut out = String::new();
-        let _ = s.read_to_string(&mut out);
-        out
-    }
-
-    #[test]
-    fn web_pages_are_refused() {
-        let ok = http("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n");
-        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains("vouy-cli-bridge"), "{ok}");
-        for bad in [
-            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nOrigin: https://evil.example\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nSec-Fetch-Site: cross-site\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\nHost: evil.example\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\n\r\n",
-            "GET /k/nope/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
-            "GET /retired/v1/models HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
+    fn only_a_title_is_answered_without_the_cli() {
+        let title = |tools: Value, role: &str, words: &str| json!({"tools": tools, "messages": [{"role": role, "content": words}]});
+        for words in [
+            "Generate a short title for a conversation that begins with the user message below.",
+            "Generate a short title for the conversation below, from its most recent messages.",
         ] {
-            assert!(http(bad).starts_with("HTTP/1.1 403"), "{bad}");
+            assert!(is_harness_title_request(Some("title"), &title(json!([]), "system", words)));
+            assert!(!is_harness_title_request(Some("agent"), &title(json!([]), "system", words)));
+            assert!(!is_harness_title_request(Some("title"), &title(json!([{"type": "function"}]), "system", words)));
+            assert!(!is_harness_title_request(Some("title"), &title(json!([]), "user", words)));
         }
-        assert!(http("POST /k/abc/devin/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999999\r\n\r\n").starts_with("HTTP/1.1 413"));
+        assert!(!is_harness_title_request(Some("title"), &title(json!([]), "system", "Summarize what happened in this conversation.")));
     }
 
-    /// Runs a shell script in place of the CLI, over a real socket.
-    #[cfg(unix)]
-    fn fake(script: &str, limits: Limits, cli: Cli) -> (TcpStream, std::thread::JoinHandle<()>, TempDir) {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = TempDir::new();
-        let bin = dir.0.join("cli");
-        std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(l.local_addr().unwrap()).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        let mut server = l.accept().unwrap().0;
-        let mut plan = Plan { bin, folder: dir.0.clone(), ..plan(cli, Some(Access::Ask)) };
-        let t = std::thread::spawn(move || {
-            let mut reply = Reply { stream: &mut server, id: "i".into(), now: 1, model: "m".into(), streaming: true, include_usage: true, open: false, wrote: Instant::now(), text: String::new(), steps: 0 };
-            run(&mut plan, &build_turn(&[json!({"role": "user", "content": "hi"})]).unwrap(), &mut reply, limits);
-        });
-        (client, t, dir)
-    }
-
-    #[cfg(unix)]
-    fn all(mut s: TcpStream) -> String {
-        let mut out = String::new();
-        s.read_to_string(&mut out).unwrap();
-        out
-    }
-
-    #[cfg(unix)]
     #[test]
-    fn a_silent_cli_is_stopped() {
-        let short = Limits { start: Duration::from_millis(600), ..LIMITS };
-        let (client, t, _dir) = fake("sleep 60", short, Cli::Devin);
-        let begun = Instant::now();
-        let out = all(client);
-        t.join().unwrap();
-        assert!(out.contains("cli_timeout"), "{out}");
-        assert!(begun.elapsed() < Duration::from_secs(15));
+    fn an_untrusted_folder_runs_none_of_its_own_settings() {
+        let mut p = plan(Cli::Claude, Some(Access::Full));
+        assert!(arguments(&p).windows(2).any(|w| w == ["--setting-sources", "user"]));
+        let untrusted = key_of(&p, "");
+        p.trusted = true;
+        assert!(!arguments(&p).contains(&"--setting-sources".to_string()));
+        // A CLI started before the answer to the trust question isn't used after it.
+        assert_ne!(untrusted, key_of(&p, ""));
+        p.words_only = true;
+        let args = arguments(&p);
+        assert!(args.windows(2).any(|w| w == ["--tools", ""]));
+        assert!(args.contains(&"--strict-mcp-config".to_string()) && args.contains(&"--no-session-persistence".to_string()));
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_silent_cli_and_its_children_die_with_the_client() {
-        let (client, t, dir) = fake("sleep 61 & echo $! > child; wait", LIMITS, Cli::Devin);
-        let file = dir.0.join("child");
-        let begun = Instant::now();
-        while std::fs::read_to_string(&file).map_or(true, |s| !s.ends_with('\n')) {
-            assert!(begun.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let pid = std::fs::read_to_string(&file).unwrap().trim().to_string();
-        drop(client);
-        t.join().unwrap();
-        assert!(begun.elapsed() < Duration::from_secs(15));
-        let state = || String::from_utf8_lossy(&std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap().stdout).trim().to_string();
-        let gone = (0..50).any(|_| {
-            std::thread::sleep(Duration::from_millis(50));
-            state().is_empty() || state().starts_with('Z')
-        });
-        assert!(gone, "{pid} is still {}", state());
+    fn the_default_model_is_left_to_claude() {
+        let mut p = plan(Cli::Claude, None);
+        assert!(arguments(&p).windows(2).any(|w| w == ["--model", "m"]));
+        p.model = "default".into();
+        assert!(!arguments(&p).contains(&"--model".to_string()));
+        assert_eq!(resume_args("abc"), ["--resume", "abc"]);
     }
 }
