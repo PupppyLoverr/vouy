@@ -293,7 +293,6 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
     let mut looked = false;
     while Instant::now() < end && !stop.load(Ordering::Acquire) {
         let fresh = frame.renew(60);
-        if cfg!(windows) && !fresh && frame.ready() { continue; }
         if !fresh && !frame.ready() {
             if looked {
                 return Err(if cfg!(target_os = "macos") { "the live view of the screen is off. Allow Screen Recording for Vouy" } else { "there is no live view of the screen now" }.into());

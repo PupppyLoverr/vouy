@@ -135,7 +135,7 @@ class Stage:
             self.targets = None
             return
         t["left"] -= 1
-        self.root.after(self.dice.randrange(250, 600), self.show_target)
+        self.root.after(self.dice.randrange(100, 600), self.show_target)
 
     def show_target(self):
         t = self.targets
@@ -143,9 +143,12 @@ class Stage:
             return
         t["round"] += 1
         w, h = self.root.winfo_width(), self.root.winfo_height()
-        slot = (w - 400) // t["shown"]
-        for i in range(t["shown"]):
+        # Zero stands for one target that always comes back to the same place.
+        slot = (w - 400) // max(1, t["shown"])
+        for i in range(max(1, t["shown"])):
             x, y = 200 + slot * i + self.dice.randrange(max(1, slot - 120)), self.dice.randrange(160, h - 200)
+            if not t["shown"]:
+                x, y = w // 2, h // 2
             item = self.canvas.create_rectangle(x, y, x + 56, y + 56, fill=RED, width=0)
             t["open"][item] = None
         self.root.update()

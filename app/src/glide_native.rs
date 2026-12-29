@@ -143,6 +143,15 @@ fn a_target_is_pressed_soon_and_once() {
     assert_eq!((said["ms"].as_array().unwrap().len(), &said["missed"]), (60, &json!(0)));
 }
 
+/// The next target comes where the last one was, and then nothing moves.
+#[test]
+#[ignore = "needs a free desktop"]
+fn a_target_that_comes_back_is_pressed_again() {
+    let mut stage = Stage::open();
+    let said = react(&mut stage, "reaction-same-place", 30, 0, 0);
+    assert_eq!((said["ms"].as_array().unwrap().len(), &said["missed"]), (30, &json!(0)));
+}
+
 #[test]
 #[ignore = "needs a free desktop"]
 fn no_target_gets_no_press() {
@@ -361,6 +370,75 @@ fn a_new_screen_size_is_followed() {
     let (fast, _) = crate::windows_eyes::measured();
     note("screen-change", took, json!({"from": was, "to": want, "duplication_after": fast}));
     eyes_stop();
+}
+
+/// The other way Windows offers, to compare with. The app does not use it.
+#[cfg(windows)]
+fn graphics_capture(secs: u64) -> windows::core::Result<(Vec<f64>, f64)> {
+    use windows::Graphics::{Capture::*, DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat}};
+    use windows::Win32::Foundation::{HMODULE, POINT};
+    use windows::Win32::Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*, Dxgi::IDXGIDevice, Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint}};
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    use windows::Win32::System::WinRT::{Direct3D11::*, Graphics::Capture::IGraphicsCaptureItemInterop};
+    use windows::core::{Interface, factory};
+    let (mut device, mut context) = (None, None);
+    unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))? };
+    let (device, context) = (device.unwrap(), context.unwrap());
+    let wrapped: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }.cast()?;
+    let item: GraphicsCaptureItem = unsafe { factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY))? };
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&wrapped, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size()?)?;
+    let session = pool.CreateCaptureSession(&item)?;
+    session.StartCapture()?;
+    let (begin, mut ages, mut staging) = (Instant::now(), vec![], None);
+    while begin.elapsed() < Duration::from_secs(secs) {
+        let Ok(frame) = pool.TryGetNextFrame() else {
+            sleep(1);
+            continue;
+        };
+        // A copy that can be read, as the app needs it.
+        let source: ID3D11Texture2D = unsafe { frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
+        unsafe {
+            if staging.is_none() {
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                source.GetDesc(&mut desc);
+                (desc.Usage, desc.BindFlags, desc.MiscFlags, desc.CPUAccessFlags) = (D3D11_USAGE_STAGING, 0, 0, D3D11_CPU_ACCESS_READ.0 as u32);
+                device.CreateTexture2D(&desc, None, Some(&mut staging))?;
+            }
+            let to = staging.as_ref().unwrap();
+            context.CopyResource(to, &source);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(to, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            context.Unmap(to, 0);
+        }
+        let (mut now, mut each) = (0, 1);
+        unsafe {
+            QueryPerformanceCounter(&mut now)?;
+            QueryPerformanceFrequency(&mut each)?;
+        }
+        ages.push(now as f64 * 1000.0 / each as f64 - frame.SystemRelativeTime()?.Duration as f64 / 10_000.0);
+    }
+    let rate = ages.len() as f64 / begin.elapsed().as_secs_f64();
+    session.Close()?;
+    pool.Close()?;
+    Ok((ages, rate))
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a free desktop"]
+fn the_other_capture_is_compared() {
+    let mut stage = Stage::open();
+    stage.clear();
+    stage.ask("move 6");
+    match graphics_capture(5) {
+        Ok((ages, rate)) => {
+            note("graphics-capture-age", ages, json!({"seen_per_second": rate}));
+        }
+        Err(e) => {
+            note("graphics-capture-age", vec![], json!({"not_available": e.message()}));
+        }
+    }
+    stage.wait("moved", 10);
 }
 
 /// Looks and acts for `VOUY_SOAK_SECS`, and what the process holds must not grow.
