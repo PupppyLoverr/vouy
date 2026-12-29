@@ -305,6 +305,10 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
         let began = Instant::now();
         let spots = frame.find(w.rgb, 26, w.area);
         let (mx, my) = ((w.area[0] + w.area[2] / 2.0) * frame.w as f64, (w.area[1] + w.area[3] / 2.0) * frame.h as f64);
+        // The one it pressed is gone, so the next one there is a new one.
+        if fresh && last.is_some_and(|(x, y, _)| !spots.iter().any(|s| (s.x - x).hypot(s.y - y) <= (s.w.max(s.h) as f64 / 2.0).max(6.0))) && w.act == Reflex::Click {
+            last = None;
+        }
         let spot = match w.act {
             // The nearest to the middle is the one being aimed at.
             Reflex::Aim | Reflex::Hit => spots.iter().take(12).min_by(|a, b| (a.x - mx).hypot(a.y - my).total_cmp(&(b.x - mx).hypot(b.y - my))),

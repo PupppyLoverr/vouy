@@ -151,18 +151,18 @@ pub fn current(number: u64) -> bool {
     f.active && !f.px.is_empty() && f.number == number
 }
 
-/// Whether duplication feeds it now, and how old its pictures were when they
-/// could be read, in milliseconds.
+/// Whether duplication feeds it now, how old its pictures were when they could
+/// be read, and how much of that was copying, in milliseconds.
 #[cfg(test)]
-pub fn measured() -> (bool, Vec<f64>) {
+pub fn measured() -> (bool, Vec<(f64, f64)>) {
     (lock().fast, std::mem::take(&mut *AGES.lock().unwrap()))
 }
 
 #[cfg(test)]
-static AGES: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+static AGES: Mutex<Vec<(f64, f64)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
-fn aged(presented: i64) {
+fn aged(presented: i64, copying: Duration) {
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     let (mut now, mut each) = (0, 1);
     unsafe {
@@ -171,7 +171,7 @@ fn aged(presented: i64) {
     }
     let mut ages = AGES.lock().unwrap();
     if ages.len() < 5000 {
-        ages.push((now - presented) as f64 * 1000. / each as f64);
+        ages.push(((now - presented) as f64 * 1000. / each as f64, copying.as_secs_f64() * 1000.));
     }
 }
 
@@ -438,11 +438,13 @@ impl Dup {
                 Err(_) => return None,
                 _ => {}
             }
+            #[cfg(test)]
+            let got = Instant::now();
             // Zero: only the pointer moved, and that isn't in the picture.
             let result = if info.LastPresentTime == 0 { Some(false) } else { self.take(resource, wide, buf).map(|()| true) };
             self.output.ReleaseFrame().ok()?;
             #[cfg(test)]
-            if result == Some(true) { aged(info.LastPresentTime); }
+            if result == Some(true) { aged(info.LastPresentTime, got.elapsed()); }
             result
         }
     }
