@@ -1,0 +1,18 @@
+[package]
+name = "zeron-proto"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", features = ["serde"] }
+pulldown-cmark = { version = "0.12", default-features = false }
+
+[lints.clippy]
+all = "allow"
+[lints.rust]
+dead_code = "allow"
+unused = "allow"

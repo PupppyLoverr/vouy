@@ -1,0 +1,29 @@
+<col name="Store front" w=1440 fill=$bg>
+<row name="Announcement" w=fill h=48 gap=12 fill=$accent align=center justify=center><text size=14 weight=500 color=$on-accent>Version two is here, with a new editor.</text><text size=14 weight=700 color=$on-accent>See what is new</text></row>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Store" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14><text size=48 weight=700 tracking=-1.2 color=$ink>New this month</text></col><row w=fill gap=24><component name="Product card" dir=col w=fill gap=12><frame name="Picture" w=fill h=300 radius=18 clip fill="linear(60, #E2E8F0, #94A3B8)"/><row w=fill justify=between align=center><text size=16 weight=600 color=$ink prop="P1">Desk lamp</text><text size=16 color=$muted prop="P2">$48</text></row><button w=fill variant=secondary>Add to cart</button></component>
+<instance of="Product card" w=fill><prop name="P1" value="Oak chair"/><prop name="P2" value="$180"/></instance>
+<instance of="Product card" w=fill><prop name="P1" value="Stone cup"/><prop name="P2" value="$14"/></instance>
+<instance of="Product card" w=fill><prop name="P1" value="Wool rug"/><prop name="P2" value="$96"/></instance></row>
+</col>
+<col name="Logos" w=fill px=120 py=48 gap=24 align=center fill=$bg>
+<text size=14 color=$muted >Used by small teams everywhere</text><row w=fill justify=between align=center><text size=20 weight=700 tracking=-0.6 color=$muted>Northwind</text><text size=20 weight=700 tracking=-0.6 color=$muted>Lumen</text><text size=20 weight=700 tracking=-0.6 color=$muted>Fable</text><text size=20 weight=700 tracking=-0.6 color=$muted>Orbit</text><text size=20 weight=700 tracking=-0.6 color=$muted>Meadow</text><text size=20 weight=700 tracking=-0.6 color=$muted>Kite</text></row>
+</col>
+<col name="Newsletter" w=fill px=80 py=64 fill=$soft>
+<col name="Card" w=fill p=56 gap=18 align=center radius=18 fill=$surface border="1 $line"><text size=32 weight=600 color=$ink >One letter a month</text><text size=16 color=$muted >New things we made and what we learned.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Subscribe</button></row></col>
+</col>
+<col name="Footer" w=fill px=80 pt=72 pb=40 gap=64 fill=$bg border="1 0 0 0 $line">
+  <row w=fill gap=80>
+    <col w=fill gap=16><row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row><text size=14 leading=1.5 w=280 color=$muted>One sentence about who you are and what you make.</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Product</text><text size=14 color=$muted>Overview</text><text size=14 color=$muted>Pricing</text><text size=14 color=$muted>What is new</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Help</text><text size=14 color=$muted>Questions</text><text size=14 color=$muted>Guides</text><text size=14 color=$muted>Contact</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Company</text><text size=14 color=$muted>About</text><text size=14 color=$muted>Jobs</text><text size=14 color=$muted>Privacy</text></col>
+  </row>
+  <row w=fill justify=between align=center><text size=14 color=$muted>© Your name</text><row gap=20><icon name=mail size=20 color=$muted/><icon name=globe size=20 color=$muted/><icon name=message size=20 color=$muted/></row></row>
+</col>
+</col>

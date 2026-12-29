@@ -1,0 +1,5 @@
+<row name="Navigation" w=1440 h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=18 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=15 weight=500 color=$ink>Product</text><text size=15 weight=500 color=$ink>Pricing</text><text size=15 weight=500 color=$ink>Questions</text><text size=15 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>

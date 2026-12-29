@@ -1,0 +1,188 @@
+<vars collection="Theme" keep><var name="accent" light="#1F6B45" dark="#86D3A5"/><var name="accent-soft" light="#E3F1E8" dark="#1D3328"/></vars>
+<col name="Home" w=390 h=844 fill=$bg>
+  <col name="Content" w=fill h=fill px=20 pt=60 gap=24 clip>
+    <row w=fill justify=between align=center>
+      <col gap=4><text size=14 color=$muted>Good morning</text><text size=28 weight=700 tracking=-0.6 color=$ink>Where to today?</text></col>
+      <row name="Bell button" w=44 h=44 radius=22 fill=$soft align=center justify=center><icon name=bell size=22 color=$ink/></row>
+    </row>
+    <frame name="Featured walk" w=fill h=248 radius=24 clip to="Detail" fill="linear(80, #E9F3EA, #CFE6D4)">
+    <ellipse x=238 y=34 size=64 fill=#FFF6DC/>
+    <ellipse x=-105 y=100 w=367 h=272 fill=#A6CDB0/>
+    <ellipse x=105 y=120 w=385 h=272 fill=#5F9C74/>
+    <ellipse x=-70 y=150 w=455 h=266 fill=#2F6B49/>
+      <col x=20 y=20 p="7 12" radius=16 fill=#FFFFFF><text size=13 weight=600 color=#185C3A>Walk of the day</text></col>
+      <col x=20 y=172 w=310 gap=4><text size=22 weight=700 tracking=-0.3 color=#FFFFFF>Round the lake</text><text size=15 color=#FFFFFF>6 km, about two hours</text></col>
+    </frame>
+    <col w=fill gap=14>
+      <row w=fill justify=between align=center><text size=18 weight=700 tracking=-0.2 color=$ink>Close to you</text><text size=15 weight=600 color=$accent to="Explore">See all</text></row>
+      <row name="Walks" gap=14>
+      <col name="Old mill path" w=168 gap=10 to="Detail">
+        <frame name="Cover" w=168 h=124 radius=16 clip fill="linear(80, #E9F3EA, #DCE9F5)">
+    <ellipse x=114 y=17 size=32 fill=#FFF6DC/>
+    <ellipse x=-50 y=59 w=176 h=136 fill=#A9C4DC/>
+    <ellipse x=50 y=71 w=184 h=136 fill=#5F9C74/>
+    <ellipse x=-33 y=96 w=218 h=111 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=3><text size=15 weight=600 color=$ink>Old mill path</text><text size=13 color=$muted>3 km, easy</text></col>
+      </col>
+      <col name="Hill and back" w=168 gap=10 to="Detail">
+        <frame name="Cover" w=168 h=124 radius=16 clip fill="linear(80, #E9F3EA, #F6E7D0)">
+    <ellipse x=114 y=17 size=32 fill=#FFF6DC/>
+    <ellipse x=-50 y=59 w=176 h=136 fill=#E0C08F/>
+    <ellipse x=50 y=71 w=184 h=136 fill=#5F9C74/>
+    <ellipse x=-33 y=96 w=218 h=111 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=3><text size=15 weight=600 color=$ink>Hill and back</text><text size=13 color=$muted>8 km, steep</text></col>
+      </col>
+      </row>
+    </col>
+  </col>
+  <row name="Tab bar" w=fill h=84 px=8 pb=12 fill=$bg border="1 0 0 0 $line" align=center>
+    <col name="Tab Home" w=fill h=56 gap=4 align=center justify=center><icon name=home color=$accent/><text size=12 weight=600 color=$accent>Home</text></col>
+    <col name="Tab Explore" w=fill h=56 gap=4 align=center justify=center to="Explore"><icon name=search color=$muted/><text size=12 weight=500 color=$muted>Explore</text></col>
+    <col name="Tab Activity" w=fill h=56 gap=4 align=center justify=center to="Activity"><icon name=trend color=$muted/><text size=12 weight=500 color=$muted>Activity</text></col>
+    <col name="Tab Profile" w=fill h=56 gap=4 align=center justify=center to="Profile"><icon name=user color=$muted/><text size=12 weight=500 color=$muted>Profile</text></col>
+  </row>
+</col>
+<col name="Explore" w=390 h=844 fill=$bg>
+  <col name="Content" w=fill h=fill px=20 pt=60 gap=20 clip>
+    <text size=28 weight=700 tracking=-0.6 color=$ink>Explore</text>
+    <input placeholder="Place or name" icon=search radius=14/>
+    <row name="Filters" gap=8>
+      <row name="Filter button" h=44 px=16 radius=22 fill=$accent align=center><text size=15 weight=600 color=$on-accent>All</text></row>
+      <row name="Filter button" h=44 px=16 radius=22 border="1 $line" align=center><text size=15 weight=500 color=$ink>Easy</text></row>
+      <row name="Filter button" h=44 px=16 radius=22 border="1 $line" align=center><text size=15 weight=500 color=$ink>Shade</text></row>
+      <row name="Filter button" h=44 px=16 radius=22 border="1 $line" align=center><text size=15 weight=500 color=$ink>With water</text></row>
+    </row>
+    <col name="Results" w=fill gap=4>
+      <row name="Round the lake" w=fill h=88 gap=14 align=center to="Detail">
+        <frame name="Cover" w=68 h=68 radius=14 clip fill="linear(80, #E9F3EA, #CFE6D4)">
+    <ellipse x=46 y=9 size=17 fill=#FFF6DC/>
+    <ellipse x=-20 y=32 w=71 h=74 fill=#A6CDB0/>
+    <ellipse x=20 y=39 w=74 h=74 fill=#5F9C74/>
+    <ellipse x=-13 y=53 w=88 h=61 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=4><text size=16 weight=600 color=$ink>Round the lake</text><text size=14 color=$muted>6 km, flat all the way</text></col>
+        <icon name=chevron-right size=20 color=$muted/>
+      </row>
+      <row name="Old mill path" w=fill h=88 gap=14 align=center to="Detail">
+        <frame name="Cover" w=68 h=68 radius=14 clip fill="linear(80, #E9F3EA, #DCE9F5)">
+    <ellipse x=46 y=9 size=17 fill=#FFF6DC/>
+    <ellipse x=-20 y=32 w=71 h=74 fill=#A9C4DC/>
+    <ellipse x=20 y=39 w=74 h=74 fill=#5F9C74/>
+    <ellipse x=-13 y=53 w=88 h=61 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=4><text size=16 weight=600 color=$ink>Old mill path</text><text size=14 color=$muted>3 km, easy</text></col>
+        <icon name=chevron-right size=20 color=$muted/>
+      </row>
+      <row name="Hill and back" w=fill h=88 gap=14 align=center to="Detail">
+        <frame name="Cover" w=68 h=68 radius=14 clip fill="linear(80, #E9F3EA, #F6E7D0)">
+    <ellipse x=46 y=9 size=17 fill=#FFF6DC/>
+    <ellipse x=-20 y=32 w=71 h=74 fill=#E0C08F/>
+    <ellipse x=20 y=39 w=74 h=74 fill=#5F9C74/>
+    <ellipse x=-13 y=53 w=88 h=61 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=4><text size=16 weight=600 color=$ink>Hill and back</text><text size=14 color=$muted>8 km, steep</text></col>
+        <icon name=chevron-right size=20 color=$muted/>
+      </row>
+      <row name="Through the birches" w=fill h=88 gap=14 align=center to="Detail">
+        <frame name="Cover" w=68 h=68 radius=14 clip fill="linear(80, #E9F3EA, #E4E0F2)">
+    <ellipse x=46 y=9 size=17 fill=#FFF6DC/>
+    <ellipse x=-20 y=32 w=71 h=74 fill=#B9B1D6/>
+    <ellipse x=20 y=39 w=74 h=74 fill=#5F9C74/>
+    <ellipse x=-13 y=53 w=88 h=61 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=4><text size=16 weight=600 color=$ink>Through the birches</text><text size=14 color=$muted>5 km, in the shade</text></col>
+        <icon name=chevron-right size=20 color=$muted/>
+      </row>
+      <row name="Down to the river" w=fill h=88 gap=14 align=center to="Detail">
+        <frame name="Cover" w=68 h=68 radius=14 clip fill="linear(80, #E9F3EA, #D5ECEC)">
+    <ellipse x=46 y=9 size=17 fill=#FFF6DC/>
+    <ellipse x=-20 y=32 w=71 h=74 fill=#9CC9C9/>
+    <ellipse x=20 y=39 w=74 h=74 fill=#5F9C74/>
+    <ellipse x=-13 y=53 w=88 h=61 fill=#2F6B49/>
+        </frame>
+        <col w=fill gap=4><text size=16 weight=600 color=$ink>Down to the river</text><text size=14 color=$muted>4 km, good with children</text></col>
+        <icon name=chevron-right size=20 color=$muted/>
+      </row>
+    </col>
+  </col>
+  <row name="Tab bar" w=fill h=84 px=8 pb=12 fill=$bg border="1 0 0 0 $line" align=center>
+    <col name="Tab Home" w=fill h=56 gap=4 align=center justify=center to="Home"><icon name=home color=$muted/><text size=12 weight=500 color=$muted>Home</text></col>
+    <col name="Tab Explore" w=fill h=56 gap=4 align=center justify=center><icon name=search color=$accent/><text size=12 weight=600 color=$accent>Explore</text></col>
+    <col name="Tab Activity" w=fill h=56 gap=4 align=center justify=center to="Activity"><icon name=trend color=$muted/><text size=12 weight=500 color=$muted>Activity</text></col>
+    <col name="Tab Profile" w=fill h=56 gap=4 align=center justify=center to="Profile"><icon name=user color=$muted/><text size=12 weight=500 color=$muted>Profile</text></col>
+  </row>
+</col>
+<col name="Detail" w=390 h=844 fill=$bg>
+  <frame name="Cover" w=fill h=340 clip fill="linear(80, #E9F3EA, #CFE6D4)">
+    <ellipse x=265 y=47 size=88 fill=#FFF6DC/>
+    <ellipse x=-117 y=163 w=409 h=374 fill=#A6CDB0/>
+    <ellipse x=117 y=197 w=429 h=374 fill=#5F9C74/>
+    <ellipse x=-78 y=265 w=507 h=306 fill=#2F6B49/>
+    <row name="Back button" x=16 y=56 w=44 h=44 radius=22 fill=#FFFFFF align=center justify=center to=back><icon name=arrow-left size=22 color=#000000/></row>
+    <row name="Save button" x=330 y=56 w=44 h=44 radius=22 fill=#FFFFFF align=center justify=center><icon name=bookmark size=22 color=#000000/></row>
+  </frame>
+  <col name="Content" w=fill h=fill p="24 20" gap=24>
+    <col w=fill gap=8><text size=26 weight=700 tracking=-0.5 color=$ink>Round the lake</text><text size=16 leading=1.5 w=fill color=$muted>A flat path along the shore with benches on the way. Bring something to eat for the far side.</text></col>
+    <row name="Facts" w=fill gap=12>
+      <col w=fill p=14 gap=6 radius=16 fill=$soft><icon name=map-pin size=20 color=$accent/><text size=17 weight=700 color=$ink>6 km</text><text size=13 color=$muted>Length</text></col>
+      <col w=fill p=14 gap=6 radius=16 fill=$soft><icon name=clock size=20 color=$accent/><text size=17 weight=700 color=$ink>2 h</text><text size=13 color=$muted>Time</text></col>
+      <col w=fill p=14 gap=6 radius=16 fill=$soft><icon name=trend size=20 color=$accent/><text size=17 weight=700 color=$ink>40 m</text><text size=13 color=$muted>Climb</text></col>
+    </row>
+    <row w=fill gap=12 align=center><icon name=sun size=22 color=$accent/><text size=15 leading=1.4 w=fill color=$ink>Best before noon, when the sun is behind you.</text></row>
+    <spacer/>
+    <button w=fill h=54 radius=16 size=lg to="Activity">Start this walk</button>
+  </col>
+</col>
+<col name="Activity" w=390 h=844 fill=$bg>
+  <col name="Content" w=fill h=fill px=20 pt=60 gap=24 clip>
+    <text size=28 weight=700 tracking=-0.6 color=$ink>Your week</text>
+    <col name="Chart" w=fill p=20 gap=20 radius=22 border="1 $line">
+      <col w=fill gap=2><text size=34 weight=700 tracking=-0.8 color=$ink>18.5 km</text><text size=14 color=$muted>in seven days</text></col>
+      <row name="Days" w=fill h=150 gap=10>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=24 radius=6 fill=$accent-soft/><text size=12 color=$muted>M</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=72 radius=6 fill=$accent-soft/><text size=12 color=$muted>T</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=12 radius=6 fill=$accent-soft/><text size=12 color=$muted>W</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=96 radius=6 fill=$accent-soft/><text size=12 color=$muted>T</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=40 radius=6 fill=$accent-soft/><text size=12 color=$muted>F</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=118 radius=6 fill=$accent/><text size=12 color=$muted>S</text></col>
+        <col w=fill h=fill gap=8 align=center justify=end><rect w=fill h=16 radius=6 fill=$accent-soft/><text size=12 color=$muted>S</text></col>
+        
+      </row>
+    </col>
+    <col w=fill gap=4>
+      <text size=18 weight=700 tracking=-0.2 color=$ink>Walks</text>
+      <row name="Walk" w=fill h=72 gap=14 align=center border="0 0 1 0 $line"><row w=44 h=44 radius=14 fill=$accent-soft align=center justify=center><icon name=leaf size=22 color=$accent/></row><col w=fill gap=3><text size=16 weight=600 color=$ink>Round the lake</text><text size=14 color=$muted>Saturday</text></col><text size=16 weight=600 color=$ink>6.0 km</text></row>
+      <row name="Walk" w=fill h=72 gap=14 align=center border="0 0 1 0 $line"><row w=44 h=44 radius=14 fill=$accent-soft align=center justify=center><icon name=sun size=22 color=$accent/></row><col w=fill gap=3><text size=16 weight=600 color=$ink>Down to the river</text><text size=14 color=$muted>Thursday</text></col><text size=16 weight=600 color=$ink>5.5 km</text></row>
+      <row name="Walk" w=fill h=72 gap=14 align=center><row w=44 h=44 radius=14 fill=$accent-soft align=center justify=center><icon name=cloud size=22 color=$accent/></row><col w=fill gap=3><text size=16 weight=600 color=$ink>Old mill path</text><text size=14 color=$muted>Tuesday</text></col><text size=16 weight=600 color=$ink>4.0 km</text></row>
+    </col>
+  </col>
+  <row name="Tab bar" w=fill h=84 px=8 pb=12 fill=$bg border="1 0 0 0 $line" align=center>
+    <col name="Tab Home" w=fill h=56 gap=4 align=center justify=center to="Home"><icon name=home color=$muted/><text size=12 weight=500 color=$muted>Home</text></col>
+    <col name="Tab Explore" w=fill h=56 gap=4 align=center justify=center to="Explore"><icon name=search color=$muted/><text size=12 weight=500 color=$muted>Explore</text></col>
+    <col name="Tab Activity" w=fill h=56 gap=4 align=center justify=center><icon name=trend color=$accent/><text size=12 weight=600 color=$accent>Activity</text></col>
+    <col name="Tab Profile" w=fill h=56 gap=4 align=center justify=center to="Profile"><icon name=user color=$muted/><text size=12 weight=500 color=$muted>Profile</text></col>
+  </row>
+</col>
+<col name="Profile" w=390 h=844 fill=$soft>
+  <col name="Content" w=fill h=fill px=20 pt=60 gap=24 clip>
+    <col name="Person" w=fill gap=14 align=center><row w=88 h=88 radius=44 fill=$accent-soft align=center justify=center><text size=28 weight=700 color=$accent>AB</text></row><col gap=4 align=center><text size=22 weight=700 tracking=-0.3 color=$ink>Your name</text><text size=15 color=$muted>Walks on weekends</text></col></col>
+    <col name="Group" w=fill px=16 radius=18 fill=$surface>
+      <row w=fill h=58 gap=14 align=center border="0 0 1 0 $line"><icon name=bookmark size=22 color=$ink/><text size=16 w=fill color=$ink>Saved walks</text><icon name=chevron-right size=20 color=$muted/></row>
+      <row w=fill h=58 gap=14 align=center border="0 0 1 0 $line"><icon name=download size=22 color=$ink/><text size=16 w=fill color=$ink>Maps on this phone</text><icon name=chevron-right size=20 color=$muted/></row>
+      <row w=fill h=58 gap=14 align=center><icon name=users size=22 color=$ink/><text size=16 w=fill color=$ink>Walk with friends</text><icon name=chevron-right size=20 color=$muted/></row>
+    </col>
+    <col name="Group" w=fill px=16 radius=18 fill=$surface>
+      <row w=fill h=58 gap=14 align=center border="0 0 1 0 $line"><icon name=bell size=22 color=$ink/><text size=16 w=fill color=$ink>Reminders</text><row name="Switch" w=48 h=28 p=3 radius=14 fill=$accent justify=end align=center><ellipse size=22 fill=$on-accent/></row></row>
+      <row w=fill h=58 gap=14 align=center border="0 0 1 0 $line"><icon name=settings size=22 color=$ink/><text size=16 w=fill color=$ink>Settings</text><icon name=chevron-right size=20 color=$muted/></row>
+      <row w=fill h=58 gap=14 align=center><icon name=help size=22 color=$ink/><text size=16 w=fill color=$ink>Help</text><icon name=chevron-right size=20 color=$muted/></row>
+    </col>
+  </col>
+  <row name="Tab bar" w=fill h=84 px=8 pb=12 fill=$bg border="1 0 0 0 $line" align=center>
+    <col name="Tab Home" w=fill h=56 gap=4 align=center justify=center to="Home"><icon name=home color=$muted/><text size=12 weight=500 color=$muted>Home</text></col>
+    <col name="Tab Explore" w=fill h=56 gap=4 align=center justify=center to="Explore"><icon name=search color=$muted/><text size=12 weight=500 color=$muted>Explore</text></col>
+    <col name="Tab Activity" w=fill h=56 gap=4 align=center justify=center to="Activity"><icon name=trend color=$muted/><text size=12 weight=500 color=$muted>Activity</text></col>
+    <col name="Tab Profile" w=fill h=56 gap=4 align=center justify=center><icon name=user color=$accent/><text size=12 weight=600 color=$accent>Profile</text></col>
+  </row>
+</col>

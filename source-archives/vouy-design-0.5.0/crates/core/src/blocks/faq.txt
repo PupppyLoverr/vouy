@@ -1,0 +1,10 @@
+<row name="Questions" w=1440 px=80 py=112 gap=80 fill=$bg>
+  <col w=400 gap=16><text size=44 weight=700 leading=1.1 tracking=-1.2 w=fill color=$ink>Questions that people ask</text><text size=18 leading=1.55 w=fill color=$muted>Something else on your mind? Write to us, a person answers.</text></col>
+  <col w=fill>
+    <col name="Question, open" w=fill py=24 gap=12 border="1 0 0 0 $line"><row w=fill justify=between align=center><text size=18 weight=600 color=$ink>How do I start?</text><icon name=minus size=22 color=$muted/></row><text size=16 leading=1.6 w=fill color=$muted>Make an account and open the first project. There is nothing to install, and you can look around before you decide.</text></col>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=18 weight=600 color=$ink>Can I bring what I have?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=18 weight=600 color=$ink>Who can see my work?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=18 weight=600 color=$ink>What happens when I stop?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 1 0 $line"><text size=18 weight=600 color=$ink>Do you have prices for schools?</text><icon name=plus size=22 color=$muted/></row>
+  </col>
+</row>

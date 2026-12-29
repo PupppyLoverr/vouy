@@ -1,0 +1,16 @@
+<col name="Article page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Article" w=fill px=80 py=96 align=center fill=$bg>
+<col w=720 gap=24><row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=14 weight=600 color=$accent>Guide</text></row><text size=48 weight=700 leading=1.06 tracking=-2 w=fill  color=$ink>How to lay out a page that reads well</text><row gap=12 align=center><row w=44 h=44 radius=22 fill=$accent-soft align=center justify=center><text size=14 weight=600 color=$accent>AB</text></row><col gap=2><text size=14 weight=600 color=$ink >Alex Berg</text><text size=14 color=$muted >March 3, 6 min read</text></col></row><frame name="Picture" w=fill h=360 radius=20 clip fill="linear(60, #BBF7D0, #34D399)"/><text size=16 color=$muted w=fill leading=1.5>Start with the words. Size the headline so it can be read at a glance, give the text room to breathe and keep one thing on each line that matters.</text><text size=32 weight=600 color=$ink >Keep the measure short</text><text size=16 color=$muted w=fill leading=1.5>About seventy letters on a line is comfortable. Wider than that and the eye loses its place on the way back.</text></col>
+</col>
+<col name="Newsletter" w=fill px=80 py=64 fill=$soft>
+<col name="Card" w=fill p=56 gap=18 align=center radius=18 fill=$surface border="1 $line"><text size=32 weight=600 color=$ink >One letter a month</text><text size=16 color=$muted >New things we made and what we learned.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Subscribe</button></row></col>
+</col>
+<row name="Footer" w=fill h=96 px=80 fill=$bg align=center justify=between border="1 0 0 0 $line">
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row gap=28><text size=14 weight=500 color=$muted>Privacy</text><text size=14 weight=500 color=$muted>Terms</text><text size=14 weight=500 color=$muted>Help</text></row><text size=14 color=$muted >Your name, this year</text>
+</row>
+</col>

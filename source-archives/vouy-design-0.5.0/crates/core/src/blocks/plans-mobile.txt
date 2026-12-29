@@ -1,0 +1,3 @@
+<col name="Plans" w=390 p=24 gap=16 fill=$bg>
+<text size=26 weight=600 color=$ink >Choose a plan</text><row name="Plan" w=fill p=20 gap=14 radius=18 border="2 $accent" align=center><col w=fill gap=4><text size=17 weight=600 color=$ink >Yearly</text><text size=14 color=$muted >Two months free</text></col><text size=20 weight=600 color=$ink >$90</text></row><row name="Plan" w=fill p=20 gap=14 radius=18 border="1 $line" align=center><col w=fill gap=4><text size=17 weight=600 color=$ink >Monthly</text><text size=14 color=$muted >Stop at any time</text></col><text size=20 weight=600 color=$ink >$9</text></row><button w=fill size=lg>Continue</button>
+</col>

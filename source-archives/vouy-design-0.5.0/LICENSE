@@ -1,0 +1,17 @@
+vo.uy Design
+Copyright © 2026 Woozlit
+
+Desktop design app, its tools and its libraries
+
+The GNU Affero General Public License, version 3 or any later version,
+applies to the code of vo.uy Design. The full text is in
+LICENSES/AGPL-3.0-or-later.txt.
+
+The crates in vendor/desigma come from desigma and keep their own
+license, MIT or Apache-2.0 at your choice. The texts are in
+vendor/desigma/LICENSE-MIT and vendor/desigma/LICENSE-APACHE.
+
+Fonts and icons keep their own licenses. See NOTICE.
+
+The software is provided without warranty to the extent permitted by
+the applicable licenses and law. The full license texts govern.

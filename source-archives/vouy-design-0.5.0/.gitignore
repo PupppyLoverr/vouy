@@ -1,0 +1,5 @@
+/target/
+/dist/
+.zig-cache/
+zig-out/
+__pycache__/

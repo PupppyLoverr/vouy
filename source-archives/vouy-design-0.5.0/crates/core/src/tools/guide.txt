@@ -1,0 +1,63 @@
+How to design with vo.uy Design
+
+1. design_create makes a file. design_import makes one from a web page (.html) or a Figma file. design_blocks lists ready screens and sections. Placing one is the fastest start.
+2. design_write makes a whole screen from markup in one call. Add preview=true to get a picture.
+3. design_review lists problems with a fix for each, and repairs them.
+4. design_markup shows any layer as markup with ids. Change it, then send it back with design_write.
+Every answer has a revision. Pass it as expect_revision to be sure that nobody else changed the file. design_undo takes a call back.
+If design_read has a window in its answer, a person has the file open, and selection is what they mean. Propose changes then: design_propose begin gives a
+number, pass it as proposal to every tool, and end with finish. The person accepts or rejects it in the app.
+
+Example, three layers deep with variables for light and dark:
+<vars collection="Theme"><var name="bg" light="#FFFFFF" dark="#0F0F10"/><var name="ink" light="#111113" dark="#F5F5F6"/>
+<var name="muted" light="#6B6B72" dark="#9C9CA5"/><var name="line" light="#E7E7EA" dark="#2A2A2E"/><var name="accent" value="#2F6BFF"/><var name="on-accent" value="#FFFFFF"/></vars>
+<col name="Home" w=390 h=844 fill=$bg p="24 20" gap=16>
+  <row justify=between align=center><text size=28 weight=700 color=$ink>Today</text><icon name=bell color=$ink/></row>
+  <col name="Card" w=fill p=16 gap=8 radius=16 border="1 $line">
+    <text weight=600 color=$ink>Morning walk</text>
+    <text size=14 color=$muted leading=1.4 w=fill>Texts wrap when their width is fill or a number.</text>
+  </col>
+  <button w=fill to="Details">Start</button>
+</col>
+
+Tags
+row, col: auto layout. gap, p (one, two or four numbers: top right bottom left), px py pt pr pb pl, align=start|center|end|baseline|stretch,
+  justify=start|center|end|between, wrap, row-gap. frame: free placing with x and y. grid: cols=3 gap=16, cells share the width.
+  cols=N on a row is a real grid of N columns. A fill can name a ready gradient: Sunset, Ocean, "Mesh dawn", "Grain haze".
+text: size weight font italic leading (1.4, 24 or 140%) tracking align=left|center|right|justify case=upper underline strike lines=2 color.
+  Inside: <b> <i> <u> <s> <span color=... weight=...> <br/>.
+rect, ellipse (arc="0 270 0.8"), line, polygon (points), star (points inner), path (d), svg (source inside, or src), group, boolean (op).
+image: src=photo.png fit=cover|contain. Without src it is a gray placeholder. icon: name, size, color, stroke.
+button: variant=primary|secondary|ghost size=sm|md|lg icon. input: label placeholder value icon. divider, spacer.
+  Buttons and inputs use the variables accent, on-accent, ink, line and surface when they exist.
+component: a row that can be reused, dir=col for a column. prop="Label" on a text in it makes a property.
+instance: of="Button", inside <prop name="Label" value="Go"/> or <text>Go</text> or <text name="Title" color=$accent/>.
+
+Attributes of every layer
+w, h: a number, hug or fill (alone: <col fill>). Rows, cols and texts hug if left out. min-w max-w min-h max-h, grow.
+x, y: only in a frame, on the page, or with absolute. pin="right bottom" keeps a distance when the frame is resized.
+fill: #RRGGBB, #RRGGBBAA, white, $variable, $variable/50 for half, linear(90, #FFF, #EEE) (0 goes right, 90 goes down), radial(...), several with commas, none.
+border="1 $line", or "0 0 1 0 $line" for one side. radius=12 or "12 12 0 0". dash="4 4". clip.
+shadow=sm|md|lg|xl or "0 8 24 #00000022". glass, blur=8, backdrop=20. opacity=0.5, rotate, hidden, locked, blend=multiply.
+to="Name of a screen", to=back or to="https://..." makes a click lead there. mode=dark shows a layer and what is in it in another mode.
+id="card" on a new layer gives its number back in named. id=12 means layer 12.
+
+Changing
+patch=true: <text id=12 color=$accent>New words</text><rect id=9 remove/>. A tag without an id goes into the layer around it.
+replace=12: the markup is all of layer 12. Layers with their id stay the same layers, the rest is made or goes away.
+A parent and no id adds layers there. Every call is one undo step, and changes nothing when something is wrong.
+
+Copying a screenshot
+1. design_replicate measure lists the boxes, colors, texts and pictures in it. draft makes them as layers. Read the words yourself and pass them as texts.
+2. design_compare compare lists the places that differ most, with a hint for each. Fix the first ones, and use nudge for small moves.
+3. design_compare fit_text with the id of a text, the box around its words as region and apply=true finds its font, size, weight and spacing.
+Repeat 2 and 3 until the numbers no longer rise. Tell the user the numbers. Say "exact" only when the answer has exact=true.
+
+Sizes that work: phone 390 x 844, desktop 1440 wide, slide 1920 x 1080. Text 13, 15, 17, 22, 28, 40. Space 4, 8, 12, 16, 24, 32, 48.
+Use one accent color, variables for all colors, touch targets of 44 or more, and texts with a contrast of 4.5 or more.
+Other tools: design_import (web pages, Figma files, layers copied in Figma), design_component (variants), design_variables, design_prototype, design_find, design_pages,
+design_export (png, svg, pdf, code), design_motion (animations, also as .gif, .mp4 and .webm), design_site (a website, with entries from CSV or Markdown, and forms),
+design_repeat (grids, filled with rows), design_colors, design_arrows, design_diff (what changed since an earlier file), design_batch,
+design_tokens (variables and styles out as json, css, a tailwind theme or a DESIGN.md page, and in again).
+
+Icons: ICONS

@@ -1,0 +1,80 @@
+vo.uy Design
+Copyright © 2026 Woozlit
+
+This product contains work by others.
+
+desigma
+  Copyright (c) 2026 Deep Founder and the desigma contributors
+  https://github.com/deepfounder-ai/desigma, commit f79d7cfb8559869a96b637f69c62e67b3086848e
+  MIT OR Apache-2.0. Texts: vendor/desigma/LICENSE-MIT, vendor/desigma/LICENSE-APACHE
+  The seven crates in vendor/desigma are modified copies. The changes are
+  listed in vendor/desigma/UPSTREAM.md. Parts of crates/core/src/canvas,
+  crates/core/src/ops, crates/core/src/play and crates/core/src/text_edit.rs
+  are adapted from it.
+  vo.uy Design is based on desigma. It is not made or endorsed by the
+  desigma project.
+
+zeron
+  Copyright (c) 2026 Wing
+  https://github.com/zeronsh/zeron, commit 77a11ca
+  MIT. Text: vendor/zeron/LICENSE
+  The two crates in vendor/zeron, which start agents, are modified copies.
+  The changes are listed in vendor/zeron/UPSTREAM.md. The marks of agents in
+  app/assets/marks come from it too, and the model picker follows its
+  design. The names and marks of agents belong to their owners. They only
+  say which agent is meant.
+
+gpui_renderer_wgpu
+  Copyright 2022 - 2025 Zed Industries, Inc.
+  https://crates.io/crates/gpui_renderer_wgpu, version 0.3.0
+  Apache-2.0. Text: vendor/gpui_renderer_wgpu/LICENSE-APACHE
+  A modified copy. The changes are listed in
+  vendor/gpui_renderer_wgpu/UPSTREAM.md.
+
+Inter
+  Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+  SIL Open Font License 1.1. Text: vendor/desigma/fonts/assets/inter/OFL.txt
+  The typeface of new text in documents.
+
+Geist and Geist Mono
+  Copyright (c) 2023 Vercel, in collaboration with basement.studio
+  SIL Open Font License 1.1. Text: app/assets/licenses/geist-OFL.txt
+  The typeface of the app itself.
+
+Hugeicons
+  Copyright (c) 2025 Hugeicons
+  MIT. Text: app/assets/licenses/hugeicons-MIT.txt
+  Some of the icons in app/assets/icons. The others were drawn for this app.
+
+Chromium
+  Copyright 2015 The Chromium Authors
+  BSD-3-Clause. Text: app/assets/licenses/accesskit-chromium-BSD.txt
+  The AccessKit crates contain code from it.
+
+Rust standard library
+  Copyright (c) The Rust Project Contributors
+  MIT OR Apache-2.0. Text: vendor/desigma/LICENSE-APACHE
+
+Zig compiler runtime
+  Copyright (c) Zig contributors
+  MIT. Text: app/assets/licenses/zig-MIT.txt
+
+AppImage runtime
+  Copyright (c) 2004-23 probonopd
+  MIT, with parts under other licenses, among them libfuse under LGPL-2.1.
+  Text: packaging/linux/appimage-runtime.txt
+  The first part of the AppImage. The other packages do not have it.
+
+mingw-w64 runtime
+  Copyright the mingw-w64 project and contributors
+  ZPL-2.1 and others. Text: packaging/windows/mingw-w64.txt
+  Only in the Windows programs built on Linux.
+
+Rust crates
+  The crates in the app, with their licenses, sources and notices, are listed
+  in app/assets/licenses/THIRD-PARTY.txt. Each keeps its own license.
+
+The packages have all these texts in one folder. There the texts of desigma
+are desigma-MIT.txt and desigma-Apache-2.0.txt, that of gpui_renderer_wgpu is
+gpui_renderer_wgpu-Apache-2.0.txt (not in the Windows package, which does not
+have this code), and that of Inter is inter-OFL.txt.

@@ -1,0 +1,6 @@
+<col name="Store" w=1440 px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14><text size=40 weight=700 tracking=-1.2 color=$ink>New this month</text></col><row w=fill gap=24><component name="Product card" dir=col w=fill gap=12><frame name="Picture" w=fill h=300 radius=18 clip fill="linear(60, #E2E8F0, #94A3B8)"/><row w=fill justify=between align=center><text size=17 weight=600 color=$ink prop="P1">Desk lamp</text><text size=17 color=$muted prop="P2">$48</text></row><button w=fill variant=secondary>Add to cart</button></component>
+<instance of="Product card" w=fill><prop name="P1" value="Oak chair"/><prop name="P2" value="$180"/></instance>
+<instance of="Product card" w=fill><prop name="P1" value="Stone cup"/><prop name="P2" value="$14"/></instance>
+<instance of="Product card" w=fill><prop name="P1" value="Wool rug"/><prop name="P2" value="$96"/></instance></row>
+</col>

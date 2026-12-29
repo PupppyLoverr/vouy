@@ -23,6 +23,7 @@ jobs:
           - aevora-source/apps/aevora/crates/core
           - vouy-video-0.2.0-source/VOUY-Video/crates/vv-core
           - vouy-design-0.4.0-source-only/vo.uy-design/crates/core
+          - vouy-design-0.5.0/crates/core
     steps:
       - uses: actions/checkout@v4
         with:

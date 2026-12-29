@@ -1,0 +1,19 @@
+<col name="Chat" w=390 h=844 fill=$bg>
+  <row name="Header" w=fill h=72 px=16 gap=12 align=center border="0 0 1 0 $line">
+    <icon name=arrow-left color=$ink/>
+    <row w=40 h=40 radius=20 fill=$accent-soft align=center justify=center><text size=15 weight=600 color=$accent>CD</text></row>
+    <col w=fill gap=2><text size=16 weight=600 color=$ink>A friend</text><text size=13 color=$muted>Online</text></col>
+    <icon name=phone color=$ink/>
+  </row>
+  <col name="Messages" w=fill h=fill p=16 gap=8>
+    <row w=fill justify=center pb=8><text size=13 color=$muted>Today</text></row>
+    <row w=fill><col p="11 15" radius="20 20 20 6" fill=$soft><text size=16 leading=1.35 color=$ink w=236>Are we still on for the walk this afternoon?</text></col></row>
+    <row w=fill justify=end><col p="11 15" radius="20 20 6 20" fill=$accent><text size=16 color=$on-accent>Yes, at four</text></col></row>
+    <row w=fill justify=end><col p="11 15" radius="20 6 20 20" fill=$accent><text size=16 color=$on-accent>By the bridge?</text></col></row>
+    <row w=fill><col p="11 15" radius="20 20 20 6" fill=$soft><text size=16 color=$ink>See you there</text></col></row>
+  </col>
+  <row name="Write" w=fill p="10 16 28 16" gap=10 align=center>
+    <row w=fill h=48 px=18 radius=24 fill=$soft align=center><text size=16 color=$muted>Message</text></row>
+    <row name="Send button" w=48 h=48 radius=24 fill=$accent align=center justify=center><icon name=arrow-up size=22 stroke=2 color=$on-accent/></row>
+  </row>
+</col>

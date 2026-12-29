@@ -1,0 +1,4 @@
+<row name="Code" w=1440 px=80 py=88 gap=80 fill=$bg align=center>
+<col w=fill gap=18><text size=40 weight=700 leading=1.06 tracking=-2 w=fill  color=$ink>Three lines to start</text><text size=19 leading=1.55 w=480  color=$muted>Install it, import it, call it. The rest is in the docs.</text><button variant=secondary icon=book>Read the docs</button></col>
+<col name="Window" w=640 p=28 gap=12 radius=20 fill=$ink><row gap=8><ellipse size=12 fill=#FF5F57/><ellipse size=12 fill=#FEBC2E/><ellipse size=12 fill=#28C840/></row><text size=16 font="JetBrains Mono" leading=1.7 color=$bg>import { open } from "name"<br/><br/>const page = open("home")<br/>page.title = "Hello"<br/>await page.publish()</text></col>
+</row>

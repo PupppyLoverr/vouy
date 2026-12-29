@@ -1,0 +1,3 @@
+<col name="Large quote" w=1440 px=80 py=128 gap=32 align=center fill=$bg>
+<text size=40 weight=600 leading=1.3 tracking=-0.8 align=center w=900 color=$ink>"It does the dull part so we can spend the day on the good part."</text><row gap=14 align=center><row w=56 h=56 radius=28 fill=$accent-soft align=center justify=center><text size=18 weight=600 color=$accent>GH</text></row><col gap=2><text size=16 weight=600 color=$ink >Gia Hart</text><text size=14 color=$muted >Head of design</text></col></row>
+</col>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-vouydesign">
+    <comment>vo.uy Design document</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="vouy-design"/>
+    <glob pattern="*.vouydesign"/>
+  </mime-type>
+</mime-info>

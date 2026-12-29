@@ -1,0 +1,8 @@
+[package]
+name = "vouy-design-kernel"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "Safe Rust wrapper over the Zig numeric kernel of vo.uy Design"
+publish = false
+build = "build.rs"

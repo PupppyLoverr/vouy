@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>uy.vo.design</id>
+  <name>vo.uy Design</name>
+  <summary>Draw interfaces, icons and illustrations</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="uy.vo"><name>Woozlit</name></developer>
+  <description>
+    <p>vo.uy Design is a desktop app for vector drawing and interface design. Documents are plain files on your computer. It exports SVG, PNG, JPEG and PDF, and works alone or together with vo.uy.</p>
+  </description>
+  <launchable type="desktop-id">uy.vo.design.desktop</launchable>
+  <url type="homepage">https://vo.uy</url>
+  <url type="vcs-browser">https://github.com/mohameodo/vouy</url>
+  <provides>
+    <binary>vouy-design</binary>
+    <mediatype>application/x-vouydesign</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.5.0" date="2026-12-29"/>
+    <release version="0.4.0" date="2026-12-28"/>
+    <release version="0.3.0" date="2026-12-25"/>
+    <release version="0.2.1" date="2026-12-25"/>
+    <release version="0.2.0" date="2026-12-23"/>
+    <release version="0.1.0" date="2026-12-22"/>
+  </releases>
+</component>

@@ -1,0 +1,66 @@
+<col name="Pricing page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Pricing" w=fill px=80 py=112 gap=56 fill=$soft align=center>
+  <col w=640 gap=14 align=center><text size=48 weight=700 tracking=-1.2 align=center color=$ink>Simple prices</text><text size=16 align=center color=$muted>Change or stop at any time.</text></col>
+  <row gap=24 w=1120 align=stretch>
+    <col name="Plan Start" w=fill p=32 gap=28 radius=24 fill=$surface border="1 $line">
+      <col w=fill gap=8><text size=16 weight=600 color=$ink>Start</text><text size=14 color=$muted>To try it on your own</text></col>
+      <row gap=6 align=baseline><text size=48 weight=700 tracking=-1.5 color=$ink>$0</text><text size=16 color=$muted>a month</text></row>
+      <button w=fill variant=secondary>Choose Start</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>One project</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>All the basics</text></row>
+      </col>
+    </col>
+    <col name="Plan Team" w=fill p=32 gap=28 radius=24 fill=$surface border="2 $accent">
+      <col w=fill gap=8><row w=fill justify=between align=center><text size=16 weight=600 color=$ink>Team</text><row h=22 px=10 radius=11 fill=$accent-soft align=center><text size=14 weight=600 color=$accent>Our advice</text></row></row><text size=14 color=$muted>For a group that works together</text></col>
+      <row gap=6 align=baseline><text size=48 weight=700 tracking=-1.5 color=$ink>$20</text><text size=16 color=$muted>a month</text></row>
+      <button w=fill>Choose Team</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>As many projects as you like</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>Comments and versions</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>Help by email</text></row>
+      </col>
+    </col>
+    <col name="Plan Company" w=fill p=32 gap=28 radius=24 fill=$surface border="1 $line">
+      <col w=fill gap=8><text size=16 weight=600 color=$ink>Company</text><text size=14 color=$muted>When you have rules to follow</text></col>
+      <row gap=6 align=baseline><text size=48 weight=700 tracking=-1.5 color=$ink>Ask us</text></row>
+      <button w=fill variant=secondary>Write to us</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>Everything in Team</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>Your own sign in</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=14 color=$ink>A person to call</text></row>
+      </col>
+    </col>
+  </row>
+</col>
+<col name="Comparison" w=fill px=80 py=96 align=center fill=$bg>
+<col w=900><row w=fill h=60 align=center border="0 0 2 0 $line"><text size=16 weight=700 w=fill color=$ink>What you get</text><row w=200 justify=center><text size=16 weight=600 color=$ink >Free</text></row><row w=200 justify=center><text size=16 weight=600 color=$ink >Pro</text></row></row><row name="Line" w=fill h=60 align=center border="0 0 1 0 $line"><text size=16 w=fill color=$ink>Projects</text><row w=200 justify=center><text size=14 color=$muted >3</text></row><row w=200 justify=center><text size=14 weight=600 color=$ink >No limit</text></row></row>
+<row name="Line" w=fill h=60 align=center border="0 0 1 0 $line"><text size=16 w=fill color=$ink>People</text><row w=200 justify=center><text size=14 color=$muted >1</text></row><row w=200 justify=center><text size=14 weight=600 color=$ink >Up to 50</text></row></row>
+<row name="Line" w=fill h=60 align=center border="0 0 1 0 $line"><text size=16 w=fill color=$ink>Version history</text><row w=200 justify=center><text size=14 color=$muted >7 days</text></row><row w=200 justify=center><text size=14 weight=600 color=$ink >For ever</text></row></row>
+<row name="Line" w=fill h=60 align=center border="0 0 1 0 $line"><text size=16 w=fill color=$ink>Export</text><row w=200 justify=center><text size=14 color=$muted >PNG</text></row><row w=200 justify=center><text size=14 weight=600 color=$ink >Every format</text></row></row>
+<row name="Line" w=fill h=60 align=center><text size=16 w=fill color=$ink>Support</text><row w=200 justify=center><text size=14 color=$muted >Help pages</text></row><row w=200 justify=center><text size=14 weight=600 color=$ink >By email</text></row></row></col>
+</col>
+<col name="Questions" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>Good to know</text></col><grid cols=2 gap=40 w=fill><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I try it first?</text><text size=16 color=$muted w=fill leading=1.5>Yes. The free plan has no end date.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Where are my files?</text><text size=16 color=$muted w=fill leading=1.5>On your computer, unless you share them.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Can I leave?</text><text size=16 color=$muted w=fill leading=1.5>At any time, and you keep everything.</text></col><col name="Answer" w=620 gap=10><text size=20 weight=600 color=$ink >Is there a student price?</text><text size=16 color=$muted w=fill leading=1.5>Write to us and we set it up.</text></col></grid>
+</col>
+<col name="Call to action" w=fill px=80 py=80 fill=$bg>
+  <col w=fill py=96 px=64 gap=36 radius=36 fill=$accent align=center>
+    <col gap=16 w=720 align=center><text size=48 weight=700 leading=1.1 tracking=-1.6 align=center w=fill color=$on-accent>Ready when you are</text><text size=16 leading=1.5 align=center w=fill color=$on-accent>Start with one small project and see how it feels.</text></col>
+    <button size=lg fill=$on-accent color=$accent>Get started</button>
+  </col>
+</col>
+<col name="Footer" w=fill px=80 pt=72 pb=40 gap=64 fill=$bg border="1 0 0 0 $line">
+  <row w=fill gap=80>
+    <col w=fill gap=16><row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row><text size=14 leading=1.5 w=280 color=$muted>One sentence about who you are and what you make.</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Product</text><text size=14 color=$muted>Overview</text><text size=14 color=$muted>Pricing</text><text size=14 color=$muted>What is new</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Help</text><text size=14 color=$muted>Questions</text><text size=14 color=$muted>Guides</text><text size=14 color=$muted>Contact</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Company</text><text size=14 color=$muted>About</text><text size=14 color=$muted>Jobs</text><text size=14 color=$muted>Privacy</text></col>
+  </row>
+  <row w=fill justify=between align=center><text size=14 color=$muted>© Your name</text><row gap=20><icon name=mail size=20 color=$muted/><icon name=globe size=20 color=$muted/><icon name=message size=20 color=$muted/></row></row>
+</col>
+</col>

@@ -1,0 +1,24 @@
+<col name="Contact page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<row name="Contact" w=fill px=80 py=96 gap=96 fill=$bg>
+<col w=fill gap=24><text size=48 weight=700 leading=1.06 tracking=-2 w=fill  color=$ink>Write to us</text><text size=16 leading=1.55 w=480  color=$muted>We answer within two working days.</text><row gap=12 align=center><row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=mail size=22 color=$accent/></row><text size=16 color=$ink >hello@example.com</text></row><row gap=12 align=center><row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=map-pin size=22 color=$accent/></row><text size=16 color=$ink >Street and number</text></row></col>
+<col name="Form" w=560 p=32 gap=16 radius=24 fill=$soft><input w=fill label="Name" placeholder="Your name"/><input w=fill label="Email" placeholder="name@example.com"/><input w=fill label="Message" placeholder="What can we do?"/><button w=fill size=lg>Send</button></col>
+</row>
+<row name="Questions" w=fill px=80 py=112 gap=80 fill=$bg>
+  <col w=400 gap=16><text size=48 weight=700 leading=1.1 tracking=-1.2 w=fill color=$ink>Questions that people ask</text><text size=16 leading=1.55 w=fill color=$muted>Something else on your mind? Write to us, a person answers.</text></col>
+  <col w=fill>
+    <col name="Question, open" w=fill py=24 gap=12 border="1 0 0 0 $line"><row w=fill justify=between align=center><text size=16 weight=600 color=$ink>How do I start?</text><icon name=minus size=22 color=$muted/></row><text size=16 leading=1.6 w=fill color=$muted>Make an account and open the first project. There is nothing to install, and you can look around before you decide.</text></col>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=16 weight=600 color=$ink>Can I bring what I have?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=16 weight=600 color=$ink>Who can see my work?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 0 0 $line"><text size=16 weight=600 color=$ink>What happens when I stop?</text><icon name=plus size=22 color=$muted/></row>
+    <row name="Question" w=fill h=76 justify=between align=center border="1 0 1 0 $line"><text size=16 weight=600 color=$ink>Do you have prices for schools?</text><icon name=plus size=22 color=$muted/></row>
+  </col>
+</row>
+<row name="Footer" w=fill h=96 px=80 fill=$bg align=center justify=between border="1 0 0 0 $line">
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=600 color=$ink >Name</text></row><row gap=28><text size=14 weight=500 color=$muted>Privacy</text><text size=14 weight=500 color=$muted>Terms</text><text size=14 weight=500 color=$muted>Help</text></row><text size=14 color=$muted >Your name, this year</text>
+</row>
+</col>

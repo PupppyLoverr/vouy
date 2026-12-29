@@ -1,0 +1,32 @@
+<col name="Course website" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Hero search" w=fill px=80 py=128 gap=28 align=center fill=$soft>
+<text size=48 weight=700 leading=1.06 tracking=-2 w=900 align=center color=$ink>What do you want to learn?</text><row gap=10><input w=560 h=56 placeholder="Search 2,000 lessons" icon=search/><button size=lg>Search</button></row><row gap=10><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Cooking</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Drawing</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Languages</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=14 weight=500 color=$ink>Music</text></row></row>
+</col>
+<col name="Blog" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14><text size=48 weight=700 tracking=-1.2 color=$ink>From the journal</text></col><row w=fill gap=28><component name="Post card" dir=col w=fill gap=14><frame name="Picture" w=fill h=220 radius=18 clip fill="linear(60, #FECACA, #F87171)"/><col w=fill gap=8><text size=14 weight=600 color=$accent prop="P1">Craft</text><text size=20 weight=600 w=fill color=$ink prop="P2">How we pick a colour</text><text size=14 color=$muted prop="P3">4 min read</text></col></component>
+<instance of="Post card" w=fill><prop name="P1" value="News"/><prop name="P2" value="What changed this spring"/><prop name="P3" value="2 min read"/></instance>
+<instance of="Post card" w=fill><prop name="P1" value="Guide"/><prop name="P2" value="Your first design in ten minutes"/><prop name="P3" value="6 min read"/></instance></row>
+</col>
+<col name="Two plans" w=fill px=80 py=96 gap=48 align=center fill=$soft>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>Two plans, no surprises</text></col><row w=880 gap=24><col name="Free" w=fill p=36 gap=20 radius=24 fill=$surface border="1 $line"><text size=20 weight=600 color=$ink >Free</text><row gap=6 align=baseline><text size=48 weight=700 tracking=-1.6 color=$ink>$0</text><text size=16 color=$muted >a month</text></row><text size=14 color=$muted >For your own projects</text><button w=fill variant=secondary>Choose Free</button></col><col name="Pro" w=fill p=36 gap=20 radius=24 fill=$surface border="2 $accent"><text size=20 weight=600 color=$ink >Pro</text><row gap=6 align=baseline><text size=48 weight=700 tracking=-1.6 color=$ink>$12</text><text size=16 color=$muted >a month</text></row><text size=14 color=$muted >For work with others</text><button w=fill >Choose Pro</button></col></row>
+</col>
+<col name="Testimonials" w=fill px=80 py=96 gap=48 fill=$soft>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>People like it</text></col><row w=fill gap=24><component name="Testimonial" dir=col w=fill p=28 gap=20 radius=20 fill=$surface border="1 $line"><text size=16 leading=1.5 w=fill color=$ink prop="P1">I moved my whole studio over in one afternoon.</text><col gap=2><text size=14 weight=600 color=$ink prop="P2">Alex Berg</text><text size=14 color=$muted prop="P3">Studio owner</text></col></component>
+<instance of="Testimonial" w=fill><prop name="P1" value="The first tool my clients understand without a call."/><prop name="P2" value="Carmen Diaz"/><prop name="P3" value="Freelance designer"/></instance>
+<instance of="Testimonial" w=fill><prop name="P1" value="We stopped sending files back and forth."/><prop name="P2" value="Eli Fox"/><prop name="P3" value="Product lead"/></instance></row>
+</col>
+<col name="Footer" w=fill px=80 pt=72 pb=40 gap=64 fill=$bg border="1 0 0 0 $line">
+  <row w=fill gap=80>
+    <col w=fill gap=16><row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row><text size=14 leading=1.5 w=280 color=$muted>One sentence about who you are and what you make.</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Product</text><text size=14 color=$muted>Overview</text><text size=14 color=$muted>Pricing</text><text size=14 color=$muted>What is new</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Help</text><text size=14 color=$muted>Questions</text><text size=14 color=$muted>Guides</text><text size=14 color=$muted>Contact</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Company</text><text size=14 color=$muted>About</text><text size=14 color=$muted>Jobs</text><text size=14 color=$muted>Privacy</text></col>
+  </row>
+  <row w=fill justify=between align=center><text size=14 color=$muted>© Your name</text><row gap=20><icon name=mail size=20 color=$muted/><icon name=globe size=20 color=$muted/><icon name=message size=20 color=$muted/></row></row>
+</col>
+</col>

@@ -1,0 +1,3 @@
+<col name="Call to action" w=1440 px=80 py=64 fill=$bg>
+<row w=fill p=56 radius=28 fill=$accent align=center justify=between><col gap=8><text size=32 weight=700 tracking=-0.8 color=$on-accent>Ready when you are</text><text size=17 color=$on-accent>Free to start, no card.</text></col><row h=52 px=28 radius=26 fill=$on-accent align=center><text size=16 weight=600 color=$accent>Get started</text></row></row>
+</col>

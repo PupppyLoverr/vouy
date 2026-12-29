@@ -1,0 +1,3 @@
+<col name="Not found" w=1440 h=800 px=80 gap=20 align=center justify=center fill=$bg>
+<text size=160 weight=700 tracking=-6 color=$accent>404</text><text size=32 weight=600 color=$ink >This page is gone</text><text size=17 color=$muted >It may have moved. The front page knows the way.</text><button size=lg>Go to the front page</button>
+</col>

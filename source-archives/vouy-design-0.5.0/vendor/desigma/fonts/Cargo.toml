@@ -1,0 +1,23 @@
+[package]
+name = "vds-fonts"
+description = "Bundled and on-demand open-source fonts for desigma (Inter bundled, Fontsource fetch + disk cache) (vendored from desigma)"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["net"]
+# Blocking HTTP fetch of fonts from the Fontsource API.
+net = ["dep:ureq"]
+
+[dependencies]
+vds-doc.workspace = true
+dirs = "5"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq = { version = "2", optional = true }
+
+[lints.clippy]
+all = "allow"

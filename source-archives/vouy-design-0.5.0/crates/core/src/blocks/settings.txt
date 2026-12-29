@@ -1,0 +1,26 @@
+<col name="Settings" w=390 px=20 py=24 gap=28 fill=$soft>
+  <text size=28 weight=700 tracking=-0.5 color=$ink>Settings</text>
+  <row name="Profile" w=fill p=16 gap=14 radius=16 fill=$surface align=center>
+    <row w=52 h=52 radius=26 fill=$accent-soft align=center justify=center><text size=18 weight=600 color=$accent>AB</text></row>
+    <col w=fill gap=3><text size=17 weight=600 color=$ink>Your name</text><text size=14 color=$muted>name@example.com</text></col>
+    <icon name=chevron-right size=20 color=$muted/>
+  </row>
+  <col name="Group" w=fill gap=10>
+    <text size=13 weight=600 color=$muted>General</text>
+    <col w=fill px=16 radius=16 fill=$surface>
+      <row w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><icon name=bell size=22 color=$ink/><text size=16 w=fill color=$ink>Notifications</text>
+        <row name="Switch" w=48 h=28 p=3 radius=14 fill=$accent justify=end align=center><ellipse size=22 fill=$on-accent/></row></row>
+      <row w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><icon name=moon size=22 color=$ink/><text size=16 w=fill color=$ink>Dark mode</text>
+        <row name="Switch" w=48 h=28 p=3 radius=14 fill=$line align=center><ellipse size=22 fill=$surface/></row></row>
+      <row w=fill h=56 gap=14 align=center><icon name=globe size=22 color=$ink/><text size=16 w=fill color=$ink>Language</text><text size=15 color=$muted>English</text><icon name=chevron-right size=20 color=$muted/></row>
+    </col>
+  </col>
+  <col name="Group" w=fill gap=10>
+    <text size=13 weight=600 color=$muted>Account</text>
+    <col w=fill px=16 radius=16 fill=$surface>
+      <row w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><icon name=lock size=22 color=$ink/><text size=16 w=fill color=$ink>Privacy</text><icon name=chevron-right size=20 color=$muted/></row>
+      <row w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><icon name=help size=22 color=$ink/><text size=16 w=fill color=$ink>Help</text><icon name=chevron-right size=20 color=$muted/></row>
+      <row w=fill h=56 gap=14 align=center><icon name=log-out size=22 color=$ink/><text size=16 w=fill color=$ink>Sign out</text></row>
+    </col>
+  </col>
+</col>

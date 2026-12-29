@@ -1,0 +1,58 @@
+<row name="Dashboard" w=1440 h=960 fill=$soft>
+  <col name="Side" w=248 h=fill p="28 16" gap=28 fill=$surface border="0 1 0 0 $line">
+    <row name="Logo" gap=10 px=12 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.2 color=$ink>Your shop</text></row>
+    <col name="Links" w=fill gap=4>
+      <row name="Overview" w=fill h=42 px=12 gap=12 radius=10 fill=$accent-soft align=center><icon name=home size=20 color=$accent/><text size=15 weight=600 color=$accent>Overview</text></row>
+      <row name="Orders" w=fill h=42 px=12 gap=12 radius=10 align=center><icon name=bag size=20 color=$muted/><text size=15 weight=500 color=$muted>Orders</text></row>
+      <row name="Customers" w=fill h=42 px=12 gap=12 radius=10 align=center><icon name=users size=20 color=$muted/><text size=15 weight=500 color=$muted>Customers</text></row>
+      <row name="Products" w=fill h=42 px=12 gap=12 radius=10 align=center><icon name=tag size=20 color=$muted/><text size=15 weight=500 color=$muted>Products</text></row>
+      <row name="Reports" w=fill h=42 px=12 gap=12 radius=10 align=center><icon name=chart size=20 color=$muted/><text size=15 weight=500 color=$muted>Reports</text></row>
+      
+    </col>
+    <spacer/>
+    <row name="Person" w=fill px=12 gap=12 align=center><row w=36 h=36 radius=18 fill=$accent-soft align=center justify=center><text size=13 weight=600 color=$accent>AB</text></row><col w=fill gap=1><text size=14 weight=600 color=$ink>Your name</text><text size=13 color=$muted>Owner</text></col><icon name=settings size=20 color=$muted/></row>
+  </col>
+  <col name="Main" w=fill h=fill p="28 36" gap=24>
+    <row name="Top" w=fill justify=between align=center>
+      <col gap=4><text size=28 weight=700 tracking=-0.6 color=$ink>Overview</text><text size=15 color=$muted>Example numbers, to be replaced by yours</text></col>
+      <row gap=10 align=center><input w=260 h=44 placeholder="Search" icon=search/><button icon=plus>New order</button></row>
+    </row>
+    <grid name="Numbers" cols=4 gap=16>
+      <col name="Income" p=20 gap=16 radius=18 fill=$surface border="1 $line"><row w=fill justify=between align=center><text size=14 weight=500 color=$muted>Income</text><icon name=card size=20 color=$muted/></row><col gap=4><text size=28 weight=700 tracking=-0.8 color=$ink>$8,240</text><text size=13 color=$muted>This month</text></col></col>
+      <col name="Orders" p=20 gap=16 radius=18 fill=$surface border="1 $line"><row w=fill justify=between align=center><text size=14 weight=500 color=$muted>Orders</text><icon name=bag size=20 color=$muted/></row><col gap=4><text size=28 weight=700 tracking=-0.8 color=$ink>128</text><text size=13 color=$muted>This month</text></col></col>
+      <col name="New customers" p=20 gap=16 radius=18 fill=$surface border="1 $line"><row w=fill justify=between align=center><text size=14 weight=500 color=$muted>New customers</text><icon name=users size=20 color=$muted/></row><col gap=4><text size=28 weight=700 tracking=-0.8 color=$ink>36</text><text size=13 color=$muted>This month</text></col></col>
+      <col name="Average order" p=20 gap=16 radius=18 fill=$surface border="1 $line"><row w=fill justify=between align=center><text size=14 weight=500 color=$muted>Average order</text><icon name=chart size=20 color=$muted/></row><col gap=4><text size=28 weight=700 tracking=-0.8 color=$ink>$64</text><text size=13 color=$muted>This month</text></col></col>
+    </grid>
+    <row name="Charts" w=fill gap=16 align=stretch>
+      <col name="Income by month" w=fill p=24 gap=24 radius=18 fill=$surface border="1 $line">
+        <row w=fill justify=between align=center><text size=16 weight=700 color=$ink>Income by month</text><row h=32 px=12 gap=6 radius=9 border="1 $line" align=center><text size=13 weight=500 color=$ink>This year</text><icon name=chevron-down size=16 color=$muted/></row></row>
+        <row name="Bars" w=fill h=228 gap=14>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=92 radius=7 fill=$accent/35/><text size=12 color=$muted>Jan</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=118 radius=7 fill=$accent/35/><text size=12 color=$muted>Feb</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=104 radius=7 fill=$accent/35/><text size=12 color=$muted>Mar</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=140 radius=7 fill=$accent/35/><text size=12 color=$muted>Apr</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=132 radius=7 fill=$accent/35/><text size=12 color=$muted>May</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=168 radius=7 fill=$accent/35/><text size=12 color=$muted>Jun</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=156 radius=7 fill=$accent/35/><text size=12 color=$muted>Jul</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=196 radius=7 fill=$accent/><text size=12 color=$muted>Aug</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=172 radius=7 fill=$accent/35/><text size=12 color=$muted>Sep</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=150 radius=7 fill=$accent/35/><text size=12 color=$muted>Oct</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=184 radius=7 fill=$accent/35/><text size=12 color=$muted>Nov</text></col>
+          <col w=fill h=fill gap=10 align=center justify=end><rect w=fill h=128 radius=7 fill=$accent/35/><text size=12 color=$muted>Dec</text></col>
+          
+        </row>
+      </col>
+      <col name="Where people buy" w=320 p=24 gap=24 radius=18 fill=$surface border="1 $line" align=center>
+        <row w=fill><text size=16 weight=700 color=$ink>Where people buy</text></row>
+        <frame name="Ring" w=168 h=168><ellipse size=168 arc="0 360 0.72" fill=$accent/35/><ellipse size=168 arc="0 226 0.72" fill=$accent/><col x=34 y=54 w=100 h=60 gap=2 align=center justify=center><text size=28 weight=700 tracking=-0.5 color=$ink>63%</text><text size=13 color=$muted>Online</text></col></frame>
+        <col w=fill gap=10><row w=fill gap=10 align=center><ellipse size=10 fill=$accent/><text size=14 w=fill color=$ink>Online</text><text size=14 weight=600 color=$ink>63%</text></row><row w=fill gap=10 align=center><ellipse size=10 fill=$accent/35/><text size=14 w=fill color=$ink>In the shop</text><text size=14 weight=600 color=$ink>37%</text></row></col>
+      </col>
+    </row>
+    <col name="Last orders" w=fill px=24 pt=20 pb=8 gap=4 radius=18 fill=$surface border="1 $line">
+      <row w=fill justify=between align=center><text size=16 weight=700 color=$ink>Last orders</text><text size=14 weight=600 color=$accent>See all</text></row>
+      <row name="Order" w=fill h=64 gap=16 align=center border="0 0 1 0 $line"><row w=36 h=36 radius=18 fill=$soft align=center justify=center><text size=13 weight=600 color=$ink>FC</text></row><text size=15 weight=500 w=fill color=$ink>First customer</text><row h=28 px=12 radius=14 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>Paid</text></row><text size=15 weight=600 w=90 align=right color=$ink>$84</text></row>
+      <row name="Order" w=fill h=64 gap=16 align=center border="0 0 1 0 $line"><row w=36 h=36 radius=18 fill=$soft align=center justify=center><text size=13 weight=600 color=$ink>SC</text></row><text size=15 weight=500 w=fill color=$ink>Second customer</text><row h=28 px=12 radius=14 fill=$soft align=center><text size=13 weight=600 color=$muted>Open</text></row><text size=15 weight=600 w=90 align=right color=$ink>$42</text></row>
+      <row name="Order" w=fill h=64 gap=16 align=center><row w=36 h=36 radius=18 fill=$soft align=center justify=center><text size=13 weight=600 color=$ink>TC</text></row><text size=15 weight=500 w=fill color=$ink>Third customer</text><row h=28 px=12 radius=14 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>Paid</text></row><text size=15 weight=600 w=90 align=right color=$ink>$126</text></row>
+    </col>
+  </col>
+</row>

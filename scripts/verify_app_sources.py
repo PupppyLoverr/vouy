@@ -12,9 +12,12 @@ def verify():
     expected = list(csv.DictReader(io.StringIO(block)))
     if len(expected) != 3341:
         raise SystemExit("Incomplete source manifest")
+    with open("source-archives/vouy-design-0.5.0.csv", encoding="utf-8", newline="") as added:
+        expected += csv.DictReader(added)
     files = set(subprocess.check_output(["git", "ls-files", "-z", "source-archives"]).decode().split("\0"))
     files.discard("")
-    files.discard("source-archives/README.md")
+    for own in ("README.md", ".gitattributes", "vouy-design-0.5.0.csv"):
+        files.discard("source-archives/" + own)
     with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as git:
         for row in expected:
             path = "source-archives/" + row["Relative path under source-archives"]
@@ -28,7 +31,7 @@ def verify():
                 raise SystemExit("Incorrect bytes " + path)
     if files:
         raise SystemExit("Unexpected files " + repr(sorted(files)))
-    print("Verified all 3341 files")
+    print("Verified all", len(expected), "files")
 
 
 if __name__ == "__main__":

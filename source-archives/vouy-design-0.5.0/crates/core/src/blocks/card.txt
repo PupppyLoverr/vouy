@@ -1,0 +1,15 @@
+<col name="Card" w=350 fill=$surface radius=20 border="1 $line" clip>
+  <frame name="Cover" w=fill h=190 clip fill="linear(60, #C9D4FF, #8FA2F4)">
+    <ellipse x=214 y=28 size=72 fill=#FFFFFF/90/>
+    <ellipse x=-70 y=104 w=330 h=220 fill=#5B72E0/>
+    <ellipse x=130 y=122 w=330 h=220 fill=#3B50B8/>
+  </frame>
+  <col w=fill p=20 gap=8>
+    <text size=20 weight=700 color=$ink>A card with a picture</text>
+    <text size=15 leading=1.5 w=fill color=$muted>Two lines are enough to say what somebody finds when they open it.</text>
+    <row w=fill pt=8 justify=between align=center>
+      <row gap=6 align=center><icon name=clock size=18 color=$muted/><text size=14 color=$muted>5 min</text></row>
+      <button size=sm h=44 radius=22>Open</button>
+    </row>
+  </col>
+</col>

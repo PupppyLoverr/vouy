@@ -1,0 +1,3 @@
+<row name="Numbers" w=1440 px=80 py=64 fill=$accent justify=between>
+<col w=280 gap=4 align=center><text size=48 weight=700 tracking=-1.6 color=$on-accent>40k</text><text size=16 color=$on-accent>files made</text></col><col w=280 gap=4 align=center><text size=48 weight=700 tracking=-1.6 color=$on-accent>120</text><text size=16 color=$on-accent>countries</text></col><col w=280 gap=4 align=center><text size=48 weight=700 tracking=-1.6 color=$on-accent>9</text><text size=16 color=$on-accent>languages</text></col><col w=280 gap=4 align=center><text size=48 weight=700 tracking=-1.6 color=$on-accent>24/7</text><text size=16 color=$on-accent>support by mail</text></col>
+</row>

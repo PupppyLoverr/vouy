@@ -1,0 +1,9 @@
+<col name="Forgot" x=0 y=0 w=390 fill=$bg>
+@reset-password
+</col>
+<col name="Code" x=490 y=0 w=390 fill=$bg>
+@verify-code
+</col>
+<col name="Account" x=980 y=0 w=390 fill=$bg>
+@account-menu
+</col>

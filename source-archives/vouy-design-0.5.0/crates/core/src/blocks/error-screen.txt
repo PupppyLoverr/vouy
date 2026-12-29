@@ -1,0 +1,3 @@
+<col name="Error screen" w=390 h=844 p=24 fill=$bg>
+<col w=fill h=fill gap=16 align=center justify=center><row w=88 h=88 radius=44 fill=$accent-soft align=center justify=center><icon name=bell size=44 color=$accent/></row><text size=22 weight=600 color=$ink >Something went wrong</text><text size=15 leading=1.5 align=center w=280 color=$muted>Your work is safe. Try once more.</text></col><button w=fill size=lg>Try again</button>
+</col>

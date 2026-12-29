@@ -1,0 +1,7 @@
+<col name="Quote" w=1440 px=80 py=128 gap=40 fill=$bg align=center>
+  <text size=44 weight=600 leading=1.3 tracking=-1 align=center w=920 color=$ink>“Put a sentence here that somebody really said about your work. Short ones are better.”</text>
+  <row gap=14 align=center>
+    <row w=48 h=48 radius=24 fill=$accent-soft align=center justify=center><icon name=user size=22 color=$accent/></row>
+    <col gap=2><text size=16 weight=600 color=$ink>Name of the person</text><text size=15 color=$muted>What they do and where</text></col>
+  </row>
+</col>
