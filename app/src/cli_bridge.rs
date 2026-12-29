@@ -1382,6 +1382,15 @@ impl Live {
         Ok(Self { running, driver: Driver::new(plan), to, lines: read_lines(out), stderr: collect_stderr(err) })
     }
 
+    /// It ended, and its last words may still be on the way. What it left
+    /// running can hold the pipe open, so this does not wait for long.
+    fn hear_stderr_out(&self) {
+        let since = Instant::now();
+        while std::sync::Arc::strong_count(&self.stderr) > 1 && since.elapsed() < Duration::from_millis(500) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn said_on_stderr(&self) -> String {
         String::from_utf8_lossy(&self.stderr.lock().unwrap_or_else(|e| e.into_inner())).trim().to_string()
     }
@@ -1633,6 +1642,7 @@ fn answer(plan: &Plan, live: &mut Live, parts: &[Part], reply: &mut Reply, limit
             Err(RecvTimeoutError::Disconnected) if done => return End::Done,
             Err(RecvTimeoutError::Disconnected) => {
                 live.running.stop();
+                live.hear_stderr_out();
                 let (kind, err) = (live.driver.api_error(), live.said_on_stderr());
                 return End::Failed(explain(plan.cli, &plan.model, &kind, if err.is_empty() { &plain } else { &err }));
             }

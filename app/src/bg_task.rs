@@ -87,6 +87,12 @@ fn poll_job(job: &BgJob) -> (bool, Option<i32>) {
     {
         let code = st.code();
         *job.exit_code.lock().unwrap() = code;
+        // The last output may still be on the way. What the command left running
+        // can hold the pipe open, so this does not wait for long.
+        let since = Instant::now();
+        while Arc::strong_count(&job.output) > 1 && since.elapsed() < Duration::from_millis(300) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         job.done.store(true, Ordering::Release);
         job.guard.lock().unwrap().take();
         return (true, code);
