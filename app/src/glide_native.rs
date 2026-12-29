@@ -510,14 +510,23 @@ fn work_goes_on_without_pictures() {
                 line("done");
             } else {
                 self.left -= 1;
-                line("type otter ");
+                line("type otter");
                 line("look");
             }
             Ok((0, 0))
         }
     }
     eyes_stop();
-    let mut pad = std::process::Command::new("notepad.exe").spawn().unwrap();
+    /// Closes it also when the test fails, or it stays in front of the next one.
+    struct Pad(std::process::Child);
+    impl Drop for Pad {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    use std::process::{Command, Stdio};
+    let _pad = Pad(Command::new("notepad.exe").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
     sleep(2500);
     let mut medians = vec![];
     for (name, sight) in [("round-with-live-view", GlideSight::Open), ("round-without-pictures", GlideSight::Never)] {
@@ -532,7 +541,7 @@ fn work_goes_on_without_pictures() {
         let end = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true).sight(sight).go("Write otter.", "", &mut mind);
         println!("{}", mind.asked.last().unwrap());
         assert!(end.error.is_none(), "{:?}", end.error);
-        assert!(mind.asked.last().unwrap().contains("otter otter"), "the list does not show the text");
+        assert!(mind.asked.last().unwrap().contains("otterotter"), "the list does not show the text");
         if sight == GlideSight::Never {
             assert_eq!(mind.pictures, 0);
             assert!(crate::preview::eyes_copy(0, 0, &mut Vec::new()).is_none(), "the live view was started");
@@ -543,8 +552,6 @@ fn work_goes_on_without_pictures() {
         medians.push(sorted[sorted.len() / 2]);
         note(name, ms, json!({"from": "one step decided, to the screen read for the next one", "pictures": mind.pictures}));
     }
-    let _ = pad.kill();
-    let _ = pad.wait();
     assert!(medians[1] <= medians[0] * 1.5 + 60.0, "{medians:?}");
 }
 
