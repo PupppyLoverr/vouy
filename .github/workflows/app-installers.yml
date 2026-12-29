@@ -1,0 +1,140 @@
+# Temporary. Makes the installers of the separate apps from the archive branch and tries them.
+name: app installers
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/app-installers.yml", ".github/app-installers/**"]
+
+permissions:
+  contents: read
+
+env:
+  AEVORA: src/source-archives/aevora-source/apps/aevora
+  VIDEO: src/source-archives/vouy-video-0.2.0-source/VOUY-Video
+  DESIGN: src/source-archives/vouy-design-0.5.0
+  DREAM_SOURCE: src/source-archives/vouy-dream-work/dream-trial
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: aevora, system: windows, os: ubuntu-24.04 }
+          - { app: aevora, system: linux, os: ubuntu-22.04 }
+          - { app: aevora, system: macos, os: macos-15 }
+          - { app: video, system: windows, os: ubuntu-24.04 }
+          - { app: video, system: linux, os: ubuntu-22.04 }
+          - { app: video, system: macos, os: macos-15 }
+          - { app: design, system: windows, os: ubuntu-24.04 }
+          - { app: design, system: linux, os: ubuntu-24.04 }
+          - { app: design, system: macos, os: macos-15 }
+          - { app: dream, system: windows, os: ubuntu-24.04 }
+          - { app: dream, system: linux, os: ubuntu-24.04 }
+    name: ${{ matrix.app }} ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: imports/source-archives, path: src, persist-credentials: false }
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.17.1 }
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with: { targets: "${{ matrix.system == 'windows' && 'x86_64-pc-windows-gnu' || '' }}" }
+      - name: Linux tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang lld cmake nasm ninja-build pkg-config zip unzip rpm dpkg-dev squashfs-tools fuse3 \
+            libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libgl1-mesa-dev \
+            gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+          if [ "${{ matrix.app }}" = design ]; then sudo apt-get install -y wine wine64 python3-pil poppler-utils; fi
+          pipx install meson
+          pipx install cargo-zigbuild
+      - name: Mac tools
+        if: runner.os == 'macOS'
+        run: brew install nasm meson ninja pkg-config || true
+      - name: Build
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          set -eu
+          find src -name '*.sh' -exec chmod +x {} +
+          mkdir -p out
+          here="$PWD"
+          case "${{ matrix.app }}-${{ matrix.system }}" in
+            aevora-windows)
+              (cd "$AEVORA" && packaging/windows/package.sh)
+              cp "$AEVORA"/target/package/*.zip out/
+              .github/app-installers/aevora-setup.sh out/aevora-*-windows-x86_64.zip out ;;
+            aevora-*)
+              (cd "$AEVORA" && packaging/${{ matrix.system }}/package.sh)
+              find "$AEVORA/target/package" -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.dmg' \) -exec cp {} out/ \; ;;
+            video-*)
+              (cd "$VIDEO" && scripts/package-${{ matrix.system }}.sh)
+              find "$VIDEO/dist" -maxdepth 1 -type f -exec cp {} out/ \; ;;
+            design-windows)
+              (cd "$DESIGN" && packaging/windows/build-from-linux.sh)
+              find "$DESIGN/dist" -maxdepth 1 -type f -exec cp {} out/ \; ;;
+            design-*)
+              (cd "$DESIGN" && packaging/build.sh)
+              find "$DESIGN/dist" -maxdepth 1 -type f -exec cp {} out/ \; ;;
+            dream-*)
+              git clone -q https://github.com/zeronsh/dream compiler
+              git -C compiler checkout -q 5a583d473f0dc93c167b1ae52fedc59336807246
+              (cd compiler && cargo build --release -p dream)
+              DREAM="$here/compiler/target/release/dream" VOUY_SOURCE="$here" bash "$DREAM_SOURCE/package/build_all.sh" "$DREAM_SOURCE" out ${{ matrix.system }}
+              rm -f out/SHA256SUMS ;;
+          esac
+          ls -l out
+      - name: Check the Linux packages of Design
+        if: matrix.app == 'design' && matrix.system == 'linux'
+        run: cd "$DESIGN" && packaging/linux/check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-${{ matrix.system }}
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    needs: packages
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: aevora, setup: "aevora-*-setup.exe", folder: "Aevora", exe: "aevora.exe", entry: "Aevora" }
+          - { app: video, setup: "V-O-U-Y-VIDEO-*-setup.exe", folder: "V-O-U-Y VIDEO", exe: "vouy-video.exe", entry: "VouyVideo" }
+          - { app: design, setup: "vouy-design-*-setup.exe", folder: "vouy-design", exe: "vouy-design.exe", entry: "uy.vo.design" }
+          - { app: dream, setup: "VouyDreamSetup.exe", folder: "Vouy Dream", exe: "Vouy Dream.exe", entry: "Vouy Dream" }
+    name: ${{ matrix.app }} setup on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.app }}-windows", path: got }
+      - shell: pwsh
+        run: |
+          $setup = (Get-ChildItem got -Filter "${{ matrix.setup }}").FullName
+          .github/app-installers/try-setup.ps1 -Setup $setup -Folder "${{ matrix.folder }}" -Exe "${{ matrix.exe }}" -Entry "${{ matrix.entry }}" -Picture "$PWD/${{ matrix.app }}.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "picture-${{ matrix.app }}", path: "*.png" }
+
+  all:
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all }
+      - run: cd all && find . -type f ! -name SHA256SUMS.txt | sort | xargs -d '\n' sha256sum | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: all-installers, path: all/, compression-level: 0 }
