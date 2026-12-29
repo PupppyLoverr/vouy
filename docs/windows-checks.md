@@ -58,7 +58,7 @@ Results of 2026-12-29, medians with the 95th percentile in brackets. Official is
 
 - The voice row gives the median and the longest of eight spoken commands.
 - No target was missed or pressed twice, including 4,320 in a soak of 30 minutes. Memory stayed at 22 to 27 MB there and handles at 291 to 294.
-- 60 pictures a second are not shown yet. On the same computer Windows Graphics Capture reached 36 to 42, with older pictures at the 95th percentile. A computer with a graphics card has to show the rest.
+- 60 pictures a second are not shown yet. On the same computer Windows Graphics Capture reached 36 to 42, with older pictures at the 95th percentile. A computer with a graphics card has to show the rest. Fetching a second picture while the first is still being copied was tried and taken out again. It gave 21 pictures a second instead of 35.
 - The processor share at rest is high for the official version because CI draws without a graphics card.
 - The Mac of the CI does not pass clicks on to the test window. How the reactions of Windows and Mac compare is still open.
 
