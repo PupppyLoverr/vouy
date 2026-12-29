@@ -16,6 +16,8 @@ pub enum Section {
     Appearance,
     Memory,
     Extras,
+    /// Only while the Glide beta is on.
+    Glide,
     Pet,
     Import,
     Providers,
@@ -1478,49 +1480,6 @@ impl VouyApp {
             ],
             cx,
         ));
-        if glide_beta {
-            let now = config::glide_sight();
-            let mut sight = div().flex().flex_none().p(px(3.)).gap(px(2.)).rounded(px(10.)).bg(t.hover);
-            for (key, label, value) in config::GLIDE_SIGHT {
-                let on = now == value;
-                sight = sight.child(
-                    div()
-                        .id(SharedString::from(format!("glide-sight-{key}")))
-                        .h(px(24.))
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(7.))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .text_color(if on { t.text } else { t.muted })
-                        .when(on, |d| d.bg(t.selected))
-                        .hover(|s| s.text_color(t.text))
-                        .child(tr(label))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            config::set_glide_sight(key);
-                            // A task that already watches would go on with the old choice.
-                            if app.glide.busy && value != config::GlideSight::Open {
-                                app.stop_glide_run(cx);
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            out.push(self.group(
-                "Glide",
-                vec![div()
-                    .pb(px(10.))
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .child(self.row(tr("Pictures of the screen"), Some(tr("Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.")), div().into_any_element(), cx).w_full())
-                    // Below the text, because the choices are long in some languages.
-                    .child(sight)
-                    .into_any_element()],
-                cx,
-            ));
-        }
         out.push(self.route_group(cx));
         let on = config::notifications();
         out.push(self.group(
@@ -2742,11 +2701,7 @@ impl VouyApp {
                 Some(tr("Allow Vouy and Glide to inspect open apps, capture the screen, and automate desktop actions across macOS, Linux, and Windows")),
                 None,
                 toggle("cap-cu", comp, cx)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        let _ = crate::db::set_pref("computer_use", serde_json::json!(!comp));
-                        if comp { app.stop_glide(cx); }
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |app, _, _, cx| app.set_computer_use(!comp, cx)))
                     .into_any_element(),
                 cx,
             )
@@ -2871,6 +2826,8 @@ impl VouyApp {
             Section::Appearance => self.page_appearance(cx),
             Section::Memory => self.page_memory(cx),
             Section::Extras => self.page_extras(cx),
+            Section::Glide if config::glide_beta_enabled() => self.page_glide(cx),
+            Section::Glide => self.page_general(cx),
             Section::Pet => self.page_pet(cx),
             Section::Import => self.page_import(cx),
             Section::Providers => self.page_providers(cx),

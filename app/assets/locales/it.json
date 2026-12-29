@@ -1931,5 +1931,16 @@
   "Never": "Mai",
   "Allow for this task": "Consenti per questa attività",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide ha bisogno di un’immagine del tuo schermo per questo. Viene inviata al modello che usi. Consentire?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vuole osservare un colore sul tuo schermo. Le immagini restano su questo computer. Consentire?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vuole osservare un colore sul tuo schermo. Le immagini restano su questo computer. Consentire?",
+  "Choose how Glide listens, sees and works on your computer.": "Scegli come Glide ascolta, vede e lavora sul tuo computer.",
+  "Automatic": "Automatico",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Automatico usa un modello veloce e uno più potente quando è bloccato.",
+  "Slower, but better at hard tasks.": "Più lento, ma migliore nei compiti difficili.",
+  "Listen when Glide opens": "Ascolta all’apertura di Glide",
+  "When off, type or turn on the microphone in the panel.": "Se disattivato, scrivi o attiva il microfono nel pannello.",
+  "Lets Glide and your chats see and use open apps.": "Permette a Glide e alle tue chat di vedere e usare le app aperte.",
+  "Chat": "Chat",
+  "Start over": "Ricomincia",
+  "Clears the chat with Glide and stops what it is doing.": "Svuota la chat con Glide e ferma ciò che sta facendo.",
+  "The chat with Glide is empty now.": "La chat con Glide ora è vuota."
 }

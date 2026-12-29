@@ -1931,5 +1931,16 @@
   "Never": "使わない",
   "Allow for this task": "このタスクで許可",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "これには画面の画像が必要です。画像は使用中のモデルに送信されます。許可しますか？",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide が画面上の色を監視しようとしています。画像はこのコンピューターに残ります。許可しますか？"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide が画面上の色を監視しようとしています。画像はこのコンピューターに残ります。許可しますか？",
+  "Choose how Glide listens, sees and works on your computer.": "Glide がコンピューターで聞き、見て、作業する方法を選びます。",
+  "Automatic": "自動",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "自動では速いモデルを使い、行き詰まるとより強力なモデルを使います。",
+  "Slower, but better at hard tasks.": "遅くなりますが、難しいタスクに強くなります。",
+  "Listen when Glide opens": "Glide を開いたら聞き取る",
+  "When off, type or turn on the microphone in the panel.": "オフのときは入力するか、パネルでマイクをオンにします。",
+  "Lets Glide and your chats see and use open apps.": "Glide とチャットが、開いているアプリを見て操作できるようにします。",
+  "Chat": "チャット",
+  "Start over": "最初からやり直す",
+  "Clears the chat with Glide and stops what it is doing.": "Glide とのチャットを消去し、作業を止めます。",
+  "The chat with Glide is empty now.": "Glide とのチャットは空になりました。"
 }

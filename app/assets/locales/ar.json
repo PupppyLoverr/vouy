@@ -1931,5 +1931,16 @@
   "Never": "أبداً",
   "Allow for this task": "السماح لهذه المهمة",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "يحتاج Glide إلى صورة لشاشتك من أجل هذا. تُرسل إلى النموذج الذي تستخدمه. هل تسمح؟",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "يريد Glide مراقبة لون على شاشتك. تبقى الصور على هذا الكمبيوتر. هل تسمح؟"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "يريد Glide مراقبة لون على شاشتك. تبقى الصور على هذا الكمبيوتر. هل تسمح؟",
+  "Choose how Glide listens, sees and works on your computer.": "اختر كيف يستمع Glide ويرى ويعمل على جهازك.",
+  "Automatic": "تلقائي",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "يختار التلقائي نموذجاً سريعاً، ثم أقوى عندما يتعثر.",
+  "Slower, but better at hard tasks.": "أبطأ، لكنه أفضل في المهام الصعبة.",
+  "Listen when Glide opens": "الاستماع عند فتح Glide",
+  "When off, type or turn on the microphone in the panel.": "عند الإيقاف، اكتب أو شغّل الميكروفون في اللوحة.",
+  "Lets Glide and your chats see and use open apps.": "يتيح لـ Glide ومحادثاتك رؤية التطبيقات المفتوحة واستخدامها.",
+  "Chat": "محادثة",
+  "Start over": "البدء من جديد",
+  "Clears the chat with Glide and stops what it is doing.": "يمسح المحادثة مع Glide ويوقف ما يفعله.",
+  "The chat with Glide is empty now.": "المحادثة مع Glide فارغة الآن."
 }

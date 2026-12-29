@@ -1931,5 +1931,16 @@
   "Never": "사용 안 함",
   "Allow for this task": "이 작업 동안 허용",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "이 작업에는 화면 이미지가 필요합니다. 이미지는 사용 중인 모델로 전송됩니다. 허용할까요?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide가 화면에서 색상을 지켜보려고 합니다. 이미지는 이 컴퓨터에만 남습니다. 허용할까요?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide가 화면에서 색상을 지켜보려고 합니다. 이미지는 이 컴퓨터에만 남습니다. 허용할까요?",
+  "Choose how Glide listens, sees and works on your computer.": "Glide가 컴퓨터에서 듣고, 보고, 작업하는 방식을 선택하세요.",
+  "Automatic": "자동",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "자동은 빠른 모델을 쓰고, 막히면 더 강한 모델을 씁니다.",
+  "Slower, but better at hard tasks.": "느리지만 어려운 작업에 더 좋습니다.",
+  "Listen when Glide opens": "Glide가 열리면 듣기",
+  "When off, type or turn on the microphone in the panel.": "꺼져 있으면 입력하거나 패널에서 마이크를 켜세요.",
+  "Lets Glide and your chats see and use open apps.": "Glide와 채팅이 열린 앱을 보고 사용할 수 있게 합니다.",
+  "Chat": "채팅",
+  "Start over": "다시 시작",
+  "Clears the chat with Glide and stops what it is doing.": "Glide와의 채팅을 지우고 하던 작업을 멈춥니다.",
+  "The chat with Glide is empty now.": "Glide와의 채팅이 비워졌습니다."
 }

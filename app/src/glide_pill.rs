@@ -89,8 +89,7 @@ impl GlidePill {
         .child(self.row("glide-pill-models", "Model", false, cx, |this, _| this.menu = Menu::Models))
         .child(self.row("glide-pill-think", "Thinking", thinking, cx, |this, cx| {
             this.tell(cx, |app, cx| {
-                app.glide.thinking_mode = !app.glide.thinking_mode;
-                cx.notify();
+                app.set_glide_thinking(!app.glide.thinking_mode, cx);
             })
         }))
         .child(self.row("glide-pill-page", "Open in Vouy", false, cx, |this, cx| this.tell(cx, |app, cx| app.show_glide_page(cx))))

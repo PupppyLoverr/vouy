@@ -2162,6 +2162,16 @@ pub enum GlideSight {
 
 pub const GLIDE_SIGHT: [(&str, &str, GlideSight); 3] = [("open", "When needed", GlideSight::Open), ("ask", "Ask first", GlideSight::Ask), ("never", "Never", GlideSight::Never)];
 
+/// The model picked for Glide. None lets Glide pick one.
+pub fn glide_model() -> Option<String> {
+    crate::db::pref("glide_model").and_then(|v| v.as_str().map(str::to_string)).filter(|m| !m.is_empty())
+}
+
+/// Whether the microphone goes on when Glide opens.
+pub fn glide_voice() -> bool {
+    crate::db::pref("glide_voice").and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
 pub fn glide_sight() -> GlideSight {
     sight_from(crate::db::pref("glide_sight").as_ref().and_then(|v| v.as_str()))
 }

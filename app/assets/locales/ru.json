@@ -1931,5 +1931,16 @@
   "Never": "Никогда",
   "Allow for this task": "Разрешить для этой задачи",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Для этого Glide нужен снимок экрана. Он будет отправлен модели, которую вы используете. Разрешить?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide хочет следить за цветом на экране. Снимки остаются на этом компьютере. Разрешить?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide хочет следить за цветом на экране. Снимки остаются на этом компьютере. Разрешить?",
+  "Choose how Glide listens, sees and works on your computer.": "Выберите, как Glide слушает, видит и работает на вашем компьютере.",
+  "Automatic": "Автоматически",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Автоматически берётся быстрая модель, а при затруднении более сильная.",
+  "Slower, but better at hard tasks.": "Медленнее, но лучше для сложных задач.",
+  "Listen when Glide opens": "Слушать при открытии Glide",
+  "When off, type or turn on the microphone in the panel.": "Если выключено, печатайте или включите микрофон на панели.",
+  "Lets Glide and your chats see and use open apps.": "Позволяет Glide и вашим чатам видеть и использовать открытые приложения.",
+  "Chat": "Чат",
+  "Start over": "Начать заново",
+  "Clears the chat with Glide and stops what it is doing.": "Очищает чат с Glide и останавливает его работу.",
+  "The chat with Glide is empty now.": "Чат с Glide теперь пуст."
 }

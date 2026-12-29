@@ -1931,5 +1931,16 @@
   "Never": "Nie",
   "Allow for this task": "Für diese Aufgabe erlauben",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide braucht dafür ein Bild von deinem Bildschirm. Es geht an das Modell, das du nutzt. Erlauben?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide möchte auf deinem Bildschirm auf eine Farbe achten. Die Bilder bleiben auf diesem Computer. Erlauben?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide möchte auf deinem Bildschirm auf eine Farbe achten. Die Bilder bleiben auf diesem Computer. Erlauben?",
+  "Choose how Glide listens, sees and works on your computer.": "Lege fest, wie Glide auf deinem Computer zuhört, sieht und arbeitet.",
+  "Automatic": "Automatisch",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Automatisch nimmt ein schnelles Modell und ein stärkeres, wenn es nicht weiterkommt.",
+  "Slower, but better at hard tasks.": "Langsamer, aber besser bei schweren Aufgaben.",
+  "Listen when Glide opens": "Zuhören, wenn Glide sich öffnet",
+  "When off, type or turn on the microphone in the panel.": "Wenn aus: tippen oder das Mikrofon im Fenster einschalten.",
+  "Lets Glide and your chats see and use open apps.": "Damit können Glide und deine Chats offene Apps sehen und benutzen.",
+  "Chat": "Chat",
+  "Start over": "Neu anfangen",
+  "Clears the chat with Glide and stops what it is doing.": "Leert den Chat mit Glide und beendet, was es gerade tut.",
+  "The chat with Glide is empty now.": "Der Chat mit Glide ist jetzt leer."
 }

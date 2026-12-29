@@ -178,7 +178,7 @@ impl GlideState {
                 open: false,
                 hud_open: false,
                 live: false,
-                thinking_mode: false,
+                thinking_mode: crate::db::pref("glide_thinking").and_then(|v| v.as_bool()).unwrap_or(false),
                 voice_live: false,
                 speaking: false,
                 voice_level: 0.0,
@@ -379,12 +379,7 @@ impl VouyApp {
             self.close_glide_hud(cx);
             return;
         }
-        if self.glide.selected_model.is_empty() {
-            let (models, current, _) = self.glide_model_list();
-            let ids: Vec<String> = models.into_iter().map(|(id, _)| id).collect();
-            let saved = crate::db::pref("glide_model").and_then(|v| v.as_str().map(str::to_string)).filter(|m| ids.contains(m));
-            self.glide.selected_model = saved.or_else(|| crate::glide::quick(&current, &ids)).unwrap_or_else(|| crate::glide::strong(&current, &ids));
-        }
+        self.choose_glide_model();
         self.load_glide_chat();
         // The engine starts now, so the first plan does not wait for it.
         self.glide_mind(Arc::default()).warm();
@@ -398,7 +393,7 @@ impl VouyApp {
             self.glide.open = false;
             self.show_native_panel(cx);
             self.start_glide_loop(cx);
-            self.listen(crate::db::pref("glide_voice") != Some(Value::Bool(false)), cx);
+            self.listen(crate::config::glide_voice(), cx);
             return;
         }
 
@@ -417,7 +412,7 @@ impl VouyApp {
                         Some(pill) => {
                             app.glide.pill = Some(pill);
                             app.start_glide_loop(cx);
-                            app.listen(crate::db::pref("glide_voice") != Some(Value::Bool(false)), cx);
+                            app.listen(crate::config::glide_voice(), cx);
                         }
                         None => {
                             app.glide.hud_open = false;
@@ -499,6 +494,55 @@ impl VouyApp {
         self.listen(on, cx);
     }
 
+    /// Takes the picked model, or finds a quick one, unless there is one already.
+    fn choose_glide_model(&mut self) {
+        if self.glide.selected_model.is_empty() {
+            let (models, current, _) = self.glide_model_list();
+            let ids: Vec<String> = models.into_iter().map(|(id, _)| id).collect();
+            let saved = crate::config::glide_model().filter(|m| ids.contains(m));
+            self.glide.selected_model = saved.or_else(|| crate::glide::quick(&current, &ids)).unwrap_or_else(|| crate::glide::strong(&current, &ids));
+        }
+    }
+
+    /// From the settings. None goes back to the automatic choice.
+    pub fn use_glide_model(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.menu = None;
+        if let Some(id) = id {
+            return self.pick_glide_model(id, cx);
+        }
+        let _ = crate::db::set_pref("glide_model", Value::Null);
+        self.glide.selected_model.clear();
+        self.glide.model_notice = None;
+        if self.glide.hud_open {
+            self.choose_glide_model();
+            self.glide.model_label = crate::brand::model_name(&self.glide.selected_model);
+        }
+        cx.notify();
+    }
+
+    pub fn set_glide_thinking(&mut self, on: bool, cx: &mut Context<Self>) {
+        let _ = crate::db::set_pref("glide_thinking", Value::Bool(on));
+        self.glide.thinking_mode = on;
+        cx.notify();
+    }
+
+    /// From the settings. An open panel follows at once.
+    pub fn set_glide_voice(&mut self, on: bool, cx: &mut Context<Self>) {
+        let _ = crate::db::set_pref("glide_voice", Value::Bool(on));
+        if self.glide.hud_open && !self.glide.dictating && self.glide.voice_live != on {
+            self.listen(on, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn set_computer_use(&mut self, on: bool, cx: &mut Context<Self>) {
+        let _ = crate::db::set_pref("computer_use", Value::Bool(on));
+        if !on {
+            self.stop_glide(cx);
+        }
+        cx.notify();
+    }
+
     pub fn pick_glide_model(&mut self, id: String, cx: &mut Context<Self>) {
         let _ = crate::db::set_pref("glide_model", Value::String(id.clone()));
         self.glide.model_label = crate::brand::model_name(&id);
@@ -511,6 +555,12 @@ impl VouyApp {
     pub fn glide_models(&self) -> (Vec<(String, String)>, String) {
         let (models, active, _) = self.glide_model_list();
         (models, active)
+    }
+
+    /// Models that can be picked in the settings.
+    pub fn glide_model_choices(&self) -> Vec<(String, String)> {
+        // Before a model is connected the list holds only a placeholder.
+        self.glide_model_list().0.into_iter().filter(|(id, _)| id.contains('/')).collect()
     }
 
     /// The chat goes on after Vouy was closed, so long work can too.
@@ -771,7 +821,7 @@ impl VouyApp {
                 "pick" => self.pick_glide_answer(event["at"].as_u64().unwrap_or(u64::MAX) as usize, cx),
                 "new_chat" => self.new_glide_chat(cx),
                 "toggle_voice" => self.switch_glide_voice(cx),
-                "toggle_mode" => self.glide.thinking_mode = !self.glide.thinking_mode,
+                "toggle_mode" => self.set_glide_thinking(!self.glide.thinking_mode, cx),
                 "dictation" => {
                     self.glide.dictating = event["enabled"] == true;
                     self.glide.dictated.clear();
@@ -1693,8 +1743,7 @@ impl VouyApp {
             .text_color(if s.thinking_mode { t.text } else { t.muted })
             .child(if s.thinking_mode { tr("Thinking") } else { tr("Instant") })
             .on_click(cx.listener(|this, _, _, cx| {
-                this.glide.thinking_mode = !this.glide.thinking_mode;
-                cx.notify();
+                this.set_glide_thinking(!this.glide.thinking_mode, cx);
             }));
 
         let model_pick = self.model_selector(cx);

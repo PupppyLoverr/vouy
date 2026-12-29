@@ -1950,5 +1950,16 @@
   "When needed": "Vid behov",
   "Allow for this task": "Tillåt för den här uppgiften",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide behöver en bild av din skärm för det här. Den skickas till modellen du använder. Tillåta?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vill hålla koll på en färg på din skärm. Bilderna stannar på den här datorn. Tillåta?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vill hålla koll på en färg på din skärm. Bilderna stannar på den här datorn. Tillåta?",
+  "Choose how Glide listens, sees and works on your computer.": "Välj hur Glide lyssnar, ser och arbetar på din dator.",
+  "Automatic": "Automatiskt",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Automatiskt väljer en snabb modell, och en starkare när den kör fast.",
+  "Slower, but better at hard tasks.": "Långsammare, men bättre på svåra uppgifter.",
+  "Listen when Glide opens": "Lyssna när Glide öppnas",
+  "When off, type or turn on the microphone in the panel.": "När det är av skriver du eller slår på mikrofonen i panelen.",
+  "Lets Glide and your chats see and use open apps.": "Låter Glide och dina chattar se och använda öppna appar.",
+  "Chat": "Chatt",
+  "Start over": "Börja om",
+  "Clears the chat with Glide and stops what it is doing.": "Tömmer chatten med Glide och stoppar det den gör.",
+  "The chat with Glide is empty now.": "Chatten med Glide är nu tom."
 }

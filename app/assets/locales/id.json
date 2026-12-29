@@ -1931,5 +1931,16 @@
   "Never": "Jangan pernah",
   "Allow for this task": "Izinkan untuk tugas ini",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide memerlukan gambar layar Anda untuk ini. Gambar dikirim ke model yang Anda gunakan. Izinkan?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ingin memantau sebuah warna di layar Anda. Gambarnya tetap di komputer ini. Izinkan?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ingin memantau sebuah warna di layar Anda. Gambarnya tetap di komputer ini. Izinkan?",
+  "Choose how Glide listens, sees and works on your computer.": "Pilih cara Glide mendengar, melihat, dan bekerja di komputer Anda.",
+  "Automatic": "Otomatis",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Otomatis memilih model cepat, dan yang lebih kuat saat buntu.",
+  "Slower, but better at hard tasks.": "Lebih lambat, tetapi lebih baik untuk tugas sulit.",
+  "Listen when Glide opens": "Dengarkan saat Glide dibuka",
+  "When off, type or turn on the microphone in the panel.": "Jika mati, ketik atau nyalakan mikrofon di panel.",
+  "Lets Glide and your chats see and use open apps.": "Memungkinkan Glide dan chat Anda melihat dan memakai aplikasi yang terbuka.",
+  "Chat": "Chat",
+  "Start over": "Mulai lagi",
+  "Clears the chat with Glide and stops what it is doing.": "Menghapus chat dengan Glide dan menghentikan pekerjaannya.",
+  "The chat with Glide is empty now.": "Chat dengan Glide sekarang kosong."
 }

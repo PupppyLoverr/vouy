@@ -304,6 +304,7 @@ impl VouyApp {
                 (Section::Appearance, "Appearance"),
                 (Section::Memory, "Memory"),
                 (Section::Extras, "Extras"),
+                (Section::Glide, "Glide"),
                 (Section::Import, "Import"),
                 (Section::Shortcuts, "Shortcuts"),
                 (Section::Providers, "Providers"),
@@ -312,7 +313,9 @@ impl VouyApp {
                 (Section::Skills, "Skills"),
                 (Section::About, "About"),
             ] {
-                out.push(entry("settings", tr(label), tr("Settings"), Act::Settings(section)));
+                if section != Section::Glide || crate::config::glide_beta_enabled() {
+                    out.push(entry("settings", tr(label), tr("Settings"), Act::Settings(section)));
+                }
             }
         }
         out

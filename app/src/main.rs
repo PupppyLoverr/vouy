@@ -104,6 +104,7 @@ mod view_media;
 mod view_memory;
 mod view_extensions;
 mod view_glide;
+mod view_glide_settings;
 mod view_home;
 mod view_onboarding;
 mod view_pet;

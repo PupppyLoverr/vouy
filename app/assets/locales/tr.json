@@ -1931,5 +1931,16 @@
   "Never": "Asla",
   "Allow for this task": "Bu görev için izin ver",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide bunun için ekranınızın bir görüntüsüne ihtiyaç duyuyor. Görüntü kullandığınız modele gider. İzin verilsin mi?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ekranınızda bir rengi izlemek istiyor. Görüntüler bu bilgisayarda kalır. İzin verilsin mi?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ekranınızda bir rengi izlemek istiyor. Görüntüler bu bilgisayarda kalır. İzin verilsin mi?",
+  "Choose how Glide listens, sees and works on your computer.": "Glide’ın bilgisayarınızda nasıl dinlediğini, gördüğünü ve çalıştığını seçin.",
+  "Automatic": "Otomatik",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Otomatik, hızlı bir model seçer; takılırsa daha güçlüsüne geçer.",
+  "Slower, but better at hard tasks.": "Daha yavaş, ama zor görevlerde daha iyi.",
+  "Listen when Glide opens": "Glide açılınca dinle",
+  "When off, type or turn on the microphone in the panel.": "Kapalıyken yazın veya paneldeki mikrofonu açın.",
+  "Lets Glide and your chats see and use open apps.": "Glide’ın ve sohbetlerinizin açık uygulamaları görmesini ve kullanmasını sağlar.",
+  "Chat": "Sohbet",
+  "Start over": "Baştan başla",
+  "Clears the chat with Glide and stops what it is doing.": "Glide sohbetini temizler ve yaptığı işi durdurur.",
+  "The chat with Glide is empty now.": "Glide sohbeti artık boş."
 }

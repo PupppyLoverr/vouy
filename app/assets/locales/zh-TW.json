@@ -1931,5 +1931,16 @@
   "Never": "永不",
   "Allow for this task": "允許用於此任務",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide 需要一張螢幕圖片才能完成此操作。圖片會傳送給你使用的模型。允許嗎？",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide 想在螢幕上留意一種顏色。圖片只會留在這台電腦上。允許嗎？"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide 想在螢幕上留意一種顏色。圖片只會留在這台電腦上。允許嗎？",
+  "Choose how Glide listens, sees and works on your computer.": "選擇 Glide 如何在你的電腦上聆聽、查看和工作。",
+  "Automatic": "自動",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "自動使用快速模型，遇到困難時改用更強的模型。",
+  "Slower, but better at hard tasks.": "較慢，但更擅長困難任務。",
+  "Listen when Glide opens": "開啟 Glide 時開始聆聽",
+  "When off, type or turn on the microphone in the panel.": "關閉時，請打字或在面板中開啟麥克風。",
+  "Lets Glide and your chats see and use open apps.": "允許 Glide 和你的聊天查看並使用已開啟的應用程式。",
+  "Chat": "聊天",
+  "Start over": "重新開始",
+  "Clears the chat with Glide and stops what it is doing.": "清空與 Glide 的聊天並停止它正在做的事。",
+  "The chat with Glide is empty now.": "與 Glide 的聊天已清空。"
 }

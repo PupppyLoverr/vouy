@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Glide works live on Windows too.** It follows every screen, also turned ones and ones that are plugged in later, so it can draw, drag, throw, hold keys and react to a color by itself. Without a live view it goes on with plain pictures and the list of controls.
 - **Glide reads text on Windows** where an app does not say what is on it, with the text recognition that comes with Windows.
 - **Press Escape twice** to stop Glide on Windows, whatever is in front.
-- **Choose whether Glide may take pictures of your screen**, in Settings, General: when needed, ask first, or never. Without pictures it works from the names of buttons and fields.
+- **Glide has its own page in Settings**, while the beta is on: model, thinking, voice, computer use, pictures and chat.
+- **Choose whether Glide may take pictures of your screen**: when needed, ask first, or never. Without pictures it works from the names of buttons and fields.
 - Cursor, Devin, Grok, Hermes and Pi can work in Vouy, with their own lists of models.
 - Dictate a request to Glide on Windows, change it, and send it when you are ready.
 - The floating Glide panel can be used with Tab, Enter and Escape, and screen readers say what its buttons do.

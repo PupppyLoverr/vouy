@@ -529,19 +529,22 @@ impl VouyApp {
                 .child(div().flex_1().min_w_0().child(self.prefs.search.clone())),
         );
         let prefs_items = [
-            (Section::General, "s-general", "s-general", "General"),
-            (Section::Appearance, "s-appearance", "s-appearance", "Appearance"),
-            (Section::Memory, "s-memory", "memory", "Memory"),
-            (Section::Extras, "s-extras", "puzzle", "Extras"),
-            (Section::Pet, "s-pet", "pet", "Pet"),
-            (Section::Import, "s-import", "import-stack", "Import"),
-            (Section::Shortcuts, "s-shortcuts", "s-shortcuts", "Shortcuts"),
+            (Section::General, "s-general", "s-general", "General", None),
+            (Section::Appearance, "s-appearance", "s-appearance", "Appearance", None),
+            (Section::Memory, "s-memory", "memory", "Memory", None),
+            (Section::Extras, "s-extras", "puzzle", "Extras", None),
+            (Section::Glide, "s-glide", "glide", "Glide", Some("Beta")),
+            (Section::Pet, "s-pet", "pet", "Pet", None),
+            (Section::Import, "s-import", "import-stack", "Import", None),
+            (Section::Shortcuts, "s-shortcuts", "s-shortcuts", "Shortcuts", None),
         ];
-        if prefs_items.iter().any(|(_, _, _, l)| matches(l)) {
+        let glide = crate::config::glide_beta_enabled();
+        let prefs_items: Vec<_> = prefs_items.into_iter().filter(|(sec, ..)| glide || *sec != Section::Glide).collect();
+        if prefs_items.iter().any(|(_, _, _, l, _)| matches(l)) {
             nav = nav.child(title("Preferences"));
-            for (sec, id, ic, label) in prefs_items {
+            for (sec, id, ic, label, badge) in prefs_items {
                 if matches(label) {
-                    nav = nav.child(self.nav_row(id, ic, tr(label), None, on(sec), cx).on_click(cx.listener(move |this, _, _, cx| this.show_settings(sec, cx))));
+                    nav = nav.child(self.nav_row(id, ic, tr(label), badge, on(sec), cx).on_click(cx.listener(move |this, _, _, cx| this.show_settings(sec, cx))));
                 }
             }
         }

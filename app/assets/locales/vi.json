@@ -1931,5 +1931,16 @@
   "Never": "Không bao giờ",
   "Allow for this task": "Cho phép cho tác vụ này",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide cần một hình ảnh màn hình của bạn cho việc này. Hình sẽ được gửi đến mô hình bạn dùng. Cho phép?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide muốn theo dõi một màu trên màn hình của bạn. Hình ảnh ở lại trên máy tính này. Cho phép?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide muốn theo dõi một màu trên màn hình của bạn. Hình ảnh ở lại trên máy tính này. Cho phép?",
+  "Choose how Glide listens, sees and works on your computer.": "Chọn cách Glide nghe, nhìn và làm việc trên máy tính của bạn.",
+  "Automatic": "Tự động",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Tự động chọn mô hình nhanh, và mô hình mạnh hơn khi bị kẹt.",
+  "Slower, but better at hard tasks.": "Chậm hơn nhưng tốt hơn với việc khó.",
+  "Listen when Glide opens": "Nghe khi Glide mở",
+  "When off, type or turn on the microphone in the panel.": "Khi tắt, hãy gõ hoặc bật micrô trong bảng.",
+  "Lets Glide and your chats see and use open apps.": "Cho phép Glide và các cuộc trò chuyện xem và dùng ứng dụng đang mở.",
+  "Chat": "Trò chuyện",
+  "Start over": "Bắt đầu lại",
+  "Clears the chat with Glide and stops what it is doing.": "Xóa cuộc trò chuyện với Glide và dừng việc đang làm.",
+  "The chat with Glide is empty now.": "Cuộc trò chuyện với Glide hiện đã trống."
 }

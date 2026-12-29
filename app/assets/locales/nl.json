@@ -1931,5 +1931,16 @@
   "Never": "Nooit",
   "Allow for this task": "Toestaan voor deze taak",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide heeft hiervoor een beeld van je scherm nodig. Het gaat naar het model dat je gebruikt. Toestaan?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide wil op je scherm op een kleur letten. De beelden blijven op deze computer. Toestaan?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide wil op je scherm op een kleur letten. De beelden blijven op deze computer. Toestaan?",
+  "Choose how Glide listens, sees and works on your computer.": "Kies hoe Glide luistert, kijkt en werkt op je computer.",
+  "Automatic": "Automatisch",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Automatisch kiest een snel model, en een sterker als het vastloopt.",
+  "Slower, but better at hard tasks.": "Trager, maar beter in moeilijke taken.",
+  "Listen when Glide opens": "Luisteren als Glide opent",
+  "When off, type or turn on the microphone in the panel.": "Als dit uit staat, typ je of zet je de microfoon aan in het paneel.",
+  "Lets Glide and your chats see and use open apps.": "Laat Glide en je chats open apps zien en gebruiken.",
+  "Chat": "Chat",
+  "Start over": "Opnieuw beginnen",
+  "Clears the chat with Glide and stops what it is doing.": "Wist de chat met Glide en stopt wat het doet.",
+  "The chat with Glide is empty now.": "De chat met Glide is nu leeg."
 }

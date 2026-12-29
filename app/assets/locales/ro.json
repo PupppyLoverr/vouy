@@ -1950,5 +1950,16 @@
   "When needed": "Când e nevoie",
   "Allow for this task": "Permite pentru această sarcină",
   "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide are nevoie de o imagine a ecranului pentru asta. Ea ajunge la modelul pe care îl folosești. Permiți?",
-  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vrea să urmărească o culoare pe ecran. Imaginile rămân pe acest computer. Permiți?"
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vrea să urmărească o culoare pe ecran. Imaginile rămân pe acest computer. Permiți?",
+  "Choose how Glide listens, sees and works on your computer.": "Alege cum ascultă, vede și lucrează Glide pe computerul tău.",
+  "Automatic": "Automat",
+  "Automatic picks a quick one, and a stronger one when it is stuck.": "Automat alege un model rapid și unul mai puternic când se blochează.",
+  "Slower, but better at hard tasks.": "Mai lent, dar mai bun la sarcini grele.",
+  "Listen when Glide opens": "Ascultă când se deschide Glide",
+  "When off, type or turn on the microphone in the panel.": "Când e oprit, scrie sau pornește microfonul din panou.",
+  "Lets Glide and your chats see and use open apps.": "Permite lui Glide și chaturilor tale să vadă și să folosească aplicațiile deschise.",
+  "Chat": "Chat",
+  "Start over": "Ia-o de la capăt",
+  "Clears the chat with Glide and stops what it is doing.": "Golește chatul cu Glide și oprește ce face.",
+  "The chat with Glide is empty now.": "Chatul cu Glide este acum gol."
 }
