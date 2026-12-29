@@ -80,7 +80,7 @@ jobs:
           status=0
           # A Mac can wait for a permission for good.
           limit=(); [ "$RUNNER_OS" = macOS ] && limit=(perl -e 'alarm shift; exec @ARGV' 200)
-          names="moving_pictures_are_followed the_other_capture a_step_is_sent_at_once a_known_command a_target_is_pressed_soon_and_once a_target_that_comes_back no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape"
+          names="moving_pictures_are_followed the_other_capture a_step_is_sent_at_once a_known_command work_goes_on_without_pictures a_target_is_pressed_soon_and_once a_target_that_comes_back no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape"
           # The Mac of the CI does not pass clicks on to the test window, so its reactions can't be measured here.
           [ "$RUNNER_OS" = macOS ] && names="moving_pictures_are_followed a_step_is_sent_at_once a_known_command no_target_gets_no_press"
           for name in $names; do

@@ -2149,6 +2149,33 @@ pub fn set_glide_beta_enabled(v: bool) {
     let _ = crate::db::set_pref("beta_glide", json!(v));
 }
 
+/// Whether Glide may look at the pixels of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GlideSight {
+    /// Whenever it helps.
+    #[default]
+    Open,
+    /// Only after the person said yes.
+    Ask,
+    Never,
+}
+
+pub const GLIDE_SIGHT: [(&str, &str, GlideSight); 3] = [("open", "When needed", GlideSight::Open), ("ask", "Ask first", GlideSight::Ask), ("never", "Never", GlideSight::Never)];
+
+pub fn glide_sight() -> GlideSight {
+    sight_from(crate::db::pref("glide_sight").as_ref().and_then(|v| v.as_str()))
+}
+
+/// A value nobody knows must not open the screen.
+fn sight_from(saved: Option<&str>) -> GlideSight {
+    let Some(saved) = saved else { return GlideSight::default() };
+    GLIDE_SIGHT.iter().find(|(key, ..)| *key == saved).map_or(GlideSight::Ask, |s| s.2)
+}
+
+pub fn set_glide_sight(key: &str) {
+    let _ = crate::db::set_pref("glide_sight", json!(key));
+}
+
 pub fn trivial_fast_path_enabled() -> bool {
     crate::db::pref("trivial_fast_path").and_then(|v| v.as_bool()).unwrap_or(true)
 }
@@ -2815,5 +2842,12 @@ mod imessage_tests {
         assert!(!super::valid_handle("hello"));
         assert!(!super::valid_handle("12"));
         assert!(!super::valid_handle("a b@c.com"));
+    }
+
+    #[test]
+    fn an_unknown_choice_for_pictures_asks_first() {
+        assert_eq!(super::sight_from(None), super::GlideSight::Open);
+        assert_eq!(super::sight_from(Some("never")), super::GlideSight::Never);
+        assert_eq!(super::sight_from(Some("later version")), super::GlideSight::Ask);
     }
 }

@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Сначала спрашивать",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Ждёт фоновую работу",
   "Which folder should I use?": "Какую папку использовать?",
   "{n} in the background": "{n} в фоне",
-  "Allow": "Разрешить"
+  "Allow": "Разрешить",
+  "Pictures of the screen": "Снимки экрана",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Без снимков Glide работает по названиям кнопок и полей. Для игр и рисунков снимки нужны.",
+  "When needed": "При необходимости",
+  "Never": "Никогда",
+  "Allow for this task": "Разрешить для этой задачи",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Для этого Glide нужен снимок экрана. Он будет отправлен модели, которую вы используете. Разрешить?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide хочет следить за цветом на экране. Снимки остаются на этом компьютере. Разрешить?"
 }

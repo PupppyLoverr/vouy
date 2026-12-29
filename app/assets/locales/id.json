@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Tanya dulu",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Menunggu pekerjaan latar belakang",
   "Which folder should I use?": "Folder mana yang harus dipakai?",
   "{n} in the background": "{n} di latar belakang",
-  "Allow": "Izinkan"
+  "Allow": "Izinkan",
+  "Pictures of the screen": "Gambar layar",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Tanpa gambar, Glide bekerja dari nama tombol dan kolom. Game dan gambar memerlukannya.",
+  "When needed": "Saat diperlukan",
+  "Never": "Jangan pernah",
+  "Allow for this task": "Izinkan untuk tugas ini",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide memerlukan gambar layar Anda untuk ini. Gambar dikirim ke model yang Anda gunakan. Izinkan?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ingin memantau sebuah warna di layar Anda. Gambarnya tetap di komputer ini. Izinkan?"
 }

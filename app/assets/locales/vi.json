@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Hỏi trước",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Đang chờ việc chạy nền",
   "Which folder should I use?": "Tôi nên dùng thư mục nào?",
   "{n} in the background": "{n} việc chạy nền",
-  "Allow": "Cho phép"
+  "Allow": "Cho phép",
+  "Pictures of the screen": "Hình ảnh màn hình",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Không có hình ảnh, Glide làm việc theo tên nút và ô nhập. Trò chơi và bản vẽ cần hình ảnh.",
+  "When needed": "Khi cần",
+  "Never": "Không bao giờ",
+  "Allow for this task": "Cho phép cho tác vụ này",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide cần một hình ảnh màn hình của bạn cho việc này. Hình sẽ được gửi đến mô hình bạn dùng. Cho phép?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide muốn theo dõi một màu trên màn hình của bạn. Hình ảnh ở lại trên máy tính này. Cho phép?"
 }

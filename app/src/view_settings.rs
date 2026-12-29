@@ -1478,6 +1478,43 @@ impl VouyApp {
             ],
             cx,
         ));
+        if glide_beta {
+            let now = config::glide_sight();
+            let mut sight = div().flex().flex_none().p(px(3.)).gap(px(2.)).rounded(px(10.)).bg(t.hover);
+            for (key, label, value) in config::GLIDE_SIGHT {
+                let on = now == value;
+                sight = sight.child(
+                    div()
+                        .id(SharedString::from(format!("glide-sight-{key}")))
+                        .h(px(24.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .text_color(if on { t.text } else { t.muted })
+                        .when(on, |d| d.bg(t.selected))
+                        .hover(|s| s.text_color(t.text))
+                        .child(tr(label))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            config::set_glide_sight(key);
+                            // A task that already watches would go on with the old choice.
+                            if app.glide.busy && value != config::GlideSight::Open {
+                                app.stop_glide_run(cx);
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            out.push(self.group(
+                "Glide",
+                vec![self
+                    .row(tr("Pictures of the screen"), Some(tr("Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.")), sight.into_any_element(), cx)
+                    .into_any_element()],
+                cx,
+            ));
+        }
         out.push(self.route_group(cx));
         let on = config::notifications();
         out.push(self.group(

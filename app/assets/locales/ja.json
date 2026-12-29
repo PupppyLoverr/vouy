@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "先に確認",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "バックグラウンドの作業を待っています",
   "Which folder should I use?": "どのフォルダを使いますか?",
   "{n} in the background": "バックグラウンドで {n} 件",
-  "Allow": "許可"
+  "Allow": "許可",
+  "Pictures of the screen": "画面の画像",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "画像がない場合、Glide はボタンや入力欄の名前をもとに動作します。ゲームや描画には画像が必要です。",
+  "When needed": "必要なとき",
+  "Never": "使わない",
+  "Allow for this task": "このタスクで許可",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "これには画面の画像が必要です。画像は使用中のモデルに送信されます。許可しますか？",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide が画面上の色を監視しようとしています。画像はこのコンピューターに残ります。許可しますか？"
 }

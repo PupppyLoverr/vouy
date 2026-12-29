@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Önce sor",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Arka plandaki iş bekleniyor",
   "Which folder should I use?": "Hangi klasörü kullanayım?",
   "{n} in the background": "Arka planda {n}",
-  "Allow": "İzin ver"
+  "Allow": "İzin ver",
+  "Pictures of the screen": "Ekran görüntüleri",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Görüntü olmadan Glide, düğme ve alan adlarıyla çalışır. Oyunlar ve çizimler görüntü gerektirir.",
+  "When needed": "Gerektiğinde",
+  "Never": "Asla",
+  "Allow for this task": "Bu görev için izin ver",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide bunun için ekranınızın bir görüntüsüne ihtiyaç duyuyor. Görüntü kullandığınız modele gider. İzin verilsin mi?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide ekranınızda bir rengi izlemek istiyor. Görüntüler bu bilgisayarda kalır. İzin verilsin mi?"
 }

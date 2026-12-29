@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "اسأل أولاً",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "ينتظر العمل في الخلفية",
   "Which folder should I use?": "أي مجلد أستخدم؟",
   "{n} in the background": "{n} في الخلفية",
-  "Allow": "السماح"
+  "Allow": "السماح",
+  "Pictures of the screen": "صور الشاشة",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "بدون صور يعمل Glide من أسماء الأزرار والحقول. الألعاب والرسومات تحتاج إلى صور.",
+  "When needed": "عند الحاجة",
+  "Never": "أبداً",
+  "Allow for this task": "السماح لهذه المهمة",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "يحتاج Glide إلى صورة لشاشتك من أجل هذا. تُرسل إلى النموذج الذي تستخدمه. هل تسمح؟",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "يريد Glide مراقبة لون على شاشتك. تبقى الصور على هذا الكمبيوتر. هل تسمح؟"
 }

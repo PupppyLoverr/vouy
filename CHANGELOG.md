@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Glide works live on Windows too.** It follows every screen, also turned ones and ones that are plugged in later, so it can draw, drag, throw, hold keys and react to a color by itself. Without a live view it goes on with plain pictures and the list of controls.
 - **Glide reads text on Windows** where an app does not say what is on it, with the text recognition that comes with Windows.
 - **Press Escape twice** to stop Glide on Windows, whatever is in front.
+- **Choose whether Glide may take pictures of your screen**, in Settings, General: when needed, ask first, or never. Without pictures it works from the names of buttons and fields.
 - Cursor, Devin, Grok, Hermes and Pi can work in Vouy, with their own lists of models.
 - Dictate a request to Glide on Windows, change it, and send it when you are ready.
 - The floating Glide panel can be used with Tab, Enter and Escape, and screen readers say what its buttons do.
@@ -26,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When an agent stopped with an error, its reason was sometimes missing, and an older Claude Code was not asked again in a way it understands.
 - The last lines of a background command could be missing.
 - Removing Vouy while it was open left `Vouy.exe` behind on Windows.
+- A spoken sentence was sometimes cut in two at a pause after a word like "and" or "to".
 - Signing in to Antigravity opens a terminal on every system.
 
 ## [0.1.45] - 2026-12-27

@@ -492,6 +492,62 @@ fn a_known_command_runs_at_once() {
     note("known-command", ms.split_off(5), json!({"from": "the command as text, to the other program getting it"}));
 }
 
+/// Real work in Notepad from the list alone, and what that costs in time.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a free desktop"]
+fn work_goes_on_without_pictures() {
+    use crate::config::GlideSight;
+    use crate::glide::{Computer, Mind, Run};
+    struct Typist { left: usize, at: Vec<Instant>, asked: Vec<String>, pictures: usize }
+    impl Mind for Typist {
+        fn plan(&mut self, _: &str, prompt: &str, picture: Option<&str>, line: &mut dyn FnMut(&str) -> bool) -> Result<(u64, u64), String> {
+            self.at.push(Instant::now());
+            self.asked.push(prompt.to_string());
+            self.pictures += picture.is_some() as usize;
+            if self.left == 0 {
+                line("say Written.");
+                line("done");
+            } else {
+                self.left -= 1;
+                line("type otter ");
+                line("look");
+            }
+            Ok((0, 0))
+        }
+    }
+    eyes_stop();
+    let mut pad = std::process::Command::new("notepad.exe").spawn().unwrap();
+    sleep(2500);
+    let mut medians = vec![];
+    for (name, sight) in [("round-with-live-view", GlideSight::Open), ("round-without-pictures", GlideSight::Never)] {
+        if sight == GlideSight::Open {
+            assert!(eyes_start());
+            sleep(500);
+        } else {
+            eyes_stop();
+        }
+        let (stop, mut desk) = (AtomicBool::new(false), Computer::default());
+        let mut mind = Typist { left: 12, at: vec![], asked: vec![], pictures: 0 };
+        let end = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| true).sight(sight).go("Write otter.", "", &mut mind);
+        println!("{}", mind.asked.last().unwrap());
+        assert!(end.error.is_none(), "{:?}", end.error);
+        assert!(mind.asked.last().unwrap().contains("otter otter"), "the list does not show the text");
+        if sight == GlideSight::Never {
+            assert_eq!(mind.pictures, 0);
+            assert!(crate::preview::eyes_copy(0, 0, &mut Vec::new()).is_none(), "the live view was started");
+        }
+        let ms: Vec<f64> = mind.at.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
+        let mut sorted = ms.clone();
+        sorted.sort_by(f64::total_cmp);
+        medians.push(sorted[sorted.len() / 2]);
+        note(name, ms, json!({"from": "one step decided, to the screen read for the next one", "pictures": mind.pictures}));
+    }
+    let _ = pad.kill();
+    let _ = pad.wait();
+    assert!(medians[1] <= medians[0] * 1.5 + 60.0, "{medians:?}");
+}
+
 /// Looks and acts for `VOUY_SOAK_SECS`, and what the process holds must not grow.
 #[cfg(windows)]
 #[test]

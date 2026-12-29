@@ -1681,7 +1681,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Întreabă întâi",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1944,5 +1944,11 @@
   "Waiting for background work": "Așteaptă munca din fundal",
   "Which folder should I use?": "Ce dosar să folosesc?",
   "{n} in the background": "{n} în fundal",
-  "Allow": "Permite"
+  "Allow": "Permite",
+  "Pictures of the screen": "Imagini ale ecranului",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Fără imagini, Glide lucrează după numele butoanelor și câmpurilor. Jocurile și desenele au nevoie de imagini.",
+  "When needed": "Când e nevoie",
+  "Allow for this task": "Permite pentru această sarcină",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide are nevoie de o imagine a ecranului pentru asta. Ea ajunge la modelul pe care îl folosești. Permiți?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide vrea să urmărească o culoare pe ecran. Imaginile rămân pe acest computer. Permiți?"
 }

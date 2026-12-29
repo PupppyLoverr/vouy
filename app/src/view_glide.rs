@@ -1074,10 +1074,16 @@ impl VouyApp {
             return self.reply_glide(Some(text.trim().to_string()), cx);
         }
         self.halt_glide();
+        let sight = crate::config::glide_sight();
+        #[cfg(any(windows, target_os = "macos"))]
+        let open = sight == crate::config::GlideSight::Open;
+        // Still on from a task before the setting was changed.
+        #[cfg(any(windows, target_os = "macos"))]
+        if !open && !self.glide.live { preview::eyes_stop(); }
         #[cfg(windows)]
-        preview::eyes_start();
+        if open { preview::eyes_start(); }
         #[cfg(target_os = "macos")]
-        if !preview::eyes_start() && crate::config::computer_use_enabled() && !self.glide.screen_denied {
+        if open && !preview::eyes_start() && crate::config::computer_use_enabled() && !self.glide.screen_denied {
             // Asked once. Without it Glide still works from the list of controls.
             self.glide.screen_denied = true;
             preview::request_screen_capture();
@@ -1130,6 +1136,7 @@ impl VouyApp {
                 let _ = pick.unbounded_send(Note::Pick(q.clone(), reply));
                 answer.recv().ok().flatten()
             })
+            .sight(sight)
             .go(&text, &past, &mut mind);
             #[cfg(target_os = "macos")]
             preview::glide_clear_annotations();
@@ -1239,7 +1246,10 @@ impl VouyApp {
     fn rest_glide_eyes(&self, cx: &mut Context<Self>) {
         let done = self.glide.req_gen;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(25)).await;
+            // A yes for one task ends with that task.
+            if crate::config::glide_sight() == crate::config::GlideSight::Open {
+                cx.background_executor().timer(Duration::from_secs(25)).await;
+            }
             let _ = this.update(cx, |app, _| {
                 if app.glide.req_gen == done && !app.glide.busy && (cfg!(target_os = "macos") || !app.glide.live) {
                     #[cfg(any(windows, target_os = "macos"))]

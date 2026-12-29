@@ -8,6 +8,8 @@ struct Fake {
     did: Vec<String>,
     mouse: (f64, f64),
     picture: bool,
+    /// Every time the pixels of the screen were read, and how.
+    looked: Vec<&'static str>,
 }
 
 fn control(role: &str, name: &str, x: f64) -> Control {
@@ -38,7 +40,23 @@ impl Desk for Fake {
     fn mouse(&mut self) -> Option<(f64, f64)> {
         Some(self.mouse)
     }
+    fn print(&mut self) -> Vec<u8> {
+        self.looked.push("print");
+        Vec::new()
+    }
+    fn words(&mut self) -> Vec<Control> {
+        self.looked.push("words");
+        Vec::new()
+    }
+    fn hands(&mut self, _: &Step, _: &[(f64, f64)], _: &AtomicBool) -> Result<String, String> {
+        self.looked.push("hands");
+        Ok("done".into())
+    }
+    fn watch_screen(&mut self, on: bool) {
+        self.looked.push(if on { "on" } else { "off" });
+    }
     fn picture(&mut self, _: usize) -> Option<String> {
+        self.looked.push("picture");
         self.picture.then(|| "/tmp/screen.jpg".into())
     }
     fn has_app(&mut self, name: &str) -> bool {
@@ -257,6 +275,92 @@ fn a_picture_is_sent_only_when_asked_for() {
     let mut mind = Script { plans: vec!["click 1\nsee", "say There.\ndone"], ..Default::default() };
     run(&mut desk, &mut mind, "press one", true);
     assert_eq!(mind.pictures, 1);
+}
+
+/// Runs with a choice for pictures. Gives back what was asked on cards.
+fn run_seeing(desk: &mut Fake, mind: &mut Script, sight: GlideSight, answer: Option<&str>) -> (Outcome, Vec<Question>) {
+    let stop = AtomicBool::new(false);
+    let mut cards = Vec::new();
+    let out = Run::new(desk, &stop, &mut |_| {}, &mut |_| true)
+        .asking(&mut |q| {
+            cards.push(q.clone());
+            answer.map(str::to_string)
+        })
+        .sight(sight)
+        .go("press the picture", "", mind);
+    (out, cards)
+}
+
+fn six(name: &str) -> Scene {
+    screen("Notes", (0..6).map(|i| control("AXButton", &format!("{name}{i}"), i as f64)).collect())
+}
+
+#[test]
+fn without_pictures_the_pixels_are_never_read() {
+    for scene in [six("B"), screen("Paint", vec![])] {
+        for (sight, plans) in [
+            (GlideSight::Never, vec!["click 0.5 0.5\nsee", "watch #ff0000 click 1", "say I need a picture for that.\ndone"]),
+            // Asking first asks nothing as long as the list is enough.
+            (GlideSight::Ask, vec!["key ctrl+t\nlook", "say Done.\ndone"]),
+        ] {
+            let mut desk = Fake { scene: scene.clone(), picture: true, ..Default::default() };
+            let mut mind = Script { plans, ..Default::default() };
+            let (_, cards) = run_seeing(&mut desk, &mut mind, sight, Some("Allow once"));
+            assert!(mind.plans.is_empty() && desk.looked.is_empty(), "{sight:?} {:?}", desk.looked);
+            assert_eq!((cards.len(), mind.pictures), (0, 0));
+        }
+    }
+}
+
+#[test]
+fn a_yes_counts_for_one_picture_or_for_the_task() {
+    let plans = || vec!["see", "see", "say There.\ndone"];
+    let mut desk = Fake { scene: six("B"), picture: true, ..Default::default() };
+    let mut mind = Script { plans: plans(), ..Default::default() };
+    let (_, cards) = run_seeing(&mut desk, &mut mind, GlideSight::Ask, Some("Allow once"));
+    assert_eq!((cards.len(), mind.pictures), (2, 2));
+    assert_eq!(cards[0].choices, ["Allow once", "Allow for this task", "Don't allow"]);
+    assert_eq!(desk.looked, ["on", "picture", "off", "on", "picture", "off"]);
+
+    let mut desk = Fake { scene: six("B"), picture: true, ..Default::default() };
+    let mut mind = Script { plans: plans(), ..Default::default() };
+    let (_, cards) = run_seeing(&mut desk, &mut mind, GlideSight::Ask, Some("Allow for this task"));
+    assert_eq!(cards.len(), 1);
+    assert!(mind.pictures >= 2 && !desk.looked.contains(&"off"));
+}
+
+#[test]
+fn a_no_holds_for_the_whole_task() {
+    let mut desk = Fake { scene: six("B"), picture: true, ..Default::default() };
+    let mut mind = Script { plans: vec!["see", "see", "say I can't.\ndone"], ..Default::default() };
+    let (out, cards) = run_seeing(&mut desk, &mut mind, GlideSight::Ask, Some("No, it is the button B3"));
+    assert_eq!((cards.len(), mind.pictures, out.say.as_str()), (1, 0, "I can't."));
+    assert!(desk.looked.is_empty(), "{:?}", desk.looked);
+    // Said in their own words, so it helps.
+    assert!(mind.asked[1].contains("it is the button B3") && mind.asked[1].contains("no pictures"), "{}", mind.asked[1]);
+    // Stop on the card ends the task.
+    let mut desk = Fake { scene: six("B"), picture: true, ..Default::default() };
+    let mut mind = Script { plans: vec!["see", "click \"B1\"\ndone"], ..Default::default() };
+    run_seeing(&mut desk, &mut mind, GlideSight::Ask, None);
+    assert_eq!((mind.asked.len(), desk.did.len()), (1, 0));
+}
+
+#[test]
+fn a_color_is_watched_only_after_a_yes() {
+    let mut desk = Fake { scene: six("B"), ..Default::default() };
+    let mut mind = Script { plans: vec!["watch #ff0000 click 1", "say Done.\ndone"], ..Default::default() };
+    let (_, cards) = run_seeing(&mut desk, &mut mind, GlideSight::Ask, Some("Allow once"));
+    assert_eq!((cards.len(), &desk.looked[..]), (1, &["on", "hands", "off"][..]));
+}
+
+#[test]
+fn without_pictures_a_click_that_did_nothing_is_noticed() {
+    for (after, noticed) in [(vec![], true), (vec![("click B1", six("C"))], false)] {
+        let mut desk = Fake { scene: six("B"), after, ..Default::default() };
+        let mut mind = Script { plans: vec!["click \"B1\"\nlook", "say Done.\ndone"], ..Default::default() };
+        run_seeing(&mut desk, &mut mind, GlideSight::Never, None);
+        assert_eq!(mind.asked[1].contains("nothing changed in the list"), noticed, "{}", mind.asked[1]);
+    }
 }
 
 #[test]

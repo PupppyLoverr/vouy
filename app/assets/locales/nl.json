@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Eerst vragen",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Wacht op werk op de achtergrond",
   "Which folder should I use?": "Welke map zal ik gebruiken?",
   "{n} in the background": "{n} op de achtergrond",
-  "Allow": "Toestaan"
+  "Allow": "Toestaan",
+  "Pictures of the screen": "Beelden van het scherm",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Zonder beelden werkt Glide met de namen van knoppen en velden. Spellen en tekeningen hebben beelden nodig.",
+  "When needed": "Wanneer nodig",
+  "Never": "Nooit",
+  "Allow for this task": "Toestaan voor deze taak",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide heeft hiervoor een beeld van je scherm nodig. Het gaat naar het model dat je gebruikt. Toestaan?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide wil op je scherm op een kleur letten. De beelden blijven op deze computer. Toestaan?"
 }

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::config::GlideSight;
 use crate::i18n::tr;
 
 const MAX_CONTROLS: usize = 90;
@@ -85,6 +86,8 @@ pub trait Desk {
     /// The newest picture of the screen, this many pixels wide.
     fn picture(&mut self, wide: usize) -> Option<String>;
     fn has_app(&mut self, name: &str) -> bool;
+    /// Starts or ends the live view.
+    fn watch_screen(&mut self, _on: bool) {}
     /// A small print of the live view, to notice change. Empty without one.
     fn print(&mut self) -> Vec<u8> {
         Vec::new()
@@ -867,6 +870,14 @@ pub struct Run<'a> {
     pick: Option<&'a mut dyn FnMut(&Question) -> Option<String>>,
     /// In a game: no waiting for a still screen, and a picture every time.
     live: bool,
+    /// Whether the pixels of the screen may be read. Every look goes through this.
+    sight: GlideSight,
+    /// Said yes once: the next look, and no more.
+    one_look: bool,
+    /// The person said no in this task.
+    refused: bool,
+    /// The list before the last click, when there is no live view to compare.
+    pressed: Option<Scene>,
     /// The live view just before the last click, to see whether it did anything.
     unsure: Option<Vec<u8>>,
     /// The screen before a key that makes something new. Nothing is typed until
@@ -902,6 +913,11 @@ impl<'a> Run<'a> {
     }
 
 
+    pub fn sight(mut self, sight: GlideSight) -> Self {
+        self.sight = sight;
+        self
+    }
+
     pub fn new(desk: &'a mut dyn Desk, stop: &'a AtomicBool, emit: &'a mut dyn FnMut(Event), confirm: &'a mut dyn FnMut(&str) -> bool) -> Self {
         Self {
             desk,
@@ -921,6 +937,10 @@ impl<'a> Run<'a> {
             out: Outcome::default(),
             pick: None,
             live: false,
+            sight: GlideSight::Open,
+            one_look: false,
+            refused: false,
+            pressed: None,
             unsure: None,
             before_new: None,
             all_selected: false,
@@ -939,6 +959,47 @@ impl<'a> Run<'a> {
         self.stop.load(Ordering::Acquire)
     }
 
+    fn sees(&self) -> bool {
+        self.sight == GlideSight::Open
+    }
+
+    fn print(&mut self) -> Vec<u8> {
+        if self.sees() { self.desk.print() } else { Vec::new() }
+    }
+
+    /// Whether the screen may be looked at now. Asks the person when they want
+    /// that, once in a task when they say no. Nothing means Stop.
+    fn may_look(&mut self, why: String) -> Option<bool> {
+        if self.sees() {
+            return Some(true);
+        }
+        if self.sight == GlideSight::Never || self.refused {
+            return Some(false);
+        }
+        let choices = [tr("Allow once"), tr("Allow for this task"), tr("Don't allow")];
+        let answer = if self.pick.is_some() {
+            self.question(Question { text: why, choices: choices.to_vec(), folder: false })?
+        } else if (self.confirm)(&why) {
+            choices[0].clone()
+        } else {
+            choices[2].clone()
+        };
+        if answer == choices[1] {
+            self.sight = GlideSight::Open;
+            self.desk.watch_screen(true);
+        } else if answer == choices[0] {
+            self.one_look = true;
+        } else {
+            self.refused = true;
+            // Said in other words: the model can still make use of it.
+            if answer != choices[2] {
+                self.notes.push(format!("asked for a picture of the screen, the person said: {}", clip(&answer, 400)));
+            }
+            return Some(false);
+        }
+        Some(true)
+    }
+
     /// Sleeps in short parts, so Stop works at once.
     fn rest(&self, ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
@@ -953,7 +1014,7 @@ impl<'a> Run<'a> {
         let start = Instant::now();
         if self.live {
             self.scene = self.desk.scene()?;
-            (self.stale, self.loading, self.unsure) = (false, false, None);
+            (self.stale, self.loading, self.unsure, self.pressed) = (false, false, None, None);
             // Back in an ordinary window.
             self.live = self.scene.controls.len() < 12;
             return Ok(());
@@ -986,12 +1047,23 @@ impl<'a> Run<'a> {
                     empty_reads = 0;
                 }
                 now = next;
-                if still && !(self.loading && now.settled(&self.scene)) {
+                // Only the list can tell that a step has worked, so it gets a moment to change.
+                let reacted = self.sees() || !now.same(&self.scene);
+                if still && reacted && !(self.loading && now.settled(&self.scene)) {
                     break;
                 }
                 if !self.loading && empty_reads >= 3 {
                     break;
                 }
+            }
+        }
+        if let Some(old) = self.pressed.take() {
+            let focus = |s: &Scene| s.typing_into().map(|c| (c.name.clone(), c.x as i64, c.y as i64));
+            if now.same(&old) && focus(&now) == focus(&old) && let Some(l) = self.log.last_mut() {
+                self.dud = l.clone();
+                l.push_str(" (nothing changed in the list)");
+            } else {
+                self.dud.clear();
             }
         }
         self.scene = now;
@@ -1002,7 +1074,7 @@ impl<'a> Run<'a> {
 
     /// Watches the live view until it holds still. False without a live view.
     fn settle(&mut self) -> bool {
-        let first = self.desk.print();
+        let first = self.print();
         if first.is_empty() {
             return false;
         }
@@ -1020,7 +1092,7 @@ impl<'a> Run<'a> {
                 break;
             }
             self.rest(20);
-            let now = self.desk.print();
+            let now = self.print();
             if crate::glide_eyes::change(&last, &now) > 0.004 {
                 still = Instant::now();
             }
@@ -1319,7 +1391,20 @@ impl<'a> Run<'a> {
                 self.live = self.live || !matches!(step, Step::Release(_));
             }
             Step::Watch(_) => {
-                let said = self.hands(step, &[])?;
+                match self.may_look(tr("Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?")) {
+                    None => return Ok(Next::End),
+                    Some(false) => return Err("the screen may not be watched. Work with the list".into()),
+                    Some(true) => {}
+                }
+                let once = std::mem::take(&mut self.one_look);
+                if once {
+                    self.desk.watch_screen(true);
+                }
+                let said = self.hands(step, &[]);
+                if once {
+                    self.desk.watch_screen(false);
+                }
+                let said = said?;
                 self.live = true;
                 self.log.push(format!("({said})"));
             }
@@ -1339,6 +1424,7 @@ impl<'a> Run<'a> {
                 self.act("move", place(&c))?;
             }
             Step::Look => return Ok(Next::Again),
+            Step::See if self.sight == GlideSight::Never || self.refused => return Err("no picture may be taken. Work with the list, or say what you can't do without one".into()),
             Step::See => {
                 self.want_picture = true;
                 return Ok(Next::Again);
@@ -1389,7 +1475,10 @@ impl<'a> Run<'a> {
                 if self.live {
                     how["ms"] = json!(55);
                 }
-                let before = self.desk.print();
+                let before = self.print();
+                if !self.sees() {
+                    self.pressed = if self.stale { self.desk.scene().ok() } else { Some(self.scene.clone()) };
+                }
                 self.act(kind, how)?;
                 self.unsure = (!before.is_empty()).then_some(before);
                 self.typed = false;
@@ -1561,12 +1650,19 @@ impl<'a> Run<'a> {
             p.push_str(&format!("Problem: {e}. Try another way.\n"));
         }
         // Too few controls: the words on the screen say more, and any model can read them.
-        if self.scene.thin() && (blind || !self.live) {
+        if self.sees() && self.scene.thin() && (blind || !self.live) {
             let words = self.desk.words();
             let room = MAX_CONTROLS.saturating_sub(self.scene.controls.len());
             self.scene.controls.extend(words.into_iter().take(room));
         }
         p.push_str(&describe(&self.scene));
+        if !self.sees() && blind {
+            p.push_str(if self.sight == GlideSight::Never || self.refused {
+                "\nThere are no pictures of the screen, and see and watch do not work. Use the list, exact labels, shortcuts and addresses. When that can't do it, say so."
+            } else {
+                "\nThe person wants to be asked before a picture. Use the list, exact labels, shortcuts and addresses. Write see only when those can't do it."
+            });
+        }
         // The last line counts most for a small model.
         if !blind {
             p.push_str(&format!("\nThe picture is 1000 wide and {:.0} high. Places are its pixels, x y.", high()));
@@ -1620,7 +1716,7 @@ impl<'a> Run<'a> {
                 break;
             }
             self.collect();
-            let print = self.desk.print();
+            let print = self.print();
             // Without controls only the picture can tell.
             let same = !self.live && before.as_ref().is_some_and(|(s, p)| s.same(&self.scene) && (print.is_empty() || crate::glide_eyes::change(p, &print) < 0.004));
             if same && idle && self.problem.is_none() {
@@ -1640,12 +1736,26 @@ impl<'a> Run<'a> {
             }
             #[cfg(test)]
             println!("   screen read: {:?} controls in {}", self.scene.controls.len(), self.scene.app);
-            if mind.sees() && (self.live || self.scene.thin() || for_eyes(task)) {
+            if self.sees() && mind.sees() && (self.live || self.scene.thin() || for_eyes(task)) {
                 self.want_picture = true;
             }
             let wide = 1000;
-            let asked = std::mem::take(&mut self.want_picture) && mind.sees();
+            let mut asked = std::mem::take(&mut self.want_picture) && mind.sees();
+            if asked && !self.sees() {
+                match self.may_look(tr("Glide needs a picture of your screen for this. It goes to the model you use. Allow it?")) {
+                    None => break,
+                    Some(yes) => asked = yes,
+                }
+                self.one_look = false;
+            }
+            let once = asked && !self.sees();
+            if once {
+                self.desk.watch_screen(true);
+            }
             let picture = if asked { self.desk.picture(wide) } else { None };
+            if once {
+                self.desk.watch_screen(false);
+            }
             let mut prompt = self.prompt(task, past, picture.is_none());
             if asked && picture.is_none() && !self.scene.thin() {
                 prompt.push_str("\n(A picture could not be taken. Work with the list.)");
@@ -1727,6 +1837,10 @@ impl<'a> Run<'a> {
                     }
                 }
             });
+            // Allowed once, so it does not stay on the disk either.
+            if once && let Some(path) = &picture {
+                let _ = std::fs::remove_file(path);
+            }
             match used {
                 Ok((read, wrote)) => (self.emit)(Event::Usage(read, wrote)),
                 Err(e) if !again && !ended && !self.stopped() => {
@@ -2322,6 +2436,19 @@ impl Desk for Computer {
 
     fn has_app(&mut self, name: &str) -> bool {
         crate::computer::has_app(name)
+    }
+
+    fn watch_screen(&mut self, on: bool) {
+        #[cfg(any(windows, target_os = "macos"))]
+        if !on {
+            crate::preview::eyes_stop();
+        } else if !crate::preview::eyes_start() {
+            #[cfg(target_os = "macos")]
+            crate::preview::request_screen_capture();
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = on;
+        self.frame = Default::default();
     }
 }
 

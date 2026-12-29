@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Спочатку питати",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Чекає на фонову роботу",
   "Which folder should I use?": "Яку папку використати?",
   "{n} in the background": "{n} у фоні",
-  "Allow": "Дозволити"
+  "Allow": "Дозволити",
+  "Pictures of the screen": "Знімки екрана",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Без знімків Glide працює за назвами кнопок і полів. Для ігор і малюнків знімки потрібні.",
+  "When needed": "За потреби",
+  "Never": "Ніколи",
+  "Allow for this task": "Дозволити для цього завдання",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Для цього Glide потрібен знімок екрана. Він буде надісланий моделі, яку ви використовуєте. Дозволити?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide хоче стежити за кольором на екрані. Знімки залишаються на цьому комп’ютері. Дозволити?"
 }

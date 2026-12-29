@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "先詢問",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "正在等待背景工作",
   "Which folder should I use?": "要使用哪個資料夾？",
   "{n} in the background": "{n} 項在背景執行",
-  "Allow": "允許"
+  "Allow": "允許",
+  "Pictures of the screen": "螢幕圖片",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "沒有圖片時，Glide 會根據按鈕和欄位的名稱運作。遊戲和繪圖需要圖片。",
+  "When needed": "需要時",
+  "Never": "永不",
+  "Allow for this task": "允許用於此任務",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "Glide 需要一張螢幕圖片才能完成此操作。圖片會傳送給你使用的模型。允許嗎？",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "Glide 想在螢幕上留意一種顏色。圖片只會留在這台電腦上。允許嗎？"
 }

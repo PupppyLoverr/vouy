@@ -1657,7 +1657,7 @@
   "The Tide failed. Open it to see why.": "The Tide failed. Open it to see why.",
   "Run": "Run",
   "Complete": "Complete",
-  "Ask first": "Ask first",
+  "Ask first": "Perguntar antes",
   "{n} more": "{n} more",
   "Task failed": "Task failed",
   "System notifications": "System notifications",
@@ -1924,5 +1924,12 @@
   "Waiting for background work": "Aguardando o trabalho em segundo plano",
   "Which folder should I use?": "Qual pasta devo usar?",
   "{n} in the background": "{n} em segundo plano",
-  "Allow": "Permitir"
+  "Allow": "Permitir",
+  "Pictures of the screen": "Imagens da tela",
+  "Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.": "Sem imagens, o Glide usa os nomes de botões e campos. Jogos e desenhos precisam de imagens.",
+  "When needed": "Quando necessário",
+  "Never": "Nunca",
+  "Allow for this task": "Permitir nesta tarefa",
+  "Glide needs a picture of your screen for this. It goes to the model you use. Allow it?": "O Glide precisa de uma imagem da sua tela para isso. Ela vai para o modelo que você usa. Permitir?",
+  "Glide wants to watch your screen for a color. The pictures stay on this computer. Allow it?": "O Glide quer observar uma cor na sua tela. As imagens ficam neste computador. Permitir?"
 }
