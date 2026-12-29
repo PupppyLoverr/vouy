@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
@@ -82,7 +78,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          for name in moving_pictures_are_followed a_step_is_sent_at_once a_target_is_pressed_soon_and_once no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape; do
+          for name in moving_pictures_are_followed the_other_capture a_step_is_sent_at_once a_target_is_pressed_soon_and_once a_target_that_comes_back no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape; do
             echo "::group::$name"
             ./vouy-tests.exe "$name" --include-ignored --test-threads=1 --nocapture 2>&1 | tee "measures/$name.log" || status=1
             [ "${PIPESTATUS[0]}" = 0 ] || status=1
@@ -129,6 +125,21 @@ jobs:
             measures
             soak.log
 
+  voice:
+    needs: native
+    if: "!cancelled()"
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VOUY_MEASURES: ${{ github.workspace }}/measures
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests
+      - name: Spoken commands
+        shell: bash
+        run: ./vouy-tests.exe spoken_words_are_understood --include-ignored --test-threads=1 --nocapture
+
   app:
     strategy:
       fail-fast: false
@@ -167,6 +178,9 @@ jobs:
           pip install --quiet pillow
           mkdir -p measures
           python scripts/measure_app.py tree/app/target/release/vouy-app.exe measures/app-${{ matrix.name }}.json measures/app-${{ matrix.name }}.png
+      - name: Held keys after a crash
+        if: matrix.name == 'candidate'
+        run: python scripts/check_let_go.py tree/app/target/release/vouy-app.exe
       - name: Install, upgrade and remove
         if: matrix.name == 'candidate'
         shell: pwsh
