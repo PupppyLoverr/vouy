@@ -136,7 +136,7 @@ mod sys {
         // The app holds the only write end of this pipe, so `read` returns when
         // the app is gone, whatever ended it.
         Command::new("sh")
-            .args(["-c", r#"read _; kill -TERM -- "-$1" 2>/dev/null; sleep 2; kill -KILL -- "-$1" 2>/dev/null"#, "sh", &child.id().to_string()])
+            .args(["-c", r#"read _; kill -s TERM -- "-$1" 2>/dev/null; sleep 2; kill -s KILL -- "-$1" 2>/dev/null"#, "sh", &child.id().to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
