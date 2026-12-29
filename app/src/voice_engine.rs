@@ -636,8 +636,9 @@ mod tests {
             samples.push(got[0].1);
         }
         assert!(right + 1 >= all, "{right} of {all}");
-        // A short pause to think does not cut it in two.
-        let got = hears(&ear, &files, &[say("Open the settings and"), gap(450), say("turn on dark mode.")].concat());
+        // A short pause to think does not cut it in two. Each side keeps up to 100 ms
+        // of its own silence, so this is 450 ms, and logic::PAUSE is 620.
+        let got = hears(&ear, &files, &[say("Open the settings and"), gap(250), say("turn on dark mode.")].concat());
         println!("with a pause -> {got:?}");
         assert_eq!(got.len(), 1);
         // Silence and a steady noise are no words.
