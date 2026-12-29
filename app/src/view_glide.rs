@@ -469,8 +469,31 @@ impl VouyApp {
         cx.notify();
     }
 
+    #[cfg(windows)]
+    fn toggle_glide_draft(&mut self, cx: &mut Context<Self>) {
+        if self.glide.dictating {
+            // Invalidate the microphone epoch before returning to command mode.
+            let speech = self.glide.live_transcript.clone();
+            self.listen(false, cx);
+            self.glide.dictating = false;
+            self.glide.dictated.clear();
+            if !speech.trim().is_empty() {
+                let input = self.glide.input.clone();
+                let draft = glide_draft(&input.read(cx).text(), &speech);
+                input.update(cx, |i, cx| i.set_text(draft, cx));
+            }
+        } else if !self.glide.busy {
+            self.glide.dictating = true;
+            self.glide.dictated.clear();
+            self.listen(true, cx);
+            if !self.glide.hud_open { self.start_glide_loop(cx); }
+        }
+    }
+
     /// A click on the voice bars. Remembered for the next time.
     pub fn switch_glide_voice(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.glide.dictating { return self.toggle_glide_draft(cx); }
         let on = !self.glide.voice_live;
         let _ = crate::db::set_pref("glide_voice", Value::Bool(on));
         self.listen(on, cx);
@@ -672,6 +695,8 @@ impl VouyApp {
     }
 
     pub fn close_glide_hud(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.glide.dictating { self.toggle_glide_draft(cx); }
         self.halt_glide();
         if let Some(pill) = self.glide.pill.take() {
             cx.defer(move |cx| {
@@ -926,6 +951,8 @@ impl VouyApp {
     }
 
     pub fn toggle_glide_voice(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.glide.dictating { return self.toggle_glide_draft(cx); }
         self.listen(!self.glide.voice_live, cx);
         if self.glide.voice_live && !self.glide.hud_open {
             self.start_glide_loop(cx);
@@ -975,6 +1002,8 @@ impl VouyApp {
 
     pub fn stop_glide(&mut self, cx: &mut Context<Self>) {
         #[cfg(windows)]
+        if self.glide.dictating { self.toggle_glide_draft(cx); }
+        #[cfg(windows)]
         preview::eyes_stop();
         self.halt_glide();
         self.glide.live = false;
@@ -994,6 +1023,8 @@ impl VouyApp {
     }
 
     pub fn send_glide(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.glide.dictating { return self.toggle_glide_draft(cx); }
         let text = self.glide.input.read(cx).text().trim().to_string();
         if text.is_empty() {
             return;
@@ -1675,6 +1706,19 @@ impl VouyApp {
                     .text_size(px(14.))
                     .child(s.input.clone()),
             )
+            .when(cfg!(windows) && (!s.busy || s.dictating), |row| {
+                row.child(div().id("glide-draft")
+                    .px(px(8.)).h(px(28.)).rounded(px(9.)).flex().items_center()
+                    .bg(if s.dictating { t.selected } else { t.hover })
+                    .text_size(px(12.)).text_color(t.text).cursor_pointer()
+                    .child(if s.dictating { tr("Done") } else { tr("Dictate") })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        #[cfg(windows)]
+                        this.toggle_glide_draft(cx);
+                        #[cfg(not(windows))]
+                        let _ = (this, cx);
+                    })))
+            })
             .child(thinking_pill)
             .children(model_pick)
             .child(send_btn);
@@ -1715,4 +1759,18 @@ impl VouyApp {
             .child(composer)
             .into_any_element()
     }
+}
+
+#[cfg(windows)]
+fn glide_draft(existing: &str, speech: &str) -> String {
+    let gap = if existing.is_empty() || existing.ends_with(char::is_whitespace) { "" } else { " " };
+    format!("{existing}{gap}{}", speech.trim())
+}
+
+#[cfg(windows)]
+#[test]
+fn dictation_keeps_typed_drafts_and_treats_commands_as_text() {
+    assert_eq!(glide_draft("", " stop "), "stop");
+    assert_eq!(glide_draft("Type", "yes"), "Type yes");
+    assert_eq!(glide_draft("Line one\n", "next"), "Line one\nnext");
 }
