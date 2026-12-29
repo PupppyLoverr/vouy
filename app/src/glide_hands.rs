@@ -13,6 +13,7 @@ use crate::glide_eyes::Frame;
 
 /// Nothing stays down longer than this, whatever the model forgets.
 const LONGEST: f64 = 45.0;
+const LOST: &str = "another window came to the front, so the button was let go";
 
 /// When the last timed hold ends.
 static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
@@ -30,6 +31,52 @@ fn held() -> MutexGuard<'static, Vec<(String, u64)>> {
     HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Lets go of what is held when the app is gone, however it ended. Windows
+/// keeps a key down after the program that pressed it.
+#[cfg(windows)]
+mod after {
+    use std::io::{BufRead, Write};
+    use std::os::windows::process::CommandExt;
+    use std::process::{ChildStdin, Command, Stdio};
+    use std::sync::Mutex;
+
+    static TELL: Mutex<Option<ChildStdin>> = Mutex::new(None);
+
+    pub fn note(what: &str, down: bool) {
+        let mut tell = TELL.lock().unwrap_or_else(|e| e.into_inner());
+        if tell.is_none() && down && !cfg!(test) {
+            let me = std::env::current_exe().ok();
+            *tell = me
+                .and_then(|me| Command::new(me).arg("let-go").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().ok())
+                .and_then(|mut c| c.stdin.take());
+        }
+        let line = format!("{}{what}\n", if down { '+' } else { '-' });
+        if tell.as_mut().is_some_and(|t| t.write_all(line.as_bytes()).is_err()) {
+            *tell = None;
+        }
+    }
+
+    /// The other side. Its input ends with the app.
+    pub fn wait() {
+        let mut down: Vec<String> = Vec::new();
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            let Some(what) = line.get(1..) else { continue };
+            down.retain(|d| d != what);
+            if line.starts_with('+') {
+                down.push(what.into());
+            }
+        }
+        for what in down {
+            let _ = match super::button(&what) {
+                Some(b) => super::call(super::json!({"button": b}), "let_go"),
+                None => super::call(super::json!({"combo": what}), "let_go"),
+            };
+        }
+    }
+}
+#[cfg(windows)]
+pub use after::wait as let_go_after;
+
 fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
@@ -45,11 +92,16 @@ fn button(what: &str) -> Option<&'static str> {
 }
 
 fn set(what: &str, down: bool) -> Result<(), String> {
-    match button(what) {
+    #[cfg(windows)]
+    if down { after::note(what, true); }
+    let done = match button(what) {
         Some(b) => call(json!({"button": b}), if down { "mouse_down" } else { "mouse_up" }),
         None => call(json!({"combo": what}), if down { "key_down" } else { "key_up" }),
     }
-    .map(|_| ())
+    .map(|_| ());
+    #[cfg(windows)]
+    if down != done.is_ok() { after::note(what, false); }
+    done
 }
 
 /// Puts a key or button down. It goes up by itself after `secs`.
@@ -74,15 +126,14 @@ pub fn hold(what: &str, secs: Option<f64>) -> Result<(), String> {
         *until = Some(until.map_or(end, |u| u.max(end)));
     }
     #[cfg(windows)]
-    let focus = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as usize;
+    let focus = front();
     std::thread::spawn(move || {
         #[cfg(windows)]
         {
-            use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
             let end = Instant::now() + wait;
             while Instant::now() < end {
                 std::thread::sleep((end.saturating_duration_since(Instant::now())).min(Duration::from_millis(40)));
-                if unsafe { GetForegroundWindow() }.0 as usize != focus { break; }
+                if front() != focus { break; }
                 if !held().iter().any(|(w,t)| *w == what && *t == turn) { return; }
             }
         }
@@ -136,35 +187,54 @@ pub fn turn(dx: f64, dy: f64, stop: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
+/// The window that gets the keys and clicks. Elsewhere it isn't known.
+fn front() -> usize {
+    #[cfg(windows)]
+    return unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as usize;
+    #[cfg(not(windows))]
+    0
+}
+
 /// Lets go of the button even when a move in between fails.
-struct Pressed;
+struct Pressed(usize);
 
 impl Pressed {
     fn at(x: f64, y: f64) -> Result<Self, String> {
         call(json!({"x": x, "y": y}), "move")?;
         sleep(16);
+        #[cfg(windows)]
+        after::note("mouse", true);
         call(json!({"x": x, "y": y}), "mouse_down")?;
         sleep(24);
-        Ok(Self)
+        // Pressing brings a window to the front, so this comes after it.
+        Ok(Self(front()))
+    }
+
+    /// Another window came to the front, and the rest would land in it.
+    fn lost(&self) -> bool {
+        front() != self.0
     }
 }
 
 impl Drop for Pressed {
     fn drop(&mut self) {
-        let _ = call(json!({}), "mouse_up");
+        let _ = set("mouse", false);
     }
 }
 
 /// One stroke through all the points, as a hand draws it. Points are pixels.
 pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, f64)) -> Result<(), String> {
     let Some(first) = points.first() else { return Err("BadRequest".into()) };
-    let _down = Pressed::at(first.0, first.1)?;
+    let down = Pressed::at(first.0, first.1)?;
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let steps = ((b.0 - a.0).hypot(b.1 - a.1) / 7.0).ceil().clamp(1.0, 200.0) as usize;
         for i in 1..=steps {
             if stop.load(Ordering::Acquire) {
                 return Ok(());
+            }
+            if down.lost() {
+                return Err(LOST.into());
             }
             let t = i as f64 / steps as f64;
             call(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
@@ -178,10 +248,11 @@ pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, 
 
 /// Grabs at `a` and lets go at `b` while still moving, so it flies.
 pub fn throw(a: (f64, f64), b: (f64, f64), stop: &AtomicBool) -> Result<(), String> {
-    let _down = Pressed::at(a.0, a.1)?;
+    let down = Pressed::at(a.0, a.1)?;
     sleep(40);
     for i in 1..=12 {
         if stop.load(Ordering::Acquire) { break; }
+        if down.lost() { return Err(LOST.into()); }
         // Faster and faster.
         let t = (i as f64 / 12.0).powi(2);
         call(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
@@ -225,7 +296,7 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
         if cfg!(windows) && !fresh && frame.ready() { continue; }
         if !fresh && !frame.ready() {
             if looked {
-                return Err("the live view of the screen is off. Allow Screen Recording for Vouy".into());
+                return Err(if cfg!(target_os = "macos") { "the live view of the screen is off. Allow Screen Recording for Vouy" } else { "there is no live view of the screen now" }.into());
             }
             looked = true;
             sleep(400);
@@ -262,9 +333,9 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
                     call(json!({"dx": (dx * 0.45).round(), "dy": (dy * 0.45).round()}), "nudge")?;
                 }
                 if on && w.act == Reflex::Hit && last.is_none_or(|(_, _, at)| at.elapsed() > Duration::from_millis(260)) {
-                    call(json!({}), "mouse_down")?;
+                    set("mouse", true)?;
                     sleep(45);
-                    call(json!({}), "mouse_up")?;
+                    set("mouse", false)?;
                     last = Some((s.x, s.y, Instant::now()));
                     hits += 1;
                     quickest = quickest.min(began.elapsed().as_millis());

@@ -16,7 +16,7 @@ const Answer = desktop.Answer;
 /// What a scene holds at most.
 const most = 220;
 
-const Action = enum { scene, screen, mouse, has_app, open_app, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key, key_down, key_up, mouse_down, mouse_up, nudge, list_windows, focus_window, pointer, hide_overlay, capturing };
+const Action = enum { scene, screen, mouse, has_app, open_app, open_url, click, double_click, right_click, middle_click, move, drag, scroll, type, key, key_down, key_up, mouse_down, mouse_up, let_go, nudge, list_windows, focus_window, pointer, hide_overlay, capturing };
 
 pub fn call(arena: std.mem.Allocator, req: Request, json: *Answer) Failure!void {
     const before = api.realPixels();
@@ -61,6 +61,7 @@ pub fn call(arena: std.mem.Allocator, req: Request, json: *Answer) Failure!void 
         },
         .key_down, .key_up => try holdKeys(req.combo, action == .key_down),
         .mouse_down, .mouse_up => try holdButton(req.button, action == .mouse_down),
+        .let_go => try letGoOf(req.combo, req.button),
         .nudge => {
             _ = try makeReady();
             try send(&.{try relative(req.dx, req.dy)});
@@ -484,6 +485,24 @@ fn pressKeys(text: []const u8) Failure!void {
     try send(keys);
 }
 
+/// For what another process pressed and could not let go of any more.
+fn letGoOf(text: []const u8, button: []const u8) Failure!void {
+    if (text.len == 0) {
+        const which = std.meta.stringToEnum(input.Button, button) orelse return error.BadRequest;
+        return send(&.{input.up(main(which))});
+    }
+    const layout = api.GetKeyboardLayout(if (api.GetForegroundWindow()) |w| api.GetWindowThreadProcessId(w, null) else 0);
+    const combo = desktop.parseCombo(text) orelse return error.BadRequest;
+    const code: i16 = switch (combo.key) {
+        .char => |c| if (c < 0x10000) api.VkKeyScanExW(@intCast(c), layout) else -1,
+        .named => -1,
+    };
+    var buf: [8]input.Input = undefined;
+    const keys = input.chord(combo, code, &buf) orelse return error.BadRequest;
+    for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
+    try send(keys[keys.len / 2 ..]);
+}
+
 fn relative(dx: f64, dy: f64) Failure!input.Input {
     if (!std.math.isFinite(dx) or !std.math.isFinite(dy) or @abs(dx) > 32767 or @abs(dy) > 32767) return error.BadRequest;
     return .{ .kind = 0, .data = .{ .mouse = .{ .flags = 1, .dx = @intFromFloat(@round(dx)), .dy = @intFromFloat(@round(dy)) } } };
@@ -545,6 +564,7 @@ fn holdKeys(text: []const u8, down: bool) Failure!void {
     const keys = input.chord(combo, code, &buf) orelse return error.BadRequest;
     for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
     const n = keys.len / 2;
+    if (n > slot.up.len) return error.BadRequest;
     for (keys[0..n]) |k| if (api.GetAsyncKeyState(k.data.key.vk) < 0) return error.Refused;
     try send(keys[0..n]);
     @memcpy(slot.text[0..text.len], text);

@@ -24,9 +24,15 @@ mod ios_sim;
 mod team;
 mod glide;
 mod glide_eyes;
+#[cfg(any(windows, test))]
+mod screen_parts;
 #[cfg(windows)]
 mod windows_eyes;
+#[cfg(windows)]
+mod windows_escape;
 mod glide_hands;
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod glide_native;
 mod glide_pill;
 mod greet;
 mod hooks;
@@ -146,6 +152,8 @@ fn main() {
             }
             return;
         }
+        #[cfg(windows)]
+        Some("let-go") => return glide_hands::let_go_after(),
         Some("copilot-token") => std::process::exit(copilot::print_token()),
         Some("kimi-token") => std::process::exit(kimi::print_token()),
         Some("provider-key") => std::process::exit(config::print_provider_key(args.get(2).map(String::as_str).unwrap_or_default())),
@@ -335,6 +343,7 @@ fn main() {
         cx.on_action(|_: &Quit, cx| cx.quit());
         // Every way of quitting ends here: menu, shortcut, tray, last window, update.
         cx.on_app_quit(|_| {
+            glide_hands::release_all();
             lifeline::shutdown();
             async {}
         })

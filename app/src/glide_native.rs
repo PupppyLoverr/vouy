@@ -1,0 +1,411 @@
+//! Glide on a real desktop: the live screen, the hands and the reflexes, with
+//! `scripts/glide_stage.py` as the other program. These need a desktop nobody
+//! uses, so they only run when asked for:
+//! `cargo test --release glide_native -- --ignored --test-threads=1 --nocapture`
+//! Numbers go to the folder in `VOUY_MEASURES`, with every single sample.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::desktop::call;
+use crate::glide_eyes::Frame;
+use crate::glide_hands::{self as hands, Reflex, Watch};
+use crate::preview::{eyes_start, eyes_stop, eyes_text};
+
+const RED: [u8; 3] = [230, 30, 40];
+
+struct Stage {
+    child: Child,
+    tell: ChildStdin,
+    hear: Receiver<Value>,
+}
+
+impl Stage {
+    fn open() -> Self {
+        let python = std::env::var("VOUY_PYTHON").unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/glide_stage.py");
+        let mut child = Command::new(python).arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let (tell, out) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+        let (say, hear) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                let _ = say.send(serde_json::from_str(&line).unwrap_or(Value::Null));
+            }
+        });
+        let stage = Self { child, tell, hear };
+        stage.wait("ready", 20);
+        let _ = call(json!({"title": "Glide stage", "window_op": "focus"}), "focus_window");
+        sleep(300);
+        stage
+    }
+
+    fn ask(&mut self, what: &str) {
+        writeln!(self.tell, "{what}").unwrap();
+    }
+
+    fn wait(&self, key: &str, secs: u64) -> Value {
+        let end = Instant::now() + Duration::from_secs(secs);
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.hear.recv_timeout(left) {
+                Ok(v) if !v[key].is_null() => return v,
+                Ok(_) => {}
+                Err(_) => panic!("the stage did not say {key}"),
+            }
+        }
+    }
+
+    /// All it said so far.
+    fn said(&self, ms: u64) -> Vec<Value> {
+        sleep(ms);
+        self.hear.try_iter().collect()
+    }
+
+    fn clear(&mut self) {
+        self.ask("clear");
+        self.wait("clear", 5);
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        hands::release_all();
+        eyes_stop();
+        let _ = writeln!(self.tell, "end");
+        sleep(200);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn sleep(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+fn at(sorted: &[f64], share: f64) -> f64 {
+    if sorted.is_empty() { f64::NAN } else { sorted[((sorted.len() as f64 * share).ceil() as usize).clamp(1, sorted.len()) - 1] }
+}
+
+fn note(name: &str, mut samples: Vec<f64>, more: Value) -> (f64, f64) {
+    let raw = samples.clone();
+    samples.sort_by(f64::total_cmp);
+    let (half, high) = (at(&samples, 0.5), at(&samples, 0.95));
+    let all = json!({"name": name, "system": std::env::consts::OS, "count": raw.len(), "median_ms": half, "p95_ms": high, "more": more, "samples_ms": raw});
+    println!("{name}: {} samples, median {half:.2} ms, p95 {high:.2} ms, {more}", raw.len());
+    if let Some(dir) = std::env::var_os("VOUY_MEASURES") {
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(std::path::Path::new(&dir).join(format!("{name}.json")), serde_json::to_vec_pretty(&all).unwrap()).unwrap();
+    }
+    (half, high)
+}
+
+fn eyes() -> Frame {
+    assert!(eyes_start(), "the screen feed did not start");
+    let mut frame = Frame::default();
+    frame.renew(5000);
+    assert!(frame.ready(), "no picture of the screen");
+    frame
+}
+
+fn react(stage: &mut Stage, name: &str, rounds: usize, speed: u32, shown: usize) -> Value {
+    stage.clear();
+    eyes();
+    let stop = AtomicBool::new(false);
+    let watch = Watch { rgb: RED, act: Reflex::Click, secs: 100.0, area: [0.0, 0.0, 1.0, 1.0] };
+    let said = std::thread::scope(|s| {
+        let work = s.spawn(|| hands::watch(&watch, &stop));
+        sleep(300);
+        stage.ask(&format!("targets {rounds} {speed} {shown}"));
+        let said = stage.wait("targets", 95);
+        stop.store(true, Ordering::Release);
+        println!("{:?}", work.join().unwrap());
+        said
+    });
+    let ms = said["ms"].as_array().unwrap().iter().filter_map(Value::as_f64).collect();
+    note(name, ms, json!({"missed": said["missed"], "extra": said["extra"], "speed": speed, "shown": shown}));
+    said
+}
+
+#[test]
+#[ignore = "needs a free desktop"]
+fn a_target_is_pressed_soon_and_once() {
+    let mut stage = Stage::open();
+    let said = react(&mut stage, "reaction", 60, 0, 1);
+    assert_eq!((said["ms"].as_array().unwrap().len(), &said["missed"]), (60, &json!(0)));
+    let said = react(&mut stage, "reaction-moving", 40, 300, 1);
+    assert!(said["ms"].as_array().unwrap().len() >= 38, "{said}");
+    let said = react(&mut stage, "reaction-two-alike", 30, 0, 2);
+    assert_eq!((said["ms"].as_array().unwrap().len(), &said["missed"]), (60, &json!(0)));
+}
+
+#[test]
+#[ignore = "needs a free desktop"]
+fn no_target_gets_no_press() {
+    let mut stage = Stage::open();
+    stage.clear();
+    eyes();
+    let stop = AtomicBool::new(false);
+    let watch = Watch { rgb: RED, act: Reflex::Click, secs: 2.0, area: [0.0, 0.0, 1.0, 1.0] };
+    assert_eq!(hands::watch(&watch, &stop).as_deref(), Ok("that color was not on the screen"));
+    assert!(stage.said(200).iter().all(|v| v["down"].is_null()));
+}
+
+#[test]
+#[ignore = "needs a free desktop"]
+fn moving_pictures_are_followed() {
+    let mut stage = Stage::open();
+    stage.clear();
+    let mut frame = eyes();
+    stage.ask("move 6");
+    let (begin, first) = (Instant::now(), frame.number);
+    let mut gaps = vec![];
+    let mut last = Instant::now();
+    while begin.elapsed() < Duration::from_secs(5) {
+        if frame.renew(100) {
+            gaps.push(last.elapsed().as_secs_f64() * 1000.0);
+            last = Instant::now();
+        }
+    }
+    let secs = begin.elapsed().as_secs_f64();
+    let drawn = stage.wait("moved", 10);
+    #[cfg(windows)]
+    let (fast, lags) = crate::windows_eyes::measured();
+    #[cfg(not(windows))]
+    let (fast, lags): (bool, Vec<f64>) = (true, vec![]);
+    let seen = gaps.len() as f64 / secs;
+    let shown = drawn["moved"].as_f64().unwrap() / drawn["secs"].as_f64().unwrap();
+    note("capture", gaps, json!({"seen_per_second": seen, "drawn_per_second": shown, "given": frame.number - first, "w": frame.w, "h": frame.h, "duplication": fast}));
+    if !lags.is_empty() {
+        note("capture-age", lags, json!({"from": "the time Windows presented it, to a copy that can be read"}));
+    }
+    assert!(seen > 15.0, "{seen}");
+}
+
+#[test]
+#[ignore = "needs a free desktop"]
+fn a_step_is_sent_at_once() {
+    let mut stage = Stage::open();
+    stage.clear();
+    let mut samples = vec![];
+    for i in 0..300 {
+        let t = Instant::now();
+        call(json!({"x": 300 + i, "y": 400}), "move").unwrap();
+        samples.push(t.elapsed().as_secs_f64() * 1000.0);
+        sleep(2);
+    }
+    let (_, high) = note("dispatch", samples, Value::Null);
+    assert!(high < 25.0, "{high}");
+}
+
+#[test]
+#[ignore = "needs a free desktop"]
+fn whatever_goes_down_comes_up() {
+    let mut stage = Stage::open();
+    stage.clear();
+    call(json!({"x": 500, "y": 400}), "move").unwrap();
+    stage.said(100);
+    let pairs = |said: &[Value]| {
+        let mut open: Vec<String> = vec![];
+        let mut done = 0;
+        for v in said {
+            if let Some(k) = v["down"].as_str() {
+                open.push(k.to_lowercase());
+            } else if let Some(k) = v["up"].as_str() {
+                let k = k.to_lowercase();
+                if let Some(i) = open.iter().position(|o| *o == k) {
+                    open.remove(i);
+                    done += 1;
+                }
+            }
+        }
+        (done, open)
+    };
+    // By time.
+    hands::hold("w", Some(0.3)).unwrap();
+    assert_eq!(pairs(&stage.said(700)), (1, vec![]));
+    // All together, by hand, and again when nothing is held.
+    hands::hold("w", None).unwrap();
+    hands::hold("a", None).unwrap();
+    hands::hold("mouse", None).unwrap();
+    sleep(150);
+    hands::release_all();
+    hands::release_all();
+    assert_eq!(pairs(&stage.said(300)), (3, vec![]));
+    for _ in 0..20 {
+        hands::hold("d", None).unwrap();
+        hands::release_all();
+    }
+    let (done, open) = pairs(&stage.said(500));
+    assert!(done >= 1 && open.is_empty(), "{done} {open:?}");
+    // One stroke is one press.
+    hands::draw(&[(300.0, 300.0), (600.0, 300.0), (600.0, 500.0)], &AtomicBool::new(false), |_, _| {}).unwrap();
+    let said = stage.said(300);
+    assert_eq!(pairs(&said), (1, vec![]));
+    assert!(said.iter().any(|v| v["points"].as_u64().is_some_and(|n| n > 20)), "{said:?}");
+    // Stopped in the middle.
+    let stop = AtomicBool::new(false);
+    hands::draw(&[(300.0, 300.0), (600.0, 300.0), (600.0, 500.0)], &stop, |_, _| stop.store(true, Ordering::Release)).unwrap();
+    assert_eq!(pairs(&stage.said(300)), (1, vec![]));
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let is_down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
+        // Another window comes to the front.
+        hands::hold("w", None).unwrap();
+        sleep(100);
+        assert!(is_down(0x57));
+        stage.ask("cover");
+        stage.wait("cover", 5);
+        sleep(400);
+        let front = is_down(0x57);
+        hands::release_all();
+        assert!(!front, "still held in another window");
+        stage.ask("uncover");
+        stage.wait("uncover", 5);
+        assert!(![0x57, 0x41, 0x44, 0x10, 0x11, 0x12, 1, 2].into_iter().any(is_down));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a free desktop"]
+fn words_on_the_screen_are_read_where_they_are() {
+    let mut stage = Stage::open();
+    stage.clear();
+    for line in ["words 200 Harbor lantern", "words 500 Harbor window", "small 700 Quiet morning letters"] {
+        stage.ask(line);
+        stage.wait("words", 5);
+    }
+    let frame = eyes();
+    sleep(300);
+    let t = Instant::now();
+    let first = eyes_text();
+    let whole = t.elapsed().as_secs_f64() * 1000.0;
+    if first.is_null() {
+        // Without a language it must stay quiet, and that is what it did.
+        println!("no language to read here");
+        note("reading", vec![], json!({"language": false}));
+        return;
+    }
+    let find = |list: &Value, word: &str| -> Vec<(f64, f64)> {
+        list.as_array().unwrap().iter().filter(|w| w["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(word))).map(|w| (w["x"].as_f64().unwrap() * frame.w as f64, w["y"].as_f64().unwrap() * frame.h as f64)).collect()
+    };
+    let harbors = find(&first, "Harbor");
+    assert_eq!(harbors.len(), 2, "{first}");
+    for ((x, y), top) in harbors.iter().zip([200.0, 500.0]) {
+        assert!((120.0..240.0).contains(x) && (top..top + 45.0).contains(y), "{x} {y}");
+    }
+    assert_eq!(find(&first, "morning").len(), 1, "{first}");
+    let t = Instant::now();
+    let again = eyes_text();
+    let same = t.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(again, first);
+    stage.ask("words 350 Copper kettle");
+    stage.wait("words", 5);
+    sleep(300);
+    let t = Instant::now();
+    let more = eyes_text();
+    let part = t.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!((find(&more, "Copper").len(), find(&more, "Harbor").len(), find(&more, "morning").len()), (1, 2, 1), "{more}");
+    stage.clear();
+    sleep(300);
+    assert!(find(&eyes_text(), "Harbor").is_empty());
+    note("reading", vec![whole], json!({"unchanged_ms": same, "one_new_line_ms": part, "language": true}));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "changes the screen size"]
+fn a_new_screen_size_is_followed() {
+    use windows::Win32::Graphics::Gdi::{CDS_TYPE, ChangeDisplaySettingsW, DEVMODEW, DISP_CHANGE_SUCCESSFUL, ENUM_DISPLAY_SETTINGS_MODE, EnumDisplaySettingsW};
+    let mut before = eyes();
+    let mut other = None;
+    for i in 0.. {
+        let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+        if !unsafe { EnumDisplaySettingsW(None, ENUM_DISPLAY_SETTINGS_MODE(i), &mut mode) }.as_bool() {
+            break;
+        }
+        if mode.dmBitsPerPel == 32 && (mode.dmPelsWidth as usize, mode.dmPelsHeight as usize) != (before.w, before.h) && mode.dmPelsWidth >= 800 {
+            other = Some(mode);
+        }
+    }
+    let Some(mode) = other else {
+        println!("this screen has one size only");
+        note("screen-change", vec![], json!({"sizes": 1}));
+        eyes_stop();
+        return;
+    };
+    let want = (mode.dmPelsWidth as usize, mode.dmPelsHeight as usize);
+    let was = (before.w, before.h);
+    let follow = |frame: &mut Frame, want: (usize, usize)| {
+        let t = Instant::now();
+        while (frame.w, frame.h) != want && t.elapsed() < Duration::from_secs(10) {
+            frame.renew(200);
+        }
+        assert_eq!((frame.w, frame.h, frame.px.len()), (want.0, want.1, want.0 * want.1 * 4));
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    let mut took = vec![];
+    if unsafe { ChangeDisplaySettingsW(Some(&mode), CDS_TYPE(0)) } == DISP_CHANGE_SUCCESSFUL {
+        took.push(follow(&mut before, want));
+        unsafe { ChangeDisplaySettingsW(None, CDS_TYPE(0)) };
+        took.push(follow(&mut before, was));
+    }
+    sleep(1500);
+    before.renew(1000);
+    let (fast, _) = crate::windows_eyes::measured();
+    note("screen-change", took, json!({"from": was, "to": want, "duplication_after": fast}));
+    eyes_stop();
+}
+
+/// Looks and acts for `VOUY_SOAK_SECS`, and what the process holds must not grow.
+#[cfg(windows)]
+#[test]
+#[ignore = "takes as long as asked"]
+fn it_goes_on_for_long() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+    let secs = std::env::var("VOUY_SOAK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let memory = || {
+        #[repr(C)]
+        #[derive(Default)]
+        struct Counters { size: u32, faults: u32, peak: usize, now: usize, rest: [usize; 6] }
+        #[link(name = "kernel32")]
+        unsafe extern "system" { fn K32GetProcessMemoryInfo(p: *mut std::ffi::c_void, c: *mut Counters, size: u32) -> i32; }
+        let mut c = Counters { size: size_of::<Counters>() as u32, ..Default::default() };
+        assert!(unsafe { K32GetProcessMemoryInfo(GetCurrentProcess().0, &mut c, c.size) } != 0);
+        // Private bytes.
+        c.rest[4] as f64 / 1048576.0
+    };
+    let handles = || {
+        let mut n = 0;
+        unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut n) }.unwrap();
+        n
+    };
+    let mut stage = Stage::open();
+    let (begin, mut rows, mut rounds) = (Instant::now(), vec![], 0u32);
+    let (mut pressed, mut missed) = (0, 0);
+    while begin.elapsed() < Duration::from_secs(secs) {
+        let said = react(&mut stage, "soak-reaction", 20, 0, 1);
+        pressed += said["ms"].as_array().unwrap().len();
+        missed += said["missed"].as_u64().unwrap();
+        hands::hold("w", Some(0.05)).unwrap();
+        sleep(120);
+        eyes_text();
+        if rounds % 4 == 3 { eyes_stop(); }
+        rounds += 1;
+        rows.push(json!({"at": begin.elapsed().as_secs(), "mb": memory(), "handles": handles()}));
+        println!("{}", rows.last().unwrap());
+    }
+    note("soak", vec![], json!({"rounds": rounds, "pressed": pressed, "missed": missed, "rows": rows}));
+    // The first rounds fill what is kept.
+    let settled = &rows[(rows.len() / 4).min(rows.len() - 1)];
+    let last = rows.last().unwrap();
+    assert!(last["handles"].as_u64().unwrap() <= settled["handles"].as_u64().unwrap() + 60, "{settled} {last}");
+    assert!(last["mb"].as_f64().unwrap() <= settled["mb"].as_f64().unwrap() + 80.0, "{settled} {last}");
+    assert!(missed * 50 <= pressed as u64, "{missed} of {pressed}");
+}

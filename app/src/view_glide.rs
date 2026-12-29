@@ -344,11 +344,11 @@ impl VouyApp {
         let mut models: Vec<(String, String)> = Vec::new();
         let mut active = self.glide.selected_model.clone();
         if let Some(cfg) = self.config("model") {
-            if active.is_empty() && !cfg.current.trim().is_empty() && !crate::cli_bridge::selected_model_is_harness_only(Some(&cfg.current)) {
+            if active.is_empty() && !cfg.current.trim().is_empty() {
                 active = cfg.current.clone();
             }
             for opt in &cfg.options {
-                if !opt.value.trim().is_empty() && !crate::cli_bridge::selected_model_is_harness_only(Some(&opt.value)) && !models.iter().any(|(v, _)| v == &opt.value) {
+                if !opt.value.trim().is_empty() && !models.iter().any(|(v, _)| v == &opt.value) {
                     let label = crate::brand::model_name(&opt.value);
                     models.push((opt.value.clone(), label));
                 }
@@ -755,6 +755,10 @@ impl VouyApp {
         if self.glide.voice_gen != epoch || !(self.glide.hud_open || self.glide.voice_live) {
             return None;
         }
+        #[cfg(windows)]
+        if crate::windows_escape::asked() && self.glide.busy {
+            self.stop_glide_run(cx);
+        }
         while let Some(event) = preview::glide_hud_poll_event().and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
             match event["type"].as_str().unwrap_or_default() {
                 "close" => {
@@ -962,8 +966,6 @@ impl VouyApp {
     /// Ends the running task. The model, the clicks and the voice all stop.
     fn halt_glide(&mut self) {
         let was_busy = self.glide.busy;
-        #[cfg(windows)]
-        if !self.glide.live { preview::eyes_stop(); }
         self.glide.stop.store(true, Ordering::Release);
         crate::glide_hands::release_all();
         self.glide.asking = None;
@@ -1105,6 +1107,8 @@ impl VouyApp {
             // The run before this one lets go of the mouse and keys first.
             static ONE: Mutex<()> = Mutex::new(());
             let _alone = ONE.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(windows)]
+            let _escape = crate::windows_escape::listen(stop.clone());
             let mut computer = Computer::default();
             computer.worker = mind.strong.clone();
             let (ask, pick) = (tell.clone(), tell.clone());
@@ -1233,14 +1237,12 @@ impl VouyApp {
 
     /// Stops watching the screen a little after the work, so a next request is quick.
     fn rest_glide_eyes(&self, cx: &mut Context<Self>) {
-        #[cfg(windows)]
-        if !self.glide.live { preview::eyes_stop(); }
         let done = self.glide.req_gen;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(25)).await;
             let _ = this.update(cx, |app, _| {
-                if app.glide.req_gen == done && !app.glide.busy {
-                    #[cfg(target_os = "macos")]
+                if app.glide.req_gen == done && !app.glide.busy && (cfg!(target_os = "macos") || !app.glide.live) {
+                    #[cfg(any(windows, target_os = "macos"))]
                     preview::eyes_stop();
                 }
             });
