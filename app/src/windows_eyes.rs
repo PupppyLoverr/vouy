@@ -441,15 +441,20 @@ impl Dup {
             #[cfg(test)]
             let got = Instant::now();
             // Zero: only the pointer moved, and that isn't in the picture.
-            let result = if info.LastPresentTime == 0 { Some(false) } else { self.take(resource, wide, buf).map(|()| true) };
+            let new = info.LastPresentTime != 0;
+            let tall = if new { self.copy(resource) } else { Some(0) };
+            // Windows brings no newer picture before this one is given back, and
+            // reading the copy can take until the screen is drawn again.
             self.output.ReleaseFrame().ok()?;
+            let result = if new { self.take(tall?, wide, buf).map(|()| true) } else { Some(false) };
             #[cfg(test)]
             if result == Some(true) { aged(info.LastPresentTime, got.elapsed()); }
             result
         }
     }
 
-    unsafe fn take(&mut self, resource: Option<IDXGIResource>, wide: usize, buf: &mut [u8]) -> Option<()> {
+    /// Has the picture copied to where it can be read. Gives back its height.
+    unsafe fn copy(&mut self, resource: Option<IDXGIResource>) -> Option<usize> {
         unsafe {
             let src = resource?.cast::<ID3D11Texture2D>().ok()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -467,6 +472,14 @@ impl Dup {
             }
             let dst = self.staging.as_ref()?;
             self.context.CopyResource(dst, &src);
+            self.context.Flush();
+            Some(tall)
+        }
+    }
+
+    unsafe fn take(&mut self, tall: usize, wide: usize, buf: &mut [u8]) -> Option<()> {
+        unsafe {
+            let dst = self.staging.as_ref()?;
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.context.Map(dst, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).ok()?;
             let pitch = mapped.RowPitch as usize;
