@@ -1509,8 +1509,14 @@ impl VouyApp {
             }
             out.push(self.group(
                 "Glide",
-                vec![self
-                    .row(tr("Pictures of the screen"), Some(tr("Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.")), sight.into_any_element(), cx)
+                vec![div()
+                    .pb(px(10.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(self.row(tr("Pictures of the screen"), Some(tr("Without pictures, Glide works from the names of buttons and fields. Games and drawings need pictures.")), div().into_any_element(), cx).w_full())
+                    // Below the text, because the choices are long in some languages.
+                    .child(sight)
                     .into_any_element()],
                 cx,
             ));
