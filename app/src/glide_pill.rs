@@ -41,6 +41,11 @@ pub struct GlidePill {
     _subs: Vec<Subscription>,
 }
 
+/// Reached with Tab, pressed with Enter or Space, and read out by its name.
+fn reach(el: gpui::Stateful<gpui::Div>, name: impl Into<gpui::SharedString>) -> gpui::Stateful<gpui::Div> {
+    el.tab_index(0).focus_visible(|s| s.opacity(0.7)).role(gpui::Role::Button).aria_label(name)
+}
+
 impl GlidePill {
     fn send(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text().trim().to_string();
@@ -55,7 +60,7 @@ impl GlidePill {
     }
 
     fn row(&self, id: &'static str, label: &str, on: bool, cx: &mut Context<Self>, act: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> impl IntoElement {
-        menu_item(id, tr(label), on, cx).occlude().on_click(cx.listener(move |this, _, _, cx| {
+        reach(menu_item(id, tr(label), on, cx), tr(label)).aria_selected(on).occlude().on_click(cx.listener(move |this, _, _, cx| {
             this.menu = Menu::Closed;
             act(this, cx);
             cx.notify();
@@ -68,7 +73,7 @@ impl GlidePill {
         if self.menu == Menu::Models {
             let (models, active) = app.read(cx).glide_models();
             let rows = models.into_iter().enumerate().map(|(i, (id, name))| {
-                menu_item(("glide-pill-model", i), name, id == active, cx).occlude().on_click(cx.listener(move |this, _, _, cx| {
+                reach(menu_item(("glide-pill-model", i), name.clone(), id == active, cx), name).aria_selected(id == active).occlude().on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = Menu::Closed;
                     let id = id.clone();
                     this.tell(cx, move |app, cx| app.pick_glide_model(id, cx));
@@ -162,7 +167,7 @@ fn build(app: Entity<VouyApp>, window: &mut Window, cx: &mut App) -> Entity<Glid
     }
     window.set_client_corner_radii(Corners::all(px(round)));
     cx.new(|cx| {
-        let input = cx.new(|cx| TextInput::new("What should I do?", cx).translated());
+        let input = cx.new(|cx| TextInput::new("What should I do?", cx).translated().tab_stop());
         window.focus(&input.focus_handle(cx), cx);
         // An X11 pop-up only gets the keyboard when it asks for it, once it is there.
         #[cfg(target_os = "linux")]
@@ -234,8 +239,7 @@ impl Render for GlidePill {
 
         let round = if typed { "arrow-up" } else if panel.busy || panel.asking { "stop" } else { "close" };
         let quiet = round == "close";
-        let main = div()
-            .id("glide-pill-main")
+        let main = reach(div().id("glide-pill-main"), tr(if typed { "Send" } else if quiet { "Close" } else { "Stop" }))
             .size(px(30.))
             .rounded_full()
             .flex_none()
@@ -253,15 +257,16 @@ impl Render for GlidePill {
                 _ => this.tell(cx, |app, cx| app.close_glide_hud(cx)),
             }));
         let this = cx.weak_entity();
-        let more = icon_button("glide-pill-more", "more", 16., cx, move |_, _, cx| {
+        let more = reach(icon_button("glide-pill-more", "more", 16., cx, move |_, _, cx| {
             let _ = this.update(cx, |this, cx| {
                 this.menu = if this.menu == Menu::Closed { Menu::Main } else { Menu::Closed };
                 cx.notify();
             });
-        })
+        }), tr("More"))
+        .aria_expanded(self.menu != Menu::Closed)
         .occlude();
-        let voice = div()
-            .id("glide-pill-voice")
+        let voice = reach(div().id("glide-pill-voice"), tr("Voice"))
+            .aria_toggled(if panel.listening { gpui::Toggled::True } else { gpui::Toggled::False })
             .flex_none()
             .cursor_pointer()
             .occlude()
@@ -308,10 +313,10 @@ impl Render for GlidePill {
                 .when(chat, |d| d.children(bubbles))
                 .when(!panel.note.is_empty(), |d| d.child(div().px(px(4.)).child(panel.note.clone())))
                 .children(panel.choices.iter().enumerate().map(|(i, (name, _))| {
-                    menu_item(("glide-pill-choice", i), name.clone(), false, cx).occlude().on_click(cx.listener(move |this, _, _, cx| this.tell(cx, move |app, cx| app.pick_glide_answer(i, cx))))
+                    reach(menu_item(("glide-pill-choice", i), name.clone(), false, cx), name.clone()).occlude().on_click(cx.listener(move |this, _, _, cx| this.tell(cx, move |app, cx| app.pick_glide_answer(i, cx))))
                 }))
                 .when(!panel.button.is_empty(), |d| {
-                    d.child(div().flex().justify_end().child(button("glide-pill-yes", panel.button.clone(), true, cx).occlude().on_click(cx.listener(|this, _, _, cx| this.tell(cx, |app, cx| app.press_glide_button(cx))))))
+                    d.child(div().flex().justify_end().child(reach(button("glide-pill-yes", panel.button.clone(), true, cx), panel.button.clone()).occlude().on_click(cx.listener(|this, _, _, cx| this.tell(cx, |app, cx| app.press_glide_button(cx))))))
                 })
                 .into_any_element()
         };
@@ -326,7 +331,11 @@ impl Render for GlidePill {
             .flex_col()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "tab" {
+                    if ev.keystroke.modifiers.shift { window.focus_prev(cx) } else { window.focus_next(cx) }
+                    return cx.stop_propagation();
+                }
                 if ev.keystroke.key != "escape" {
                     return;
                 }
