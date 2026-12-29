@@ -166,7 +166,10 @@ impl Versions {
 }
 
 fn time_of(id: &str) -> SystemTime {
-    UNIX_EPOCH + Duration::from_millis(id.parse().unwrap_or(0))
+    // Sixteen-digit IDs can exceed Windows FILETIME. Keep a future
+    // sentinel so is_due still falls back to the file modification time.
+    UNIX_EPOCH.checked_add(Duration::from_millis(id.parse().unwrap_or(0)))
+        .unwrap_or_else(|| UNIX_EPOCH + Duration::from_secs(253_402_300_799))
 }
 
 #[cfg(test)]

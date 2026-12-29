@@ -247,3 +247,105 @@ mod tests {
         assert_eq!(color("red"), None);
     }
 }
+
+// An explicit opt-in test. The only input is a Tk event inside the child window.
+#[cfg(all(test, any(windows, target_os = "macos")))]
+#[test]
+#[ignore = "requires a visible desktop and Python with Tk"]
+fn live_target_latency() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    struct Stop;
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            preview::eyes_stop();
+        }
+    }
+    assert!(preview::eyes_start());
+    let _stop = Stop;
+    let mut window = Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../scripts/glide_target.py"
+        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(window.stdout.take().unwrap());
+    let mut pipe = window.stdin.take().unwrap();
+    let mut send = |cmd: &str| {
+        writeln!(pipe, "{cmd}").unwrap();
+        let mut reply = String::new();
+        reader.read_line(&mut reply).unwrap();
+        assert_eq!(reply.trim(), "drawn");
+    };
+    let mut f = Frame::default();
+    let mut samples = Vec::new();
+    println!("trial,draw_ack_us,frame_us,found_us,dispatch_us,response_ack_us,visible_us");
+    for n in 0..35 {
+        let t = Instant::now();
+        send(&n.to_string());
+        let draw = t.elapsed().as_micros();
+        let mut stages = [0; 6];
+        stages[0] = draw;
+        let mut position: Option<(f64, f64)> = None;
+        for (phase, color) in [[240, 12, 80], [18, 228, 172]].into_iter().enumerate() {
+            loop {
+                assert!(
+                    t.elapsed() < Duration::from_secs(4),
+                    "trial {n} timed out at {phase}"
+                );
+                if !f.renew(100) {
+                    continue;
+                }
+                let arrival = t.elapsed().as_micros();
+                let matches: Vec<_> = f
+                    .find(color, 8, [0., 0., 1., 1.])
+                    .into_iter()
+                    .filter(|s| (20..=200).contains(&s.w) && s.w.abs_diff(s.h) <= 4)
+                    .collect();
+                if phase == 1 {
+                    // DPI scaling can shift the sampled color boundary by one pixel.
+                    let (x, y) = position.unwrap();
+                    if !matches
+                        .iter()
+                        .any(|s| (s.x - x).abs() <= 2. && (s.y - y).abs() <= 2.)
+                    {
+                        continue;
+                    }
+                    stages[5] = t.elapsed().as_micros();
+                    break;
+                }
+                if matches.len() != 1 {
+                    continue;
+                }
+                let spot = (matches[0].x, matches[0].y);
+                position = Some(spot);
+                stages[1] = arrival;
+                stages[2] = t.elapsed().as_micros();
+                stages[3] = t.elapsed().as_micros();
+                send("click");
+                stages[4] = t.elapsed().as_micros();
+                break;
+            }
+        }
+        println!(
+            "{n},{},{},{},{},{},{}",
+            stages[0], stages[1], stages[2], stages[3], stages[4], stages[5]
+        );
+        if n >= 5 {
+            samples.push(stages[5]);
+        }
+    }
+    drop(send);
+    writeln!(pipe, "quit").unwrap();
+    assert!(window.wait().unwrap().success());
+    samples.sort_unstable();
+    println!(
+        "local window round trip median={} us p95={} us",
+        (samples[14] + samples[15]) / 2,
+        samples[28]
+    );
+}
