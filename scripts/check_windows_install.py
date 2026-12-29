@@ -1,6 +1,6 @@
 """Install, upgrade, start, remove and install Vouy again on a disposable Windows.
 
-    python scripts/check_windows_install.py NEW_SETUP.exe VERSION [OLD_SETUP.exe]
+    python scripts/check_windows_install.py NEW_SETUP.exe VERSION vouy-app.exe [OLD_SETUP.exe]
 """
 import hashlib
 import json
@@ -34,9 +34,8 @@ def setup(exe):
     assert (APP / "Vouy.exe").is_file(), "Vouy.exe is missing"
 
 
-def engine():
-    out = subprocess.run([str(APP / "Vouy.exe"), "--version"], capture_output=True, timeout=60, check=True)
-    return out.stdout.decode(errors="replace").strip()
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def opens():
@@ -56,17 +55,19 @@ def remove():
 
 
 def main():
-    new, version, *old = sys.argv[1:]
+    new, version, built, *old = sys.argv[1:]
     mark = HOME / "install-check.json"
     if old:
         setup(old[0])
-        print("before:", listed(), engine())
+        print("before:", listed(), digest(APP / "Vouy.exe"))
+        assert digest(APP / "Vouy.exe") != digest(built)
         opens()
         mark.write_text(json.dumps(KEPT), encoding="utf-8")
     before = {p.name for p in HOME.iterdir()} if HOME.exists() else set()
     setup(new)
     assert listed() == version, f"Windows lists {listed()} and not {version}"
-    assert version in engine(), engine()
+    # The program tells the version of its engine only, so compare the file.
+    assert digest(APP / "Vouy.exe") == digest(built), "the installed program is another one"
     opens()
     if old:
         assert json.loads(mark.read_text(encoding="utf-8")) == KEPT
@@ -77,7 +78,7 @@ def main():
     opens()
     remove()
     print("Installed, opened, upgraded, removed and installed again")
-    print(hashlib.sha256(Path(new).read_bytes()).hexdigest(), Path(new).name, Path(new).stat().st_size)
+    print(digest(new), Path(new).name, Path(new).stat().st_size)
 
 
 main()
