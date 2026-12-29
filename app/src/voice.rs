@@ -93,6 +93,8 @@ struct Flush {
     since: u64,
     /// The guess was used already, or the words are not wanted.
     answered: bool,
+    /// Ended by the short silence, not the long one.
+    early: bool,
 }
 
 #[derive(Default)]
@@ -114,6 +116,8 @@ struct Core {
     loud: Loudness,
     over: TalkOver,
     flush: Option<Flush>,
+    /// Taken after a short silence, but the last word shows the person goes on.
+    kept: Option<Kept>,
     /// Pieces handed to the system and not heard yet.
     pending: usize,
     split: Splitter,
@@ -121,6 +125,17 @@ struct Core {
     said: String,
     said_until: u64,
 }
+
+struct Kept {
+    text: String,
+    since: u64,
+    until: u64,
+}
+
+/// What is left of the longer silence that ends an unfinished sentence.
+const HOLD: u64 = logic::LONG_PAUSE - logic::PAUSE;
+/// Noise alone does not hold words back longer than this.
+const HOLD_MOST: u64 = 4000;
 
 /// How long the recogniser may take before its last guess is used instead.
 const FINAL_WAIT: u64 = 500;
@@ -143,6 +158,7 @@ impl Core {
         self.partial.clear();
         self.level = 0.;
         self.flush = None;
+        self.kept = None;
         self.end.reset();
         self.over = TalkOver::default();
     }
@@ -168,12 +184,13 @@ impl Core {
 
     fn flush(&mut self, now: u64, answered: bool) -> Act {
         self.flushes += 1;
-        self.flush = Some(Flush { id: self.flushes, since: now, answered });
+        self.flush = Some(Flush { id: self.flushes, since: now, answered, early: !logic::goes_on(&self.partial) });
         Act::Flush(self.flushes)
     }
 
     /// Takes a finished utterance. True when there was something to hear.
-    fn take(&mut self, now: u64, text: &str) -> bool {
+    /// `early` when it ended after the short silence.
+    fn take(&mut self, now: u64, text: &str, early: bool) -> bool {
         let mut text = logic::tidy(text);
         if text.is_empty() {
             text = logic::tidy(&self.partial);
@@ -183,8 +200,37 @@ impl Core {
         if text.is_empty() || logic::is_filler(&text) || self.echo(now, &text) {
             return false;
         }
+        let (text, since) = match self.kept.take() {
+            Some(k) => (logic::join(k.text.trim_end_matches(['.', '…', ' ']), &text), k.since),
+            None => (text, now),
+        };
+        // The recogniser wrote the last word only now.
+        if early && logic::goes_on(&text) && now.saturating_sub(since) < HOLD_MOST {
+            self.kept = Some(Kept { text, since, until: now + HOLD });
+            return true;
+        }
         self.finals.push(text);
         true
+    }
+
+    /// Nothing came after a sentence that seemed to go on.
+    fn give_up(&mut self, now: u64, voiced: bool) -> bool {
+        let Some(k) = &mut self.kept else { return false };
+        if voiced {
+            k.until = k.until.max(now + HOLD);
+        }
+        if self.flush.is_some() || logic::has_words(&self.partial) || (now < k.until && now.saturating_sub(k.since) < HOLD_MOST) {
+            return false;
+        }
+        self.finals.extend(self.kept.take().map(|k| k.text));
+        true
+    }
+
+    fn words(&self) -> String {
+        match &self.kept {
+            Some(k) => logic::join(&k.text, &self.partial),
+            None => self.partial.clone(),
+        }
     }
 
     fn hear(&mut self, now: u64, event: Event) -> Vec<Act> {
@@ -215,11 +261,12 @@ impl Core {
                     acts.extend([Act::Hush, Act::Tell]);
                 }
                 match &self.flush {
-                    Some(f) if !f.answered && now.saturating_sub(f.since) >= FINAL_WAIT && logic::has_words(&self.partial) => {
+                    Some(Flush { answered: false, since, early, .. }) if now.saturating_sub(*since) >= FINAL_WAIT && logic::has_words(&self.partial) => {
+                        let early = *early;
                         if let Some(f) = &mut self.flush {
                             f.answered = true;
                         }
-                        if self.take(now, "") {
+                        if self.take(now, "", early) {
                             acts.push(Act::Tell);
                         }
                     }
@@ -230,6 +277,9 @@ impl Core {
                             acts.push(self.flush(now, false));
                         }
                     }
+                }
+                if self.give_up(now, voiced) {
+                    acts.push(Act::Tell);
                 }
             }
             Event::Partial(text) => {
@@ -248,13 +298,13 @@ impl Core {
                 self.partial = text;
             }
             Event::Settled(text) => {
-                if !self.muted && !(self.pending > 0 && !self.echo_free) && self.take(now, &text) {
+                if !self.muted && !(self.pending > 0 && !self.echo_free) && self.take(now, &text, false) {
                     acts.push(Act::Tell);
                 }
             }
             Event::Flushed { id, text } => {
                 let Some(f) = self.flush.take_if(|f| f.id == id) else { return acts };
-                if !f.answered && self.take(now, &text) {
+                if !f.answered && self.take(now, &text, f.early) {
                     acts.push(Act::Tell);
                 }
             }
@@ -391,7 +441,7 @@ pub fn state() -> State {
         listening: core.listening,
         speaking: core.pending > 0,
         level: core.level,
-        partial: core.partial.clone(),
+        partial: core.words(),
         error: core.error.as_deref().map(crate::i18n::tr),
         needs_model: needs.unwrap_or(core.needs_model),
     }
@@ -554,6 +604,41 @@ mod tests {
         let (at, _) = sound(&mut c, 1000, 2000, 0.001).unwrap();
         c.hear(at, Event::Flushed { id: 1, text: ",...".into() });
         assert_eq!(c.finals, ["What is this"]);
+    }
+
+    /// Says `text`, which the recogniser only knows in full at the end.
+    fn say_late(c: &mut Core, from: u64, first: &str, text: &str) -> u64 {
+        assert!(sound(c, from, from + 1000, 0.08).is_none());
+        c.hear(from + 1000, Event::Partial(first.into()));
+        let (at, acts) = sound(c, from + 1000, from + 3000, 0.001).unwrap();
+        let [Act::Flush(id)] = acts[..] else { panic!("{acts:?}") };
+        assert_eq!(c.hear(at + 20, Event::Flushed { id, text: text.into() }), [Act::Tell]);
+        at + 40
+    }
+
+    #[test]
+    fn a_word_that_goes_on_waits_for_the_rest() {
+        let mut c = on();
+        let at = say_late(&mut c, 0, "Open the settings", "Open the settings and");
+        assert!(c.finals.is_empty());
+        assert_eq!(c.words(), "Open the settings and");
+        // A pause of about a second, then the rest.
+        assert!(sound(&mut c, at, at + 400, 0.001).is_none());
+        say_late(&mut c, at + 400, "turn on dark mode", "turn on dark mode.");
+        assert_eq!(c.finals, ["Open the settings and turn on dark mode."]);
+        assert!(c.words().is_empty());
+        // Nothing more came: it is not lost, and comes no later than any unfinished sentence.
+        let mut c = on();
+        let at = say_late(&mut c, 0, "Turn it", "Turn it on.");
+        let (then, acts) = sound(&mut c, at, at + 3000, 0.001).unwrap();
+        assert!(then - 1000 <= logic::LONG_PAUSE + 80, "{then}");
+        assert_eq!((acts, c.finals.clone()), (vec![Act::Tell], vec!["Turn it on.".to_string()]));
+        // Muted in between: half a sentence must not come out later.
+        let mut c = on();
+        let at = say_late(&mut c, 0, "Send it", "Send it to");
+        c.mute(at, true);
+        assert!(sound(&mut c, at, at + 3000, 0.001).is_none());
+        assert!(c.finals.is_empty() && c.words().is_empty());
     }
 
     #[test]

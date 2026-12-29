@@ -194,6 +194,8 @@ pub struct EndOfSpeech {
 
 /// People stop for a moment inside a sentence. Cutting there loses the rest.
 pub const PAUSE: u64 = 620;
+/// The silence that ends a sentence whose last word shows that more comes.
+pub const LONG_PAUSE: u64 = 1300;
 /// New words still coming in mean the person was not done.
 const FRESH: u64 = 260;
 /// Said alone, these are complete.
@@ -233,15 +235,21 @@ impl EndOfSpeech {
     }
 }
 
-fn patience(partial: &str) -> u64 {
+/// The last word or a comma shows that the person is not done.
+pub fn goes_on(text: &str) -> bool {
     const GO_ON: &[&str] = &["and", "or", "but", "the", "a", "an", "to", "of", "for", "with", "my", "your", "because", "if", "then", "um", "uh", "in", "on", "at", "from", "by", "is", "are", "that", "called", "named", "so", "into", "about"];
+    let t = text.trim_end();
+    let word = t.trim_end_matches(['.', '…']).rsplit(char::is_whitespace).next().unwrap_or("").to_lowercase();
+    has_words(t) && (t.ends_with([',', '，', '、', '،']) || GO_ON.contains(&word.as_str()))
+}
+
+fn patience(partial: &str) -> u64 {
     let t = partial.trim_end();
     if !has_words(t) {
         return 700;
     }
-    let word = t.trim_end_matches(['.', '…']).rsplit(char::is_whitespace).next().unwrap_or("").to_lowercase();
-    if t.ends_with([',', '，', '、', '،']) || GO_ON.contains(&word.as_str()) {
-        return 1300;
+    if goes_on(t) {
+        return LONG_PAUSE;
     }
     if AT_ONCE.contains(&t.trim_end_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()) {
         return 320;
