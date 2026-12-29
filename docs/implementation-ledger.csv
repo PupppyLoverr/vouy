@@ -1,0 +1,305 @@
+Donor,Path,Original trial,Decision,Destination
+puppy/codex-fixes,.github/workflows/build.yml,Conflict,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/apple/glide_hud.swift,Conflict,Kept upstream Swift HUD and speech implementation,windows/glide-parity
+puppy/codex-fixes,app/apple/voice.swift,Conflict,Kept upstream Swift HUD and speech implementation,windows/glide-parity
+puppy/codex-fixes,app/assets/dictation/test.wav,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/antigravity.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/claude.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/cursor.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/devin.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/hermes.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/assets/icons/providers/pi.svg,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/app.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/backdrop.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/brand.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge/agy.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge/antigravity_eligibility.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge/claude.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge/fixtures/agy.jsonl,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cli_bridge/fixtures/claude.jsonl,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/config.rs,Conflict,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/crew/chat_view.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/cu_windows_daemon.ps1,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/db.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/desktop.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/engine.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/glide.rs,Conflict,Ported selected behavior onto upstream live engine. No automatic recipe replay,windows/glide-parity
+puppy/codex-fixes,app/src/glide_bench.rs,Branch only,Replaced by local benchmark and tests,windows/glide-parity
+puppy/codex-fixes,app/src/glide_pill.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/glide_tests.rs,Conflict,Ported selected behavior onto upstream live engine. No automatic recipe replay,windows/glide-parity
+puppy/codex-fixes,app/src/integrations.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/linux_voice.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/main.rs,Conflict,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/memory.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/model_catalog.rs,Conflict,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/pet_window.rs,Branch only,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/preview.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/preview_quiet.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/ram.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/theme.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/threads.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/tides.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/toolkit.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/update.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/view_chat.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/view_crew.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/view_extensions.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/view_glide.rs,Conflict,Ported selected behavior onto upstream live engine. No automatic recipe replay,windows/glide-parity
+puppy/codex-fixes,app/src/view_home.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/view_onboarding.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/view_pet.rs,Branch only,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/view_review.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/view_settings.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/view_sidebar.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/voice.rs,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,app/src/voice_engine.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/voice_install.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/voice_mac.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/voice_sherpa.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/src/wardrobe.rs,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,app/windows_acl.c,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,bench-results/dictation.json,Branch only,Replaced by local benchmark and tests,windows/glide-parity
+puppy/codex-fixes,bench-results/glidebench.json,Branch only,Replaced by local benchmark and tests,windows/glide-parity
+puppy/codex-fixes,docs/windows-checks.md,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/bench_dictation.py,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/build-deb.sh,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/build-desktop-deb.sh,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/check_acp.py,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/check_headless.sh,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/make-deb.py,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/test_windows_mcp.py,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,scripts/vouy_ade.py,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/builtins/commands.zig,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,src/builtins/mcp.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/cli/cli_ask.zig,"Both changed, auto-merged",Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,src/core/cli/cli_surface.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/config/startup_state.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/gateway/model_catalog.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/mcp/project_config.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/mcp_host/config_file.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/mcp_host/verbs.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/runner/woozlit/transport.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/shared/io.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/shared/offline.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/core/upgrade/auto_upgrade.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/desktop/windows.zig,Branch only,Reconciled with current code,windows/glide-parity
+puppy/codex-fixes,src/desktop/windows_uia.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/gateway/chat_completions.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/tools/web/fetch.zig,Branch only,Matches donor,windows/glide-parity
+puppy/codex-fixes,src/tools/web/search.zig,Branch only,Matches donor,windows/glide-parity
+origin/glide-merge-5e3dfed,Cargo.lock,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/Cargo.toml,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/app.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/computer.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/crew.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/db.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/dictation.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/integrations.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/main.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/preview.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/theme.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/threads.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/tides.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/view_crew.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/view_extensions.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/view_glide.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/view_settings.rs,"Both changed, auto-merged",Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/view_sidebar.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/windows_dictation.rs,Conflict,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,app/src/windows_hud.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-bench/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-bench/src/main.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-capture/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-capture/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-control/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-control/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/command.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/phrase.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/streaming.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/timetravel.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/types.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-core/src/validator.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-driver/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-driver/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-harness/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-harness/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-native/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-native/build.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-native/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-openui/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-openui/src/ast.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-openui/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-openui/src/parser.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-openui/src/repair.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/src/cdp.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/src/differ.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/src/mask.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-perception/src/ocr.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-shortcuts/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-shortcuts/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/byo.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/instabox.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/manager.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/router.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-spaces/src/vm.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-swarm/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-swarm/src/coordinator.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-swarm/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-swarm/src/locks.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-swarm/src/teammate.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-tools/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-tools/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-ui-model/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-ui-model/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/barge_in.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/catalog.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/lib.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/manager.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/stt.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/tts.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,crates/glide-voice/src/vad.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,daemon/vouy-daemon/Cargo.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,daemon/vouy-daemon/src/main.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,daemon/vouy-daemon/src/protocol.rs,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,docs/glide-master-plan.md,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,docs/glide-skydive-benchmark.json,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,docs/glide-skydive-benchmark.md,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,docs/glide-skydive-comparison.md,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/.gitignore,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/build.zig,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/include/glide_native_abi.h,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/src/capture.zig,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/src/ffi.zig,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/src/input.zig,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,native/glide-zig/src/pixel.zig,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,vm-templates/macos-arm64.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,vm-templates/omarchy-arch.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,vm-templates/ubuntu-24.04.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+origin/glide-merge-5e3dfed,vm-templates/windows-11.toml,Branch only,Reference for architecture and tests. Legacy parallel driver stack excluded,Reference only
+puppy/devin/nexi-s2-decision-model,.github/workflows/build.yml,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,CHANGELOG.md,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,VOUY_GUIDE.md,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/Cargo.lock,Conflict,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/Cargo.toml,Conflict,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/ar.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/de.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/es.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/fa.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/fr.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/hi.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/id.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/it.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/ja.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/ko.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/nl.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/pl.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/pt-BR.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/ro.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/ru.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/sv.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/tr.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/uk.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/vi.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/zh-TW.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/assets/locales/zh.json,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/app.rs,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/brand.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/config.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/engine.rs,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/extras/retry.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/glide.rs,Conflict,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/main.rs,"Both changed, auto-merged",Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/model_catalog.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/multimodal.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/nexi.rs,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/reload.rs,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/remote_server.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/session.rs,Conflict,Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/ui/mod.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/ui/text_input.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_archive.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_chat.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_extensions.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_memory.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_provider.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,app/src/view_settings.rs,"Both changed, auto-merged",Excluded unrelated historical changes,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/Cargo.lock,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/Cargo.toml,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/README.md,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/src/lib.rs,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/src/main.rs,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/.rustc_info.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/CACHEDIR.TAG,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/.cargo-artifact-lock,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/.cargo-build-lock,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/.cargo-lock,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/fingerprint/dep-test-integration-test-parity,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/fingerprint/output-test-integration-test-parity,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/fingerprint/test-integration-test-parity,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/fingerprint/test-integration-test-parity.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/out/parity-1a854af2e1b2a89b,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/1a854af2e1b2a89b/out/parity-1a854af2e1b2a89b.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/fingerprint/dep-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/fingerprint/lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/fingerprint/lib-nexi_s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/fingerprint/output-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/out/libnexi_s2-37565faaaf259c8c.rlib,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/out/libnexi_s2-37565faaaf259c8c.rmeta,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/37565faaaf259c8c/out/nexi_s2-37565faaaf259c8c.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/fingerprint/bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/fingerprint/bin-nexi-s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/fingerprint/dep-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/fingerprint/output-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/out/nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/3913b725f11c4589/out/nexi_s2.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/fingerprint/dep-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/fingerprint/lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/fingerprint/lib-nexi_s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/fingerprint/output-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/out/libnexi_s2-5932dc0d7cabf79f.rlib,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/out/libnexi_s2-5932dc0d7cabf79f.rmeta,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/5932dc0d7cabf79f/out/nexi_s2-5932dc0d7cabf79f.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/fingerprint/dep-test-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/fingerprint/output-test-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/fingerprint/test-lib-nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/fingerprint/test-lib-nexi_s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/out/nexi_s2-6b94ea2ece0a965c,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/6b94ea2ece0a965c/out/nexi_s2-6b94ea2ece0a965c.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/fingerprint/dep-test-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/fingerprint/output-test-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/fingerprint/test-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/fingerprint/test-bin-nexi-s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/out/nexi_s2-ad0ebf7be6f18e6f,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/ad0ebf7be6f18e6f/out/nexi_s2-ad0ebf7be6f18e6f.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/fingerprint/bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/fingerprint/bin-nexi-s2.json,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/fingerprint/dep-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/fingerprint/invoked.timestamp,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/fingerprint/output-bin-nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/out/nexi_s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/build/nexi-s2/f39df23b0e774bdb/out/nexi_s2.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/libnexi_s2.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/libnexi_s2.rlib,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/nexi-s2,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/target/release/nexi-s2.d,Branch only,Excluded generated output,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/tests/parity.rs,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/tests/parity_fixtures.json,Branch only,Ported on experiment only,experiment/nexi-s2
+puppy/devin/nexi-s2-decision-model,nexi-s2/tests/test-model.bin,Branch only,Ported on experiment only,experiment/nexi-s2
+Saved edits,app/src/glide_pill.rs,Previous patch check clean,Applied saved working patch over donor,windows/glide-parity
+Saved edits,app/src/pet_window.rs,Previous patch check clean,Applied saved working patch over donor,windows/glide-parity
+Saved edits,app/src/view_pet.rs,Previous patch check clean,Applied saved working patch over donor,windows/glide-parity

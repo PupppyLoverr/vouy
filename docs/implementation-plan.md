@@ -1,4 +1,7 @@
-# Vouy | Final implementation and release plan
+# Vouy | Implementation and release plan
+
+**Execution update.** See [branch status and test evidence](implementation-status.md) and the [304-row disposition ledger](implementation-ledger.csv). The plan and embedded file manifest below describe the starting snapshot. The status report supersedes its original pending/completed labels.
+
 
 **Prepared 28 December 2026 · Baseline v0.1.45 · Windows Glide, release engineering and four independent source trees**
 
