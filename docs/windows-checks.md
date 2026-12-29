@@ -20,6 +20,30 @@ In Providers, install and authenticate the desired CLI and choose Use models. Fo
 
 For visual verification, check the pet, input bubble and listening pill at 100%, 125% and 150% scaling. Move them across displays and expand and collapse multi-line input. Check that the corners stay transparent and the top left of the main window retains the sidebar toggle.
 
+## Glide on a real desktop
+
+These tests open a small window from `scripts/glide_stage.py`, look at the screen and press real keys and buttons. Use a desktop nobody is working on, with Python and Tk.
+
+```powershell
+$env:VOUY_MEASURES = "$PWD\measures"
+cargo test --release --locked --manifest-path app/Cargo.toml glide_native -- --ignored --test-threads=1 --nocapture
+```
+
+One of them runs for `VOUY_SOAK_SECS`, 60 seconds unless set. Every number goes to `VOUY_MEASURES` with all of its samples. `.github/workflows/checks.yml` runs all of this for each push to a `claude/` branch, together with:
+
+| Script | What it checks |
+| --- | --- |
+| `scripts/measure_app.py` | Time until the window is there over 31 starts, then processor, memory and handles at rest |
+| `scripts/check_windows_install.py` | Install, upgrade from an older setup, open, remove and install again |
+| `scripts/check_let_go.py` | A held key goes up when the app is gone, and a person's own key stays |
+| `scripts/check_candidate.py` | No archives, experiments or their history in what will be released |
+
+The voice test `spoken_words_are_understood_once_and_soon` speaks commands with Vouy's own voice and measures how long the words take after the last sound. It downloads the speech packs, about 615 MB.
+
+CI computers draw without a graphics card. Their numbers find mistakes and compare versions on the same kind of machine. They say little about a real screen, and nothing about how Windows compares with a Mac.
+
+Check by hand, because CI cannot: screens with different scaling, a turned screen, sleep and wake, a locked screen, and unplugging the microphone.
+
 ## Measurements
 
 The backdrop test checks the decoded frame size and retention rule across all animation steps. One theme uses 7,526,400 RGBA bytes for twelve frames, 2,508,800 for four, or 627,200 for a still. These counts exclude GPU copies, in-flight work and other process allocations.
