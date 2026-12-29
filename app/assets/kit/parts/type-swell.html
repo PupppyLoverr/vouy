@@ -1,0 +1,18 @@
+{"name":"Words","group":"type","about":"one short line where letters grow heavy and wide near the pointer","needs":["text"],"may":["sub"],"sample":{"text":"Touch every letter","sub":"Move across the line."}}
+<style>
+.type-swell{min-height:78svh;display:grid;align-content:center;gap:28px;overflow:clip}
+.type-swell .t{font:500 clamp(48px,11.5vw,220px)/.92 'Bricolage Grotesque',var(--display);letter-spacing:-.05em;text-wrap:balance}
+.type-swell .t span{display:inline-block;font-variation-settings:"wght" calc(300 + 500*var(--k,.2)),"wdth" calc(75 + 25*var(--k,.2));transform:translate3d(0,calc(var(--k,0)*-.05em),0)}
+.type-swell .t .w{white-space:nowrap;font-variation-settings:inherit;transform:none}
+</style>
+<section class="type-swell in" data-field="3"><h2 class="t">{{text}}</h2>{{?sub}}<p class="lead">{{sub}}</p>{{/?sub}}</section>
+<script>
+if (!document.querySelector('[data-swell]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.swell = 1; l.href = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wdth,wght@75..100,200..800&display=swap'; document.head.append(l); }
+const t = root.querySelector('.t'), text = t.textContent.trim(); t.setAttribute('aria-label', text); t.textContent = '';
+const ls = text.split(/\s+/).flatMap((w, i, all) => { const o = document.createElement('span'); o.className = 'w'; o.setAttribute('aria-hidden', 'true'); const out = [...w].map(c => { const s = document.createElement('span'); s.textContent = c; o.append(s); return s; }); t.append(o, i < all.length - 1 ? ' ' : ''); return out; });
+if (kit.still()) return;
+const k = ls.map(() => .2); let mx = null, my = 0;
+const off = [kit.on(root, 'pointermove', e => { mx = e.clientX; my = e.clientY; }), kit.on(root, 'pointerleave', () => { mx = null; }),
+  kit.loop(root, time => { const r = ls.map(l => l.getBoundingClientRect()); ls.forEach((l, i) => { const to = mx === null ? .5 + .5 * Math.sin(time * .0011 - i * .42) : Math.exp(-(((r[i].left + r[i].width / 2 - mx) ** 2 + (r[i].top + r[i].height / 2 - my) ** 2) / (innerWidth * .11) ** 2)); k[i] += (to - k[i]) * .1; l.style.setProperty('--k', k[i].toFixed(3)); }); })];
+return () => off.forEach(f => f());
+</script>

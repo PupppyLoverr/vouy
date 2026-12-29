@@ -80,6 +80,7 @@ class Browser(QtCore.QObject):
     def __init__(self, keep):
         super().__init__()
         self.visible, self.loading, self.inspect = True, False, False
+        self.zoom = 1.0
         self.logs, self.errors, self.dom, self.url = [], 0, "", ""
         self.held = Qt.MouseButton.NoButton
         self.always = False
@@ -144,13 +145,18 @@ class Browser(QtCore.QObject):
 
     def on_console(self, level, message, where):
         if message.startswith(PICKED):
-            if self.inspect:
+            if self.inspect or self.gallery():
                 self.inspect = False
                 self.emit({"event": "inspected", "value": message[len(PICKED):]})
             return
         self.logs = self.logs[-199:] + [f"[{level}] {message}{where}"[:500]]
         self.errors += level == "error"
         self.changed()
+
+    def gallery(self):
+        """Vouy's own page of designs may report a pick at any time."""
+        url = self.view.url()
+        return url.isLocalFile() and url.toLocalFile().endswith("/cache/design/gallery.html")
 
     def on_start(self):
         self.loading = True
@@ -159,6 +165,8 @@ class Browser(QtCore.QObject):
 
     def on_finish(self, _ok):
         self.loading = False
+        # Another site starts at its own size.
+        self.view.setZoomFactor(self.zoom)
         self.wake(2)
         self.read_dom()
         if self.inspect:
@@ -384,6 +392,13 @@ class Browser(QtCore.QObject):
             if ok:
                 os.replace(part, path)
             self.emit({"event": "snapshot", "path": str(path), "ok": ok})
+        elif op == "run_js":
+            self.page.runJavaScript(str(cmd.get("script", "")))
+            self.wake(0.6)
+        elif op == "zoom":
+            self.zoom = max(0.25, min(3.0, float(cmd.get("factor", 1))))
+            self.view.setZoomFactor(self.zoom)
+            self.wake(0.6)
         elif op == "refresh_dom":
             self.read_dom()
         elif op == "quit":
@@ -395,7 +410,10 @@ class Browser(QtCore.QObject):
 
 def audit(app, url, width, height, wait, png):
     """Opens a page out of sight, and prints how it looks at one size."""
+    wait = max(100, min(int(wait), 180_000))
     errors = []
+    finished = False
+    collecting = False
     view = QWebEngineView()
     page = Page(QWebEngineProfile(app), lambda level, text, where: errors.append((text + where)[:500]) if level == "error" and len(errors) < 20 else None, view)
     view.setPage(page)
@@ -404,16 +422,50 @@ def audit(app, url, width, height, wait, png):
     view.show()
 
     def finish(report):
+        nonlocal finished
+        if finished:
+            return
+        finished = True
         report.update(width=width, height=height, consoleErrors=errors, consoleErrorCount=len(errors))
         report["snapshotOk"] = "error" not in report and view.grab().save(png, "PNG")
         print(json.dumps(report), flush=True)
         app.quit()
 
+    def collect():
+        nonlocal collecting
+        if finished or collecting:
+            return
+        collecting = True
+        page.runJavaScript(script("preview_audit.js"), lambda v: finish(json.loads(v) if v else {"error": "The page did not answer"}))
+
     def loaded(ok):
+        if finished or collecting:
+            return
         if not ok:
             finish({"error": "The page did not load"})
             return
-        QtCore.QTimer.singleShot(wait, lambda: page.runJavaScript(script("preview_audit.js"), lambda v: finish(json.loads(v) if v else {"error": "The page did not answer"})))
+        if wait <= 5000:
+            QtCore.QTimer.singleShot(wait, collect)
+            return
+        deadline = time.monotonic() + wait / 1000.0
+
+        def check(v):
+            if finished or collecting:
+                return
+            if str(v) == "1" or time.monotonic() >= deadline:
+                collect()
+            else:
+                QtCore.QTimer.singleShot(250, poll)
+
+        def poll():
+            if finished or collecting:
+                return
+            if time.monotonic() >= deadline:
+                collect()
+            else:
+                page.runJavaScript("document.documentElement.dataset.done || ''", check)
+
+        QtCore.QTimer.singleShot(250, poll)
 
     view.loadFinished.connect(loaded)
     view.setUrl(QtCore.QUrl(url))

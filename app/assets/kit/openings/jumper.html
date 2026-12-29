@@ -1,0 +1,23 @@
+<style>
+.opening{grid-template-rows:1fr auto}
+.opening .pic{display:none}
+.opening .cut{display:block;z-index:2;bottom:clamp(120px,17svh,190px)}
+.opening .name{display:grid;z-index:1;top:max(9svh,76px);gap:.04em;font-size:min(17vw,25svh);line-height:.98;justify-items:start}
+.opening .name span{display:block;will-change:transform}
+.opening .name span:nth-child(2){color:var(--f2)}
+.opening .say{grid-row:2;z-index:3;background:var(--f2);color:var(--f2-ink);--fg:var(--f2-ink);--btn:var(--f3);--btn-fg:var(--f3-ink);padding-block:clamp(22px,3.4svh,38px);grid-template-columns:1fr 1.4fr;align-items:center;border-radius:min(var(--r),44px) min(var(--r),44px) 0 0}
+.opening h1{font-size:calc(var(--h2)*.72)}
+.opening .low{grid-template-columns:1fr auto;align-items:center}
+@media(max-width:860px){.opening .say,.opening .low{grid-template-columns:1fr}.opening .name{font-size:min(34vw,15svh)}.opening .cut{bottom:230px}}
+</style>
+<script>
+// Three rows of the name knit past each other, and scrolling pulls the thread.
+const name = root.querySelector('.name'), word = name.textContent + '\u2002', off = [];
+name.innerHTML = ''; const rows = [0, 1, 2].map(() => { const s = document.createElement('span'); s.textContent = word; name.append(s); return s; });
+const far = []; const size = () => rows.forEach((s, i) => { s.textContent = word; const w = s.getBoundingClientRect().width / 1; s.style.width = 'max-content'; const one = Math.max(40, s.offsetWidth); s.textContent = word.repeat(Math.ceil(innerWidth / one) + 2); far[i] = one; });
+document.fonts?.ready.then(size); off.push(kit.on(window, 'resize', size)); size();
+const put = t => rows.forEach((s, i) => { const one = far[i], d = (t * (i % 2 ? -1 : 1) + i * one * .37) % one; s.style.transform = `translate3d(${(d < 0 ? d : d - one)}px,0,0)`; });
+put(0);
+if (!kit.still()) off.push(kit.loop(root, t => put(t * .022 + scrollY * .5)));
+return () => off.forEach(f => f());
+</script>

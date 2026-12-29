@@ -1,0 +1,18 @@
+<style>
+.opening .name{display:block;z-index:2;bottom:-.06em;top:auto;font-size:min(31vw,62svh);line-height:.78}
+.opening .name span{display:inline-block}
+.opening .say{max-width:none;width:min(46vw,680px);justify-self:start}
+.opening h1{max-width:7em}
+.js .opening .name span{animation:tide 1s cubic-bezier(.22,1,.36,1) 100ms backwards}
+@keyframes tide{from{transform:translate3d(0,70%,0)}}
+@media(max-width:760px){.opening .say{width:auto}.opening .name{font-size:36vw}}
+@media(prefers-reduced-motion:reduce){.js .opening .name span{animation:none}}
+</style>
+<script>
+// The name is the sea wall, the arch stands behind it and sinks a little as the page moves on.
+const name = root.querySelector('.name'), span = name.firstElementChild, cut = root.querySelector('.cut'), pic = root.querySelector('.pic');
+const size = () => { name.style.fontSize = ''; const k = innerWidth * .96 / span.offsetWidth; if (k < 1) name.style.fontSize = parseFloat(getComputedStyle(name).fontSize) * k + 'px'; };
+document.fonts?.ready.then(size); const off = [kit.on(window, 'resize', size)]; size();
+if (!kit.still()) off.push(kit.scroll(root, p => { pic.style.transform = `translate3d(0,${kit.clamp((p - .5) * 2) * 9}%,0)`; }));
+return () => off.forEach(f => f());
+</script>

@@ -206,6 +206,8 @@ pub fn console_logs(id: i64) -> Vec<String> { with(id, |l| l.console.clone()).un
 pub fn console_clear(id: i64) { send(id, json!({"op": "console_clear"})); }
 pub fn error_count(id: i64) -> usize { with(id, |l| l.errors).unwrap_or(0) }
 pub fn set_inspect(id: i64, enabled: bool) { send(id, json!({"op": "set_inspect", "enabled": enabled})); }
+pub fn run_js(id: i64, script: &str) { send(id, json!({"op": "run_js", "script": script})); }
+pub fn set_zoom(id: i64, factor: f64) { send(id, json!({"op": "zoom", "factor": factor})); }
 pub fn take_inspected(id: i64) -> Option<String> { with(id, |l| l.inspected.take()).flatten() }
 pub fn take_copied(id: i64) -> Option<String> { with(id, |l| l.copied.take()).flatten() }
 pub fn cursor(id: i64) -> String { with(id, |l| l.cursor.clone()).unwrap_or_default() }

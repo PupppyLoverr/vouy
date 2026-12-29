@@ -66,6 +66,7 @@ struct View {
     waiting: Option<String>,
     place: (i32, i32, i32, i32, bool),
     inspect: bool,
+    zoom: f64,
     live: Arc<Mutex<Live>>,
 }
 
@@ -168,7 +169,7 @@ fn open(parent: Option<HWND>, w: i32, h: i32, dark: bool) -> Result<i64> {
     let here = Remote { host: host.0 as isize, thread: unsafe { GetCurrentThreadId() }, live: live.clone(), jobs: Default::default() };
     if let Ok(mut map) = remotes().lock() { map.insert(id, here); }
     let place = (0, 0, w, h, parent.is_none());
-    VIEWS.with(|v| v.borrow_mut().insert(id, View { host, parent: parent.unwrap_or_default(), controller: None, web: None, waiting: None, place, inspect: false, live }));
+    VIEWS.with(|v| v.borrow_mut().insert(id, View { host, parent: parent.unwrap_or_default(), controller: None, web: None, waiting: None, place, inspect: false, zoom: 1., live }));
     let ready = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |code, env| {
         let begun = code.and_then(|_| env.ok_or_else(|| E_POINTER.into())).and_then(|env: ICoreWebView2Environment| {
             let made = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |code, controller| {
@@ -212,6 +213,7 @@ fn begin(id: i64, controller: ICoreWebView2Controller, dark: bool) -> Result<()>
             let _ = c.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: r, G: g, B: b });
         }
         let web = controller.CoreWebView2()?;
+        if let Some(zoom) = view(id, |v| v.zoom).filter(|z| *z != 1.) { let _ = controller.SetZoomFactor(zoom); }
         let settings = web.Settings()?;
         settings.SetAreHostObjectsAllowed(false)?;
         settings.SetIsStatusBarEnabled(false)?;
@@ -387,6 +389,19 @@ pub fn set_inspect(id: i64, enabled: bool) {
     });
 }
 
+pub fn run_js(id: i64, script: &str) {
+    let script = script.to_string();
+    run(id, move || if let Some(w) = web(id) { ask(&w, &script, |_| {}); });
+}
+
+pub fn set_zoom(id: i64, factor: f64) {
+    let factor = factor.clamp(0.25, 3.);
+    run(id, move || {
+        let ready = view(id, |v| { v.zoom = factor; v.controller.clone() }).flatten();
+        if let Some(c) = ready { unsafe { let _ = c.SetZoomFactor(factor); } }
+    });
+}
+
 pub fn destroy(id: i64) {
     run(id, move || {
         let Some(v) = VIEWS.with(|v| v.try_borrow_mut().ok().and_then(|mut m| m.remove(&id))) else { return };
@@ -457,6 +472,7 @@ pub fn audit_viewport(url: &str, width: u32, height: u32, wait_ms: u32, out_png:
 }
 
 fn audit(url: &str, w: i32, h: i32, wait_ms: u32, png: &Path) -> Option<String> {
+    let wait_ms = wait_ms.clamp(100, 180_000);
     let id = open(None, w, h, false).ok()?;
     load(id, url);
     let end = Instant::now() + Duration::from_millis(10_000 + u64::from(wait_ms));
@@ -464,9 +480,34 @@ fn audit(url: &str, w: i32, h: i32, wait_ms: u32, png: &Path) -> Option<String> 
     let done = |live: &Mutex<Live>| live.lock().map(|l| l.dead || (!l.state.loading && !l.state.url.is_empty())).unwrap_or(true);
     let report = (|| {
         pump(end, || done(&live).then_some(()))?;
-        let settled = Instant::now() + Duration::from_millis(u64::from(wait_ms));
-        pump(end, || (Instant::now() >= settled).then_some(()))?;
         let web = web(id)?;
+        let settled = Instant::now() + Duration::from_millis(u64::from(wait_ms));
+        if wait_ms <= 5_000 {
+            pump(end, || (Instant::now() >= settled).then_some(()))?;
+        } else {
+            let mut next = Instant::now() + Duration::from_millis(250);
+            let mut pending: Option<mpsc::Receiver<String>> = None;
+            pump(end, || {
+                if Instant::now() >= settled {
+                    return Some(());
+                }
+                if let Some(res) = pending.as_ref().map(mpsc::Receiver::try_recv) {
+                    match res {
+                        Ok(v) if v == "1" => return Some(()),
+                        Ok(_) | Err(mpsc::TryRecvError::Disconnected) => {
+                            pending = None;
+                            next = Instant::now() + Duration::from_millis(250);
+                        }
+                        Err(mpsc::TryRecvError::Empty) => {}
+                    }
+                } else if Instant::now() >= next {
+                    let (tx, rx) = mpsc::channel();
+                    ask(&web, "document.documentElement.dataset.done || ''", move |v| { let _ = tx.send(v); });
+                    pending = Some(rx);
+                }
+                None
+            })?;
+        }
         let (tx, rx) = mpsc::channel();
         ask(&web, AUDIT, move |text| { let _ = tx.send(text); });
         let mut report: Value = serde_json::from_str(&pump(end, || rx.try_recv().ok())?).ok()?;

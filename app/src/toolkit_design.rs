@@ -58,6 +58,13 @@ const RULES: &[Rule] = &[
     Rule { name: "purple gradient", find: r"(?i)\b(from|via|to)-(purple|violet|indigo|fuchsia)-\d+|linear-gradient\([^)]*#(667eea|764ba2|6366f1|8b5cf6|a855f7|7c3aed)", fix: "The best-known generated look. Take colour from the product or its pictures.", page: false },
     Rule { name: "glow blob", find: r"(?i)\bblur-(3xl|\[(?:[6-9]\d|\d{3,})px\])|filter\s*:\s*blur\((?:[6-9]\d|\d{3,})px\)", fix: "Remove it, or show something real there.", page: false },
     Rule { name: "glass", find: r"(?i)backdrop-blur|backdrop-filter\s*:\s*blur", fix: "Only for a layer that floats over moving content.", page: false },
+    Rule { name: "outlined box", find: r#"(?i)\bborder(-(top|bottom|left|right))?\s*:\s*[1-9]\d*px\s+solid|\bborder\s[^"'<>]*\bborder-(gray|slate|zinc|neutral|white|black)"#, fix: "Let fill or space separate things. No lines around boxes.", page: false },
+    Rule { name: "shadow", find: r"(?i)\bbox-shadow\s*:\s*(inset\s+)?-?[\d.]+(px|rem)?\s|\bdrop-shadow\(|\bshadow-(sm|md|lg|xl|2xl|\[)", fix: "A surface stands out by its fill alone.", page: false },
+    Rule { name: "grain", find: r"(?i)feTurbulence|\b(noise|grain)[\w-]*\.(png|svg|jpg|webp)", fix: "Take it off. Use a real picture or material.", page: false },
+    Rule { name: "grid background", find: r"(?i)linear-gradient\([^)]*\b1px\s*,\s*transparent\s+1px", fix: "Take the lines out. Use a full colour or a picture.", page: false },
+    Rule { name: "bounce or shake", find: r#"(?i)@keyframes\s+[\w-]*(shake|bounce|wiggle|jitter|wobble)|cubic-bezier\([^)]*,\s*(1\.[2-9]|[2-9])[\d.]*\s*,[^)]*\)|\btype:\s*['"]spring['"][^}]*bounce:\s*0?\.[3-9]"#, fix: "Smooth and settling: cubic-bezier(.22, 1, .36, 1).", page: false },
+    Rule { name: "hard cut", find: r"(?i)animation[\w-]*\s*:[^;]*\bsteps\(", fix: "Let one state flow into the next.", page: false },
+    Rule { name: "card full of text", find: r#"(?i)class(Name)?="[^"]*\bcard\b[^"]*"[^>]*>[^<]*<p[^>]*>[^<]{180,}"#, fix: "Cut it to a line, and show the thing instead.", page: true },
     Rule { name: "transition all", find: r"transition\s*:\s*all\b|\btransition-all\b", fix: "Name what moves: transform, opacity or colour.", page: false },
     Rule { name: "hover grow", find: r"hover:scale-1\d\d|:hover[^{}]*\{[^}]*scale\(1\.\d", fix: "Change one quiet thing: fill or text strength.", page: false },
     Rule { name: "pulsing dot", find: r"\banimate-(ping|pulse|bounce)\b", fix: "Only while something is really live or loading.", page: false },
@@ -109,8 +116,18 @@ pub fn slop_check(root: &Path) -> Result<String, String> {
     for (what, set, most) in [("fonts", &used.fonts, 3), ("corner sizes", &used.radii, 6), ("text sizes", &used.sizes, 9), ("colours", &used.colors, 24)] {
         if set.len() > most { out.push(format!("{} different {what}. Bring them down to about {most}; see design_tokens.", set.len())) }
     }
+    out.extend(only_parts(root));
     if out.is_empty() { return Ok(format!("{} files, nothing that looks generated. Now look at it with preview_audit.", files.len())) }
     Ok(format!("{} files. Each line is a hint, not a law: keep a choice the brand or the user made.\n\n{}", files.len(), out.join("\n\n")))
+}
+
+/// A page made only of ready parts looks good and says nothing of its own.
+fn only_parts(root: &Path) -> Option<String> {
+    let html = std::fs::read_to_string(if root.is_dir() { root.join("index.html") } else { root.to_path_buf() }).ok()?;
+    let tags = Regex::new("<section[^>]*>").unwrap();
+    let (kit, own): (Vec<&str>, Vec<&str>) = tags.find_iter(&html).map(|t| t.as_str()).partition(|t| t.contains("data-part="));
+    if kit.len() < 4 || !own.is_empty() || html.contains("data-part=\"app-") { return None }
+    Some("no moment of its own: every section is a ready part. Write one <section class=\"pad in\" data-field=\"1\"> with a small script, in the middle of the page: something to touch, turn, mix or watch that could only belong to this subject. Use the page's own variables (--f1, --f1-ink, --display, --r). No cards of text.".into())
 }
 
 #[derive(Default)]
@@ -161,10 +178,175 @@ pub fn design_tokens(root: &Path) -> Result<String, String> {
     Ok(format!("What this project already uses. Build with these.\n{}", out.join("\n")))
 }
 
+fn find_local_kit(cwd: &Path) -> Option<std::path::PathBuf> {
+    let mut cur = Some(cwd);
+    while let Some(dir) = cur {
+        if dir.join("kit/src/ui").is_dir() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+fn load_kit_catalog(cwd: &Path) -> Result<Vec<Value>, String> {
+    if let Some(repo) = find_local_kit(cwd) {
+        let local = repo.join("site/next/src/content/inspo.json");
+        if let Ok(raw) = std::fs::read_to_string(&local) {
+            if let Ok(v) = serde_json::from_str::<Vec<Value>>(&raw) {
+                return Ok(v);
+            }
+        }
+    }
+    let page = super::get("https://vo.uy/inspo/catalog.json", 15, false)?;
+    if page.status >= 400 {
+        return Err(format!("Could not fetch vo.uy/inspo catalog (HTTP {}).", page.status));
+    }
+    serde_json::from_str::<Vec<Value>>(&page.body).map_err(|e| format!("Invalid catalog JSON: {e}"))
+}
+
+pub fn kit_pull(action: &str, query: Option<&str>, category: Option<&str>, id: Option<&str>, dest: Option<&str>, cwd: &str) -> Result<String, String> {
+    let root = Path::new(cwd);
+    let catalog = load_kit_catalog(root)?;
+    match action {
+        "list" => {
+            let q = query.unwrap_or_default().to_lowercase();
+            let cat = category.unwrap_or_default().to_lowercase();
+            let mut hits = Vec::new();
+            for item in &catalog {
+                let item_id = item["id"].as_str().unwrap_or_default();
+                let name = item["name"].as_str().unwrap_or_default();
+                let dir = item["dir"].as_str().unwrap_or("ui");
+                let kinds: Vec<&str> = item["kind"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                if !cat.is_empty() && !kinds.iter().any(|k| k.eq_ignore_ascii_case(&cat)) {
+                    continue;
+                }
+                if !q.is_empty() && !format!("{item_id} {name} {}", kinds.join(" ")).to_lowercase().contains(&q) {
+                    continue;
+                }
+                hits.push(format!("{item_id} ({}, {}) — {name}", dir, kinds.join(", ")));
+            }
+            if hits.is_empty() {
+                return Ok("No matching Kit components found.".into());
+            }
+            let total = hits.len();
+            let shown = hits.into_iter().take(40).collect::<Vec<_>>().join("\n");
+            Ok(format!("{total} components available from vo.uy/inspo (call kit_pull with action=\"pull\", id=\"...\", dest=\"src/components/kit\"):\n{shown}"))
+        }
+        "pull" => {
+            let id = id.ok_or("kit_pull action=\"pull\" requires `id`.")?;
+            let item = catalog
+                .iter()
+                .find(|i| i["id"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(id)))
+                .ok_or_else(|| format!("Component '{id}' not found in vo.uy/inspo catalog."))?;
+            let real_id = item["id"].as_str().unwrap_or(id);
+            let dir_kind = item["dir"].as_str().unwrap_or("ui");
+            let dest_rel = dest.unwrap_or("src/components/kit");
+            let target_dir = super::resolve(cwd, dest_rel);
+            let sub_dir = target_dir.join(dir_kind);
+            std::fs::create_dir_all(&sub_dir).map_err(|e| format!("create dir: {e}"))?;
+
+            let is_next = root.join("next.config.ts").is_file()
+                || root.join("next.config.mjs").is_file()
+                || root.join("next.config.js").is_file();
+            let clean_imports = |code: String| -> String {
+                if is_next {
+                    Regex::new(r"(from\s+'\.[^']+)\.js'").unwrap().replace_all(&code, "$1'").into_owned()
+                } else {
+                    code
+                }
+            };
+
+            let mut written = Vec::new();
+            if let Some(repo) = find_local_kit(root) {
+                let kit_root = repo.join("kit");
+                let src_file = kit_root.join("src").join(dir_kind).join(format!("{real_id}.tsx"));
+                if src_file.is_file() {
+                    let body = std::fs::read_to_string(&src_file).map_err(|e| format!("read {real_id}: {e}"))?;
+                    let out_file = sub_dir.join(format!("{real_id}.tsx"));
+                    std::fs::write(&out_file, clean_imports(body)).map_err(|e| format!("write {real_id}: {e}"))?;
+                    written.push(out_file.display().to_string());
+                }
+                // Copy shared helpers & core files if not already present.
+                let core_dst = target_dir.join("core");
+                std::fs::create_dir_all(&core_dst).ok();
+                if let Ok(entries) = std::fs::read_dir(kit_root.join("src/core")) {
+                    for ent in entries.flatten() {
+                        let p = ent.path();
+                        if p.is_file() {
+                            let dst = core_dst.join(ent.file_name());
+                            if !dst.exists() {
+                                if let Ok(s) = std::fs::read_to_string(&p) {
+                                    let _ = std::fs::write(&dst, clean_imports(s));
+                                    written.push(dst.display().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                let ui_dst = target_dir.join("ui");
+                std::fs::create_dir_all(&ui_dst).ok();
+                for helper in ["motion.ts", "shade.ts"] {
+                    let src_h = kit_root.join("src/ui").join(helper);
+                    let dst_h = ui_dst.join(helper);
+                    if src_h.is_file() && !dst_h.exists() {
+                        if let Ok(s) = std::fs::read_to_string(&src_h) {
+                            let _ = std::fs::write(&dst_h, clean_imports(s));
+                            written.push(dst_h.display().to_string());
+                        }
+                    }
+                }
+                let css_dst = target_dir.join("kit.css");
+                if !css_dst.exists() && kit_root.join("kit.css").is_file() {
+                    let _ = std::fs::copy(kit_root.join("kit.css"), &css_dst);
+                    written.push(css_dst.display().to_string());
+                }
+            } else {
+                let url = format!("https://vo.uy/inspo/code/{real_id}.txt");
+                let page = super::get(&url, 15, false)?;
+                if page.status >= 400 {
+                    return Err(format!("Could not download {real_id} (HTTP {}).", page.status));
+                }
+                let out_file = sub_dir.join(format!("{real_id}.tsx"));
+                std::fs::write(&out_file, clean_imports(page.body)).map_err(|e| format!("write {real_id}: {e}"))?;
+                written.push(out_file.display().to_string());
+            }
+
+            Ok(format!(
+                "Pulled `{real_id}` into {dest_rel}.\nWritten:\n- {}\nImport `{real_id}` from `./{dest_rel}/{dir_kind}/{real_id}` and import `kit.css` once in your layout.",
+                written.join("\n- ")
+            ))
+        }
+        other => Err(format!("kit_pull action must be `list` or `pull`, got `{other}`.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::CODE;
     use super::*;
+
+    #[test]
+    fn hated_habits_are_found_and_plain_work_passes() {
+        for (name, bad, good) in [
+            ("outlined box", "border: 1px solid #ddd", "border: 0; border-radius: 20px"),
+            ("outlined box", "class=\"border border-gray-200\"", "class=\"rounded-xl\""),
+            ("shadow", "box-shadow: 0 8px 30px rgba(0,0,0,.1)", "box-shadow: none"),
+            ("shadow", "class=\"shadow-lg\"", "data-shadow=\"soft\""),
+            ("grain", "<feTurbulence baseFrequency=\".8\"/>", "background: url(wood.webp)"),
+            ("grid background", "linear-gradient(#ccc 1px, transparent 1px)", "background: #f3c"),
+            ("bounce or shake", "@keyframes shake {", "@keyframes rise {"),
+            ("bounce or shake", "cubic-bezier(.34, 1.56, .64, 1)", "cubic-bezier(.22, 1, .36, 1)"),
+            ("hard cut", "animation: blink 1s steps(2) infinite", "animation: rise 1s"),
+        ] {
+            let hit = |s: &str| RULES.iter().filter(|r| r.name == name).any(|r| Regex::new(r.find).unwrap().is_match(s));
+            assert!(hit(bad), "{name} misses {bad}");
+            assert!(!hit(good), "{name} blames {good}");
+        }
+        let card = |n: usize| format!("<div class=\"card\"><p>{}</p>", "word ".repeat(n));
+        let rule = Regex::new(RULES.iter().find(|r| r.name == "card full of text").unwrap().find).unwrap();
+        assert!(rule.is_match(&card(60)) && !rule.is_match(&card(12)));
+    }
 
     #[test]
     fn the_library_finds_and_reads_a_skill() {

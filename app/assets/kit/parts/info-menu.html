@@ -1,0 +1,16 @@
+{"name":"Menu","group":"info","about":"food, prices or services in large type, a picture beside it","needs":["items"],"may":["title","text"],"lists":{"items":["name","note","price"]},"art":"","sample":{"title":"Today","text":"Until four, or until it's gone.","items":["Flat white | Two shots, always | €3.20","Filter | Ask what's on | €3.00","Cardamom bun | Baked at six | €3.80","Eggs on rye | With brown butter | €9.50","Tonic espresso | For warm days | €4.20"]}}
+<style>
+.info-menu{display:grid;grid-template-columns:5fr 7fr;gap:clamp(20px,3vw,48px);padding:clamp(24px,3vw,48px) var(--edge);align-items:start}
+.info-menu .art{position:sticky;top:clamp(18px,2.4vw,32px);height:calc(100svh - clamp(36px,4.8vw,64px));border-radius:min(var(--r),44px)}
+.info-menu .d{padding-block:clamp(24px,4.5vw,76px)}
+.info-menu .d header{display:grid;gap:14px;margin-bottom:clamp(24px,3.4vw,48px)}
+.info-menu ul{display:grid;gap:8px}
+.info-menu li{display:grid;grid-template-columns:1fr auto;gap:4px 24px;padding:clamp(16px,1.8vw,24px) clamp(18px,2vw,28px);border-radius:min(var(--r),28px);background:color-mix(in oklab,var(--fg) 5%,var(--bg));transition:background 240ms cubic-bezier(.22,1,.36,1),color 240ms cubic-bezier(.22,1,.36,1)}
+.info-menu li:hover,.info-menu li:focus-within{background:var(--f1);color:var(--f1-ink)}
+.info-menu li:hover .soft,.info-menu li:focus-within .soft{color:inherit;opacity:.85}
+.info-menu h3{font-size:clamp(24px,2.7vw,44px);line-height:1.05}
+.info-menu .num{font:var(--weight) clamp(20px,2vw,32px)/1.12 var(--display);align-self:baseline}
+.info-menu li .soft{grid-column:1/-1;max-width:34em}
+@media(max-width:860px){.info-menu{grid-template-columns:1fr}.info-menu .art{position:relative;top:0;height:58svh;min-height:300px}.info-menu .d{padding-block:12px 32px}}
+</style>
+<section class="info-menu"><div class="art" {{scene:art}} data-field="2" data-zoom=".95">{{img:art}}</div><div class="d"><header>{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}{{?text}}<p class="lead">{{text}}</p>{{/?text}}</header><ul>{{#items}}<li data-in style="--i:{{i}}"><h3>{{name}}</h3><span class="num">{{price}}</span><p class="soft">{{note}}</p></li>{{/items}}</ul></div></section>

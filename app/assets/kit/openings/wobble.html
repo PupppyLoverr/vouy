@@ -1,0 +1,20 @@
+<style>
+.opening .cut{display:block;z-index:2}
+.opening .name{display:block;z-index:1;top:max(9svh,76px);font-size:min(26vw,48svh)}
+.opening .name span{display:inline-block}
+.opening .say{align-content:end;grid-template-columns:1fr auto;align-items:end;gap:20px}
+.opening h1{max-width:7em;font-size:calc(var(--h2)*.92)}
+.opening .low{max-width:20em;justify-items:start}
+.js .opening .name span{animation:up 1.1s cubic-bezier(.19,1,.22,1) 120ms backwards}
+@keyframes up{from{transform:translate3d(0,95%,0)}}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr}.opening .name{top:14svh;font-size:30vw}}
+@media(prefers-reduced-motion:reduce){.js .opening .name span{animation:none}}
+</style>
+<script>
+// The pudding leans when the page moves and settles by itself.
+const name = root.querySelector('.name'), span = name.firstElementChild, cut = root.querySelector('.cut');
+const size = () => { name.style.fontSize = ''; const k = innerWidth * .95 / span.offsetWidth; if (k < 1) name.style.fontSize = parseFloat(getComputedStyle(name).fontSize) * k + 'px'; };
+document.fonts?.ready.then(size); const off = [kit.on(window, 'resize', size)]; size();
+if (!kit.still()) { let v = 0, x = 0, last = scrollY; cut.style.transformOrigin = '50% 88%'; off.push(kit.loop(root, () => { v += -(scrollY - last) * .0011 - x * .06; last = scrollY; v *= .9; x += v; cut.style.transform = `skewX(${kit.clamp(x, -.1, .1) * 50}deg)`; })); }
+return () => off.forEach(f => f());
+</script>

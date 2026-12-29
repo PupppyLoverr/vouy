@@ -1,0 +1,31 @@
+<style>
+.opening .cut{display:block;z-index:2}
+.opening .name{display:block;z-index:1;top:max(13svh,104px);height:0;font-size:min(13.5vw,25svh)}
+.opening .name span{position:absolute;left:50%;top:0;transform-origin:50% var(--round);transform:translateX(-50%) rotate(var(--a,0deg))}
+.opening .say{grid-template-columns:1fr 1fr;align-content:end;align-items:end;gap:clamp(24px,44vw,760px)}
+.opening h1{font-size:calc(var(--h2)*.86);max-width:6em}
+.opening .low{max-width:18em}
+.js .opening .name span{animation:lay .8s cubic-bezier(.2,1,.34,1) calc(80ms + var(--i)*45ms) backwards}
+@keyframes lay{from{opacity:0;transform:translateX(-50%) rotate(calc(var(--a,0deg) - 14deg))}}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr;gap:14px}.opening .name{font-size:19vw;top:15svh}.opening h1{font-size:calc(var(--h2)*.8);max-width:none}}
+@media(prefers-reduced-motion:reduce){.js .opening .name span{animation:none}}
+</style>
+<script>
+// The name is piped in an arc over the cake, letter by letter, and rolls a little with the page.
+const name = root.querySelector('.name'), word = name.textContent.trim(), off = [];
+name.innerHTML = ''; const letters = [...word].map((c, i) => { const s = document.createElement('span'); s.textContent = c === ' ' ? '\u00a0' : c; s.style.setProperty('--i', i); name.append(s); return s; });
+let base = [];
+const size = () => {
+  name.style.fontSize = ''; const em = parseFloat(getComputedStyle(name).fontSize), total = letters.reduce((a, s) => a + s.offsetWidth, 0) * 1.02;
+  const round = Math.max(innerWidth * .36, total * .62), most = Math.min(innerWidth * .9, round * 1.75), k = Math.min(1, most / total);
+  if (k < 1) name.style.fontSize = em * k + 'px';
+  name.style.setProperty('--round', round + 'px');
+  const widths = letters.map(s => s.offsetWidth * 1.02), sum = widths.reduce((a, b) => a + b, 0); let x = -sum / 2;
+  base = widths.map(w => { const a = (x + w / 2) / round * 57.3; x += w; return a; });
+  turn(0);
+};
+const turn = r => letters.forEach((s, i) => s.style.setProperty('--a', base[i] + r + 'deg'));
+document.fonts?.ready.then(size); off.push(kit.on(window, 'resize', size)); size();
+if (!kit.still()) off.push(kit.scroll(root, p => turn(kit.clamp((p - .5) * 2) * 26)));
+return () => off.forEach(f => f());
+</script>

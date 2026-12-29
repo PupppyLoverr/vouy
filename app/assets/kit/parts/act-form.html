@@ -1,0 +1,24 @@
+{"name":"Form","group":"action","about":"book, order, join or write; soft round fields, clear errors","needs":["title","action"],"may":["text","done"],"lists":{"fields":["label","type"]},"sample":{"title":"Save a table","text":"We'll write back within the hour.","fields":["Name | text","Email | email","How many of you? | number","Anything we should know? | long"],"action":"Send it","done":"Got it. Check your inbox."}}
+<style>
+.act-form{display:grid;grid-template-columns:1fr 1fr;gap:48px clamp(32px,6vw,110px);align-items:start}
+.act-form .s{display:grid;gap:20px}
+.act-form h2{font-size:calc(var(--h1)*.86)}
+.act-form .lead{color:var(--fg)}
+.act-form form{display:grid;gap:18px}
+.act-form label{display:grid;gap:8px;font-weight:600}
+.act-form input,.act-form textarea{width:100%;border:0;border-radius:min(var(--r),22px);background:color-mix(in oklab,var(--fg) 11%,var(--bg));padding:17px 20px;min-height:58px;font-weight:500;resize:vertical}
+.act-form textarea{min-height:130px}
+.act-form .btn{border:0;cursor:pointer;justify-self:start}
+.act-form .e{font-weight:600;min-height:1.5em}
+@media(max-width:860px){.act-form{grid-template-columns:1fr}}
+</style>
+<section class="act-form in pad" data-field="3"><div class="s"><h2 data-lines>{{title}}</h2>{{?text}}<p class="lead">{{text}}</p>{{/?text}}</div><form novalidate data-done="{{done}}">{{#fields}}<label>{{label}}{{field-input}}</label>{{/fields}}<p class="e" role="status"></p><button class="btn">{{action}}</button></form></section>
+<script>
+// Nothing is sent until the form gets an action address. Listen for "ready" to send it yourself.
+const f = root.querySelector('form'), e = root.querySelector('.e');
+return kit.on(f, 'submit', ev => {
+  const bad = [...f.elements].find(x => x.willValidate && !x.checkValidity());
+  if (bad) { ev.preventDefault(); e.textContent = bad.validationMessage; bad.focus(); return; }
+  if (!f.getAttribute('action')) { ev.preventDefault(); root.dispatchEvent(new CustomEvent('ready', { bubbles: true, detail: Object.fromEntries(new FormData(f)) })); e.textContent = f.dataset.done || ''; }
+});
+</script>

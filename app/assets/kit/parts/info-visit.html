@@ -1,0 +1,15 @@
+{"name":"Visit","group":"info","about":"address, hours and one action beside a 3D view","needs":["title"],"may":["address","action","text"],"lists":{"hours":["day","time"]},"art":"","sample":{"title":"Come by","address":"Rua da Boavista 88, Lisbon","text":"Two minutes from the ferry.","action":"Open in Maps > #","hours":["Monday | Closed","Tuesday to Friday | 7:30 to 17:00","Weekend | 9:00 to 18:00"]}}
+<style>
+.info-visit{display:grid;grid-template-columns:1fr 1fr;gap:clamp(20px,2.4vw,40px);padding:clamp(18px,2vw,32px);min-height:88svh;align-items:stretch}
+.info-visit .d{display:flex;flex-direction:column;justify-content:space-between;gap:40px;padding:clamp(28px,4vw,64px) clamp(12px,2vw,32px)}
+.info-visit h2{font-size:calc(var(--h1)*.84)}
+.info-visit address{font-style:normal;font-size:clamp(22px,2vw,32px);line-height:1.22;font-weight:700;max-width:16em}
+.info-visit dl{display:grid;gap:8px;max-width:28em;font-size:clamp(16px,1.25vw,20px)}
+.info-visit dl div{display:flex;justify-content:space-between;align-items:baseline;gap:20px;padding:12px 18px;border-radius:min(var(--r),22px);background:color-mix(in oklab,var(--fg) 8%,var(--bg))}
+.info-visit dt{font-weight:600}
+.info-visit dd{font-weight:500;opacity:.86}
+.info-visit .low{display:grid;gap:22px}
+.info-visit .art{border-radius:min(var(--r),44px);min-height:54svh;--bg:var(--f1)}
+@media(max-width:860px){.info-visit{grid-template-columns:1fr}.info-visit .d{padding:clamp(24px,5vw,44px) 6px}.info-visit .art{height:64svh;min-height:320px}}
+</style>
+<section class="info-visit" data-field="3"><div class="d"><h2 data-lines>{{title}}</h2><div class="low" data-in>{{?address}}<address>{{address}}</address>{{/?address}}{{?text}}<p>{{text}}</p>{{/?text}}<dl class="num">{{#hours}}<div><dt>{{day}}</dt><dd>{{time}}</dd></div>{{/hours}}</dl>{{?action}}<div class="acts"><a class="btn" href="{{action@}}">{{action}}</a></div>{{/?action}}</div></div><div class="art" {{scene:art}}>{{img:art}}</div></section>

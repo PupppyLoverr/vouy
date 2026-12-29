@@ -1659,6 +1659,18 @@ impl Render for VouyApp {
         if !preview_visible {
             self.sync_preview(window, None, false);
         }
+        let covered = self.onboarding.is_some()
+            || self.settings_open
+            || self.attention_open
+            || self.menu.is_some()
+            || self.tides.open
+            || self.crew.open
+            || self.glide.open
+            || self.media_viewer.is_some()
+            || self.extras.covers();
+        if covered || !self.gallery_shown() {
+            self.sync_gallery(window, None, false);
+        }
         if self.onboarding.is_some() {
             return self.render_onboarding(window, cx).into_any_element();
         }
@@ -1676,6 +1688,8 @@ impl Render for VouyApp {
         // A page that hides the composer also hides what had the keyboard, and
         // with it every shortcut.
         let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.glide.open;
+        let full = self.right_full && self.right_panel && !page;
+        let page = page || full;
         if page && !self.extras.covers() && (self.input.focus_handle(cx).is_focused(window) || self.extras.had_focus(window, cx)) {
             window.focus(&self.root_focus, cx);
         } else if !page && self.root_focus.is_focused(window) {
@@ -1694,8 +1708,8 @@ impl Render for VouyApp {
             let input = if self.sub.is_open() { &self.sub.input } else { &self.input };
             window.focus(&input.focus_handle(cx), cx);
         }
-        let width = self.sidebar_width();
-        let right_width = self.right_panel_width();
+        let (width, right_width) = (self.sidebar_width(), self.right_panel_width());
+        let (width, right_width) = if full { (None, Some(f32::from(window.viewport_size().width))) } else { (width, right_width) };
         if self.sidebar_anim.is_some() || self.right_anim.is_some() {
             window.request_animation_frame();
         }
@@ -1763,7 +1777,7 @@ impl Render for VouyApp {
                 .flex_none()
                 .overflow_hidden()
                 .child(self.render_right_sidebar(window, cx))
-                .child(
+                .when(!full, |d| d.child(
                     div()
                         .id("right-resize")
                         .absolute()
@@ -1776,7 +1790,7 @@ impl Render for VouyApp {
                             this.right_resizing = true;
                             cx.notify();
                         })),
-                )
+                ))
         });
         let media_viewer = self.render_media_viewer(window, cx);
         let win_w = f32::from(window.viewport_size().width);
@@ -1842,10 +1856,18 @@ impl Render for VouyApp {
                 this.shortcuts_open = !this.shortcuts_open;
                 cx.notify();
             }))
+            .when(full, |d| {
+                d.on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        this.set_right_full(false, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &ToggleRightPanel, _, cx| this.toggle_right_panel(cx)))
             .children(sidebar)
-            .child(
+            .when(!full, |d| d.child(
                 div()
                     .relative()
                     .flex_1()
@@ -1929,7 +1951,7 @@ impl Render for VouyApp {
                             -6.,
                         ))
                     })),
-            )
+            ))
             .children(right_sidebar)
             .children(self.shortcuts_open.then(|| self.render_shortcuts(cx)))
             .when(!cfg!(target_os = "macos") && self.media_viewer.is_none(), |d| d.child(div().absolute().top(px(13.)).right(px(12.)).child(self.window_controls(window, cx))))

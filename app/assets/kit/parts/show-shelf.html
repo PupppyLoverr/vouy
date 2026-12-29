@@ -1,0 +1,32 @@
+{"name":"Shop","group":"show","about":"products on one long shelf of colour with price and a working basket count","needs":["items"],"may":["title","basket"],"lists":{"items":["name","note","price","art"]},"sample":{"title":"Made this month","basket":"Basket","items":["Linen lamp | Oak base | €140","Pebble set | Five stones | €38","Oil, 500 ml | First press | €24","Tall cup | Holds a pint | €29"]}}
+<style>
+.show-shelf header{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:clamp(24px,3vw,48px)}
+.show-shelf .bag{display:inline-flex;align-items:center;gap:10px;font-weight:600}
+.show-shelf .count{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 11px;border-radius:var(--pill);background:var(--btn);color:var(--btn-fg);font-weight:700}
+.show-shelf .g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,1.4vw,22px);padding-inline:var(--edge)}
+.show-shelf article{--bg:var(--f1);--fg:var(--f1-ink);color:var(--fg);border-radius:min(var(--r),38px);overflow:hidden;display:flex;flex-direction:column}
+.show-shelf article:nth-child(4n+2){--bg:var(--f3);--fg:var(--f3-ink)}.show-shelf article:nth-child(4n+3){--bg:var(--f2);--fg:var(--f2-ink)}.show-shelf article:nth-child(4n){--bg:var(--ink);--fg:var(--paper)}
+.show-shelf .art{height:clamp(280px,30vw,520px)}
+.show-shelf .d{background:var(--bg);flex:1;align-content:start;padding:20px clamp(18px,1.8vw,28px) 24px;display:grid;grid-template-columns:1fr auto;gap:6px 16px;}
+.show-shelf h3{font-size:clamp(21px,1.9vw,32px)}
+.show-shelf .d .num{font-weight:600;font-size:clamp(18px,1.4vw,22px)}
+.show-shelf .d .note{grid-column:1/-1;opacity:.82}
+.show-shelf button{grid-column:1/-1;justify-self:start;margin-top:14px;border:0;cursor:pointer;min-height:48px;padding:0 24px;border-radius:var(--pill);background:var(--fg);color:var(--bg);font-weight:600;transition:opacity 180ms,transform 220ms cubic-bezier(.22,1,.36,1)}
+.show-shelf button:hover{opacity:.86}
+.show-shelf button:active{transform:scale(.97)}
+@media(max-width:1080px){.show-shelf .g{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.show-shelf .g{grid-template-columns:1fr}.show-shelf .art{height:84vw}}
+</style>
+<section class="show-shelf pad"><header class="in">{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}<p class="bag num" aria-live="polite"><b class="b-lbl">{{?basket}}{{basket}}{{/?basket}}</b><span class="count">0</span></p></header><div class="g">{{#items}}<article data-in style="--i:{{i}}"><div class="art" {{scene:art}} data-zoom=".92">{{img:art}}</div><div class="d"><h3>{{name}}</h3><span class="num">{{price}}</span><span class="note">{{note}}</span><button type="button" data-add>Add to basket</button></div></article>{{/items}}</div></section>
+<script>
+const n = root.querySelector('.count'), lbl = root.querySelector('.b-lbl');
+if (lbl) { const clean = lbl.textContent.replace(/\s*\(\d+\)\s*$/, '').trim(); lbl.textContent = clean || 'Basket'; }
+let c = 0;
+const off = [...root.querySelectorAll('[data-add]')].map(b => kit.on(b, 'click', () => {
+  n.textContent = ++c;
+  if (!kit.still()) n.animate([{ transform: 'scale(.88)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(.22,1,.36,1)' });
+  root.dispatchEvent(new CustomEvent('basket', { bubbles: true, detail: c }));
+  const was = b.textContent; b.textContent = 'Added'; setTimeout(() => { b.textContent = was; }, 1100);
+}));
+return () => off.forEach(f => f());
+</script>

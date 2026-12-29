@@ -1,7 +1,7 @@
 ---
 name: vouy-sites-builder
 description: Design and build a website or landing page people remember, from the idea to the live check. Use for any new site, landing page, portfolio, launch page or redesign.
-version: 1.4.0
+version: 1.5.0
 ---
 
 # Build a site worth remembering
@@ -21,6 +21,19 @@ Write these five lines down first, in the chat, in plain words:
 Test the idea: put a competitor's name on it. If it still fits, start again. Offer two directions only when both are truly good. Otherwise pick one and say so in a line.
 
 The user's own words, brand, pictures and references always win over this file. If they give a reference, name what makes it work (scale, rhythm, material, one interaction) and use that, not its layout, text or assets.
+
+## Pull real moving React components (`kit_pull`)
+
+For React / Next.js projects, call `kit_pull` (`action="list"`, optional `category` such as `hero`, `navigation`, `button`, `text`, `card`, `gallery`, `scroll`, `input`, `section`, `background`, `3d`, `motion`) to browse real studio-grade moving components from `vo.uy/inspo`, then `kit_pull(action="pull", id="...", dest="src/components/kit")` to drop the TypeScript component and its tiny zero-dependency runtime straight into the project.
+
+## Clone or match any site
+
+When the user hands you a live URL to clone, recreate, or match in style (Framer, Memorables, Cosmos, SaaS, portfolio, or store), call `design_clone` once instead of scraping or guessing:
+
+1. Call `app_tools` `design_clone` with `url` and an optional `out` folder inside the project (for example `"src/styles"` or `"ref"`). Raise `wait_ms` up to `4500` for WebGL or animation-heavy sites.
+2. You receive both desktop (`1440 x 900`) and phone (`390 x 844`) screenshots, exact palette hexes, font stylesheet links, `h1`/`h2`/`body`/`button` metrics, nav geometry, section-by-section heights/layouts/media, and motion curves. When `out` is set, starter `tokens.css` and `blueprint.json` are already written for you.
+3. Import `tokens.css` and build from the section rhythm, type scale, radii, and motion curves in the blueprint. Replace copy and media with the user's own brand unless they explicitly ask for a 1:1 clone.
+4. Check the finished build against the reference screenshots with `preview_audit`.
 
 ## 2. Pick one shape
 

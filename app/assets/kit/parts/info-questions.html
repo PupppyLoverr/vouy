@@ -1,0 +1,17 @@
+{"name":"Questions","group":"info","about":"honest answers that open smoothly","needs":["items"],"may":["title"],"lists":{"items":["q","a"]},"sample":{"title":"Before you ask","items":["Can I bring my dog? | Yes. There's a water bowl by the door.","Do you take cards? | Cards, phones and coins. No cheques.","Is there oat milk? | There is, and it costs the same."]}}
+<style>
+.info-questions{display:grid;grid-template-columns:5fr 7fr;gap:40px clamp(32px,6vw,110px);align-items:start}
+.info-questions .list{display:grid;gap:10px}
+.info-questions details{border-radius:min(var(--r),28px);background:color-mix(in oklab,var(--fg) 6%,var(--bg));padding:0 clamp(18px,2vw,28px);transition:background 260ms cubic-bezier(.22,1,.36,1),color 260ms cubic-bezier(.22,1,.36,1)}
+.info-questions details[open]{background:var(--f1);color:var(--f1-ink)}
+.info-questions summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:24px;padding-block:20px;min-height:56px}
+.info-questions summary::-webkit-details-marker{display:none}
+.info-questions summary i{flex:none;width:22px;height:22px;position:relative}
+.info-questions summary i::before,.info-questions summary i::after{content:"";position:absolute;left:0;top:10px;width:22px;height:3px;border-radius:2px;background:currentColor;transition:transform 300ms cubic-bezier(.22,1,.36,1)}
+.info-questions summary i::after{transform:rotate(90deg)}
+.info-questions [open] summary i::after{transform:none}
+.info-questions details p{padding-bottom:24px}
+.info-questions details[open] .lead{color:inherit;opacity:.88}
+@media(max-width:860px){.info-questions{grid-template-columns:1fr}}
+</style>
+<section class="info-questions in pad"><h2 data-lines>{{title}}</h2><div class="list">{{#items}}<details name="q" data-in style="--i:{{i}}"><summary><h3>{{q}}</h3><i></i></summary><p class="lead">{{a}}</p></details>{{/items}}</div></section>

@@ -1,0 +1,29 @@
+{"name":"Footer","group":"ending","about":"the name stands in live grass that parts around the pointer, links above","needs":["brand"],"may":["text"],"lists":{"links":["label"]},"sample":{"brand":"Fennel","text":"Rua da Boavista 88, Lisbon","links":["Instagram > #","Email > mailto:hello@example.com","Privacy > #"]}}
+<style>
+.end-grass{overflow:clip;padding-top:clamp(40px,5vw,80px)}
+.end-grass .top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 48px;font-weight:600;position:relative;z-index:4}
+.end-grass ul{display:flex;flex-wrap:wrap;gap:4px 28px}
+.end-grass li a{min-height:44px;display:inline-flex;align-items:center}
+.end-grass .field{position:relative;height:clamp(300px,44vw,680px);display:flex;align-items:end}
+.end-grass canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.end-grass .front{z-index:3}
+.end-grass .n{position:relative;z-index:2;width:100%;line-height:.8;padding-bottom:clamp(36px,6vw,96px)}
+</style>
+<footer class="end-grass" data-field="3"><div class="top in">{{?text}}<p>{{text}}</p>{{/?text}}<ul>{{#links}}<li><a href="{{label@}}">{{label}}</a></li>{{/links}}</ul></div><div class="field"><canvas class="back" aria-hidden="true"></canvas><div class="n in"><p class="big fit">{{brand}}</p></div><canvas class="front" aria-hidden="true"></canvas></div></footer>
+<script>
+const field = root.querySelector('.field'), cs = [...root.querySelectorAll('canvas')], css = getComputedStyle(root);
+const off = [kit.fit(root.querySelector('.fit'), innerWidth * .3)], hue = ['--s2', '--f1', '--s4', '--s1'].map(k => css.getPropertyValue(k).trim());
+let w = 0, h = 0, sets = [], mx = -999, my = 0;
+const size = () => { w = field.clientWidth; h = field.clientHeight; const d = Math.min(2, devicePixelRatio || 1); cs.forEach(c => { c.width = w * d; c.height = h * d; c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); });
+  let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  sets = [[.5, 1], [.2, .62]].map(([lo, hi], k) => Array.from({ length: w / (k ? 5 : 7) | 0 }, (_, i, all = w / (k ? 5 : 7)) => ({ x: (i + rnd()) / all * w, h: h * kit.mix(lo, hi, rnd() ** 1.6) * (k ? .72 * kit.clamp(w / 1000, .5, 1) : .86), b: 5 + rnd() * 9, lean: (rnd() - .5) * 50, p: rnd() * 6, c: hue[rnd() < .62 ? 0 : rnd() < .7 ? 1 : 2], bud: k === 0 && rnd() < .07, v: 0 }))); };
+const draw = t => cs.forEach((c, k) => { const g = c.getContext('2d'); g.clearRect(0, 0, w, h); for (const b of sets[k]) {
+  const d = b.x - mx, near = Math.exp(-d * d / 9000) * (my > h - b.h - 60 ? 1 : 0); b.v += (Math.sign(d || 1) * near * 95 - b.v) * .1;
+  const tip = b.x + b.lean + Math.sin(t * .0011 + b.p + b.x * .006) * 10 + b.v, y = h - b.h + Math.abs(b.v) * .4, mid = h - b.h * .55;
+  g.fillStyle = b.c; g.beginPath(); g.moveTo(b.x - b.b / 2, h + 4); g.quadraticCurveTo(b.x - b.b * .3, mid, tip, y); g.quadraticCurveTo(b.x + b.b * .9, mid, b.x + b.b / 2, h + 4); g.fill();
+  if (b.bud) { g.fillStyle = hue[3]; for (let i = 0; i < 5; i++) { const a = i * 1.257 + b.p; g.beginPath(); g.ellipse(tip + Math.cos(a) * 9, y + Math.sin(a) * 9, 8, 6, a, 0, 7); g.fill(); } g.fillStyle = hue[2]; g.beginPath(); g.arc(tip, y, 5, 0, 7); g.fill(); }
+} });
+const ro = new ResizeObserver(() => { size(); draw(0); }); ro.observe(field); off.push(() => ro.disconnect());
+if (!kit.still()) off.push(kit.loop(field, draw), kit.on(root, 'pointermove', e => { const r = field.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top; }), kit.on(root, 'pointerleave', () => { mx = -999; }));
+return () => off.forEach(f => f());
+</script>

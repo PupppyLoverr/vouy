@@ -1,0 +1,61 @@
+{"name":"Work","group":"show","about":"giant names beside a live round picture stage that shifts with each name","needs":["items"],"may":["title"],"lists":{"items":["name","note","art"]},"sample":{"items":["Marés | Hotel identity","Ovo | Olive oil","Second Side | Records","Brae | Lamps"]}}
+<style>
+.show-list h2{margin-bottom:clamp(24px,3.6vw,52px)}
+.show-list .split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:clamp(24px,4vw,64px);align-items:start}
+.show-list ul{display:grid;gap:6px}
+.show-list li{position:relative}
+.show-list a{display:flex;align-items:baseline;justify-content:space-between;gap:16px 24px;padding:clamp(14px,1.5vw,22px) clamp(16px,1.8vw,28px);margin-inline:calc(clamp(16px,1.8vw,28px)*-1);border-radius:min(var(--r),32px);text-decoration:none;transition:background 280ms cubic-bezier(.22,1,.36,1),color 280ms cubic-bezier(.22,1,.36,1),opacity 260ms,transform 380ms cubic-bezier(.22,1,.36,1)}
+.show-list .big{font-size:calc(var(--h1)*.84);line-height:.98}
+.show-list .soft{font-weight:600;white-space:nowrap}
+.show-list ul.has-on li:not(.is-on) a{opacity:.58}
+.show-list li.is-on a,.show-list a:hover,.show-list a:focus-visible{opacity:1;background:color-mix(in oklab,var(--fg) 8%,var(--bg));transform:translate3d(10px,0,0)}
+.show-list .stage{position:sticky;top:clamp(24px,6svh,72px);aspect-ratio:4/5;border-radius:min(var(--r),44px);overflow:hidden;background:var(--f1);will-change:transform}
+.show-list .stage .art{position:absolute;inset:0;border-radius:min(var(--r),44px);opacity:0;transform:translate3d(0,18px,0) scale(.97);transition:opacity 420ms cubic-bezier(.22,1,.36,1),transform 520ms cubic-bezier(.22,1,.36,1);pointer-events:none;--bg:var(--f1)}
+.show-list .stage .art:nth-of-type(3n+2){--bg:var(--f3)}
+.show-list .stage .art:nth-of-type(3n){--bg:var(--f2)}
+.show-list .stage .art.on{opacity:1;transform:none;z-index:1}
+@media(max-width:760px){.show-list .split{grid-template-columns:1fr}.show-list .stage{display:none}.show-list ul{gap:24px}.show-list ul.has-on li:not(.is-on) a{opacity:1}.show-list a{flex-direction:column;gap:4px;margin-inline:0;padding:12px 4px;transform:none!important;background:none!important}.show-list .art{position:relative;opacity:1;width:100%;aspect-ratio:4/3;border-radius:min(var(--r),32px);margin-top:8px;--bg:var(--f1)}.show-list li:nth-child(3n+2) .art{--bg:var(--f3)}.show-list li:nth-child(3n) .art{--bg:var(--f2)}}
+</style>
+<section class="show-list in pad">{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}<div class="split"><ul>{{#items}}<li data-in style="--i:{{i}}"><a href="{{name@}}"><span class="big">{{name}}</span><span class="soft">{{note}}</span></a><div class="art" {{scene:art}}>{{img:art}}</div></li>{{/items}}</ul><div class="stage" aria-hidden="true"></div></div></section>
+<script>
+const list = root.querySelector('ul'), stage = root.querySelector('.stage');
+const items = [...list.querySelectorAll('li')], arts = items.map(li => li.querySelector('.art'));
+const mq = matchMedia('(max-width:760px)');
+let cur = 0, tx = 0, ty = 0, rx = 0, ry = 0;
+const pick = i => {
+  cur = i;
+  list.classList.add('has-on');
+  items.forEach((li, k) => li.classList.toggle('is-on', k === i));
+  arts.forEach((a, k) => a.classList.toggle('on', k === i));
+};
+const sync = () => {
+  if (mq.matches) {
+    items.forEach((li, i) => { if (arts[i].parentElement !== li) li.append(arts[i]); });
+    stage.style.transform = '';
+  } else {
+    arts.forEach(a => { if (a.parentElement !== stage) stage.append(a); });
+    pick(cur);
+  }
+};
+sync();
+const off = [
+  ...items.flatMap((li, i) => [
+    kit.on(li, 'pointerenter', () => { if (!mq.matches) pick(i); }),
+    kit.on(li, 'focusin', () => { if (!mq.matches) pick(i); }),
+  ]),
+  kit.on(root, 'pointermove', e => {
+    if (mq.matches || kit.still() || !matchMedia('(hover:hover)').matches) return;
+    const r = root.getBoundingClientRect();
+    tx = kit.clamp((e.clientX - r.left) / Math.max(1, r.width) - .5, -.5, .5) * 14;
+    ty = kit.clamp((e.clientY - r.top) / Math.max(1, r.height) - .5, -.5, .5) * 10;
+  }),
+  kit.on(root, 'pointerleave', () => { tx = 0; ty = 0; }),
+  kit.loop(root, (t, dt) => {
+    if (mq.matches || kit.still()) return;
+    rx = kit.follow(rx, tx, 6, dt); ry = kit.follow(ry, ty, 6, dt);
+    stage.style.transform = `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0) rotate(${(rx * .12).toFixed(2)}deg)`;
+  }),
+];
+if (mq.addEventListener) off.push(kit.on(mq, 'change', sync));
+return () => off.forEach(f => f());
+</script>

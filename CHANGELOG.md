@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-29
+
+### Added
+- **Watch pages come together.** When Vouy builds a page, the browser beside the chat follows along and shows what it changes, on a desktop and a phone size.
+- **A start page in the browser** with your project's pages and the servers running on this computer, one click away.
+- **Motion files.** Ask for an animation and get a file you can adjust by hand: a timeline with keys, speed curves and playback. It exports to CSS, JavaScript and SwiftUI.
+- **Ready website components.** Vouy can look through the moving React components on vo.uy/inspo and put the ones that fit into your project.
+- **Match a site you like.** Give Vouy a link and it reads the colors, type, spacing and movement of that page, on desktop and phone, and starts from there.
+
+### Changed
+- Vouy spots more signs of a generated looking page before it calls a design done, and fixes them.
+
 ## [0.1.45] - 2026-12-27
 
 ### Added

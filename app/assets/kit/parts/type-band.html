@@ -1,0 +1,16 @@
+{"name":"Band","group":"type","about":"huge words gliding past; scrolling speeds them up","needs":["words"],"may":[],"lists":{"words":["w"]},"sample":{"words":["Roasted Tuesday","Poured today","Gone by Sunday"]}}
+<style>
+.type-band{overflow:clip;padding-block:clamp(20px,3vw,48px)}
+.type-band .run{display:flex;width:max-content;will-change:transform}
+.type-band .set{display:flex;flex:none}
+.type-band .big{white-space:nowrap;padding-right:.42em;line-height:1.05;font-size:calc(var(--h1)*1.15)}
+.type-band .big:nth-child(even){color:var(--accent-on-1,inherit);opacity:.42}
+</style>
+<section class="type-band" data-field="1"><div class="run"><div class="set">{{#words}}<p class="big">{{w}}</p>{{/words}}</div></div></section>
+<script>
+const run = root.querySelector('.run'), set = run.firstElementChild;
+while (run.scrollWidth < innerWidth * 2 + set.offsetWidth && run.children.length < 12) { const c = set.cloneNode(true); c.setAttribute('aria-hidden', 'true'); run.append(c); }
+if (kit.still()) return;
+let x = 0, y = scrollY, v = 0;
+return kit.loop(root, (t, d) => { v += ((scrollY - y) * .9 - v) * .1; y = scrollY; x = (x + d * .07 + Math.abs(v)) % set.offsetWidth; run.style.transform = `translate3d(${-x}px,0,0)`; });
+</script>

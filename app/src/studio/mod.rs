@@ -12,6 +12,7 @@ mod file;
 mod formula;
 mod mesh;
 mod model_view;
+mod motion_view;
 mod sheet_view;
 mod table;
 mod text_view;
@@ -27,6 +28,7 @@ use crate::theme::Theme;
 use crate::ui::icon;
 use board_view::BoardView;
 use model_view::ModelView;
+use motion_view::MotionView;
 use sheet_view::SheetView;
 use text_view::TextView;
 use ui::Ask;
@@ -41,6 +43,7 @@ pub enum Kind {
     Doc,
     Design,
     Model,
+    Motion,
 }
 
 impl Kind {
@@ -51,6 +54,7 @@ impl Kind {
             Kind::Doc => "st-doc",
             Kind::Design => "st-design",
             Kind::Model => "st-model",
+            Kind::Motion => "film",
         }
     }
 }
@@ -68,6 +72,9 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     path.file_name()?;
     if board_tool::is_board(path) {
         return Some(Kind::Board);
+    }
+    if crate::motion::is_motion(path) {
+        return Some(Kind::Motion);
     }
     Some(match ext(path).as_str() {
         "csv" | "tsv" => Kind::Sheet,
@@ -103,6 +110,7 @@ enum View {
     Board(Entity<BoardView>),
     Text(Entity<TextView>),
     Model(Entity<ModelView>),
+    Motion(Entity<MotionView>),
 }
 
 macro_rules! each {
@@ -112,6 +120,7 @@ macro_rules! each {
             View::Board($e) => $body,
             View::Text($e) => $body,
             View::Model($e) => $body,
+            View::Motion($e) => $body,
         }
     };
 }
@@ -139,7 +148,7 @@ pub struct Studio {
 
 /// What to call a file on screen: a board by its title, others by file name.
 pub fn display_name(path: &Path) -> String {
-    board_tool::title_of(path).unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().to_string())
+    board_tool::title_of(path).or_else(|| motion_view::title_of(path)).unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().to_string())
 }
 
 /// The title of the board at `path`, or `None` when it is no board.
@@ -205,7 +214,7 @@ fn nearby(root: &Path) -> Vec<PathBuf> {
                 if depth < 4 {
                     todo.push_back((path, depth + 1));
                 }
-            } else if !matches!(ext(&path).as_str(), "json" | "html" | "htm" | "md") || board_tool::is_board(&path) || depth == 0 {
+            } else if !matches!(ext(&path).as_str(), "json" | "html" | "htm" | "md") || board_tool::is_board(&path) || crate::motion::is_motion(&path) || depth == 0 {
                 if let (Some(_), Some(t)) = (kind_of(&path), e.metadata().ok().and_then(|m| m.modified().ok())) {
                     found.push((t, path));
                 }
@@ -293,10 +302,11 @@ impl VouyApp {
             Kind::Design if ext(&path) == "svg" => open!(Text, |cx| TextView::new(p, text_view::Kind::Svg, cx)),
             Kind::Design => open!(Text, |cx| TextView::new(p, text_view::Kind::Html, cx)),
             Kind::Model => open!(Model, |cx| ModelView::new(p, cx)),
+            Kind::Motion => open!(Motion, |cx| MotionView::new(p, cx)),
         };
         self.studio.next += 1;
         let id = self.studio.next;
-        let title = board_tool::title_of(&path);
+        let title = board_tool::title_of(&path).or_else(|| motion_view::title_of(&path));
         self.studio.open.push(Open { id, kind, path, title, view, _sub: sub });
         self.open_right_tab(RightTab::Studio(id), cx);
         true
@@ -319,9 +329,18 @@ impl VouyApp {
                 }
             }
             Ask::Named(p, name) => {
-                board_tool::named(p, name);
+                if board_tool::is_board(p) {
+                    board_tool::named(p, name);
+                }
                 for o in self.studio.open.iter_mut().filter(|o| o.path == *p) {
                     o.title = Some(name.clone());
+                }
+            }
+            // The page in the browser plays along.
+            Ask::Play(script) => {
+                let project = std::path::PathBuf::from(self.active_cwd());
+                if let Some(id) = self.preview_id.filter(|_| crate::live::source_of(&self.live_url(), &project).is_some()) {
+                    crate::preview::run_js(id, script);
                 }
             }
             Ask::Touched(p) => {
@@ -579,12 +598,13 @@ mod tests {
         };
         assert_eq!(put("a.CSV", ""), Some(Kind::Sheet));
         assert_eq!(put("plan.vouyboard.json", "{}"), Some(Kind::Board));
+        assert_eq!(put("rise.motion.json", "[{}]"), Some(Kind::Motion));
         assert_eq!(put("package.json", "{\"a\":1}"), None);
         assert_eq!(put("rows.json", "[\n  {\"a\":1}]"), Some(Kind::Data));
         assert_eq!(put("Thumbs.db", "not sqlite at all"), None);
         assert_eq!(put("main.rs", ""), None);
         assert_eq!(put("m.stl", ""), Some(Kind::Model));
-        assert_eq!(nearby(&dir).len(), 4);
+        assert_eq!(nearby(&dir).len(), 5);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 #[path = "toolkit_code.rs"]
 mod code;
 #[path = "toolkit_design.rs"]
-mod design;
+pub(crate) mod design;
 
 pub const GATEWAY: &str = "app_tools";
 
@@ -47,8 +47,11 @@ const MENU: &[(&str, &str, &str)] = &[
     ("contrast_check", "text*, background*", "WCAG and APCA contrast of two colours"),
     ("notify", "title*, message", "show a desktop notification"),
     ("preview_audit", "url, wait_ms", "screenshots of a page on desktop and phone with overflow, broken images, fonts, headings and console errors"),
+    ("design_clone", "url*, out, wait_ms", "inspect any live site for cloning: desktop+phone shots, palette, fonts, type, radii, motion, sections; writes tokens.css + blueprint.json if out is set"),
+    ("kit_pull", "action*=list|pull, query, category, id, dest", "browse and pull real moving React/TS website components from vo.uy/inspo (heroes, navs, buttons, galleries, scroll, shaders, 3D) straight into a project"),
     ("font_pair_search", "mood", "distinctive font pairs with CSS"),
     ("motion_preset", "name", "GPU-safe motion snippets; no name lists them"),
+    ("motion", "action*=presets|create|edit|read|export, path, preset, target, tracks[], remove[], duration, trigger=load|view|scroll|hover|click, loop, format=css|js|swiftui, output", "animation as a file the user can adjust by hand. create with preset, target (a CSS selector) and format writes it all in one call, no code from you. own tracks: {target, prop=x|y|scale|rotate|opacity|blur|clip|count, unit, stagger, keys: [{t, v, ease}]}"),
     ("generate_icon_svg", "name*, size", "outline SVG icons"),
     ("design_library", "query | id, file", "607 design skills: search, then read one by id. Read one or two before any new UI"),
     ("slop_check", "path", "habits that make a UI look generated, with places and fixes; run before calling UI done"),
@@ -83,6 +86,8 @@ pub fn menu(cwd: &str) -> String {
         if *name == "icloud_files" && !cfg!(target_os = "macos") {
             continue;
         }
+        #[cfg(test)]
+        if crate::design_round::hidden(name) { continue }
         add(name, args, does);
     }
     if crate::ios_sim::available() {
@@ -154,9 +159,12 @@ pub fn run(name: &str, a: &Value, cwd: &str) -> Result<String, String> {
         "favicon_set" => { need("path")?; favicon_set(&root, &resolve(cwd, need("folder")?)) }
         "color_ramp" => color_ramp(need("color")?),
         "contrast_check" => contrast_check(need("text")?, need("background")?),
+        "design_kit" => crate::design_kit::run(a, cwd),
+        "kit_pull" => design::kit_pull(at("action").unwrap_or("list"), at("query"), at("category"), at("id"), at("dest"), cwd),
         "design_library" => design::library(at("query"), at("id"), at("file")),
         "slop_check" => design::slop_check(&root),
         "design_tokens" => design::design_tokens(&root),
+        "motion" => crate::motion::run(a, cwd),
         "error_trace" => code::error_trace(need("text")?, cwd),
         "who_uses" => { need("path")?; code::who_uses(&root, cwd) }
         "find_tests" => { need("path")?; code::find_tests(&root, cwd) }
@@ -1050,7 +1058,7 @@ mod tests {
 
     #[test]
     fn every_menu_line_has_a_tool_behind_it() {
-        let elsewhere = ["preview_audit", "font_pair_search", "motion_preset", "generate_icon_svg", "folio", "whiteboard", "attention", "notify"];
+        let elsewhere = ["preview_audit", "design_clone", "font_pair_search", "motion_preset", "generate_icon_svg", "folio", "whiteboard", "attention", "notify"];
         for (name, ..) in MENU.iter().filter(|m| !elsewhere.contains(&m.0)) {
             let r = run(name, &json!({"path": "/vouy-not-there"}), "/vouy-not-there");
             assert!(!r.as_ref().is_err_and(|e| e.contains("There is no tool")), "{name} is not wired");

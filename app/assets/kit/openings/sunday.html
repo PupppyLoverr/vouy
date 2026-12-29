@@ -1,0 +1,21 @@
+<style>
+.opening .pic,.opening .cut{transform-origin:50% 50%}
+.opening .name{display:block;z-index:1;left:auto;right:max(1.5vw,10px);top:0;height:100svh;writing-mode:vertical-rl;text-align:center;font-size:min(23vw,40svh);line-height:.86}
+.opening .name span{display:inline-block}
+.opening .cut{display:block;z-index:2;pointer-events:none}
+.opening .say{width:min(40vw,560px);grid-template-rows:auto 1fr;align-content:stretch}
+.opening .low{align-self:end;max-width:21em}
+.js .opening .name span{animation:rise 1.2s cubic-bezier(.22,1,.36,1) 80ms backwards}
+@keyframes rise{from{transform:translate3d(60%,0,0)}}
+@media(max-width:760px){.opening .say{width:auto;padding-right:24vw}.opening .name{font-size:27vw;right:0}}
+@media(prefers-reduced-motion:reduce){.js .opening .name span{animation:none}}
+</style>
+<script>
+// The name climbs the edge of the page. The blossom turns as slowly as the sun, a little faster while scrolling.
+const name = root.querySelector('.name'), span = name.firstElementChild, cut = root.querySelector('.cut'), pic = root.querySelector('.pic');
+const nav = () => document.querySelector('[data-part^=nav]')?.offsetHeight || 0;
+const size = () => { name.style.fontSize = ''; name.style.paddingTop = nav() + 'px'; const k = (innerHeight - nav()) * .95 / span.offsetHeight; if (k < 1) name.style.fontSize = parseFloat(getComputedStyle(name).fontSize) * k + 'px'; };
+document.fonts?.ready.then(size); const off = [kit.on(window, 'resize', size)]; size();
+if (!kit.still()) off.push(kit.loop(root, t => { cut.style.transform = `translate3d(0,${Math.sin(t * .0007) * 8}px,0)`; }));
+return () => off.forEach(f => f());
+</script>

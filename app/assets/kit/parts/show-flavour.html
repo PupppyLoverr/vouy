@@ -1,0 +1,27 @@
+{"name":"Flavours","group":"show","about":"one big 3D product in the middle; picking a flavour, size or model recolours the whole screen","needs":["items"],"may":["title"],"art":"","lists":{"items":["name","note","price"]},"sample":{"title":"Pick a bottle","items":["Bitter orange | Dry, bright, good with ice | €4","Sea fennel | Salt and green apple | €4","Black fig | Slow and dark | €5","Rhubarb | Pink and very sharp | €4"]}}
+<style>
+.show-flavour{min-height:100svh;overflow:clip;position:relative;display:grid;grid-template-rows:1fr auto;transition:background 520ms cubic-bezier(.22,1,.36,1),color 320ms}
+.show-flavour .art{position:absolute;inset:0 0 0 52%;background:none}
+@media(max-width:760px){.show-flavour .art{inset:auto 0 30% 0;height:36svh}}
+.show-flavour .say{position:relative;z-index:1;padding-top:clamp(40px,7vw,110px);pointer-events:none}
+.show-flavour .say h2{font:600 clamp(16px,1.3vw,20px)/1.3 var(--body);letter-spacing:0;text-transform:none}
+.show-flavour .name{font:var(--weight) var(--h2)/var(--lead) var(--display);letter-spacing:var(--track);text-transform:var(--case);max-width:min(7em,48vw);margin-top:.18em}
+.show-flavour .note{margin-top:20px;font-size:clamp(18px,1.6vw,24px)}
+.show-flavour .pick{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:8px;padding-block:clamp(24px,3vw,48px)}
+.show-flavour .pick button{border:0;min-height:52px;padding:0 24px;border-radius:var(--pill);background:color-mix(in oklab,var(--fg) 13%,transparent);color:var(--fg);font-weight:600;cursor:pointer;transition:background 200ms,color 200ms}
+.show-flavour .pick button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+@media(max-width:760px){.show-flavour .pick button{padding:0 18px}}
+@media(prefers-reduced-motion:reduce){.show-flavour{transition:none}}
+</style>
+<section class="show-flavour" data-field="1"><div class="art" {{scene:art}}>{{img:art}}</div><div class="say in" aria-live="polite"><h2>{{title}}</h2><p class="name"></p><p class="note"></p></div><div class="pick in">{{#items}}<button type="button" data-note="{{note}}" data-price="{{price}}">{{name}}</button>{{/items}}</div></section>
+<script>
+const b = [...root.querySelectorAll('.pick button')], name = root.querySelector('.name'), note = root.querySelector('.note'), art = root.querySelector('.art');
+const go = (i, first) => { b.forEach((x, k) => x.setAttribute('aria-pressed', k === i)); root.dataset.field = i % 3 + 1;
+  name.textContent = b[i].textContent; note.textContent = [b[i].dataset.note, b[i].dataset.price].filter(Boolean).join('  ');
+  if (first || kit.still()) return;
+  [name, note].forEach((e, k) => e.animate([{ opacity: 0, transform: 'translate3d(0,28px,0)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: k * 50, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }));
+  art.animate([{ transform: 'translate3d(9%,0,0)' }, { transform: 'none' }], { duration: 760, easing: 'cubic-bezier(.22,1,.36,1)' }); };
+if (b.length) go(0, true);
+const off = b.map((x, i) => kit.on(x, 'click', () => go(i)));
+return () => off.forEach(f => f());
+</script>

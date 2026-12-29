@@ -1,0 +1,21 @@
+{"name":"List","group":"show","about":"big names on a drum that turns as you scroll; clients, cities, dishes, songs","needs":["items"],"may":["title"],"lists":{"items":["name","note"]},"sample":{"title":"Where we pour","items":["Lisbon | since 2019","Porto | since 2021","Ghent | Fridays","Malmö | new","Trieste | by the pier","Kyoto | in spring","Oaxaca | twice a year","Hull | obviously"]}}
+<style>
+.show-drum{height:calc(var(--n,8)*26svh + 100svh)}
+.show-drum .hold{position:sticky;top:0;height:100svh;overflow:clip;display:grid;grid-template-columns:3fr 9fr;align-items:center;perspective:1100px}
+.show-drum h2{font-size:calc(var(--h3)*1.1)}
+.show-drum ul{position:relative;height:1.1em;font-size:calc(var(--h1)*1.02);transform-style:preserve-3d}
+.show-drum li{position:absolute;inset:0;display:flex;align-items:baseline;gap:.24em;white-space:nowrap;backface-visibility:hidden}
+.show-drum .big{font-size:1em;line-height:1}
+.show-drum .n{font-size:clamp(15px,1.3vw,20px);font-weight:600}
+@media(max-width:760px){.show-drum .hold{grid-template-columns:1fr;align-content:center;gap:9em}}
+@media(prefers-reduced-motion:reduce){.show-drum{height:auto}.show-drum .hold{position:static;height:auto;padding-block:72px}.show-drum ul{height:auto}.show-drum li{position:static}}
+</style>
+<section class="show-drum" data-field="1"><div class="hold in"><h2>{{title}}</h2><ul>{{#items}}<li><span class="big">{{name}}</span><span class="n">{{note}}</span></li>{{/items}}</ul></div></section>
+<script>
+const li = [...root.querySelectorAll('li')], n = li.length, step = 23; root.style.setProperty('--n', n);
+if (kit.still()) return;
+let to = 0, at = 0;
+const a = kit.scroll(root, p => { to = p * (n - 1); }, true);
+const b = kit.loop(root, () => { at += (to - at) * .12; const r = li[0].offsetHeight / 2 / Math.tan(step * Math.PI / 360); li.forEach((el, i) => { const d = (i - at) * step; el.style.visibility = Math.abs(d) > 88 ? 'hidden' : 'visible'; el.style.transform = `translate3d(0,0,${-r}px) rotateX(${-d}deg) translate3d(0,0,${r}px)`; el.style.opacity = kit.mix(1, .22, kit.clamp(Math.abs(d) / 26)); }); });
+return () => { a(); b(); };
+</script>

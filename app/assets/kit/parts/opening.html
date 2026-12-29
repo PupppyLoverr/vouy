@@ -1,0 +1,12 @@
+{"name":"Opening","group":"opening","about":"the first screen, composed by the look itself; word is the name its picture is made of, 1 to 12 letters","needs":["title","word"],"may":["text","action","more"],"sample":{"title":"Made slowly, on purpose","word":"Fennel","text":"Three things worth crossing town for, and a table by the window.","action":"Book a table > #visit","more":"See what is on > #menu"}}
+<style>
+.opening{min-height:100svh;overflow:clip;display:grid;isolation:isolate}
+.opening .pic,.opening .cut{position:absolute;inset:0;will-change:transform}
+.opening .cut,.opening .name{display:none}
+.opening .say{position:relative;z-index:3;padding-block:clamp(92px,13svh,132px) clamp(24px,3vw,48px);display:grid;gap:clamp(16px,1.8vw,26px);align-content:start}
+.opening h1{font-size:var(--h2);max-width:12em}
+.opening .low{display:grid;gap:clamp(16px,1.6vw,24px);justify-items:start}
+.opening .lead{color:inherit;max-width:25em}
+.opening .name{position:absolute;z-index:0;left:0;right:0;white-space:nowrap;text-align:center;color:var(--accent);line-height:.8}
+</style>
+<section class="opening" data-field="1"><div class="pic">{{open:pic}}</div><p class="name big" aria-hidden="true"><span>{{word}}</span></p><div class="cut" aria-hidden="true">{{open:cut}}</div><div class="say in"><h1 data-lines>{{title}}</h1><div class="low" data-in style="--i:5">{{?text}}<p class="lead">{{text}}</p>{{/?text}}<div class="acts">{{?action}}<a class="btn" href="{{action@}}">{{action}}</a>{{/?action}}{{?more}}<a class="link" href="{{more@}}">{{more}}</a>{{/?more}}</div></div></div></section>

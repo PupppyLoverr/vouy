@@ -1,0 +1,23 @@
+<style>
+.opening{grid-template-rows:auto 1fr}
+.opening .say{grid-template-columns:7fr 4fr;column-gap:clamp(32px,5vw,90px);align-items:end;padding-bottom:clamp(28px,3vw,44px)}
+.opening h1{font-size:calc(var(--h1)*.58);max-width:10em}
+.opening .pic{position:relative;inset:auto;order:2;min-height:max(46svh,340px);overflow:hidden}
+.opening .pic .strip{position:absolute;top:-4%;height:108%;background-size:var(--w) auto;background-position:var(--x) 50%;transform-origin:50% -30%;will-change:transform}
+.opening .pic.cutup img{opacity:0}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr}.opening h1{font-size:var(--h2)}}
+</style>
+<script>
+// The picture hangs in strips, like a curtain, and moves aside for the pointer.
+if (kit.still()) return;
+const pic = root.querySelector('.pic'), img = () => [...pic.querySelectorAll('img')].find(i => i.offsetWidth);
+let strips = [], mx = -9e3, born = 0;
+const hang = () => { const i = img(); if (!i || !i.naturalWidth) return; strips.forEach(s => s.el.remove()); pic.classList.add('cutup');
+  const w = pic.clientWidth, h = pic.clientHeight * 1.08, k = Math.max(w / i.naturalWidth, h / i.naturalHeight), W = i.naturalWidth * k, step = Math.max(18, w / 46), n = Math.ceil(w / step);
+  strips = Array.from({ length: n }, (_, j) => { const el = document.createElement('i'); el.className = 'strip'; const x = j * step; el.style.cssText = `left:${x}px;width:${step + 2}px;background-image:url("${i.currentSrc}");--w:${W}px;--x:${(w - W) / 2 - x}px`; pic.append(el); return { el, x: x + step / 2, v: 0, d: 0 }; }); };
+const imgs = [...pic.querySelectorAll('img')], off = imgs.map(i => kit.on(i, 'load', hang)); hang();
+const ro = new ResizeObserver(() => setTimeout(hang)); ro.observe(pic);
+off.push(() => ro.disconnect(), () => { strips.forEach(s => s.el.remove()); pic.classList.remove('cutup'); }, kit.on(pic, 'pointermove', e => { mx = e.clientX; }), kit.on(pic, 'pointerleave', () => { mx = -9e3; }),
+  kit.loop(pic, t => { born ||= t; strips.forEach((s, j) => { const far = s.x - mx, push = Math.sign(far) * Math.exp(-far * far / 16000) * 34, drop = Math.min(1, Math.max(0, (t - born - j * 14) / 760)); s.d += (push - s.d) * .08; const e = 1 - (1 - drop) ** 4; s.el.style.transform = `translate3d(${s.d + Math.sin(t * .0009 + j * .28) * 3}px,${(e - 1) * 104}%,0)`; }); }));
+return () => off.forEach(f => f());
+</script>

@@ -1,0 +1,17 @@
+<style>
+.opening .say{align-content:end;justify-items:center;text-align:center}
+.opening h1{font-size:calc(var(--h1)*.5);max-width:11em}
+.opening .low{justify-items:center}.opening .acts{justify-content:center}
+.opening .pic{inset:-3%}
+.js .opening .pic{animation:rise 1.2s cubic-bezier(.19,1,.22,1) backwards}
+@keyframes rise{from{transform:translate3d(0,46%,0)}}
+@media(max-width:860px){.opening h1{font-size:var(--h2)}}
+@media(prefers-reduced-motion:reduce){.js .opening .pic{animation:none}}
+</style>
+<script>
+if (kit.still()) return;
+const imgs = root.querySelectorAll('.pic img'); let x = 0, y = 0, tx = 0, ty = 0;
+const a = kit.on(root, 'pointermove', e => { tx = e.clientX / innerWidth - .5; ty = e.clientY / innerHeight - .5; });
+const b = kit.loop(root, t => { x += (tx - x) * .05; y += (ty - y) * .05; const s = `translate3d(${-x * 34}px,${-y * 24 + Math.sin(t * .0009) * 7}px,0)`; imgs.forEach(i => { i.style.transform = s; }); });
+return () => { a(); b(); };
+</script>

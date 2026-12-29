@@ -6,6 +6,7 @@ macro_rules! key {
     };
 }
 
+mod atelier;
 mod app;
 mod backdrop;
 mod wardrobe;
@@ -30,6 +31,7 @@ mod greet;
 mod hooks;
 mod kimi;
 mod mimo;
+mod motion;
 mod ollama_cloud;
 mod update;
 mod usage;
@@ -44,6 +46,10 @@ mod config;
 mod core_engine;
 mod crew;
 mod db;
+mod design_clone;
+mod design_kit;
+#[cfg(test)]
+mod design_round;
 mod design_tools;
 mod engine;
 mod engine_ffi;
@@ -59,6 +65,7 @@ mod chat_media;
 mod checkpoints;
 mod media_viewer;
 mod lifeline;
+mod live;
 mod memory;
 mod multimodal;
 mod notices;
@@ -88,9 +95,11 @@ mod view_provider;
 mod view_review;
 mod view_attention;
 mod view_chat;
+mod view_browser;
 mod view_checkpoints;
 mod view_commands;
 mod view_crew;
+mod view_design;
 mod view_media;
 mod view_memory;
 mod view_extensions;

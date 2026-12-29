@@ -1,0 +1,14 @@
+<style>
+.opening{grid-template-rows:auto 1fr;padding-bottom:clamp(18px,3vw,56px)}
+.opening .say{grid-template-columns:7fr 4fr;column-gap:clamp(32px,6vw,110px);align-items:end;padding-bottom:clamp(26px,3vw,44px)}
+.opening h1{font-size:calc(var(--h1)*.66);max-width:8em}
+.opening .pic{position:relative;inset:auto;order:2;margin-inline:var(--edge);min-height:max(44svh,320px);border-radius:999px;overflow:hidden}
+.js .opening .pic{animation:pill 1.1s cubic-bezier(.65,.05,0,1) backwards}
+@keyframes pill{from{clip-path:inset(0 42% round 999px)}to{clip-path:inset(0 0 round 999px)}}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr}.opening h1{font-size:calc(var(--h2)*1.15)}.opening .pic{border-radius:min(50vw,200px)}}
+@media(prefers-reduced-motion:reduce){.js .opening .pic{animation:none}}
+</style>
+<script>
+const imgs = root.querySelectorAll('.pic img');
+return kit.still() ? 0 : kit.scroll(root, p => { imgs.forEach(i => { i.style.transform = `scale(1.16) translate3d(${(p - .5) * -10}%,0,0)`; }); });
+</script>

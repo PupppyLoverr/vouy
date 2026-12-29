@@ -1,0 +1,15 @@
+{"name":"Footer","group":"ending","about":"links, then the name as wide as the screen, cropped at the bottom edge","needs":["brand"],"may":["text"],"lists":{"links":["label"]},"sample":{"brand":"Fennel","text":"Rua da Boavista 88, Lisbon","links":["Instagram > #","Email > mailto:hello@example.com","Privacy > #"]}}
+<style>
+.end-name{overflow:clip;padding-top:clamp(48px,7vw,110px)}
+.end-name .top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 48px;font-weight:600;margin-bottom:clamp(48px,9vw,150px)}
+.end-name ul{display:flex;flex-wrap:wrap;gap:4px 28px}
+.end-name li a{min-height:44px;display:inline-flex;align-items:center}
+.end-name .n{line-height:.72;margin-bottom:-.1em}
+</style>
+<footer class="end-name" data-field="0"><div class="top in">{{?text}}<p>{{text}}</p>{{/?text}}<ul>{{#links}}<li><a href="{{label@}}">{{label}}</a></li>{{/links}}</ul></div><div class="n in"><p class="big fit" aria-hidden="true">{{brand}}</p></div></footer>
+<script>
+const el = root.querySelector('.fit'), a = kit.fit(el, 720);
+if (kit.still()) return a;
+const b = kit.scroll(root, (p, r) => { el.style.transform = `translate3d(0,${kit.clamp((r.bottom - innerHeight) / r.height) * 42}%,0)`; });
+return () => { a(); b(); };
+</script>

@@ -1,0 +1,44 @@
+{"name":"Doorway","group":"type","about":"two giant words slide apart like doors, a 3D view opens between them and fills the screen; good as an opening or a turn","needs":["left","right"],"may":["text","action"],"art":"","sample":{"left":"Slow","right":"Days","text":"Four nights, no signal, one good stove.","action":"See the huts > #huts"}}
+<style>
+.type-door{height:185svh}
+.type-door .hold{position:sticky;top:0;height:100svh;overflow:clip;display:grid;place-items:center}
+.type-door .art{position:absolute;inset:0;--bg:var(--f1);will-change:clip-path}
+.type-door[data-field="1"] .art{--bg:var(--f2)}
+.type-door h2{position:relative;z-index:1;display:flex;justify-content:center;align-items:center;gap:clamp(180px,26vw,380px);font-size:calc(var(--h1)*1.24);width:100%;white-space:nowrap}
+.type-door h2 span{will-change:transform}
+.type-door .end{position:absolute;z-index:2;left:var(--edge);right:var(--edge);padding:clamp(22px,2.4vw,38px);background:var(--f2);border-radius:min(var(--r),42px);bottom:clamp(18px,3vw,40px);display:flex;flex-wrap:wrap;gap:18px 48px;align-items:center;justify-content:space-between;color:var(--f2-ink);--btn:var(--f2-ink);--btn-fg:var(--f2)}
+.type-door .end p{font:var(--weight) calc(var(--h2)*.72)/1.05 var(--display);letter-spacing:var(--track);text-transform:var(--case);max-width:14em}
+@media(max-width:760px){.type-door h2{font-size:17vw;gap:clamp(120px,34vw,190px)}}
+@media(prefers-reduced-motion:reduce){.type-door{height:auto}.type-door .hold{position:static;min-height:86svh}.type-door .art{clip-path:none!important}}
+</style>
+<section class="type-door"><div class="hold"><div class="art" {{scene:art}}>{{img:art}}</div><h2><span class="l">{{left}}</span><span class="r">{{right}}</span></h2><div class="end in">{{?text}}<p>{{text}}</p>{{/?text}}{{?action}}<a class="btn" href="{{action@}}">{{action}}</a>{{/?action}}</div></div></section>
+<script>
+const art = root.querySelector('.art'), [l, r] = root.querySelectorAll('h2 span'), end = root.querySelector('.end');
+if (kit.still()) { root.querySelector('h2').style.opacity = 0; return; }
+const h2 = root.querySelector('h2');
+const restGap = w => w > 760 ? Math.min(380, Math.max(180, w * .26)) : Math.min(190, Math.max(120, w * .34));
+const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+let to = 0, at = 0, over = -1;
+const draw = force => {
+  if (!force && Math.abs(at - over) < 1e-4 && over >= 0) return;
+  over = at;
+  const e = ease(kit.clamp(at / .62)), w = innerWidth, h = innerHeight, g = restGap(w), halfW = g * .44;
+  const L = l.getBoundingClientRect(), mid = L.right - (+l.dataset.x || 0) + g / 2;
+  const x = kit.mix(Math.max(0, mid - halfW), 0, e), x2 = kit.mix(Math.max(0, w - mid - halfW), 0, e), y = kit.mix(h * .14, 0, e), go = e * w * .58;
+  art.style.clipPath = `inset(${y}px ${x2}px ${y}px ${x}px round ${kit.mix(Math.min(halfW, 180), 0, e)}px)`;
+  l.dataset.x = -go; l.style.transform = `translate3d(${-go}px,0,0)`; r.style.transform = `translate3d(${go}px,0,0)`;
+  const o = kit.clamp((at - .45) / .22);
+  end.style.opacity = o; end.style.transform = `translate3d(0,${(1 - o) * 32}px,0)`; end.style.visibility = o > .01 ? 'visible' : 'hidden';
+};
+const size = () => {
+  h2.style.fontSize = '';
+  const need = l.offsetWidth + r.offsetWidth + restGap(innerWidth), k = innerWidth * .92 / Math.max(1, need);
+  if (k < 1) h2.style.fontSize = parseFloat(getComputedStyle(h2).fontSize) * k * .96 + 'px';
+  draw(true);
+};
+const a = kit.scroll(root, p => { to = p; }, true);
+at = to; size();
+document.fonts?.ready.then(size); const c = kit.on(window, 'resize', size);
+const b = kit.loop(root, () => { at += (to - at) * .15; draw(false); });
+return () => { a(); b(); c(); };
+</script>

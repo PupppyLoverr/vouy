@@ -1,0 +1,1379 @@
+[
+ {
+  "id": "lima",
+  "name": "Lima",
+  "about": "a kiln-fired cobalt-glaze porcelain arch behind your name, which runs along the bottom like a sea wall; porcelain sky, cobalt, saffron; places by the sea, restaurants, hotels, shops",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=tanker@400&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=supreme@500,700&display=swap"
+  ],
+  "display": "'Tanker',sans-serif",
+  "body": "'Supreme',sans-serif",
+  "weight": 400,
+  "track": "-.005em",
+  "lead": ".9",
+  "case": "uppercase",
+  "scale": 1.08,
+  "radius": 42,
+  "paper": "#fdf9f0",
+  "ink": "#102a6b",
+  "muted": "#445787",
+  "accent": "#1b56c4",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#dcecff",
+    "#102a6b"
+   ],
+   [
+    "#1b56c4",
+    "#fdf9f0"
+   ],
+   [
+    "#ffcb3d",
+    "#102a6b"
+   ]
+  ],
+  "scene": [
+   "#1b56c4",
+   "#ffcb3d",
+   "#ff6b4a",
+   "#102a6b"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "400 SIZE 'Tanker'",
+   "lead": 0.92,
+   "upper": true
+  },
+  "set": {
+   "art": "glaze",
+   "hue": [
+    "#dcecff",
+    "#1b56c4",
+    "#ffcb3d",
+    "#ff6b4a",
+    "#102a6b"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(.38,1.82,5.6)",
+     "AIM": "vec3(0,1.08,0)",
+     "LENS": "2.6",
+     "CUT": ".5"
+    },
+    "at": [
+     0.25,
+     0.1
+    ]
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(.38,1.95,6.6)",
+     "AIM": "vec3(0,1.18,0)",
+     "LENS": "2.35",
+     "CUT": ".5"
+    },
+    "at": [
+     0.05,
+     -0.2
+    ],
+    "zoom": 1.1
+   }
+  },
+  "props": [
+   "glaze",
+   "tubeloop",
+   "orbtype",
+   "gummy"
+  ],
+  "motion": {
+   "y": "24px",
+   "scale": 0.97,
+   "ease": "cubic-bezier(.22,1,.36,1)",
+   "ms": 820
+  },
+  "signs": [
+   "A",
+   "&",
+   "S"
+  ]
+ },
+ {
+  "id": "grain",
+  "name": "Grain",
+  "about": "a glossy poured-lacquer coral loop sculpture sitting across two halves of colour, headline on one side; periwinkle, coral, butter, cobalt; makers, furniture, toys, studios",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=satoshi@500,700&display=swap"
+  ],
+  "display": "'Cabinet Grotesk',sans-serif",
+  "body": "'Satoshi',sans-serif",
+  "weight": 800,
+  "track": "-.048em",
+  "lead": ".88",
+  "case": "none",
+  "scale": 0.94,
+  "radius": 42,
+  "paper": "#faf7f2",
+  "ink": "#172554",
+  "muted": "#4c5c85",
+  "accent": "#c7341e",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#c4dfff",
+    "#172554"
+   ],
+   [
+    "#172554",
+    "#faf7f2"
+   ],
+   [
+    "#ffe066",
+    "#172554"
+   ]
+  ],
+  "scene": [
+   "#ff4f38",
+   "#ffd447",
+   "#2563eb",
+   "#172554"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "800 SIZE 'Cabinet Grotesk'",
+   "lead": 0.92
+  },
+  "set": {
+   "art": "tubeloop",
+   "cut": true,
+   "hue": [
+    "#c4dfff",
+    "#ff4f38",
+    "#ffd447",
+    "#2563eb",
+    "#172554"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(1.35,1.72,5.5)",
+     "AIM": "vec3(0,1.06,0)",
+     "LENS": "2.62",
+     "CUT": ".5"
+    }
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(1.35,1.85,6.5)",
+     "AIM": "vec3(0,1.18,0)",
+     "LENS": "2.35",
+     "CUT": ".5"
+    },
+    "at": [
+     0,
+     -0.42
+    ],
+    "zoom": 1.05
+   }
+  },
+  "props": [
+   "tubeloop",
+   "cuddle",
+   "orbtype",
+   "gummy"
+  ],
+  "motion": {
+   "y": "22px",
+   "scale": 0.96,
+   "ease": "cubic-bezier(.16,1,.3,1)",
+   "ms": 740
+  },
+  "signs": [
+   "&",
+   "g",
+   "?"
+  ]
+ },
+ {
+  "id": "thread",
+  "name": "Thread",
+  "about": "your name and garden flowers stitched on cloth inside a big round hoop; fashion, weddings, florists, craft",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=gambarino@400&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap"
+  ],
+  "display": "'Gambarino',serif",
+  "body": "'General Sans',sans-serif",
+  "weight": 400,
+  "track": "-.035em",
+  "lead": ".96",
+  "case": "none",
+  "scale": 0.96,
+  "radius": 36,
+  "paper": "#fbf4ea",
+  "ink": "#3d1024",
+  "muted": "#7c4a5b",
+  "accent": "#a81f3a",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#f3b8c2",
+    "#3d1024"
+   ],
+   [
+    "#285f58",
+    "#fdf3e4"
+   ],
+   [
+    "#f6cf7c",
+    "#3d1024"
+   ]
+  ],
+  "scene": [
+   "#b5212f",
+   "#e8759a",
+   "#2f6e8f",
+   "#e98b2a"
+  ],
+  "word": {
+   "art": "stitchword",
+   "font": "700 SIZE 'Chubbo'"
+  },
+  "set": {
+   "hue": [
+    "#f4e6d3",
+    "#b5212f",
+    "#e8759a",
+    "#2f6e8f",
+    "#e98b2a"
+   ],
+   "wide": {
+    "w": 1300,
+    "h": 1300,
+    "zoom": 0.86
+   },
+   "tall": {
+    "w": 1000,
+    "h": 1000,
+    "zoom": 0.86
+   }
+  },
+  "props": [
+   "cushion",
+   "plush",
+   "glaze",
+   "cuddle"
+  ],
+  "motion": {
+   "y": "20px",
+   "scale": 0.98,
+   "ease": "cubic-bezier(.25,1,.4,1)",
+   "ms": 920
+  },
+  "signs": [
+   "&",
+   "R",
+   "o"
+  ]
+ },
+ {
+  "id": "disco",
+  "name": "Disco",
+  "about": "a curtain of thousands of glass beads that spells your name and sways; red, saffron, cobalt; music, nights out, festivals",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=clash-display@600&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=switzer@500,600&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=tanker@400&display=swap"
+  ],
+  "display": "'Clash Display',sans-serif",
+  "body": "'Switzer',sans-serif",
+  "weight": 600,
+  "track": "-.035em",
+  "lead": ".9",
+  "case": "none",
+  "scale": 1,
+  "radius": 30,
+  "paper": "#2a1036",
+  "ink": "#fff3df",
+  "muted": "#d3b9d6",
+  "accent": "#f7a823",
+  "on": "#2a1036",
+  "fields": [
+   [
+    "#2a1036",
+    "#fff3df"
+   ],
+   [
+    "#f7a823",
+    "#2a1036"
+   ],
+   [
+    "#e6334f",
+    "#1d0420"
+   ]
+  ],
+  "scene": [
+   "#e6334f",
+   "#f7a823",
+   "#2f56c8",
+   "#fff3df"
+  ],
+  "word": {
+   "art": "beadword",
+   "font": "400 SIZE 'Tanker'",
+   "upper": true,
+   "lead": 0.92
+  },
+  "set": {
+   "hue": [
+    "#fff3df",
+    "#e6334f",
+    "#f7a823",
+    "#2f56c8",
+    "#2a1036"
+   ],
+   "wide": {
+    "w": 1920,
+    "h": 1000,
+    "zoom": 0.92
+   },
+   "tall": {
+    "w": 900,
+    "h": 1000,
+    "zoom": 0.85
+   }
+  },
+  "props": [
+   "orbtype",
+   "tubeloop",
+   "gummy",
+   "cushion"
+  ],
+  "motion": {
+   "y": "32px",
+   "scale": 0.95,
+   "ease": "cubic-bezier(.19,1,.22,1)",
+   "ms": 760
+  },
+  "signs": [
+   "!",
+   "B",
+   "X"
+  ]
+ },
+ {
+  "id": "papaya",
+  "name": "Papaya",
+  "about": "your name built from stacked cut paper; peach, coral, mango, leaf green; food brands, education, studios, events",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@500,800&display=swap"
+  ],
+  "display": "'Cabinet Grotesk',sans-serif",
+  "body": "'Cabinet Grotesk',sans-serif",
+  "weight": 800,
+  "track": "-.05em",
+  "lead": ".88",
+  "case": "none",
+  "scale": 1.05,
+  "radius": 44,
+  "paper": "#fff6ec",
+  "ink": "#0d3f35",
+  "muted": "#4b6a60",
+  "accent": "#0f5a4a",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ffc9b5",
+    "#0d3f35"
+   ],
+   [
+    "#0f5a4a",
+    "#ffe9cf"
+   ],
+   [
+    "#ffc648",
+    "#0d3f35"
+   ]
+  ],
+  "scene": [
+   "#ff5a36",
+   "#ff9d2e",
+   "#ffd45e",
+   "#0f5a4a"
+  ],
+  "word": {
+   "art": "cutword",
+   "font": "800 SIZE 'Cabinet Grotesk'",
+   "lead": 0.95,
+   "least": 3.3
+  },
+  "set": {
+   "hue": [
+    "#ffc9b5",
+    "#ff5a36",
+    "#ff9d2e",
+    "#ffd45e",
+    "#0f5a4a"
+   ],
+   "wide": {
+    "at": [
+     0,
+     0.16
+    ],
+    "zoom": 0.8
+   },
+   "tall": {
+    "at": [
+     0,
+     0.36
+    ],
+    "zoom": 0.85
+   }
+  },
+  "props": [
+   "gummy",
+   "cushion",
+   "tubeloop",
+   "cuddle"
+  ],
+  "motion": {
+   "y": "26px",
+   "scale": 0.96,
+   "ease": "cubic-bezier(.2,1,.32,1)",
+   "ms": 780
+  },
+  "signs": [
+   "&",
+   "P",
+   "!"
+  ]
+ },
+ {
+  "id": "party",
+  "name": "Party",
+  "about": "your name in fat shiny balloon letters; sunflower, pink, blue; celebrations, kids, games, launches",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=plein@500,700&display=swap"
+  ],
+  "display": "'Chubbo',serif",
+  "body": "'Plein',sans-serif",
+  "weight": 700,
+  "track": "-.04em",
+  "lead": ".88",
+  "case": "none",
+  "scale": 1,
+  "radius": 48,
+  "paper": "#fffaf0",
+  "ink": "#2b1450",
+  "muted": "#65508a",
+  "accent": "#c21f63",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ffcf33",
+    "#2b1450"
+   ],
+   [
+    "#3b52d9",
+    "#fff7e6"
+   ],
+   [
+    "#ff9ec4",
+    "#2b1450"
+   ]
+  ],
+  "scene": [
+   "#ff4f8b",
+   "#3b6bff",
+   "#ff6a1a",
+   "#12a377"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "700 SIZE 'Chubbo'",
+   "lead": 0.86,
+   "least": 3.3
+  },
+  "set": {
+   "hue": [
+    "#ffd23f",
+    "#ff4f8b",
+    "#3b6bff",
+    "#ff6a1a",
+    "#12a377"
+   ],
+   "wide": {
+    "at": [
+     0,
+     0.2
+    ],
+    "zoom": 0.95
+   },
+   "tall": {
+    "at": [
+     0,
+     0.3
+    ],
+    "zoom": 0.84
+   }
+  },
+  "props": [
+   "cushion",
+   "gummy",
+   "orbtype",
+   "tubeloop"
+  ],
+  "motion": {
+   "y": "30px",
+   "scale": 0.94,
+   "ease": "cubic-bezier(.19,1,.22,1)",
+   "ms": 800
+  },
+  "signs": [
+   "3",
+   "?",
+   "O"
+  ]
+ },
+ {
+  "id": "jumper",
+  "name": "Jumper",
+  "about": "soft tufted wool-felt pillows stacked in front of three drifting rows of your name; pistachio, coral, butter, navy; cozy clubs, charities, makers, shops",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap"
+  ],
+  "display": "'Chubbo',serif",
+  "body": "'General Sans',sans-serif",
+  "weight": 700,
+  "track": "-.045em",
+  "lead": ".88",
+  "case": "none",
+  "scale": 0.96,
+  "radius": 44,
+  "paper": "#fbf6ee",
+  "ink": "#16254a",
+  "muted": "#4d5c78",
+  "accent": "#c23521",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#d4f0dc",
+    "#16254a"
+   ],
+   [
+    "#16254a",
+    "#fbf6ee"
+   ],
+   [
+    "#ffd666",
+    "#16254a"
+   ]
+  ],
+  "scene": [
+   "#ff5c39",
+   "#ffd15c",
+   "#5b7cfa",
+   "#16254a"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "700 SIZE 'Chubbo'",
+   "lead": 0.88
+  },
+  "set": {
+   "art": "plush",
+   "cut": true,
+   "hue": [
+    "#d4f0dc",
+    "#ff5c39",
+    "#ffd15c",
+    "#5b7cfa",
+    "#16254a"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(0,1.9,5.5)",
+     "AIM": "vec3(0,.98,0)",
+     "LENS": "2.65",
+     "CUT": ".5"
+    },
+    "at": [
+     0,
+     0.02
+    ]
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(0,2.05,6.5)",
+     "AIM": "vec3(0,1.15,0)",
+     "LENS": "2.35",
+     "CUT": ".5"
+    },
+    "zoom": 1.35
+   }
+  },
+  "props": [
+   "plush",
+   "cuddle",
+   "cushion",
+   "gummy"
+  ],
+  "motion": {
+   "y": "22px",
+   "scale": 0.96,
+   "ease": "cubic-bezier(.24,1,.38,1)",
+   "ms": 880
+  },
+  "signs": [
+   "K",
+   "8",
+   "A"
+  ]
+ },
+ {
+  "id": "sunday",
+  "name": "Sunday",
+  "about": "a puffy glossy vinyl blossom floating beside your name, which climbs the edge of the page; cream, rose, butter, plum; calm hotels, wellbeing, portfolios, slow brands",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=boska@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=satoshi@500,700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap"
+  ],
+  "display": "'Boska',serif",
+  "body": "'Satoshi',sans-serif",
+  "weight": 700,
+  "track": "-.04em",
+  "lead": ".92",
+  "case": "none",
+  "scale": 0.96,
+  "radius": 44,
+  "paper": "#fff8f0",
+  "ink": "#3a1638",
+  "muted": "#734f6d",
+  "accent": "#c22949",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ffe5c2",
+    "#3a1638"
+   ],
+   [
+    "#3a1638",
+    "#fff5e8"
+   ],
+   [
+    "#cfe8ff",
+    "#3a1638"
+   ]
+  ],
+  "scene": [
+   "#ff6b8b",
+   "#ffb830",
+   "#7cc6fe",
+   "#3a1638"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "700 SIZE 'Chubbo'",
+   "lead": 0.88
+  },
+  "set": {
+   "art": "cushion",
+   "cut": true,
+   "hue": [
+    "#ffe5c2",
+    "#ff6b8b",
+    "#ffb830",
+    "#7cc6fe",
+    "#3a1638"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(0,.35,5.35)",
+     "AIM": "vec3(0,-.10,0)",
+     "LENS": "2.65",
+     "CUT": ".5"
+    },
+    "zoom": 1.18,
+    "at": [
+     0.04,
+     0
+    ]
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(0,.40,6.2)",
+     "AIM": "vec3(0,-.15,0)",
+     "LENS": "2.35",
+     "CUT": ".5"
+    },
+    "at": [
+     -0.04,
+     0.06
+    ],
+    "zoom": 1.1
+   }
+  },
+  "props": [
+   "cushion",
+   "gummy",
+   "cuddle",
+   "glaze"
+  ],
+  "motion": {
+   "y": "18px",
+   "scale": 0.98,
+   "ease": "cubic-bezier(.22,1,.36,1)",
+   "ms": 960
+  },
+  "signs": [
+   "a",
+   "S",
+   "&"
+  ]
+ },
+ {
+  "id": "wobble",
+  "name": "Wobble",
+  "about": "a three-layer jelly on a checked cloth in front of your name in giant letters; pink, raspberry; bakeries, cafes, sweets, parties",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap"
+  ],
+  "display": "'Chubbo',serif",
+  "body": "'General Sans',sans-serif",
+  "weight": 700,
+  "track": "-.045em",
+  "lead": ".9",
+  "case": "none",
+  "scale": 0.92,
+  "radius": 40,
+  "paper": "#fff4ee",
+  "ink": "#6b0f30",
+  "muted": "#94485f",
+  "accent": "#b81349",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ffc9cd",
+    "#6b0f30"
+   ],
+   [
+    "#d5225a",
+    "#fff6ee"
+   ],
+   [
+    "#ffc861",
+    "#6b0f30"
+   ]
+  ],
+  "scene": [
+   "#ee3f72",
+   "#ffb02a",
+   "#fff1c9",
+   "#702a4a"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "700 SIZE 'Chubbo'",
+   "lead": 0.86
+  },
+  "set": {
+   "art": "jelly",
+   "cut": true,
+   "hue": [
+    "#ffd9d6",
+    "#ee3f72",
+    "#ffb02a",
+    "#fff1c9",
+    "#702a4a"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(0,2.05,6.2)",
+     "AIM": "vec3(0,1.42,0)",
+     "LENS": "2.5",
+     "CUT": ".5"
+    }
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(0,2.3,7.4)",
+     "AIM": "vec3(0,1.75,0)",
+     "LENS": "2.3",
+     "CUT": ".5"
+    },
+    "at": [
+     0,
+     0.2
+    ],
+    "zoom": 0.9
+   }
+  },
+  "props": [
+   "frostcake",
+   "gummy",
+   "cushion",
+   "jelly"
+  ],
+  "motion": {
+   "y": "28px",
+   "scale": 0.95,
+   "ease": "cubic-bezier(.19,1,.22,1)",
+   "ms": 840
+  },
+  "signs": [
+   "*",
+   "o",
+   "W"
+  ]
+ },
+ {
+  "id": "settle",
+  "name": "Settle",
+  "about": "a small furnished room seen from above, warm and lived in; apricot, bottle green; homes, stays, planners, booking",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=zodiak@800&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=supreme@500,700&display=swap"
+  ],
+  "display": "'Zodiak',serif",
+  "body": "'Supreme',sans-serif",
+  "weight": 800,
+  "track": "-.05em",
+  "lead": ".92",
+  "case": "none",
+  "scale": 0.86,
+  "radius": 32,
+  "paper": "#fdf1e7",
+  "ink": "#3a130a",
+  "muted": "#7b4a3b",
+  "accent": "#17543c",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#f3a98c",
+    "#3a130a"
+   ],
+   [
+    "#1f5a43",
+    "#ffeed9"
+   ],
+   [
+    "#ffc94d",
+    "#3a130a"
+   ]
+  ],
+  "scene": [
+   "#1f6e4e",
+   "#ffc629",
+   "#e2502e",
+   "#27406e"
+  ],
+  "word": {
+   "art": "woodword",
+   "font": "800 SIZE 'Zodiak'"
+  },
+  "set": {
+   "art": "room",
+   "hue": [
+    "#f3a98c",
+    "#1f6e4e",
+    "#ffc629",
+    "#e2502e",
+    "#27406e"
+   ],
+   "wide": {
+    "at": [
+     0.2,
+     0.06
+    ],
+    "set": {
+     "AIM": "vec3(-.75,1.72,-.1)",
+     "LENS": "2.2"
+    }
+   },
+   "tall": {
+    "set": {
+     "AIM": "vec3(-.35,1.9,0)",
+     "LENS": "1.75"
+    }
+   }
+  },
+  "props": [
+   "cuddle",
+   "glaze",
+   "plush",
+   "tubeloop"
+  ],
+  "motion": {
+   "y": "20px",
+   "scale": 0.98,
+   "ease": "cubic-bezier(.25,1,.42,1)",
+   "ms": 940
+  },
+  "signs": [
+   "&",
+   "S",
+   "3"
+  ]
+ },
+ {
+  "id": "harvest",
+  "name": "Harvest",
+  "about": "ripe fruit spread on a table in low sun; blush, orange, plum; groceries, juice, farms, recipes",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=recia@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=synonym@500,600&display=swap"
+  ],
+  "display": "'Recia',serif",
+  "body": "'Synonym',sans-serif",
+  "weight": 700,
+  "track": "-.05em",
+  "lead": ".92",
+  "case": "none",
+  "scale": 0.9,
+  "radius": 40,
+  "paper": "#fdf5e6",
+  "ink": "#4a1530",
+  "muted": "#80506a",
+  "accent": "#a0321a",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#f7a23c",
+    "#3d1026"
+   ],
+   [
+    "#5d1c3f",
+    "#ffe9d0"
+   ],
+   [
+    "#d9d977",
+    "#3d1026"
+   ]
+  ],
+  "scene": [
+   "#f08a24",
+   "#c9c04a",
+   "#7a2a4a",
+   "#6b3a1c"
+  ],
+  "word": {
+   "art": "cutword",
+   "font": "700 SIZE 'Recia'"
+  },
+  "set": {
+   "art": "fruit",
+   "hue": [
+    "#f7c9b6",
+    "#f08a24",
+    "#c9c04a",
+    "#7a2a4a",
+    "#6b3a1c"
+   ],
+   "wide": {
+    "w": 1920,
+    "h": 1000,
+    "set": {
+     "LENS": "1.75"
+    }
+   },
+   "tall": {
+    "w": 1000,
+    "h": 1100
+   }
+  },
+  "props": [
+   "fruit",
+   "frostcake",
+   "glaze",
+   "gummy"
+  ],
+  "motion": {
+   "y": "24px",
+   "scale": 0.97,
+   "ease": "cubic-bezier(.22,1,.36,1)",
+   "ms": 860
+  },
+  "signs": [
+   "&",
+   "H",
+   "o"
+  ]
+ },
+ {
+  "id": "valley",
+  "name": "Valley",
+  "about": "cut paper hills, trees and a low sun, your name sinking behind them; apricot, teal, amber; travel, outdoors, causes, stories",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=rowan@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=ranade@500,700&display=swap"
+  ],
+  "display": "'Rowan',serif",
+  "body": "'Ranade',sans-serif",
+  "weight": 700,
+  "track": "-.045em",
+  "lead": ".94",
+  "case": "none",
+  "scale": 0.9,
+  "radius": 38,
+  "paper": "#fdf1e3",
+  "ink": "#123c40",
+  "muted": "#4d6b6b",
+  "accent": "#a83a16",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ffd2ab",
+    "#123c40"
+   ],
+   [
+    "#1b5a56",
+    "#ffeed6"
+   ],
+   [
+    "#f4b94a",
+    "#123c40"
+   ]
+  ],
+  "scene": [
+   "#ff6a3d",
+   "#2f7d6b",
+   "#f4b94a",
+   "#143f45"
+  ],
+  "word": {
+   "art": "cutword",
+   "font": "700 SIZE 'Rowan'"
+  },
+  "set": {
+   "art": "paper",
+   "cut": true,
+   "hue": [
+    "#ffd8b8",
+    "#ff6a3d",
+    "#2f7d6b",
+    "#f4b94a",
+    "#143f45"
+   ],
+   "wide": {
+    "at": [
+     0,
+     -0.68
+    ],
+    "set": {
+     "CUT": ".9"
+    }
+   },
+   "tall": {
+    "at": [
+     0,
+     -0.62
+    ],
+    "set": {
+     "CUT": ".9"
+    }
+   }
+  },
+  "props": [
+   "cuddle",
+   "glaze",
+   "cushion",
+   "plush"
+  ],
+  "motion": {
+   "y": "26px",
+   "scale": 0.97,
+   "ease": "cubic-bezier(.2,1,.35,1)",
+   "ms": 900
+  },
+  "signs": [
+   "V",
+   "&",
+   "8"
+  ]
+ },
+ {
+  "id": "keys",
+  "name": "Keys",
+  "about": "your name on tall soft keyboard keys; bone, tomato, amber, sage; apps, software, tools, dashboards",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=satoshi@500,700,900&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800&display=swap"
+  ],
+  "display": "'Satoshi',sans-serif",
+  "body": "'Satoshi',sans-serif",
+  "weight": 900,
+  "track": "-.055em",
+  "lead": ".92",
+  "case": "none",
+  "scale": 0.8,
+  "radius": 30,
+  "paper": "#f7f3ea",
+  "ink": "#1c2440",
+  "muted": "#596078",
+  "accent": "#c2331b",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#eadfcb",
+    "#1c2440"
+   ],
+   [
+    "#26304f",
+    "#f9eeda"
+   ],
+   [
+    "#f6b83c",
+    "#1c2440"
+   ]
+  ],
+  "scene": [
+   "#ff5a36",
+   "#f6b83c",
+   "#7fb0a4",
+   "#26304f"
+  ],
+  "word": {
+   "art": "keyword",
+   "font": "800 SIZE 'Cabinet Grotesk'",
+   "cells": 0.52,
+   "upper": true,
+   "least": 5.5
+  },
+  "set": {
+   "hue": [
+    "#e9e4da",
+    "#ff5a36",
+    "#f6b83c",
+    "#7fb0a4",
+    "#26304f"
+   ],
+   "wide": {
+    "w": 1920,
+    "h": 1000,
+    "zoom": 0.95
+   },
+   "tall": {
+    "w": 900,
+    "h": 1000,
+    "zoom": 0.86
+   }
+  },
+  "props": [
+   "orbtype",
+   "tubeloop",
+   "cuddle",
+   "gummy"
+  ],
+  "motion": {
+   "y": "18px",
+   "scale": 0.97,
+   "ease": "cubic-bezier(.23,1,.32,1)",
+   "ms": 680
+  },
+  "signs": [
+   "K",
+   "?",
+   "7"
+  ]
+ },
+ {
+  "id": "totem",
+  "name": "Totem",
+  "about": "a parade of turned wooden totems walking past your name; sand, vermilion, petrol, ink; portfolios, agencies, launches, talks",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=clash-display@600&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap"
+  ],
+  "display": "'Clash Display',sans-serif",
+  "body": "'General Sans',sans-serif",
+  "weight": 600,
+  "track": "-.04em",
+  "lead": ".9",
+  "case": "none",
+  "scale": 0.92,
+  "radius": 24,
+  "paper": "#faf1e4",
+  "ink": "#1b2747",
+  "muted": "#5d6379",
+  "accent": "#b03314",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#efd9bd",
+    "#1b2747"
+   ],
+   [
+    "#d9482b",
+    "#1c0803"
+   ],
+   [
+    "#24345f",
+    "#fbeed8"
+   ]
+  ],
+  "scene": [
+   "#d9482b",
+   "#2b6f73",
+   "#f2b53a",
+   "#24345f"
+  ],
+  "word": {
+   "art": "woodword",
+   "font": "600 SIZE 'Clash Display'"
+  },
+  "set": {
+   "art": "totem",
+   "cut": true,
+   "hue": [
+    "#efe0c8",
+    "#d9482b",
+    "#2b6f73",
+    "#f2b53a",
+    "#24345f"
+   ],
+   "wide": {
+    "w": 2400,
+    "h": 1200,
+    "at": [
+     0,
+     -0.02
+    ]
+   },
+   "tall": {
+    "w": 1300,
+    "h": 1500,
+    "at": [
+     0,
+     0.12
+    ],
+    "set": {
+     "LENS": "2.5"
+    }
+   }
+  },
+  "props": [
+   "cuddle",
+   "tubeloop",
+   "orbtype",
+   "totem"
+  ],
+  "motion": {
+   "y": "28px",
+   "scale": 0.96,
+   "ease": "cubic-bezier(.16,1,.3,1)",
+   "ms": 780
+  },
+  "signs": [
+   "T",
+   "&",
+   "5"
+  ]
+ },
+ {
+  "id": "trattoria",
+  "name": "Trattoria",
+  "about": "a scalloped buttercream celebration cake with glossy cherries under your name, piped in an arc; pistachio cream, rose, cherry; restaurants, bakeries, food, delivery",
+  "fonts": [
+   "https://api.fontshare.com/v2/css?f[]=recia@700&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap",
+   "https://api.fontshare.com/v2/css?f[]=chubbo@700&display=swap"
+  ],
+  "display": "'Recia',serif",
+  "body": "'General Sans',sans-serif",
+  "weight": 700,
+  "track": "-.04em",
+  "lead": ".9",
+  "case": "none",
+  "scale": 0.94,
+  "radius": 44,
+  "paper": "#fffaf2",
+  "ink": "#3b1721",
+  "muted": "#734a55",
+  "accent": "#c21e3c",
+  "on": "#ffffff",
+  "fields": [
+   [
+    "#ddf2ce",
+    "#3b1721"
+   ],
+   [
+    "#c21e3c",
+    "#fff8f0"
+   ],
+   [
+    "#ffe184",
+    "#3b1721"
+   ]
+  ],
+  "scene": [
+   "#ff99b8",
+   "#ffd166",
+   "#c21e3c",
+   "#3b1721"
+  ],
+  "word": {
+   "art": "balloon",
+   "font": "700 SIZE 'Chubbo'",
+   "lead": 0.88
+  },
+  "set": {
+   "art": "frostcake",
+   "cut": true,
+   "hue": [
+    "#ddf2ce",
+    "#ff99b8",
+    "#fff0c2",
+    "#ffffff",
+    "#c21e3c"
+   ],
+   "wide": {
+    "set": {
+     "EYE": "vec3(0,2.22,6.0)",
+     "AIM": "vec3(0,1.24,0)",
+     "LENS": "2.55",
+     "CUT": ".5"
+    },
+    "at": [
+     0,
+     -0.1
+    ]
+   },
+   "tall": {
+    "set": {
+     "EYE": "vec3(0,2.35,7.0)",
+     "AIM": "vec3(0,1.42,0)",
+     "LENS": "2.3",
+     "CUT": ".5"
+    },
+    "at": [
+     0,
+     0.12
+    ],
+    "zoom": 1.05
+   }
+  },
+  "props": [
+   "frostcake",
+   "gummy",
+   "glaze",
+   "cushion"
+  ],
+  "motion": {
+   "y": "24px",
+   "scale": 0.96,
+   "ease": "cubic-bezier(.2,1,.34,1)",
+   "ms": 840
+  },
+  "signs": [
+   "&",
+   "T",
+   "!"
+  ]
+ }
+]

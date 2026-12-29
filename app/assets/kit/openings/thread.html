@@ -1,0 +1,13 @@
+<style>
+.opening .pic{inset:auto;width:min(112svh,62vw);aspect-ratio:1;right:-5vw;top:50%;margin-top:calc(min(112svh,62vw)/-2);border-radius:50%;overflow:hidden}
+.opening .say{width:44%;align-content:end}
+.opening h1{font-size:calc(var(--h1)*.6)}
+.js .opening .pic{animation:hoop 1.1s cubic-bezier(.19,1,.22,1) backwards}
+@keyframes hoop{from{transform:translate3d(30%,0,0) rotate(48deg)}}
+@media(max-width:860px){.opening .say{width:100%;align-content:start}.opening h1{font-size:var(--h2)}.opening .pic{width:112vw;right:-6vw;top:auto;bottom:-22vw;margin:0}.opening{padding-bottom:84vw}}
+@media(prefers-reduced-motion:reduce){.js .opening .pic{animation:none}}
+</style>
+<script>
+const pic = root.querySelector('.pic');
+return kit.still() ? 0 : kit.scroll(root, p => { pic.style.rotate = `${kit.clamp(p - .5) * 70}deg`; });
+</script>

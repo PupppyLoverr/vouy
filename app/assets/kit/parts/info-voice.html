@@ -1,0 +1,9 @@
+{"name":"Voice","group":"info","about":"one real quote at full size with who said it","needs":["quote","who"],"may":[],"art":"","sample":{"quote":"I came in to get out of the rain and now I plan my week around it.","who":"Joana, table by the window"}}
+<style>
+.info-voice{min-height:88svh;display:grid;grid-template-columns:5fr 7fr;gap:clamp(20px,2.6vw,44px);padding:clamp(18px,2vw,32px);align-items:stretch;overflow:clip}
+.info-voice .art{min-height:48svh;border-radius:min(var(--r),44px);--bg:var(--f1)}
+@media(max-width:860px){.info-voice{grid-template-columns:1fr}.info-voice .art{height:58svh}}
+.info-voice blockquote{position:relative;margin:0;padding:clamp(32px,5vw,84px) clamp(12px,2vw,36px);display:grid;gap:24px;align-content:end}
+.info-voice .q{font:var(--weight) clamp(32px,4.2vw,76px)/1.02 var(--display);letter-spacing:var(--track);text-transform:var(--case);max-width:14em}
+</style>
+<section class="info-voice" data-field="2"><div class="art" {{scene:art}}>{{img:art}}</div><blockquote><p class="q" data-lines>{{quote}}</p><footer data-in style="--i:5"><b>{{who}}</b></footer></blockquote></section>
