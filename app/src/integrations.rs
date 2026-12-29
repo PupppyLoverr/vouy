@@ -15,7 +15,7 @@ pub struct Client {
 
 pub const CLIENTS: [Client; 14] = [
     Client { name: "Claude Code", binary: "claude", command: "claude", install_url: "https://docs.anthropic.com/en/docs/claude-code/setup", hint: "Install the official Claude Code CLI and sign in with its own login" },
-    Client { name: "Antigravity", binary: "antigravity", command: "antigravity acp --login --disable-telemetry --gemini-dir ~/.gemini --app-data-dir antigravity-acp", install_url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.15-5514532022517760/darwin-arm/cli_mac_arm64.tar.gz", hint: "Install the official Antigravity CLI and sign in with its own login" },
+    Client { name: "Antigravity", binary: "antigravity", command: "antigravity acp --login --disable-telemetry --gemini-dir ~/.gemini --app-data-dir antigravity-acp", install_url: "https://antigravity.google", hint: "Install the official Antigravity CLI and sign in with its own login" },
     Client { name: "OpenCode", binary: "opencode", command: "opencode auth login", install_url: "https://opencode.ai/docs", hint: "Connect with the official OpenCode CLI" },
     Client { name: "Gemini CLI", binary: "gemini", command: "gemini", install_url: "https://github.com/google-gemini/gemini-cli", hint: "Sign in with Gemini CLI in your terminal" },
     Client { name: "Codex ACP", binary: "codex-acp", command: "codex login", install_url: "https://github.com/agentclientprotocol/codex-acp", hint: "Install the ACP adapter and sign in using Codex CLI" },
@@ -78,7 +78,7 @@ pub fn resolve_binary(binary: &str) -> Option<std::path::PathBuf> {
                 .collect();
             versions.sort();
             for version in versions.into_iter().rev() {
-                let path = version.join("antigravity");
+                let path = version.join(if cfg!(windows) { "antigravity.exe" } else { "antigravity" });
                 if is_program(&path) {
                     return Some(path);
                 }
@@ -268,33 +268,43 @@ fn prepend_binary_dir_to_path(cmd: &mut Command, command: &str) {
     }
 }
 
-fn antigravity_connect_command(binary: Option<&std::path::Path>, fallback: &str) -> String {
-    let Some(binary) = binary else {
-        return fallback.into();
-    };
-    if crate::cli_bridge::is_unified_antigravity_cli(binary) {
-        let home = crate::cli_bridge::antigravity_home();
-        let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
-        return format!(
-            "GEMINI_HOME={} SSH_CONNECTION={} AGY_CLI_DISABLE_AUTO_UPDATE=1 {} acp --login --disable-telemetry --gemini-dir {} --app-data-dir antigravity-acp",
-            quote(&home.to_string_lossy()),
-            quote(crate::cli_bridge::ANTIGRAVITY_SSH_FILE_STORAGE_VALUE),
-            quote(&binary.to_string_lossy()),
-            quote(&home.to_string_lossy()),
-        );
+/// What to run to sign in to Antigravity, and the environment it needs.
+fn antigravity_connect(binary: Option<&std::path::Path>, fallback: &str) -> (String, Vec<(&'static str, String)>) {
+    let Some(binary) = binary else { return (fallback.into(), vec![]) };
+    if !crate::cli_bridge::is_unified_antigravity_cli(binary) {
+        return ("agy login".into(), vec![]);
     }
-    "agy login".into()
+    let home = crate::cli_bridge::antigravity_home().to_string_lossy().into_owned();
+    let command = format!(
+        "{} acp --login --disable-telemetry --gemini-dir {} --app-data-dir antigravity-acp",
+        shell_quote(&binary.to_string_lossy()),
+        shell_quote(&home)
+    );
+    let env = vec![
+        ("GEMINI_HOME", home),
+        ("SSH_CONNECTION", crate::cli_bridge::ANTIGRAVITY_SSH_FILE_STORAGE_VALUE.to_string()),
+        ("AGY_CLI_DISABLE_AUTO_UPDATE", "1".to_string()),
+    ];
+    (command, env)
+}
+
+/// One word for the shell that `launch` opens.
+fn shell_quote(word: &str) -> String {
+    if cfg!(windows) { format!("\"{}\"", word.replace('"', "")) } else { format!("'{}'", word.replace('\'', "'\\''")) }
 }
 
 pub fn launch(command: &str) -> std::io::Result<()> {
     if !CLIENTS.iter().any(|c| c.command == command) {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    let command = if command == CLIENTS.iter().find(|c| c.binary == "antigravity").map(|c| c.command).unwrap_or("") {
-        antigravity_connect_command(resolve_binary("antigravity").as_deref(), command)
+    let (command, env) = if CLIENTS.iter().any(|c| c.binary == "antigravity" && c.command == command) {
+        antigravity_connect(resolve_binary("antigravity").as_deref(), command)
     } else {
-        command.to_string()
+        (command.to_string(), vec![])
     };
+    // A terminal on Mac or Linux may be running already, with its own environment.
+    #[cfg(not(windows))]
+    let command = env.iter().map(|(k, v)| format!("{k}={} ", shell_quote(v))).collect::<String>() + &command;
     #[cfg(target_os = "macos")]
     let child = Command::new("osascript")
         .args([
@@ -310,9 +320,8 @@ pub fn launch(command: &str) -> std::io::Result<()> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut cmd = Command::new("cmd.exe");
         prepend_binary_dir_to_path(&mut cmd, &command);
-        cmd.creation_flags(CREATE_NO_WINDOW)
-            .args(["/c", "start", "", "cmd", "/k", &command])
-            .spawn()?
+        // `cmd` takes off the outer quotes and leaves the ones around a path.
+        cmd.creation_flags(CREATE_NO_WINDOW).envs(env).raw_arg(format!("/c start \"\" cmd /k \"{command}\"")).spawn()?
     };
     #[cfg(target_os = "linux")]
     let child = {
@@ -849,12 +858,14 @@ fn resolve_binary_missing_returns_none() {
 
 #[test]
 fn antigravity_connect_uses_the_resolved_cli_flow() {
-    let unified = antigravity_connect_command(Some(std::path::Path::new("/opt/antigravity")), "fallback");
-    assert!(unified.contains("GEMINI_HOME="));
-    assert!(unified.contains("SSH_CONNECTION="));
-    assert!(unified.contains("AGY_CLI_DISABLE_AUTO_UPDATE=1"));
-    assert!(unified.contains("/opt/antigravity' acp --login --disable-telemetry --gemini-dir"));
-    assert!(unified.contains("--app-data-dir antigravity-acp"));
+    let (command, env) = antigravity_connect(Some(std::path::Path::new("/opt/a b/antigravity")), "fallback");
+    assert_eq!(env.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["GEMINI_HOME", "SSH_CONNECTION", "AGY_CLI_DISABLE_AUTO_UPDATE"]);
+    assert!(command.starts_with(&format!("{} acp --login --disable-telemetry --gemini-dir ", shell_quote("/opt/a b/antigravity"))), "{command}");
+    assert!(command.ends_with("--app-data-dir antigravity-acp"));
+    // `cmd` has neither single quotes nor a variable before a command.
+    #[cfg(windows)]
+    assert!(!command.contains('\'') && !command.contains("GEMINI_HOME="));
 
-    assert_eq!(antigravity_connect_command(Some(std::path::Path::new("/opt/agy")), "fallback"), "agy login");
+    assert_eq!(antigravity_connect(Some(std::path::Path::new("/opt/agy")), "fallback").0, "agy login");
+    assert_eq!(antigravity_connect(None, "fallback").0, "fallback");
 }
