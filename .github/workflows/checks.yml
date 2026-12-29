@@ -1,0 +1,130 @@
+name: checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev pkg-config cmake clang
+      - name: Release isolation
+        run: python scripts/check_candidate.py
+        shell: bash
+      - name: Desktop driver
+        run: zig test -lc src/desktop/desktop.zig
+      - name: App
+        if: "!cancelled()"
+        run: cargo test --locked --manifest-path app/Cargo.toml
+      - name: MCP profile isolation
+        if: "!cancelled() && runner.os == 'Windows'"
+        run: |
+          cargo build --locked --manifest-path app/Cargo.toml
+          python scripts/test_windows_mcp.py app/target/debug/vouy-app.exe
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      VOUY_MEASURES: ${{ github.workspace }}/measures
+      VOUY_PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        shell: bash
+        run: |
+          cargo test --release --locked --manifest-path app/Cargo.toml --no-run 2>&1 | tee build.log
+          exe=$(sed -n 's/.*Executable.*(\(.*\))/\1/p' build.log | tr '\\' '/')
+          mkdir -p measures
+          cp "$exe" vouy-tests.exe
+      - name: Live desktop
+        shell: bash
+        run: |
+          status=0
+          for name in moving_pictures_are_followed a_step_is_sent_at_once a_target_is_pressed_soon_and_once no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape; do
+            echo "::group::$name"
+            ./vouy-tests.exe "$name" --include-ignored --test-threads=1 --nocapture 2>&1 | tee "measures/$name.log" || status=1
+            [ "${PIPESTATUS[0]}" = 0 ] || status=1
+            echo "::endgroup::"
+          done
+          grep -H "^test result\|panicked\|FAILED" measures/*.log || true
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measures-${{ matrix.os }}
+          path: measures
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: native-tests
+          path: vouy-tests.exe
+
+  soak:
+    needs: native
+    if: "!cancelled()"
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      VOUY_SOAK_SECS: "1800"
+      VOUY_MEASURES: ${{ github.workspace }}/measures
+      VOUY_PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tests
+      - name: Thirty minutes
+        shell: bash
+        run: ./vouy-tests.exe it_goes_on_for_long --include-ignored --test-threads=1 --nocapture | tee soak.log | tail -n 60; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measures-soak
+          path: |
+            measures
+            soak.log
