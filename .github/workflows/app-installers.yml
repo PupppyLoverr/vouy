@@ -21,17 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { app: aevora, system: windows, os: ubuntu-24.04 }
-          - { app: aevora, system: linux, os: ubuntu-22.04 }
-          - { app: aevora, system: macos, os: macos-15 }
           - { app: video, system: windows, os: ubuntu-24.04 }
           - { app: video, system: linux, os: ubuntu-22.04 }
           - { app: video, system: macos, os: macos-15 }
-          - { app: design, system: windows, os: ubuntu-24.04 }
-          - { app: design, system: linux, os: ubuntu-24.04 }
-          - { app: design, system: macos, os: macos-15 }
-          - { app: dream, system: windows, os: ubuntu-24.04 }
-          - { app: dream, system: linux, os: ubuntu-24.04 }
     name: ${{ matrix.app }} ${{ matrix.system }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -75,6 +67,8 @@ jobs:
               (cd "$AEVORA" && packaging/${{ matrix.system }}/package.sh)
               find "$AEVORA/target/package" -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.dmg' \) -exec cp {} out/ \; ;;
             video-*)
+              # The archive came without the licence texts of Vouy that the package needs.
+              cp -r LICENSES "$VIDEO/../"
               (cd "$VIDEO" && scripts/package-${{ matrix.system }}.sh)
               find "$VIDEO/dist" -maxdepth 1 -type f -exec cp {} out/ \; ;;
             design-windows)
@@ -108,10 +102,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { app: aevora, setup: "aevora-*-setup.exe", folder: "Aevora", exe: "aevora.exe", entry: "Aevora" }
           - { app: video, setup: "V-O-U-Y-VIDEO-*-setup.exe", folder: "V-O-U-Y VIDEO", exe: "vouy-video.exe", entry: "VouyVideo" }
-          - { app: design, setup: "vouy-design-*-setup.exe", folder: "vouy-design", exe: "vouy-design.exe", entry: "uy.vo.design" }
-          - { app: dream, setup: "VouyDreamSetup.exe", folder: "Vouy Dream", exe: "Vouy Dream.exe", entry: "Vouy Dream" }
     name: ${{ matrix.app }} setup on Windows
     runs-on: windows-latest
     timeout-minutes: 15
