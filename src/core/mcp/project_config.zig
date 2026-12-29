@@ -19,7 +19,7 @@ const McpEnvVar = mcp_contract.McpEnvVar;
 const McpHttpHeader = mcp_contract.McpHttpHeader;
 const McpHttpHeaderEnv = mcp_contract.McpHttpHeaderEnv;
 const McpServerConfig = mcp_contract.McpServerConfig;
-const McpTransport = mcp_contract.McpTransport;
+pub const McpTransport = mcp_contract.McpTransport;
 
 pub const enabled_servers_key = "enabledMcpjsonServers";
 pub const disabled_servers_key = "disabledMcpjsonServers";
