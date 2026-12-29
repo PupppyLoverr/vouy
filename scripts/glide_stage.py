@@ -75,6 +75,13 @@ class Stage:
         self.root.update()
         say(clear=True)
 
+    def do_swatch(self):
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        self.canvas.create_rectangle(0, 0, w, h, fill=RED, width=0)
+        self.root.update()
+        x, y = self.root.winfo_rootx() + w / 2, self.root.winfo_rooty() + h / 2
+        say(swatch=True, x=x / self.root.winfo_screenwidth(), y=y / self.root.winfo_screenheight())
+
     def do_move(self, secs):
         box = self.canvas.create_rectangle(0, 300, 60, 360, fill=BLUE, width=0)
         self.root.update()

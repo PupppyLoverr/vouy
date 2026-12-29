@@ -112,11 +112,30 @@ fn eyes() -> Frame {
     frame
 }
 
+/// The red of the stage as it is in pictures of this screen: a Mac turns it
+/// into the colors of the display.
+fn red(stage: &mut Stage) -> [u8; 3] {
+    stage.ask("swatch");
+    let at = stage.wait("swatch", 5);
+    eyes();
+    sleep(700);
+    let mut frame = Frame::default();
+    frame.renew(2000);
+    let spot = |key: &str, size: usize| ((at[key].as_f64().unwrap() * size as f64) as usize).min(size - 1);
+    let i = (spot("y", frame.h) * frame.w + spot("x", frame.w)) * 4;
+    let rgb = [frame.px[i + 2], frame.px[i + 1], frame.px[i]];
+    println!("red is {rgb:?}");
+    assert!(rgb[0] > 150 && rgb[1] < 110 && rgb[2] < 110, "the stage is not in front: {rgb:?}");
+    stage.clear();
+    sleep(300);
+    rgb
+}
+
 fn react(stage: &mut Stage, name: &str, rounds: usize, speed: u32, shown: usize) -> Value {
     stage.clear();
-    eyes();
+    let rgb = red(stage);
     let stop = AtomicBool::new(false);
-    let watch = Watch { rgb: RED, act: Reflex::Click, secs: 100.0, area: [0.0, 0.0, 1.0, 1.0] };
+    let watch = Watch { rgb, act: Reflex::Click, secs: 100.0, area: [0.0, 0.0, 1.0, 1.0] };
     let said = std::thread::scope(|s| {
         let work = s.spawn(|| hands::watch(&watch, &stop));
         sleep(300);
