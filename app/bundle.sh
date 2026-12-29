@@ -37,6 +37,7 @@ case "$(uname -s)" in
   <key>CFBundleExecutable</key><string>Vouy</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>uy.vo.app</string><key>CFBundleURLSchemes</key><array><string>vouy</string></array></dict></array>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>

@@ -1983,5 +1983,6 @@
   "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Цей сервер показує інший сертифікат, ніж раніше, тому Vouy не під’єднався. Якщо ви перевстановили сервер, під’єднайтеся за новим посиланням.",
   "Your servers": "Ваші сервери",
   "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} не можна надіслати на сервер. Можна зображення й текстові файли до 512 КБ.",
-  "{server} can't be reached. Is your server running?": "{server} недоступний. Ваш сервер працює?"
+  "{server} can't be reached. Is your server running?": "{server} недоступний. Ваш сервер працює?",
+  "Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.": "Додай {name} з Vouy Kit (vo.uy/inspo) до цього проєкту. Постав його туди, де він пасує, використай мої тексти та зображення і збережи підпис Made with Vouy."
 }

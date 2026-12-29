@@ -127,10 +127,13 @@ fn main() {
     lifeline::obey();
     crash::install();
     let args = core_engine::normalize_args(std::env::args().collect());
-    // A clicked notification on Windows starts the program with its task.
-    if args.get(1).and_then(|a| notices::linked_task(a)).is_some_and(notices::hand_over) {
+    // A clicked notification on Windows, or a vouy:// link from vo.uy, starts the program with what to open.
+    // The app that runs already takes it. Without one this program opens its window, and that window takes it.
+    let link = args.get(1).and_then(|a| notices::linked(a));
+    if link.as_deref().is_some_and(notices::hand_over) {
         return;
     }
+    let args = if link.is_some() { vec![args[0].clone(), "--gui".to_string()] } else { args };
     match args.get(1).map(String::as_str) {
         Some("telegram") => { if let Err(error)=integrations::telegram(){ eprintln!("{error}"); std::process::exit(1); } return; }
         Some("telegram-send") => {
@@ -308,7 +311,27 @@ fn main() {
         }
         if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
     });
+    // macOS brings links to the running app this way.
+    let (links, mut clicked) = futures::channel::mpsc::unbounded::<String>();
+    app.on_open_urls(move |urls| {
+        for link in urls.iter().filter_map(|u| notices::linked(u)) {
+            let _ = links.unbounded_send(link);
+        }
+    });
     app.run(|cx: &mut App| {
+        cx.spawn(async move |cx| {
+            use futures::StreamExt;
+            while let Some(link) = clicked.next().await {
+                notices::hand_over(&link);
+                let _ = cx.update(|cx| {
+                    if cx.windows().is_empty() {
+                        open_main(cx);
+                    }
+                    cx.activate(true);
+                });
+            }
+        })
+        .detach();
         assets::load_fonts(cx);
         config::leave_apple_default();
         config::migrate_legacy_model();
@@ -341,6 +364,7 @@ fn main() {
         // Every way of quitting ends here: menu, shortcut, tray, last window, update.
         cx.on_app_quit(|_| {
             lifeline::shutdown();
+            notices::gone();
             async {}
         })
         .detach();

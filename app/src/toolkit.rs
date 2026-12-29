@@ -48,7 +48,7 @@ const MENU: &[(&str, &str, &str)] = &[
     ("notify", "title*, message", "show a desktop notification"),
     ("preview_audit", "url, wait_ms", "screenshots of a page on desktop and phone with overflow, broken images, fonts, headings and console errors"),
     ("design_clone", "url*, out, wait_ms", "inspect any live site for cloning: desktop+phone shots, palette, fonts, type, radii, motion, sections; writes tokens.css + blueprint.json if out is set"),
-    ("kit_pull", "action*=list|pull, query, category, id, dest", "browse and pull real moving React/TS website components from vo.uy/inspo (heroes, navs, buttons, galleries, scroll, shaders, 3D) straight into a project"),
+    ("kit_pull", "action*=list|pull, query, category, id, dest", "browse and pull Vouy Kit from vo.uy/inspo straight into a project: whole React/TS websites (category website) and moving components (heroes, navs, buttons, galleries, scroll, shaders, 3D)"),
     ("font_pair_search", "mood", "distinctive font pairs with CSS"),
     ("motion_preset", "name", "GPU-safe motion snippets; no name lists them"),
     ("motion", "action*=presets|create|edit|read|export, path, preset, target, tracks[], remove[], duration, trigger=load|view|scroll|hover|click, loop, format=css|js|swiftui, output", "animation as a file the user can adjust by hand. create with preset, target (a CSS selector) and format writes it all in one call, no code from you. own tracks: {target, prop=x|y|scale|rotate|opacity|blur|clip|count, unit, stagger, keys: [{t, v, ease}]}"),
@@ -307,6 +307,13 @@ fn get(url: &str, secs: u32, head: bool) -> Result<Page, String> {
         return Err(clip(e.trim().trim_start_matches("curl: "), 160));
     }
     Ok(Page { status, secs: t.next().and_then(|s| s.parse().ok()).unwrap_or(0.), end: t.next().unwrap_or(url).into(), kind: t.next().unwrap_or("").into(), body: body.into() })
+}
+
+/// Downloads one file as it is.
+fn save(url: &str, to: &std::path::Path) -> Result<(), String> {
+    if let Some(dir) = to.parent() { std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
+    let ok = crate::engine::silent_cmd("curl").args(["-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "4", "--max-time", "20", "--max-filesize", "8000000", "-o"]).arg(to).arg("--").arg(web(url)?).stdin(Stdio::null()).status().map_err(|e| format!("curl: {e}"))?;
+    if ok.success() { Ok(()) } else { let _ = std::fs::remove_file(to); Err("download failed".into()) }
 }
 
 fn get_json(url: &str) -> Result<Value, String> {

@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-29
+
 ### Added
 - **Your own server (very early beta).** Run Vouy on a computer that is always on and connect the app with one link. Tasks go on when you close your laptop. Agents work in a locked box there, and the server gets none of the tools on your computer. Files, Review and undo work with projects on your computer only for now.
+- **Whole websites in Vouy Kit.** vo.uy/inspo has complete, moving websites next to its components, with the full code. Vouy can put one into your project and make it yours.
+- **Open in Vouy.** Press it on vo.uy/inspo and Vouy opens with the request ready in the message box. Nothing is sent until you press Enter.
+
+### Fixed
+- Components from vo.uy/inspo now bring every helper file and font they need.
 
 ## [0.1.46] - 2026-12-29
 

@@ -1983,5 +1983,6 @@
   "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Este servidor mostra um certificado diferente do anterior, então o Vouy não se conectou. Se você reinstalou o servidor, conecte com um novo link.",
   "Your servers": "Seus servidores",
   "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} não pode ir para o seu servidor. Imagens e arquivos de texto de até 512 KB podem.",
-  "{server} can't be reached. Is your server running?": "Não foi possível acessar {server}. Seu servidor está ligado?"
+  "{server} can't be reached. Is your server running?": "Não foi possível acessar {server}. Seu servidor está ligado?",
+  "Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.": "Adicione {name} do Vouy Kit (vo.uy/inspo) a este projeto. Coloque onde fizer sentido, use meus próprios textos e imagens e mantenha o crédito Made with Vouy."
 }

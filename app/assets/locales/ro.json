@@ -2003,5 +2003,6 @@
   "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Acest server arată alt certificat decât înainte, așa că Vouy nu s-a conectat. Dacă ai reinstalat serverul, conectează-l cu un link nou.",
   "Your servers": "Serverele tale",
   "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} nu poate ajunge pe server. Imaginile și fișierele text de până la 512 KB pot.",
-  "{server} can't be reached. Is your server running?": "{server} nu poate fi accesat. Serverul tău este pornit?"
+  "{server} can't be reached. Is your server running?": "{server} nu poate fi accesat. Serverul tău este pornit?",
+  "Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.": "Adaugă {name} din Vouy Kit (vo.uy/inspo) în acest proiect. Pune-l unde se potrivește, folosește textele și imaginile mele și păstrează mențiunea Made with Vouy."
 }

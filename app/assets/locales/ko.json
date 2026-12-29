@@ -1983,5 +1983,6 @@
   "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "서버가 이전과 다른 인증서를 보여서 Vouy가 연결하지 않았습니다. 서버를 다시 설치했다면 새 링크로 연결하세요.",
   "Your servers": "내 서버",
   "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} 파일은 서버로 보낼 수 없습니다. 이미지와 512KB 이하 텍스트 파일은 보낼 수 있습니다.",
-  "{server} can't be reached. Is your server running?": "{server}에 연결할 수 없습니다. 서버가 켜져 있나요?"
+  "{server} can't be reached. Is your server running?": "{server}에 연결할 수 없습니다. 서버가 켜져 있나요?",
+  "Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.": "Vouy Kit(vo.uy/inspo)의 {name}을(를) 이 프로젝트에 추가해 주세요. 어울리는 곳에 넣고, 제 글과 사진을 사용하고, Made with Vouy 표시는 그대로 두세요."
 }

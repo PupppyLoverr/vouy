@@ -205,6 +205,33 @@ fn load_kit_catalog(cwd: &Path) -> Result<Vec<Value>, String> {
     serde_json::from_str::<Vec<Value>>(&page.body).map_err(|e| format!("Invalid catalog JSON: {e}"))
 }
 
+/// A path inside the kit folder: plain names, no way out.
+fn plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|p| !p.is_empty() && !p.starts_with('.') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_')))
+}
+
+/// Writes the files of one component. Helpers that are there already stay as they are, since someone may have changed them.
+fn unpack_kit(pack: &Value, target: &Path, main: &str) -> Result<Vec<String>, String> {
+    let mut written = Vec::new();
+    for file in pack["files"].as_array().into_iter().flatten() {
+        let (Some(path), Some(body)) = (file["path"].as_str(), file["content"].as_str()) else { continue };
+        if !plain_path(path) {
+            return Err(format!("Refused to write `{path}`."));
+        }
+        let out = target.join(path);
+        if out.exists() && path != main {
+            continue;
+        }
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("create dir: {e}"))?;
+        }
+        std::fs::write(&out, body).map_err(|e| format!("write {path}: {e}"))?;
+        written.push(out.display().to_string());
+    }
+    if written.is_empty() { Err("The download was empty.".into()) } else { Ok(written) }
+}
+
 pub fn kit_pull(action: &str, query: Option<&str>, category: Option<&str>, id: Option<&str>, dest: Option<&str>, cwd: &str) -> Result<String, String> {
     let root = Path::new(cwd);
     let catalog = load_kit_catalog(root)?;
@@ -302,18 +329,23 @@ pub fn kit_pull(action: &str, query: Option<&str>, category: Option<&str>, id: O
                     written.push(css_dst.display().to_string());
                 }
             } else {
-                let url = format!("https://vo.uy/inspo/code/{real_id}.txt");
-                let page = super::get(&url, 15, false)?;
+                // One file holds the component and every helper it needs.
+                let page = super::get(&format!("https://vo.uy/inspo/r/{real_id}.json"), 20, false)?;
                 if page.status >= 400 {
                     return Err(format!("Could not download {real_id} (HTTP {}).", page.status));
                 }
-                let out_file = sub_dir.join(format!("{real_id}.tsx"));
-                std::fs::write(&out_file, clean_imports(page.body)).map_err(|e| format!("write {real_id}: {e}"))?;
-                written.push(out_file.display().to_string());
+                let pack: Value = serde_json::from_str(&page.body).map_err(|e| format!("Invalid answer for {real_id}: {e}"))?;
+                written = unpack_kit(&pack, &target_dir, &format!("{dir_kind}/{real_id}.tsx"))?;
+                for font in pack["meta"]["fonts"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|f| plain_path(f)) {
+                    let file = target_dir.join("fonts").join(font);
+                    if !file.exists() && super::save(&format!("https://vo.uy/inspo/fonts/{font}"), &file).is_ok() {
+                        written.push(file.display().to_string());
+                    }
+                }
             }
 
             Ok(format!(
-                "Pulled `{real_id}` into {dest_rel}.\nWritten:\n- {}\nImport `{real_id}` from `./{dest_rel}/{dir_kind}/{real_id}` and import `kit.css` once in your layout.",
+                "Pulled `{real_id}` into {dest_rel}.\nWritten:\n- {}\nImport `{real_id}` from `./{dest_rel}/{dir_kind}/{real_id}` and import `kit.css` once in your layout. The license asks for a visible \"Made with Vouy\" link to https://vo.uy (`Credit` in ./{dest_rel}/ui/Credit does it): keep it, and keep the notices in the files.",
                 written.join("\n- ")
             ))
         }
@@ -325,6 +357,21 @@ pub fn kit_pull(action: &str, query: Option<&str>, category: Option<&str>, id: O
 mod tests {
     use super::super::CODE;
     use super::*;
+
+    #[test]
+    fn a_kit_download_stays_in_its_folder_and_keeps_changed_helpers() {
+        let dir = std::env::temp_dir().join(format!("vouy-kit-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("ui")).unwrap();
+        std::fs::write(dir.join("ui/motion.ts"), "mine").unwrap();
+        let pack = serde_json::json!({"files": [{"path": "ui/A.tsx", "content": "a"}, {"path": "ui/motion.ts", "content": "new"}, {"path": "kit.css", "content": "c"}]});
+        assert_eq!(unpack_kit(&pack, &dir, "ui/A.tsx").unwrap().len(), 2);
+        assert_eq!(std::fs::read_to_string(dir.join("ui/motion.ts")).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(dir.join("ui/A.tsx")).unwrap(), "a");
+        for bad in ["../x", "/etc/x", "ui/../../x", "a\\b", "", ".git/hooks/x", "ui//x"] {
+            assert!(unpack_kit(&serde_json::json!({"files": [{"path": bad, "content": "x"}]}), &dir, "x").is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn hated_habits_are_found_and_plain_work_passes() {

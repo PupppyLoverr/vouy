@@ -33,6 +33,9 @@ Section "Vouy"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vouy" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vouy" "Publisher" "Woozlit"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vouy" "UninstallString" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\Classes\vouy" "" "URL:Vouy"
+  WriteRegStr HKCU "Software\Classes\vouy" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\vouy\shell\open\command" "" '"$INSTDIR\Vouy.exe" "%1"'
   Exec "$INSTDIR\Vouy.exe"
 SectionEnd
 
@@ -50,5 +53,6 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Vouy.lnk"
   Delete "$DESKTOP\Vouy.lnk"
+  DeleteRegKey HKCU "Software\Classes\vouy"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vouy"
 SectionEnd
