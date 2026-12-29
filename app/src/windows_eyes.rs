@@ -372,7 +372,20 @@ struct Dup {
     /// Where it goes in the picture.
     at: Part,
     turned: Turned,
-    staging: Option<ID3D11Texture2D>,
+    /// Copies that can be read. The second is made while the first is not done.
+    copies: [Option<ID3D11Texture2D>; 2],
+    /// Copies on their way, the oldest first.
+    coming: std::collections::VecDeque<Coming>,
+    next: usize,
+}
+
+struct Coming {
+    into: usize,
+    tall: usize,
+    #[cfg(test)]
+    presented: i64,
+    #[cfg(test)]
+    got: Instant,
 }
 
 impl Screens {
@@ -410,7 +423,7 @@ impl Screens {
                         _ => Turned::No,
                     };
                     let at = Part { x: (left - x) as usize, y: (top - y) as usize, w: (right - left) as usize, h: (bottom - top) as usize };
-                    all.push(Dup { device, context, output, at, turned, staging: None });
+                    all.push(Dup { device, context, output, at, turned, copies: [None, None], coming: Default::default(), next: 0 });
                 }
             }
         }
@@ -429,27 +442,53 @@ impl Screens {
 }
 
 impl Dup {
+    /// Waits up to `ms` for a new picture. Reading a copy can take until the
+    /// screen is drawn again, so the next picture is fetched in the meantime.
     fn read(&mut self, ms: u32, wide: usize, buf: &mut [u8]) -> Option<bool> {
+        let start = Instant::now();
+        loop {
+            if !self.coming.is_empty() && self.take(self.coming.len() == self.copies.len(), wide, buf)? {
+                return Some(true);
+            }
+            if !self.fetch()? {
+                if start.elapsed() >= Duration::from_millis(ms as u64) && (ms == 0 || self.coming.is_empty()) {
+                    return Some(false);
+                }
+                std::thread::sleep(Duration::from_micros(400));
+            }
+        }
+    }
+
+    /// Starts a copy of a new picture. False when there is none.
+    fn fetch(&mut self) -> Option<bool> {
         unsafe {
             let mut resource = None;
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-            match self.output.AcquireNextFrame(ms, &mut info, &mut resource) {
+            match self.output.AcquireNextFrame(0, &mut info, &mut resource) {
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Some(false),
                 Err(_) => return None,
                 _ => {}
             }
-            #[cfg(test)]
-            let got = Instant::now();
             // Zero: only the pointer moved, and that isn't in the picture.
             let new = info.LastPresentTime != 0;
-            let tall = if new { self.copy(resource) } else { Some(0) };
-            // Windows brings no newer picture before this one is given back, and
-            // reading the copy can take until the screen is drawn again.
-            self.output.ReleaseFrame().ok()?;
-            let result = if new { self.take(tall?, wide, buf).map(|()| true) } else { Some(false) };
             #[cfg(test)]
-            if result == Some(true) { aged(info.LastPresentTime, got.elapsed()); }
-            result
+            let got = Instant::now();
+            let tall = if new { self.copy(resource) } else { Some(0) };
+            // Windows brings no newer picture before this one is given back.
+            self.output.ReleaseFrame().ok()?;
+            let tall = tall?;
+            if new {
+                self.coming.push_back(Coming {
+                    into: self.next,
+                    tall,
+                    #[cfg(test)]
+                    presented: info.LastPresentTime,
+                    #[cfg(test)]
+                    got,
+                });
+                self.next = (self.next + 1) % self.copies.len();
+            }
+            Some(new)
         }
     }
 
@@ -463,30 +502,40 @@ impl Dup {
                 return None;
             }
             let tall = desc.Height as usize;
-            if self.staging.is_none() {
+            let into = &mut self.copies[self.next];
+            if into.is_none() {
                 desc.Usage = D3D11_USAGE_STAGING;
                 desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
                 desc.BindFlags = 0;
                 desc.MiscFlags = 0;
-                self.device.CreateTexture2D(&desc, None, Some(&mut self.staging)).ok()?;
+                self.device.CreateTexture2D(&desc, None, Some(&mut *into)).ok()?;
             }
-            let dst = self.staging.as_ref()?;
-            self.context.CopyResource(dst, &src);
+            self.context.CopyResource(into.as_ref()?, &src);
             self.context.Flush();
             Some(tall)
         }
     }
 
-    unsafe fn take(&mut self, tall: usize, wide: usize, buf: &mut [u8]) -> Option<()> {
+    /// Reads the oldest copy. False when it is not done and `wait` is off.
+    fn take(&mut self, wait: bool, wide: usize, buf: &mut [u8]) -> Option<bool> {
+        let coming = self.coming.front()?;
         unsafe {
-            let dst = self.staging.as_ref()?;
+            let dst = self.copies[coming.into].as_ref()?;
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context.Map(dst, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).ok()?;
+            let flags = if wait { 0 } else { D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32 };
+            match self.context.Map(dst, 0, D3D11_MAP_READ, flags, Some(&mut mapped)) {
+                Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING => return Some(false),
+                Err(_) => return None,
+                Ok(()) => {}
+            }
             let pitch = mapped.RowPitch as usize;
             // SAFETY: the texture stays mapped until the call below.
-            let done = !mapped.pData.is_null() && screen_parts::put(buf, wide, self.at, std::slice::from_raw_parts(mapped.pData.cast::<u8>(), pitch * tall), pitch, self.turned);
+            let done = !mapped.pData.is_null() && screen_parts::put(buf, wide, self.at, std::slice::from_raw_parts(mapped.pData.cast::<u8>(), pitch * coming.tall), pitch, self.turned);
             self.context.Unmap(dst, 0);
-            done.then_some(())
+            #[cfg(test)]
+            aged(coming.presented, coming.got.elapsed());
+            self.coming.pop_front();
+            done.then_some(true)
         }
     }
 }
