@@ -5,7 +5,25 @@ import sys
 from pathlib import Path
 
 
+# The official commit the candidate builds on, and the first one of the experiment.
+OFFICIAL, EXPERIMENT = "cc62896", "4b02596"
+
+
+def check_history():
+    if subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"]).strip() == b"true":
+        print("History check skipped, this is a shallow clone")
+        return
+    contains = lambda commit: subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], stderr=subprocess.DEVNULL).returncode
+    if contains(OFFICIAL) != 0:
+        raise SystemExit("The candidate does not build on the official commit " + OFFICIAL)
+    # Anything but 0 or 1 means that this clone has never seen the experiment.
+    if contains(EXPERIMENT) == 0:
+        raise SystemExit("Experiment history in the candidate")
+    print("Candidate history passed")
+
+
 def check():
+    check_history()
     tracked = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", "HEAD"]).decode().split("\0")
     blocked = re.compile(r"(^|/)(source-archives|nexi[-_]s2|nexi\.rs|test-model\.bin|nexi-s2\.bin|dream-trial)(/|$)", re.I)
     paths = list(tracked)

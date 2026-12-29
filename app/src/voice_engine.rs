@@ -524,3 +524,132 @@ pub mod dictation {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at_16k(samples: &[f32], rate: u32) -> Vec<f32> {
+        let step = rate as f64 / 16000.;
+        (0..(samples.len() as f64 / step) as usize)
+            .map(|i| {
+                let x = i as f64 * step;
+                let (a, part) = (x as usize, x.fract() as f32);
+                samples[a] * (1. - part) + samples.get(a + 1).unwrap_or(&0.) * part
+            })
+            .collect()
+    }
+
+    /// Plays it to the recogniser as fast as a microphone would. Gives back what
+    /// was understood, each with the time from the last loud sound to its words.
+    fn hears(ear: &Arc<Ear>, files: &super::super::sherpa::Files, sound: &[f32]) -> Vec<(String, f64)> {
+        let session = SESSION.fetch_add(1, SeqCst) + 1;
+        MUTED.store(false, SeqCst);
+        FLUSH.store(0, SeqCst);
+        let (send, get) = mpsc::sync_channel(250);
+        let loud: Arc<Mutex<Instant>> = Arc::new(Mutex::new(Instant::now()));
+        let out: Arc<Mutex<Vec<(String, f64)>>> = Arc::default();
+        let begin = Instant::now();
+        let sink: Sink = {
+            let (loud, out) = (loud.clone(), out.clone());
+            let state = Mutex::new((logic::EndOfSpeech::default(), String::new(), 0u64, false));
+            Arc::new(move |e| {
+                let mut s = state.lock().unwrap();
+                match e {
+                    Event::Partial(text) => s.1 = text,
+                    Event::Sound { voiced, .. } => {
+                        let partial = s.1.clone();
+                        if !s.3 && s.0.hear(begin.elapsed().as_millis() as u64, voiced == Some(true), &partial) {
+                            s.2 += 1;
+                            s.3 = true;
+                            flush(s.2);
+                        }
+                    }
+                    Event::Flushed { text, .. } => {
+                        s.3 = false;
+                        s.1.clear();
+                        if logic::has_words(&text) {
+                            out.lock().unwrap().push((text, loud.lock().unwrap().elapsed().as_secs_f64() * 1000.));
+                        }
+                    }
+                    _ => {}
+                }
+            })
+        };
+        std::thread::scope(|s| {
+            let sink = &sink;
+            s.spawn(move || recognise(session, Vad::new(files).unwrap(), ear.clone(), "en", &get, sink));
+            let quiet = vec![0.; 16000 * 3];
+            for (i, c) in sound.chunks_exact(CHUNK).chain(quiet.chunks_exact(CHUNK)).enumerate() {
+                std::thread::sleep((begin + Duration::from_millis(20 * i as u64)).saturating_duration_since(Instant::now()));
+                if c.iter().any(|s| s.abs() > 0.02) {
+                    *loud.lock().unwrap() = Instant::now();
+                }
+                send.send(c.try_into().unwrap()).unwrap();
+            }
+            drop(send);
+        });
+        std::mem::take(&mut out.lock().unwrap())
+    }
+
+    /// Synthetic speech only: `cargo test --release spoken_words -- --ignored --nocapture`
+    #[test]
+    #[ignore = "downloads the voice models"]
+    fn spoken_words_are_understood_once_and_soon() {
+        if install_files::files().is_none() {
+            install_files::start(|| {});
+            std::thread::sleep(Duration::from_secs(1));
+            while install_files::status().running {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        let files = install_files::files().unwrap_or_else(|| panic!("{:?}", install_files::status().error));
+        let ear = Arc::new(Ear::new(&files).unwrap());
+        let mouth = Mouth::new(&files).unwrap();
+        let say = |text: &str| {
+            let (samples, rate) = mouth.speak(text, "en", &|| true).unwrap();
+            at_16k(&samples, rate)
+        };
+        let gap = |ms: usize| vec![0.; 16 * ms];
+        let mut samples = vec![];
+        let (mut right, mut all) = (0, 0);
+        for (text, want) in [
+            ("Open the calculator.", "calculator"),
+            ("Scroll down a little.", "scroll down"),
+            ("Search for black cats.", "black cats"),
+            ("Create a new folder on my desktop.", "new folder"),
+            ("Open Spotify and play some jazz.", "spotify"),
+            ("Close this window.", "window"),
+            ("Write an email to the whole team.", "email"),
+            ("What is on my screen?", "screen"),
+        ] {
+            let got = hears(&ear, &files, &[gap(300), say(text)].concat());
+            println!("{text} -> {got:?}");
+            assert_eq!(got.len(), 1, "one thing said is one request");
+            all += 1;
+            right += got[0].0.to_lowercase().contains(want) as usize;
+            samples.push(got[0].1);
+        }
+        assert!(right + 1 >= all, "{right} of {all}");
+        // A short pause to think does not cut it in two.
+        let got = hears(&ear, &files, &[say("Open the settings and"), gap(450), say("turn on dark mode.")].concat());
+        println!("with a pause -> {got:?}");
+        assert_eq!(got.len(), 1);
+        // Silence and a steady noise are no words.
+        assert!(hears(&ear, &files, &gap(1500)).is_empty());
+        let mut x = 1u32;
+        let noise: Vec<f32> = (0..32000).map(|_| {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+            (x >> 16) as f32 / 65536. * 0.02 - 0.01
+        }).collect();
+        assert!(hears(&ear, &files, &noise).is_empty());
+        samples.sort_by(f64::total_cmp);
+        let (half, most) = (samples[samples.len() / 2], samples[samples.len() - 1]);
+        println!("voice: {right} of {all} understood, words {half:.0} ms after the last sound, at most {most:.0} ms");
+        if let Some(dir) = std::env::var_os("VOUY_MEASURES") {
+            let _ = std::fs::create_dir_all(&dir);
+            let made = serde_json::json!({"name": "voice", "median_ms": half, "most_ms": most, "understood": right, "of": all, "samples_ms": samples});
+            std::fs::write(std::path::Path::new(&dir).join("voice.json"), made.to_string()).unwrap();
+        }
+    }
+}

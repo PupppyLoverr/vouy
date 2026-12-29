@@ -128,3 +128,60 @@ jobs:
           path: |
             measures
             soak.log
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: candidate
+            ref: ""
+          - name: official
+            ref: cc62896
+          - name: restored
+            ref: a3382a3cecb128ed1a5b5ab1f81152c8fd870bfa
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: tree
+          fetch-depth: ${{ matrix.ref == 'cc62896' && '0' || '1' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        working-directory: tree/app
+        run: cargo build --release --locked
+      - name: Opening and rest
+        shell: bash
+        run: |
+          pip install --quiet pillow
+          mkdir -p measures
+          python scripts/measure_app.py tree/app/target/release/vouy-app.exe measures/app-${{ matrix.name }}.json measures/app-${{ matrix.name }}.png
+      - name: Install, upgrade and remove
+        if: matrix.name == 'candidate'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $version = (Select-String -Path tree\app\Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVERSION=$version tree\app\installer\vouy.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release download codex-fixes-28c9ca4 --repo $env:GITHUB_REPOSITORY --pattern VouySetup.exe --dir old
+          python scripts\check_windows_install.py tree\app\dist\VouySetup.exe $version old\VouySetup.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measures-app-${{ matrix.name }}
+          path: measures

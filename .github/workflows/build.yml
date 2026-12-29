@@ -127,7 +127,8 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" app\installer\vouy.iss
+          $version = (Select-String -Path app\Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVERSION=$version app\installer\vouy.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path "app/dist/VouySetup.exe")) { throw "Missing installer" }
       - name: Sign installer

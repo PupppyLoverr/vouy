@@ -182,6 +182,45 @@ fn everything() -> (i32, i32, i32, i32) {
     }
 }
 
+/// Vouy's own floating windows, such as a pet, which Glide must not see. They
+/// can be photographed again once the feed ends.
+#[derive(Default)]
+struct LeftOut(Vec<isize>);
+
+impl LeftOut {
+    fn renew(&mut self) {
+        use windows::Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::*};
+        use windows::core::BOOL;
+        unsafe extern "system" fn each(w: HWND, out: LPARAM) -> BOOL {
+            unsafe {
+                let mut pid = 0;
+                GetWindowThreadProcessId(w, Some(&mut pid));
+                let floats = GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0;
+                let mut now = 0;
+                if pid == std::process::id() && floats && IsWindowVisible(w).as_bool() && GetWindowDisplayAffinity(w, &mut now).is_ok() && now == 0 && SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE).is_ok() {
+                    // SAFETY: `renew` waits for this call and lends its list.
+                    (*(out.0 as *mut Vec<isize>)).push(w.0 as isize);
+                }
+            }
+            true.into()
+        }
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut self.0 as *mut Vec<isize> as isize));
+        }
+    }
+}
+
+impl Drop for LeftOut {
+    fn drop(&mut self) {
+        use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_NONE}};
+        for w in &self.0 {
+            unsafe {
+                let _ = SetWindowDisplayAffinity(HWND(*w as _), WDA_NONE);
+            }
+        }
+    }
+}
+
 /// When to try duplication again. Each failure doubles the wait.
 struct Again {
     at: Instant,
@@ -216,6 +255,7 @@ fn run(generation: u64) {
     let mut area = everything();
     let mut buf = Vec::new();
     let mut check = Instant::now();
+    let mut left_out = LeftOut::default();
     loop {
         let start = Instant::now();
         let quiet = {
@@ -230,6 +270,7 @@ fn run(generation: u64) {
             if !crate::config::computer_use_enabled() {
                 break;
             }
+            left_out.renew();
         }
         // A screen came, went, moved or changed its size: the old picture and
         // every place on it mean nothing now.
