@@ -48,3 +48,25 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Vouy Tides"""; Fla
 ; Old copies that the updater renamed out of the way.
 [UninstallDelete]
 Type: files; Name: "{app}\Vouy.exe.old-*"
+
+[Code]
+// Windows does not remove a program that is running. Only the copy in this
+// folder is closed: first asked to, and after a moment ended. A 32-bit PowerShell
+// could not tell where Vouy.exe runs from, so this is the one of the system.
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Exe, Find: String;
+  Code: Integer;
+begin
+  if Step = usUninstall then
+  begin
+    Exe := ExpandConstant('{app}\Vouy.exe');
+    StringChangeEx(Exe, '''', '''''', True);
+    Find := '$p = @(Get-Process Vouy -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + Exe + ''' }); ';
+    Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Find +
+      'if ($p) { $p | ForEach-Object { [void]$_.CloseMainWindow() }; $p | Wait-Process -Timeout 3 -ErrorAction SilentlyContinue; ' +
+      '$p | Stop-Process -Force -ErrorAction SilentlyContinue; $p | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue }"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+end;

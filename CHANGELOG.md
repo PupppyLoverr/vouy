@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On Debian and Ubuntu, helpers could go on after Vouy ended unexpectedly.
 - When an agent stopped with an error, its reason was sometimes missing, and an older Claude Code was not asked again in a way it understands.
 - The last lines of a background command could be missing.
+- Removing Vouy while it was open left `Vouy.exe` behind on Windows.
 - Signing in to Antigravity opens a terminal on every system.
 
 ## [0.1.45] - 2026-12-27
