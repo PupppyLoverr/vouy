@@ -215,6 +215,21 @@ pub fn chord(combo: desktop.Combo, on_layout: i16, out: *[8]Input) ?[]Input {
     return out[0..n];
 }
 
+/// A modifier by itself.
+pub fn lone(text: []const u8) ?u16 {
+    const names = std.StaticStringMap(u16).initComptime(.{
+        .{ "shift", vk_shift },  .{ "ctrl", vk_ctrl }, .{ "control", vk_ctrl }, .{ "cmd", vk_ctrl },
+        .{ "command", vk_ctrl }, .{ "alt", vk_alt },   .{ "option", vk_alt },
+    });
+    return names.get(text);
+}
+
+test "a modifier can be held by itself" {
+    try std.testing.expectEqual(vk_shift, lone("shift").?);
+    try std.testing.expectEqual(vk_ctrl, lone("command").?);
+    try std.testing.expect(lone("ctrl+a") == null and lone("a") == null);
+}
+
 pub const Button = enum { left, right, middle };
 
 fn button(which: Button, let_go: bool) Input {

@@ -185,11 +185,13 @@ fn moving_pictures_are_followed() {
     #[cfg(windows)]
     let (fast, lags) = crate::windows_eyes::measured();
     #[cfg(not(windows))]
-    let (fast, lags): (bool, Vec<f64>) = (true, vec![]);
+    let (fast, lags): (bool, Vec<(f64, f64)>) = (true, vec![]);
     let seen = gaps.len() as f64 / secs;
     let shown = drawn["moved"].as_f64().unwrap() / drawn["secs"].as_f64().unwrap();
     note("capture", gaps, json!({"seen_per_second": seen, "drawn_per_second": shown, "given": frame.number - first, "w": frame.w, "h": frame.h, "duplication": fast}));
     if !lags.is_empty() {
+        let (lags, copying): (Vec<f64>, Vec<f64>) = lags.into_iter().unzip();
+        note("capture-copying", copying, json!({"from": "Windows handed the picture over, to a copy that can be read"}));
         note("capture-age", lags, json!({"from": "the time Windows presented it, to a copy that can be read"}));
     }
     assert!(seen > 15.0, "{seen}");
@@ -251,6 +253,9 @@ fn whatever_goes_down_comes_up() {
     }
     let (done, open) = pairs(&stage.said(500));
     assert!(done >= 1 && open.is_empty(), "{done} {open:?}");
+    // Shift by itself, as games use it.
+    hands::hold("shift", Some(0.2)).unwrap();
+    assert_eq!(pairs(&stage.said(600)), (1, vec![]));
     // One stroke is one press.
     hands::draw(&[(300.0, 300.0), (600.0, 300.0), (600.0, 500.0)], &AtomicBool::new(false), |_, _| {}).unwrap();
     let said = stage.said(300);

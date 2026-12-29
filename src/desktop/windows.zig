@@ -491,16 +491,29 @@ fn letGoOf(text: []const u8, button: []const u8) Failure!void {
         const which = std.meta.stringToEnum(input.Button, button) orelse return error.BadRequest;
         return send(&.{input.up(main(which))});
     }
-    const layout = api.GetKeyboardLayout(if (api.GetForegroundWindow()) |w| api.GetWindowThreadProcessId(w, null) else 0);
-    const combo = desktop.parseCombo(text) orelse return error.BadRequest;
-    const code: i16 = switch (combo.key) {
-        .char => |c| if (c < 0x10000) api.VkKeyScanExW(@intCast(c), layout) else -1,
-        .named => -1,
-    };
     var buf: [8]input.Input = undefined;
-    const keys = input.chord(combo, code, &buf) orelse return error.BadRequest;
-    for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
+    const keys = try held(text, if (api.GetForegroundWindow()) |w| api.GetWindowThreadProcessId(w, null) else 0, &buf);
     try send(keys[keys.len / 2 ..]);
+}
+
+/// The presses of what can be held, then their releases. Unlike a shortcut it
+/// can be only Shift, Ctrl or Alt, as in games.
+fn held(text: []const u8, thread: u32, buf: *[8]input.Input) Failure![]input.Input {
+    const layout = api.GetKeyboardLayout(thread);
+    const keys = if (input.lone(text)) |vk| blk: {
+        buf[0] = input.press(vk, false);
+        buf[1] = input.press(vk, true);
+        break :blk buf[0..2];
+    } else blk: {
+        const combo = desktop.parseCombo(text) orelse return error.BadRequest;
+        const code: i16 = switch (combo.key) {
+            .char => |c| if (c < 0x10000) api.VkKeyScanExW(@intCast(c), layout) else -1,
+            .named => -1,
+        };
+        break :blk input.chord(combo, code, buf) orelse return error.BadRequest;
+    };
+    for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
+    return keys;
 }
 
 fn relative(dx: f64, dy: f64) Failure!input.Input {
@@ -519,13 +532,13 @@ var buttons: [3]?input.Button = @splat(null);
 
 fn holdButton(name: []const u8, down: bool) Failure!void {
     const which = std.meta.stringToEnum(input.Button, name) orelse return error.BadRequest;
-    const held = &buttons[@backingInt(which)];
+    const pressed = &buttons[@backingInt(which)];
     if (!down) {
-        if (held.*) |b| try send(&.{input.up(b)});
-        held.* = null;
+        if (pressed.*) |b| try send(&.{input.up(b)});
+        pressed.* = null;
         return;
     }
-    if (held.* != null) return;
+    if (pressed.* != null) return;
     var point: api.POINT = undefined;
     if (api.GetCursorPos(&point) == 0) return error.Refused;
     try notVouy(.{ .x = point.x, .y = point.y });
@@ -536,7 +549,7 @@ fn holdButton(name: []const u8, down: bool) Failure!void {
         .middle => 4,
     }) < 0) return error.Refused;
     try send(&.{input.down(b)});
-    held.* = b;
+    pressed.* = b;
 }
 
 fn holdKeys(text: []const u8, down: bool) Failure!void {
@@ -554,15 +567,8 @@ fn holdKeys(text: []const u8, down: bool) Failure!void {
     if (!down) return;
     const slot = free orelse return error.Refused;
     const front = try makeReady();
-    const layout = api.GetKeyboardLayout(api.GetWindowThreadProcessId(front, null));
-    const combo = desktop.parseCombo(text) orelse return error.BadRequest;
-    const code: i16 = switch (combo.key) {
-        .char => |c| if (c < 0x10000) api.VkKeyScanExW(@intCast(c), layout) else -1,
-        .named => -1,
-    };
     var buf: [8]input.Input = undefined;
-    const keys = input.chord(combo, code, &buf) orelse return error.BadRequest;
-    for (keys) |*k| k.data.key.scan = @truncate(api.MapVirtualKeyExW(k.data.key.vk, 0, layout));
+    const keys = try held(text, api.GetWindowThreadProcessId(front, null), &buf);
     const n = keys.len / 2;
     if (n > slot.up.len) return error.BadRequest;
     for (keys[0..n]) |k| if (api.GetAsyncKeyState(k.data.key.vk) < 0) return error.Refused;

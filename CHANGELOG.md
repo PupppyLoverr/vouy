@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - A key or mouse button Glide holds on Windows is let go when another window comes to the front, and also if Vouy ends unexpectedly.
+- Glide could not hold only Shift, Ctrl or Alt on Windows.
 - Glide missed a target on Windows that came back to the same place.
 - On Debian and Ubuntu, helpers could go on after Vouy ended unexpectedly.
 - When an agent stopped with an error, its reason was sometimes missing, and an older Claude Code was not asked again in a way it understands.
