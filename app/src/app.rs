@@ -163,6 +163,7 @@ pub struct VouyApp {
     pub sim_polling: bool,
     pub sim_error: Option<String>,
     pub menu: Option<String>,
+    pub(crate) servers: crate::view_servers::Servers,
     pub menu_pos: Option<gpui::Point<gpui::Pixels>>,
     pub open_tools: HashSet<String>,
     pub engine_error: Option<String>,
@@ -524,7 +525,7 @@ impl VouyApp {
             .unwrap_or_default();
         let saved_cwd = crate::db::pref("last_cwd")
             .and_then(|v| v.as_str().map(str::to_string))
-            .filter(|p| std::path::Path::new(p).is_dir() && !threads::is_hidden(p));
+            .filter(|p| threads::there(p) && !threads::is_hidden(p));
         let cwd = saved_cwd
             .or_else(|| threads::last_cwd().filter(|c| projects.iter().any(|p| &p.path == c)))
             .or_else(|| projects.first().map(|p| p.path.clone()))
@@ -537,6 +538,7 @@ impl VouyApp {
             input,
             projects,
             projects_hidden: false,
+            servers: Default::default(),
             idea_offset: 0,
             sky_origin: Default::default(),
             sky_hover: None,
@@ -796,7 +798,7 @@ impl VouyApp {
     pub(crate) fn spawn_engine_in(&self, cwd: String, cx: &mut Context<Self>) -> gpui::Task<Result<Arc<Engine>, String>> {
         let tx = self.tx.clone();
         cx.background_executor().spawn(async move {
-            let engine = Engine::spawn(tx)?;
+            let engine = Engine::spawn_for(&cwd, tx)?;
             engine.initialize(&cwd).await?;
             Ok(engine)
         })
@@ -827,7 +829,9 @@ impl VouyApp {
                     .ok_or_else(|| "Could not open a new task".to_string())?;
                 let mut config: Vec<_> = v["configOptions"].as_array().into_iter().flatten().map(ConfigOption::parse).collect();
                 let mut desired = config.clone();
-                for (cid, value) in remembered_choices(&mut desired) {
+                // A server has its own model and permissions.
+                let choices = if engine.remote() { vec![] } else { remembered_choices(&mut desired) };
+                for (cid, value) in choices {
                     if let Ok(reply) = engine.request("session/set_config_option", json!({"sessionId": sid, "configId": cid, "value": value})).await {
                         if let Some(options) = reply["configOptions"].as_array().filter(|list| !list.is_empty()) {
                             config = options.iter().map(ConfigOption::parse).collect();
@@ -878,6 +882,9 @@ impl VouyApp {
                             app.needs_provider = false;
                             app.engine_error = None;
                         }
+                    }
+                    Err(e) if app.active.is_none() && crate::remote_engine::is_remote(&cwd) => {
+                        app.engine_error = Some(if e.contains("AI_GATEWAY_API_KEY") { crate::i18n::tr("This server has no model yet. Add a provider key on the server and start it again.") } else { e });
                     }
                     Err(e) if app.active.is_none() && e.contains("AI_GATEWAY_API_KEY") => {
                         app.needs_provider = true;
@@ -1412,13 +1419,24 @@ impl VouyApp {
                 prompt.push(json!({"type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(bytes)}));
                 if !shown.is_empty() { shown.push('\n'); }
                 shown.push_str(&format!("![Image]({})", local_file_uri(file)));
-            } else if crate::media_viewer::kind_of(file) == Some(crate::media_viewer::Kind::Video) {
+            } else if crate::media_viewer::kind_of(file) == Some(crate::media_viewer::Kind::Video) && !self.sessions.get(&id).is_some_and(|s| s.engine.remote()) {
                 prompt.push(json!({"type": "resource", "resource": {
                     "uri": local_file_uri(file),
                     "text": format!("Attached video: {name} at {}. Inspect it as part of the request (for example extract frames with ffmpeg).", file.display())
                 }}));
                 if !shown.is_empty() { shown.push('\n'); }
                 shown.push_str(&format!("![Video]({})", local_file_uri(file)));
+            } else if self.sessions.get(&id).is_some_and(|s| s.engine.remote()) {
+                // The server can't open a file on this computer, so its text goes along.
+                let text = std::fs::metadata(file).ok().filter(|m| m.len() <= 512 * 1024).and_then(|_| std::fs::read_to_string(file).ok());
+                let Some(text) = text else {
+                    self.engine_error = Some(crate::tf!("{name} can't go to your server. Pictures and text files up to 512 KB can.", name = name));
+                    cx.notify();
+                    return;
+                };
+                prompt.push(json!({"type": "text", "text": format!("Attached file {name}:\n\n{text}")}));
+                if !shown.is_empty() { shown.push('\n'); }
+                shown.push_str(&format!("📎 {name}"));
             } else {
                 prompt.push(json!({"type": "resource", "resource": {
                     "uri": local_file_uri(file),
@@ -1630,7 +1648,7 @@ impl VouyApp {
         if !crate::route::enabled() || crate::route::is_cancel(error) {
             return false;
         }
-        let Some(s) = self.sessions.get_mut(sid) else { return false };
+        let Some(s) = self.sessions.get_mut(sid).filter(|s| !s.engine.remote()) else { return false };
         if s.route_tried.len() >= 2 || s.items.iter().skip(s.turn_user).any(|item| matches!(item, Item::Tool(_))) {
             return false;
         }
@@ -2734,7 +2752,7 @@ impl VouyApp {
             self.set_model_effort(value, None, cx);
             return;
         }
-        let remember = c.category != "thought_level";
+        let remember = c.category != "thought_level" && !s.engine.remote();
         let mode_pick = usize::from(c.category == "mode");
         if c.category == "thought_level" {
             if let Some(opt) = s.config.iter_mut().find(|c| c.id == config_id) {
@@ -2928,6 +2946,7 @@ impl VouyApp {
                     }
                     let sid = params["sessionId"].as_str().map(str::to_string).or(owner);
                     if let Some(s) = sid.and_then(|id| self.sessions.get_mut(&id)).filter(|s| s.engine.key == key) {
+                        let remote = s.engine.remote();
                         let before = s.title.clone();
                         let update_kind = params["update"]["sessionUpdate"].as_str().unwrap_or_default();
                         let update_status = params["update"]["status"].as_str().unwrap_or_default();
@@ -2961,7 +2980,7 @@ impl VouyApp {
                                 if mutating && self.right_panel {
                                     self.refresh_git(cx);
                                 }
-                                if update_status == "completed" && !wrote.is_empty() {
+                                if update_status == "completed" && !wrote.is_empty() && !remote {
                                     self.live_wrote(wrote);
                                 }
                             }
@@ -2976,6 +2995,11 @@ impl VouyApp {
                 let inner = (method == "libvouy/tool_call").then(|| crate::toolkit::unwrap(params["name"].as_str().unwrap_or(""), &params["input"])).flatten();
                 let Some(s) = owner.and_then(|sid| self.sessions.get_mut(&sid)).filter(|s| s.engine.key == key) else { return };
                 if params["sessionId"].as_str().is_some_and(|sid| sid != s.id) {
+                    s.engine.respond_error(id);
+                    return;
+                }
+                // A server may ask the person, and use nothing on this computer.
+                if s.engine.remote() && method != "session/request_permission" {
                     s.engine.respond_error(id);
                     return;
                 }

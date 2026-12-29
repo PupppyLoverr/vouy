@@ -1969,5 +1969,19 @@
   "Looking at motion": "गति देखी जा रही है",
   "Looked at motion": "गति देखी गई",
   "Animating": "एनिमेट हो रहा है",
-  "Animated": "एनिमेट हुआ"
+  "Animated": "एनिमेट हुआ",
+  "Connect a server": "सर्वर जोड़ें",
+  "Connected. Pick it under the message box when you start a task.": "जुड़ गया। काम शुरू करते समय इसे संदेश बॉक्स के नीचे चुनें।",
+  "Connecting…": "जुड़ रहा है…",
+  "Put your server's address in the link first, in place of YOUR-SERVER.": "पहले लिंक में YOUR-SERVER की जगह अपने सर्वर का पता डालें।",
+  "Run Vouy on a computer that is always on. Paste the link your server shows.": "Vouy को ऐसे कंप्यूटर पर चलाएँ जो हमेशा चालू रहता है। आपका सर्वर जो लिंक दिखाता है उसे चिपकाएँ।",
+  "The connection to your server was lost. It finishes what it was doing. Open the task again to see it.": "आपके सर्वर से कनेक्शन टूट गया। वह अपना काम पूरा करेगा। देखने के लिए काम को फिर खोलें।",
+  "This is not a link from a Vouy server.": "यह किसी Vouy सर्वर का लिंक नहीं है।",
+  "This project's server was removed. Connect to it again in Settings.": "इस प्रोजेक्ट का सर्वर हटा दिया गया है। सेटिंग्स में उसे फिर जोड़ें।",
+  "This server has no model yet. Add a provider key on the server and start it again.": "इस सर्वर पर अभी कोई मॉडल नहीं है। सर्वर पर प्रोवाइडर की कुंजी जोड़ें और उसे फिर चालू करें।",
+  "This server is older or newer than your app. Update both.": "यह सर्वर आपके ऐप से पुराना या नया है। दोनों को अपडेट करें।",
+  "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "यह सर्वर पहले से अलग प्रमाणपत्र दिखा रहा है, इसलिए Vouy नहीं जुड़ा। अगर आपने सर्वर दोबारा सेट किया है, तो नए लिंक से जोड़ें।",
+  "Your servers": "आपके सर्वर",
+  "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} आपके सर्वर पर नहीं जा सकती। तस्वीरें और 512 KB तक की टेक्स्ट फ़ाइलें जा सकती हैं।",
+  "{server} can't be reached. Is your server running?": "{server} तक नहीं पहुँचा जा सका। क्या आपका सर्वर चालू है?"
 }

@@ -1969,5 +1969,19 @@
   "Looking at motion": "Sieht sich Bewegungen an",
   "Looked at motion": "Bewegungen angesehen",
   "Animating": "Animiert",
-  "Animated": "Animiert"
+  "Animated": "Animiert",
+  "Connect a server": "Server verbinden",
+  "Connected. Pick it under the message box when you start a task.": "Verbunden. Wähle ihn unter dem Nachrichtenfeld, wenn du eine Aufgabe startest.",
+  "Connecting…": "Verbindet…",
+  "Put your server's address in the link first, in place of YOUR-SERVER.": "Setze zuerst die Adresse deines Servers im Link ein, anstelle von YOUR-SERVER.",
+  "Run Vouy on a computer that is always on. Paste the link your server shows.": "Lass Vouy auf einem Computer laufen, der immer an ist. Füge den Link ein, den dein Server zeigt.",
+  "The connection to your server was lost. It finishes what it was doing. Open the task again to see it.": "Die Verbindung zu deinem Server ist abgebrochen. Er beendet, woran er gerade arbeitet. Öffne die Aufgabe erneut, um es zu sehen.",
+  "This is not a link from a Vouy server.": "Das ist kein Link von einem Vouy-Server.",
+  "This project's server was removed. Connect to it again in Settings.": "Der Server dieses Projekts wurde entfernt. Verbinde ihn in den Einstellungen neu.",
+  "This server has no model yet. Add a provider key on the server and start it again.": "Dieser Server hat noch kein Modell. Trage auf dem Server einen Anbieterschlüssel ein und starte ihn neu.",
+  "This server is older or newer than your app. Update both.": "Dieser Server ist älter oder neuer als deine App. Aktualisiere beide.",
+  "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Dieser Server zeigt ein anderes Zertifikat als vorher, deshalb hat Vouy sich nicht verbunden. Falls du den Server neu eingerichtet hast, verbinde ihn mit einem neuen Link.",
+  "Your servers": "Deine Server",
+  "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} kann nicht an deinen Server gehen. Bilder und Textdateien bis 512 KB schon.",
+  "{server} can't be reached. Is your server running?": "{server} ist nicht erreichbar. Läuft dein Server?"
 }

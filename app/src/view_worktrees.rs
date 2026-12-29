@@ -386,7 +386,6 @@ impl VouyApp {
                     .when(problem.is_some(), |d| d.text_color(t.faint).cursor_default())
                     .when(problem.is_none(), |d| {
                         d.on_click(cx.listener(|this, _, _, cx| {
-                            let _ = crate::remote_server::set_active_instance(None);
                             this.worktree.picked = true;
                             this.menu = None;
                             this.pending_composer_focus = true;

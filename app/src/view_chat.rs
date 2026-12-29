@@ -1514,47 +1514,10 @@ impl VouyApp {
             ))
             .when(self.is_empty_thread(), |d| {
                 let open_inst = self.menu.as_deref() == Some("instance");
-                let active_inst = crate::remote_server::active_instance();
-                let in_worktree = active_inst.is_none() && self.worktree.on(&self.cwd);
-                let inst_label = active_inst.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| tr(if in_worktree { "New worktree" } else { "Local" }));
-                let inst_menu = if open_inst {
-                    let mut items: Vec<AnyElement> = vec![
-                        menu_item("inst-local", tr("Local"), active_inst.is_none() && !in_worktree, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let _ = crate::remote_server::set_active_instance(None);
-                                this.worktree.picked = false;
-                                this.menu = None;
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                        self.worktree_menu_item(cx),
-                    ];
-                    for inst in crate::remote_server::instances() {
-                        let id = inst.id.clone();
-                        let on = active_inst.as_ref().is_some_and(|a| a.id == inst.id);
-                        items.push(
-                            menu_item(SharedString::from(format!("inst-{}", inst.id)), inst.name.clone(), on, cx)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = crate::remote_server::set_active_instance(Some(&id));
-                                    this.worktree.picked = false;
-                                    this.menu = None;
-                                    cx.notify();
-                                }))
-                                .into_any_element(),
-                        );
-                    }
-                    items.push(
-                        menu_item("inst-manage", tr("Remote server & tunnels…"), false, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.menu = None;
-                                this.show_settings(Section::General, cx);
-                            }))
-                            .into_any_element(),
-                    );
-                    Some(self.popover("instance", items, cx))
-                } else {
-                    None
-                };
+                let server = crate::remote_engine::split(&self.cwd).and_then(|(id, _)| crate::remote_engine::server(id));
+                let in_worktree = server.is_none() && self.worktree.on(&self.cwd);
+                let inst_label = server.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| tr(if in_worktree { "New worktree" } else { "Local" }));
+                let inst_menu = open_inst.then(|| self.place_menu(in_worktree, cx));
                 d.child(
                     div()
                         .flex()
@@ -1569,9 +1532,8 @@ impl VouyApp {
                                 .child(
                                     div()
                                         .relative()
-                                        .child(icon_chip("chip-instance", Some((if active_inst.is_some() { "network" } else if in_worktree { "st-model" } else { "laptop" }, None)), inst_label, open_inst, cx).on_click(cx.listener(|this, _, _, cx| {
-                                            this.menu = if this.menu.as_deref() == Some("instance") { None } else { Some("instance".into()) };
-                                            cx.notify();
+                                        .child(icon_chip("chip-instance", Some((if server.is_some() { "network" } else if in_worktree { "st-model" } else { "laptop" }, None)), inst_label, open_inst, cx).on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_place_menu(cx);
                                         })))
                                         .children(inst_menu),
                                 )

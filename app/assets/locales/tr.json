@@ -1969,5 +1969,19 @@
   "Looking at motion": "Hareketlere bakıyor",
   "Looked at motion": "Hareketlere bakıldı",
   "Animating": "Canlandırıyor",
-  "Animated": "Canlandırıldı"
+  "Animated": "Canlandırıldı",
+  "Connect a server": "Sunucu bağla",
+  "Connected. Pick it under the message box when you start a task.": "Bağlandı. Bir göreve başlarken mesaj kutusunun altından seç.",
+  "Connecting…": "Bağlanıyor…",
+  "Put your server's address in the link first, in place of YOUR-SERVER.": "Önce bağlantıda YOUR-SERVER yerine sunucunun adresini yaz.",
+  "Run Vouy on a computer that is always on. Paste the link your server shows.": "Vouy'u hep açık bir bilgisayarda çalıştır. Sunucunun gösterdiği bağlantıyı yapıştır.",
+  "The connection to your server was lost. It finishes what it was doing. Open the task again to see it.": "Sunucunla bağlantı koptu. Sunucu yaptığı işi bitirir. Görmek için görevi yeniden aç.",
+  "This is not a link from a Vouy server.": "Bu, bir Vouy sunucusunun bağlantısı değil.",
+  "This project's server was removed. Connect to it again in Settings.": "Bu projenin sunucusu kaldırıldı. Ayarlar'dan yeniden bağlan.",
+  "This server has no model yet. Add a provider key on the server and start it again.": "Bu sunucuda henüz model yok. Sunucuya bir sağlayıcı anahtarı ekle ve yeniden başlat.",
+  "This server is older or newer than your app. Update both.": "Bu sunucu uygulamandan daha eski veya daha yeni. İkisini de güncelle.",
+  "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Bu sunucu öncekinden farklı bir sertifika gösteriyor, bu yüzden Vouy bağlanmadı. Sunucuyu yeniden kurduysan yeni bir bağlantıyla bağlan.",
+  "Your servers": "Sunucuların",
+  "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} sunucuna gönderilemez. Resimler ve 512 KB'a kadar metin dosyaları gönderilebilir.",
+  "{server} can't be reached. Is your server running?": "{server} adresine ulaşılamıyor. Sunucun çalışıyor mu?"
 }

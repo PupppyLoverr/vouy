@@ -588,7 +588,6 @@ impl VouyApp {
         if !self.is_empty_thread() {
             self.new_thread(cx);
         }
-        let _ = crate::remote_server::set_active_instance(None);
         self.worktree.picked = true;
         self.pending_composer_focus = true;
         self.probe_worktree(cx);

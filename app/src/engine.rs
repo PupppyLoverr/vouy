@@ -29,6 +29,8 @@ pub struct Engine {
     /// The folder and memory text this engine was given.
     memory: Mutex<(String, String)>,
     providers: Mutex<Value>,
+    /// The server it runs on. None on this computer.
+    server: Option<String>,
 }
 
 static KEYS: AtomicU64 = AtomicU64::new(1);
@@ -215,7 +217,7 @@ fn writer(mut stdin: ChildStdin) -> std::sync::mpsc::Sender<Vec<u8>> {
 impl Engine {
     /// Holds a task's place while its real engine starts. Every request fails at once.
     pub fn standin() -> Arc<Self> {
-        Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::default(), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default() })
+        Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::default(), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default(), server: None })
     }
 
     /// An engine that answers nothing.
@@ -223,7 +225,25 @@ impl Engine {
     pub fn mute() -> Arc<Self> {
         let mut child = std::process::Command::new("sleep").arg("20").stdin(Stdio::piped()).spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
-        Arc::new(Self { key: 0, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default() })
+        Arc::new(Self { key: 0, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default(), server: None })
+    }
+
+    /// The engine for a folder: on this computer, or on the server the folder is on.
+    pub fn spawn_for(cwd: &str, tx: mpsc::UnboundedSender<(u64, Incoming)>) -> Result<Arc<Self>, String> {
+        let Some((server, _)) = crate::remote_engine::split(cwd) else { return Self::spawn(tx) };
+        let (lines, taken) = crate::remote_engine::line();
+        let (out, input) = std::io::pipe().map_err(|e| e.to_string())?;
+        let stderr = Arc::new(Mutex::new(String::new()));
+        crate::remote_engine::start(server, taken, input, stderr.clone())?;
+        let engine = Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::new(Some(lines)), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr, memory: Mutex::default(), providers: Mutex::default(), server: Some(server.to_string()) });
+        engine.listen(out, tx);
+        Ok(engine)
+    }
+
+    /// Whether it runs on a server. Such an engine never gets to use this
+    /// computer: it is given none of the app's tools and any call is refused.
+    pub fn remote(&self) -> bool {
+        self.server.is_some()
     }
 
     pub fn spawn(tx: mpsc::UnboundedSender<(u64, Incoming)>) -> Result<Arc<Self>, String> {
@@ -241,7 +261,7 @@ impl Engine {
         let key = KEYS.fetch_add(1, Ordering::Relaxed);
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>> = Arc::default();
         let stderr = Arc::new(Mutex::new(String::new()));
-        let engine = Arc::new(Self { key, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: pending.clone(), next: AtomicU64::new(1), stderr: stderr.clone(), memory: Mutex::default(), providers: Mutex::default() });
+        let engine = Arc::new(Self { key, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: pending.clone(), next: AtomicU64::new(1), stderr: stderr.clone(), memory: Mutex::default(), providers: Mutex::default(), server: None });
         {
             let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
             live.retain(|e| e.strong_count() > 0);
@@ -264,7 +284,14 @@ impl Engine {
             }
         });
 
-        let stderr_tail = engine.stderr.clone();
+        engine.listen(stdout, tx);
+        Ok(engine)
+    }
+
+    /// Reads what the engine says until it ends.
+    fn listen(&self, stdout: impl Read + Send + 'static, tx: mpsc::UnboundedSender<(u64, Incoming)>) {
+        let (key, pending) = (self.key, self.pending.clone());
+        let stderr_tail = self.stderr.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut line=String::with_capacity(8192);
@@ -311,7 +338,6 @@ impl Engine {
             let tail = stderr_tail.lock().unwrap().lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
             let _ = tx.unbounded_send((key, Incoming::Exited(tail)));
         });
-        Ok(engine)
     }
 
     fn send(&self, msg: Value) -> std::io::Result<()> {
@@ -321,7 +347,10 @@ impl Engine {
         lines.as_ref().and_then(|l| l.send(line).ok()).ok_or(std::io::ErrorKind::BrokenPipe.into())
     }
 
-    pub fn call(&self, method: &str, params: Value) -> oneshot::Receiver<Result<Value, String>> {
+    pub fn call(&self, method: &str, mut params: Value) -> oneshot::Receiver<Result<Value, String>> {
+        if self.remote() && let Some((_, path)) = params["cwd"].as_str().and_then(crate::remote_engine::split) {
+            params["cwd"] = json!(path);
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (done, rx) = oneshot::channel();
         {
@@ -355,6 +384,14 @@ impl Engine {
     /// `cwd` picks which project's memories the model gets. They are fixed for
     /// the engine's life, so it keeps what it sent (see `memory_stale`).
     pub async fn initialize(&self, cwd: &str) -> Result<Value, String> {
+        if self.remote() {
+            // No tools of this computer, no memories and no names of its folders.
+            return self.request("initialize", json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}},
+                "clientInfo": {"name": "vouy-app", "title": "Vouy", "version": env!("CARGO_PKG_VERSION")}
+            })).await;
+        }
         let memory = crate::memory::host_instructions(cwd);
         *self.memory.lock().unwrap() = (cwd.to_string(), memory.clone());
         let cloud = crate::toolkit::icloud_note(cwd);
@@ -373,15 +410,17 @@ impl Engine {
 
     /// Whether the saved memories have changed since this engine got them.
     pub fn memory_stale(&self) -> bool {
+        if self.remote() { return false }
         let (cwd, sent) = self.memory.lock().unwrap().clone();
         crate::memory::host_instructions(&cwd) != sent
     }
 
     pub fn knows(&self, provider: &str) -> bool {
-        same_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries())
+        self.remote() || same_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries())
     }
 
     pub fn lost_provider(&self, provider: &str) -> Option<String> {
+        if self.remote() { return None }
         lost_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries()).map(worded)
     }
 

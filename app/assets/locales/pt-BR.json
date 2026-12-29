@@ -1969,5 +1969,19 @@
   "Looking at motion": "Vendo movimentos",
   "Looked at motion": "Movimentos vistos",
   "Animating": "Animando",
-  "Animated": "Animado"
+  "Animated": "Animado",
+  "Connect a server": "Conectar um servidor",
+  "Connected. Pick it under the message box when you start a task.": "Conectado. Escolha-o abaixo da caixa de mensagem ao iniciar uma tarefa.",
+  "Connecting…": "Conectando…",
+  "Put your server's address in the link first, in place of YOUR-SERVER.": "Primeiro coloque o endereço do seu servidor no link, no lugar de YOUR-SERVER.",
+  "Run Vouy on a computer that is always on. Paste the link your server shows.": "Rode o Vouy em um computador sempre ligado. Cole o link que o seu servidor mostra.",
+  "The connection to your server was lost. It finishes what it was doing. Open the task again to see it.": "A conexão com o seu servidor caiu. Ele termina o que estava fazendo. Abra a tarefa de novo para ver.",
+  "This is not a link from a Vouy server.": "Este não é um link de um servidor Vouy.",
+  "This project's server was removed. Connect to it again in Settings.": "O servidor deste projeto foi removido. Conecte-o de novo nas Configurações.",
+  "This server has no model yet. Add a provider key on the server and start it again.": "Este servidor ainda não tem modelo. Adicione uma chave de provedor no servidor e reinicie-o.",
+  "This server is older or newer than your app. Update both.": "Este servidor é mais antigo ou mais novo que o seu app. Atualize os dois.",
+  "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Este servidor mostra um certificado diferente do anterior, então o Vouy não se conectou. Se você reinstalou o servidor, conecte com um novo link.",
+  "Your servers": "Seus servidores",
+  "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} não pode ir para o seu servidor. Imagens e arquivos de texto de até 512 KB podem.",
+  "{server} can't be reached. Is your server running?": "Não foi possível acessar {server}. Seu servidor está ligado?"
 }

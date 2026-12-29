@@ -1969,5 +1969,19 @@
   "Looking at motion": "Đang xem chuyển động",
   "Looked at motion": "Đã xem chuyển động",
   "Animating": "Đang tạo chuyển động",
-  "Animated": "Đã tạo chuyển động"
+  "Animated": "Đã tạo chuyển động",
+  "Connect a server": "Kết nối máy chủ",
+  "Connected. Pick it under the message box when you start a task.": "Đã kết nối. Chọn máy chủ bên dưới ô tin nhắn khi bắt đầu một việc.",
+  "Connecting…": "Đang kết nối…",
+  "Put your server's address in the link first, in place of YOUR-SERVER.": "Trước tiên hãy điền địa chỉ máy chủ của bạn vào liên kết, thay cho YOUR-SERVER.",
+  "Run Vouy on a computer that is always on. Paste the link your server shows.": "Chạy Vouy trên một máy tính luôn bật. Dán liên kết mà máy chủ hiển thị.",
+  "The connection to your server was lost. It finishes what it was doing. Open the task again to see it.": "Đã mất kết nối tới máy chủ của bạn. Máy chủ sẽ làm xong việc đang dở. Mở lại việc này để xem.",
+  "This is not a link from a Vouy server.": "Đây không phải là liên kết từ máy chủ Vouy.",
+  "This project's server was removed. Connect to it again in Settings.": "Máy chủ của dự án này đã bị gỡ. Hãy kết nối lại trong Cài đặt.",
+  "This server has no model yet. Add a provider key on the server and start it again.": "Máy chủ này chưa có mô hình. Thêm khóa nhà cung cấp trên máy chủ rồi khởi động lại.",
+  "This server is older or newer than your app. Update both.": "Máy chủ này cũ hơn hoặc mới hơn ứng dụng của bạn. Hãy cập nhật cả hai.",
+  "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.": "Máy chủ này đưa ra chứng chỉ khác với trước, nên Vouy đã không kết nối. Nếu bạn cài lại máy chủ, hãy kết nối bằng liên kết mới.",
+  "Your servers": "Máy chủ của bạn",
+  "{name} can't go to your server. Pictures and text files up to 512 KB can.": "{name} không thể gửi tới máy chủ của bạn. Ảnh và tệp văn bản tối đa 512 KB thì được.",
+  "{server} can't be reached. Is your server running?": "Không thể kết nối tới {server}. Máy chủ của bạn có đang chạy không?"
 }

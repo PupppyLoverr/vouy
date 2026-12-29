@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Your own server (very early beta).** Run Vouy on a computer that is always on and connect the app with one link. Tasks go on when you close your laptop. Agents work in a locked box there, and the server gets none of the tools on your computer. Files, Review and undo work with projects on your computer only for now.
+
 ## [0.1.46] - 2026-12-29
 
 ### Added
