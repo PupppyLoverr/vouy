@@ -441,6 +441,33 @@ fn the_other_capture_is_compared() {
     stage.wait("moved", 10);
 }
 
+/// Known commands go to the hands without a model.
+#[test]
+#[ignore = "needs a free desktop"]
+fn a_known_command_runs_at_once() {
+    use crate::glide::{Computer, Mind, Run};
+    struct Nobody;
+    impl Mind for Nobody {
+        fn plan(&mut self, _: &str, _: &str, _: Option<&str>, _: &mut dyn FnMut(&str) -> bool) -> Result<(u64, u64), String> {
+            panic!("a known command asked the model");
+        }
+    }
+    let mut stage = Stage::open();
+    stage.clear();
+    let mut ms = vec![];
+    for _ in 0..35 {
+        let _ = stage.said(60);
+        let (stop, begin) = (AtomicBool::new(false), Instant::now());
+        let mut desk = Computer::default();
+        let end = Run::new(&mut desk, &stop, &mut |_| {}, &mut |_| false).go("Press Escape.", "", &mut Nobody);
+        assert!(end.error.is_none(), "{:?}", end.error);
+        assert_eq!(stage.wait("down", 3)["down"], "Escape");
+        ms.push(begin.elapsed().as_secs_f64() * 1000.0);
+    }
+    // The first few load what is needed.
+    note("known-command", ms.split_off(5), json!({"from": "the command as text, to the other program getting it"}));
+}
+
 /// Looks and acts for `VOUY_SOAK_SECS`, and what the process holds must not grow.
 #[cfg(windows)]
 #[test]

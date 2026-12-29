@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          for name in moving_pictures_are_followed the_other_capture a_step_is_sent_at_once a_target_is_pressed_soon_and_once a_target_that_comes_back no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape; do
+          for name in moving_pictures_are_followed the_other_capture a_step_is_sent_at_once a_known_command a_target_is_pressed_soon_and_once a_target_that_comes_back no_target_gets_no_press whatever_goes_down_comes_up words_on_the_screen a_new_screen_size capture_starts_and_stops windows_escape; do
             echo "::group::$name"
             ./vouy-tests.exe "$name" --include-ignored --test-threads=1 --nocapture 2>&1 | tee "measures/$name.log" || status=1
             [ "${PIPESTATUS[0]}" = 0 ] || status=1
@@ -148,7 +148,7 @@ jobs:
           - name: candidate
             ref: ""
           - name: official
-            ref: cc62896
+            ref: cc628968a7e38cd0207d26e24cf4f3abaee7e88d
           - name: restored
             ref: a3382a3cecb128ed1a5b5ab1f81152c8fd870bfa
     runs-on: windows-latest
@@ -161,7 +161,7 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
           path: tree
-          fetch-depth: ${{ matrix.ref == 'cc62896' && '0' || '1' }}
+          fetch-depth: ${{ matrix.name == 'official' && '0' || '1' }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
