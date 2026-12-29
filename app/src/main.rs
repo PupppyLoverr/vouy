@@ -24,6 +24,8 @@ mod ios_sim;
 mod team;
 #[cfg(feature = "nexi-shadow")]
 mod nexi;
+#[cfg(all(test, feature = "nexi-shadow"))]
+mod nexi_route;
 mod glide;
 mod glide_eyes;
 mod glide_hands;

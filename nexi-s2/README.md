@@ -111,3 +111,16 @@ typing, ambiguous screens, unfamiliar goals — falls back to the general
 planner, with vision as its fallback. The latency win is per-step and
 compounds across a task; the safety posture is unchanged because fast-path
 clicks pass through the same confirmation gates.
+
+## Routing experiment
+
+`app/src/nexi_route.rs` exists only in tests of the `nexi-shadow` feature. The
+model may propose one click before the planner is asked. It writes the line a
+planner would write, so Glide's own policy, questions and Stop apply. A proposal
+needs an allowlisted control with a unique name. A click that changes nothing
+turns the router off, and the planner goes on without repeating it.
+
+    cargo test --locked --manifest-path app/Cargo.toml --features nexi-shadow nexi
+
+The fixture model has no trained accuracy, so these tests say nothing about how
+often a real checkpoint picks the right control. No release may contain this.

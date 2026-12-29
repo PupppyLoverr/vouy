@@ -84,7 +84,7 @@ pub fn pick(task: &str, log: &[String], scene: &Scene) -> Option<FastPick> {
     choose(model()?,task,log,scene)
 }
 
-fn choose(m:&nexi_s2::Model,task:&str,log:&[String],scene:&Scene) -> Option<FastPick> {
+pub fn choose(m:&nexi_s2::Model,task:&str,log:&[String],scene:&Scene) -> Option<FastPick> {
     let cands = candidates(scene);
     if cands.is_empty() {
         return None;
