@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.48] - 2026-12-29
+
+### Added
+- **Pick your server version.** The Docker image now also comes with a version number, `ghcr.io/mohameodo/vouy-server:0.1.48`. Stay on one version, or use `beta` for the newest. Still a very early beta.
+
+### Fixed
+- Components and websites from vo.uy/inspo look the same in projects that use Tailwind.
+
 ## [0.1.47] - 2026-12-29
 
 ### Added

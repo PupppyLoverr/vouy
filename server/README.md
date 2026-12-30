@@ -29,6 +29,8 @@ The link works once, for one hour. For another computer, make a new one:
 docker compose exec vouy vouy-server link
 ```
 
+To stay on one version, write its number in place of `beta` in `compose.yaml`, for example `vouy-server:0.1.48`.
+
 ## Who can connect
 
 ```bash

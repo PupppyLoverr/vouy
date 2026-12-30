@@ -50,6 +50,8 @@ jobs:
     needs: image
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker buildx imagetools create -t "$IMAGE:beta" "$IMAGE:beta-amd64" "$IMAGE:beta-arm64"
+          docker buildx imagetools create -t "$IMAGE:beta" -t "$IMAGE:$V" "$IMAGE:beta-amd64" "$IMAGE:beta-arm64"

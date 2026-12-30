@@ -248,7 +248,7 @@ impl VouyApp {
 
     /// Fills the message box of a new task. The person reads it and sends it.
     fn ask_for_kit(&mut self, id: &str, cx: &mut Context<Self>) {
-        cx.activate(true);
+        if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
         self.new_thread(cx);
         let ask = crate::tf!("Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.", name = id);
         let old = self.input.read(cx).text().trim_end().to_string();

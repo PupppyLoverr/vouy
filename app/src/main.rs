@@ -327,7 +327,7 @@ fn main() {
                     if cx.windows().is_empty() {
                         open_main(cx);
                     }
-                    cx.activate(true);
+                    if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
                 });
             }
         })
