@@ -1,7 +1,7 @@
 ---
 name: vouy-sites-builder
 description: Design and build a website or landing page people remember, from the idea to the live check. Use for any new site, landing page, portfolio, launch page or redesign.
-version: 1.5.0
+version: 1.6.0
 ---
 
 # Build a site worth remembering
@@ -77,7 +77,8 @@ Cut every section that only says something. If a section can be removed and nobo
 
 - Use the stack in the repo. Without one: plain HTML, CSS and a little script for a single page, or the framework the user names. Do not add a library for something CSS does.
 - Real text in the page source, so it reads without scripts, in search and in screen readers. Scenes and motion sit on top.
-- `vouy-motion-lab` has working scroll and type recipes. `vouy-3d-stage` has the 3D setup. `design_library` has deeper guides, read one or two.
+- Start writing clean modular files (`index.html`, `styles.css`, `app.js`) right away rather than opening more skills or dumping everything into one huge tool call.
+- Write CSS, JS, and WebGL/Three.js motion directly in code; do not hunt for `aside`, `playwright`, `puppeteer`, `chromium`, or `google-chrome`.
 - Pictures: AVIF or WebP at twice the shown size, with width and height set. The first picture gets `fetchpriority="high"`, the rest `loading="lazy"`.
 - Missing pictures: make or ask for real ones. Never grey boxes, stock faces or an icon in a circle.
 

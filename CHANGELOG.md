@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.50] - 2026-12-30
+
+### Fixed
+- **Agent stalls and skill loops across all models:** Eliminated recursive skill cascades, capped `design_library` reads at 6,000 chars, removed forced `.motion.json` and `error_trace` detours, stopped external browser/Chromium hunting in favor of built-in `preview_audit`, and bumped bundled skills to `1.5.0` so existing installs auto-update on launch.
+- **Desktop crash and stability hardening:** Eliminated non-test `.unwrap()` panics across `engine.rs` mutex locks, `app.rs` session submission, `view_chat.rs` greeting typography (with char-boundary safety), and `view_home.rs`.
+- **Preview audit & motion tool fixes:** Automatically creates `cache/preview` before saving `preview_audit` screenshots, and auto-normalizes `.motion.json` paths when creating motion files.
+
+### Added
+- **Server `VOUY_ALLOWED_ORIGINS` support:** Generic comma-separated allowlist for custom web client CORS and OAuth redirect URLs in `vouy-server`.
+
 ## [0.1.49] - 2026-12-29
 
 ### Added

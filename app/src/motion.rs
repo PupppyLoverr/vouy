@@ -602,8 +602,14 @@ pub fn run(a: &Value, cwd: &str) -> Result<String, String> {
             let m = Motion::from_value(&v)?;
             let path = match at("path") {
                 Some(p) => {
-                    let p = inside(cwd, p)?;
-                    if !is_motion(&p) { return Err("path has to end in .motion.json.".into()) }
+                    let normalized = if p.ends_with(EXT) {
+                        p.to_string()
+                    } else if let Some(stem) = p.strip_suffix(".json") {
+                        format!("{stem}{EXT}")
+                    } else {
+                        format!("{p}{EXT}")
+                    };
+                    let p = inside(cwd, &normalized)?;
                     if p.exists() { return Err(format!("{} is already there. Use edit.", rel(cwd, &p))) }
                     p
                 }
@@ -724,6 +730,8 @@ mod tests {
         assert!(said.len() < 200 && dir.join("motion/rise.motion.json").is_file() && dir.join("motion/rise.css").is_file(), "{said}");
         assert!(go(json!({"action": "create", "preset": "rise", "target": ".card", "path": "motion/rise.motion.json"})).unwrap_err().contains("already"));
         assert!(go(json!({"action": "create", "preset": "rise", "target": ".card", "path": "../x.motion.json"})).unwrap_err().contains("outside"));
+        let norm_said = go(json!({"action": "create", "preset": "rise", "target": ".card", "path": "intro.json"})).unwrap();
+        assert!(norm_said.contains("intro.motion.json") && dir.join("intro.motion.json").is_file(), "{norm_said}");
         let file = "motion/rise.motion.json";
         go(json!({"action": "edit", "path": file, "duration": 1400, "remove": [{"target": ".card", "prop": "opacity"}], "tracks": [{"target": ".card", "prop": "y", "stagger": 40}]})).unwrap();
         let m = load(&dir.join(file)).unwrap();

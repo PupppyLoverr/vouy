@@ -602,6 +602,9 @@ fn allowed_cors_origin(origin: &str, public_url: &str) -> bool {
     if norm_origin == "https://vo.uy" || is_loopback_origin(&norm_origin) {
         return true;
     }
+    if org::extra_allowed_origins().iter().any(|o| o == &norm_origin) {
+        return true;
+    }
     origin_of(public_url).is_some_and(|pub_o| pub_o == norm_origin)
 }
 
@@ -1821,6 +1824,20 @@ mod tests {
         assert!(!allowed_cors_origin("https://evil.example", "https://vouy.acme.dev"));
         assert!(!allowed_cors_origin("https://sub.vouy.acme.dev", "https://vouy.acme.dev"));
         assert!(!allowed_cors_origin("http://localhost.evil.com", ""));
+
+        let prev_origins = std::env::var("VOUY_ALLOWED_ORIGINS").ok();
+        // SAFETY: unit test restores previous env value after assertions.
+        unsafe {
+            std::env::set_var("VOUY_ALLOWED_ORIGINS", "https://app.example.com/");
+        }
+        assert!(allowed_cors_origin("https://app.example.com", "https://vouy.acme.dev"));
+        assert!(!allowed_cors_origin("https://app.example.com.evil.com", "https://vouy.acme.dev"));
+        unsafe {
+            match prev_origins {
+                Some(v) => std::env::set_var("VOUY_ALLOWED_ORIGINS", v),
+                None => std::env::remove_var("VOUY_ALLOWED_ORIGINS"),
+            }
+        }
 
         let (addr, _server, dir) = spawn_test_server("cors").await;
         // Disallowed Origin receives NO Access-Control-Allow-Origin header.

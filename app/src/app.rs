@@ -1475,7 +1475,9 @@ impl VouyApp {
         self.attachments.clear();
         self.composer_tags.clear();
         let text = shown;
-        let s = self.sessions.get_mut(&id).unwrap();
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return;
+        };
         if s.running {
             s.queue.push_back((text, json!(prompt)));
             self.pending_composer_focus = true;
@@ -3117,6 +3119,7 @@ impl VouyApp {
                         .map(|d| d.as_millis())
                         .unwrap_or(0);
                     let cache_dir = crate::config::dir().join("cache/preview");
+                    let _ = std::fs::create_dir_all(&cache_dir);
                     let desktop_path = cache_dir.join(format!("audit-{ts}-desktop.png"));
                     let mobile_path = cache_dir.join(format!("audit-{ts}-mobile.png"));
                     cx.background_executor()

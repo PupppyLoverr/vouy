@@ -59,7 +59,7 @@ Round every edge a little. Nothing real has a perfect corner, and the edge is wh
 ## Make it feel alive
 - Idle: a slow breath of 1 to 2 percent, a blink every few seconds, eyes that follow the pointer softly.
 - Follow the pointer with `x += (target - x) * (1 - Math.exp(-dt / 120))`, so it feels the same at any frame rate.
-- Scroll sets a target, the object eases toward it. The recipe is in `vouy-motion-lab`.
+- Scroll sets a target, and the object eases smoothly toward it using requestAnimationFrame.
 - Things that land squash a little, once. No endless bouncing.
 
 ## Keep it smooth

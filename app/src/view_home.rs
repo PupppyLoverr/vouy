@@ -168,7 +168,10 @@ impl VouyApp {
                     std::env::var("USER").or_else(|_| std::env::var("USERNAME")).ok()
                         .filter(|n| (2..=16).contains(&n.chars().count()) && n.chars().all(char::is_alphabetic)
                             && !matches!(n.as_str(),"root"|"admin"|"user"|"test"))
-                        .map(|n| { let mut c=n.chars(); format!("What’s next, {}{}?",c.next().unwrap().to_uppercase(),c.as_str()) })
+                        .and_then(|n| {
+                            let mut c = n.chars();
+                            c.next().map(|first| format!("What’s next, {}{}?", first.to_uppercase(), c.as_str()))
+                        })
                 } else { None };
                 let line=if crate::i18n::code()=="en" {
                     personal.unwrap_or_else(|| {

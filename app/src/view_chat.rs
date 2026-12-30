@@ -53,7 +53,8 @@ pub(crate) fn greeting_type(line: String, color: gpui::Hsla) -> gpui::StyledText
                 "Back" | "mind" | "model" => (1, "Instrument Serif", "Lobster"),
                 _ => continue,
             };
-            let start = line.find(word).unwrap();
+            let Some(start) = line.find(word) else { continue; };
+            if split >= key.len() || !key.is_char_boundary(split) { continue; }
             push(start, "Geist");
             push(split, first);
             push(key.len()-split, last);

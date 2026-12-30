@@ -600,6 +600,32 @@ pub fn mask_secret(secret: Option<&str>) -> Value {
     }
 }
 
+/// Reads optional comma-separated extra allowed origins from `VOUY_ALLOWED_ORIGINS`.
+pub fn extra_allowed_origins() -> Vec<String> {
+    let Ok(raw) = std::env::var("VOUY_ALLOWED_ORIGINS") else {
+        return Vec::new();
+    };
+    raw.split(',')
+        .filter_map(|item| {
+            let trimmed = item.trim().trim_end_matches('/');
+            if trimmed.is_empty()
+                || trimmed.len() > 256
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return None;
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            let rest = lower
+                .strip_prefix("https://")
+                .or_else(|| lower.strip_prefix("http://"))?;
+            if rest.is_empty() || rest.contains('/') || rest.contains('?') || rest.contains('#') {
+                return None;
+            }
+            Some(lower)
+        })
+        .collect()
+}
+
 pub fn validate_next_url(raw: Option<&str>, public_url: &str) -> String {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return "/admin".to_string();
@@ -612,13 +638,16 @@ pub fn validate_next_url(raw: Option<&str>, public_url: &str) -> String {
     }
     let lower = raw.to_ascii_lowercase();
     let allowed_public = !public_url.is_empty() && lower.starts_with(&public_url.to_ascii_lowercase());
+    let allowed_extra = extra_allowed_origins()
+        .iter()
+        .any(|o| lower == *o || lower.starts_with(&format!("{o}/")));
     let allowed_beta = lower.starts_with("https://vo.uy/")
         || lower == "https://vo.uy"
         || lower.starts_with("http://localhost:")
         || lower.starts_with("http://127.0.0.1:")
         || lower.starts_with("https://localhost:")
         || lower.starts_with("https://127.0.0.1:");
-    if allowed_public || allowed_beta {
+    if allowed_public || allowed_extra || allowed_beta {
         raw.to_string()
     } else {
         "/admin".to_string()
@@ -2366,5 +2395,40 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn validate_next_url_respects_extra_allowed_origins() {
+        let prev = std::env::var("VOUY_ALLOWED_ORIGINS").ok();
+        // SAFETY: unit test restores previous env value after assertions.
+        unsafe {
+            std::env::set_var("VOUY_ALLOWED_ORIGINS", "https://app.example.com/, https://team.example.org");
+        }
+        assert_eq!(
+            validate_next_url(Some("https://app.example.com/"), ""),
+            "https://app.example.com/"
+        );
+        assert_eq!(
+            validate_next_url(Some("https://team.example.org/workspace"), ""),
+            "https://team.example.org/workspace"
+        );
+        assert_eq!(
+            validate_next_url(Some("https://app.example.com.evil.test/"), ""),
+            "/admin"
+        );
+        assert_eq!(
+            validate_next_url(Some("//evil.test/path"), ""),
+            "/admin"
+        );
+        assert_eq!(
+            validate_next_url(Some("https://unknown.example.net/"), ""),
+            "/admin"
+        );
+        unsafe {
+            match prev {
+                Some(v) => std::env::set_var("VOUY_ALLOWED_ORIGINS", v),
+                None => std::env::remove_var("VOUY_ALLOWED_ORIGINS"),
+            }
+        }
     }
 }

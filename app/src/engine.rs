@@ -274,7 +274,7 @@ impl Engine {
                 if n == 0 {
                     break;
                 }
-                let mut s = stderr.lock().unwrap();
+                let mut s = stderr.lock().unwrap_or_else(|e| e.into_inner());
                 s.push_str(&String::from_utf8_lossy(&buf[..n]));
                 if s.len() > 8000 {
                     let cut = s.len() - 4000;
@@ -319,7 +319,7 @@ impl Engine {
                     }
                     (None, false) => {
                         if let Some(n) = id.as_u64()
-                            && let Some(done) = pending.lock().unwrap().remove(&n)
+                            && let Some(done) = pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&n)
                         {
                             let res = if msg.get("error").is_none_or(Value::is_null) {
                                 Ok(msg.remove("result").unwrap_or_default())
@@ -332,10 +332,10 @@ impl Engine {
                     _ => {}
                 }
             }
-            for (_, done) in pending.lock().unwrap().drain() {
+            for (_, done) in pending.lock().unwrap_or_else(|e| e.into_inner()).drain() {
                 let _ = done.send(Err("Session disconnected. Send again to reconnect.".into()));
             }
-            let tail = stderr_tail.lock().unwrap().lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
+            let tail = stderr_tail.lock().unwrap_or_else(|e| e.into_inner()).lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
             let _ = tx.unbounded_send((key, Incoming::Exited(tail)));
         });
     }
@@ -354,12 +354,12 @@ impl Engine {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (done, rx) = oneshot::channel();
         {
-            let mut pending=self.pending.lock().unwrap();
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             pending.retain(|_,tx|!tx.is_canceled());
             pending.insert(id,done);
         }
         if self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).is_err()
-            && let Some(tx)=self.pending.lock().unwrap().remove(&id) {
+            && let Some(tx) = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
             let _=tx.send(Err("Engine disconnected before the request was sent.".into()));
         }
         rx
@@ -393,10 +393,10 @@ impl Engine {
             })).await;
         }
         let memory = crate::memory::host_instructions(cwd);
-        *self.memory.lock().unwrap() = (cwd.to_string(), memory.clone());
+        *self.memory.lock().unwrap_or_else(|e| e.into_inner()) = (cwd.to_string(), memory.clone());
         let cloud = crate::toolkit::icloud_note(cwd);
         let tools = tools();
-        *self.providers.lock().unwrap() = crate::config::provider_entries();
+        *self.providers.lock().unwrap_or_else(|e| e.into_inner()) = crate::config::provider_entries();
         self.request(
             "initialize",
             json!({
@@ -411,17 +411,17 @@ impl Engine {
     /// Whether the saved memories have changed since this engine got them.
     pub fn memory_stale(&self) -> bool {
         if self.remote() { return false }
-        let (cwd, sent) = self.memory.lock().unwrap().clone();
+        let (cwd, sent) = self.memory.lock().unwrap_or_else(|e| e.into_inner()).clone();
         crate::memory::host_instructions(&cwd) != sent
     }
 
     pub fn knows(&self, provider: &str) -> bool {
-        self.remote() || same_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries())
+        self.remote() || same_entry(provider, &self.providers.lock().unwrap_or_else(|e| e.into_inner()), &crate::config::provider_entries())
     }
 
     pub fn lost_provider(&self, provider: &str) -> Option<String> {
         if self.remote() { return None }
-        lost_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries()).map(worded)
+        lost_entry(provider, &self.providers.lock().unwrap_or_else(|e| e.into_inner()), &crate::config::provider_entries()).map(worded)
     }
 
     pub fn stop(&self) {
@@ -768,7 +768,7 @@ pub const FOLLOWUP_TAG: &str = "[[followups:";
 
 const PERSISTENT_INSTRUCTIONS: &str = " Persistent mode is ON: work autonomously end-to-end without stopping for routine check-ins, diagnose and fix build or test failures yourself, and only stop when the task is verified complete or truly blocked on user input.";
 
-const HOST_INSTRUCTIONS: &str = "Work fast and spend few steps. Before acting, know the shortest path to done: read the project's own scripts and use them. For a failing test or a named file, go straight there. To build, deploy or find your way in an unknown project, call app_tools project_info once instead of listing and reading files. Batch independent reads, edits and checks in one step, chain dependent commands with &&, and print only what you need (tail, grep, --quiet). For small work skip plans, scaffolding and installs; a standalone page is plain HTML and CSS.\n\nTo deploy: find the deploy script or config, build, deploy with that one command, open the live address once in the same command, report the link. Do not explore first, retry a login, or try other hosts.\n\nWhen a command is quiet or slow, look once at what it is doing. If the same thing fails or stalls twice, stop guessing: name the cause you can prove, take a different route, or tell the user exactly what blocks you and what to run. Never repeat a wait, never test theories one by one with throwaway commands. Leave servers and long builds running with bg_task and say so.\n\nWhen something fails, give the error to error_trace and fix the cause it shows. Before changing what a file exports run who_uses, and run what find_tests names after.\n\nFor any UI: run design_tokens; a style that is there wins. To clone a live site, run design_clone. On a blank project settle one idea that could only belong to this product, one type pairing, one accent and one kind of corner; read one or two skills from design_library. In React or Next take parts that fit from kit_pull before writing your own. For movement use the motion tool, not code by hand. Build with real words and real pictures. Then run slop_check, look at preview_audit on desktop and phone, fix what you see, and look once more before you say it is done.\n\nUse subagents only for independent parts that are each worth several steps, with a separate scope for each and a cheap, fast model for searching and simple edits. Ask before purchases, deleting, signing in, or messaging anyone. Stop as soon as the result is checked. Use concise Markdown.";
+const HOST_INSTRUCTIONS: &str = "Work fast in few steps. Start writing real code within 1-2 calls; open at most 1 skill unless asked, never chain overlapping skills. Use project scripts and project_info once instead of exploring. Batch independent reads/edits, chain commands with &&, trim output. Split web builds into modular files (index.html, styles.css, app.js) so tool calls never stall.\n\nTo deploy: build and deploy with the project's script in one command, check the live URL once, report the link.\n\nIf a command fails or stalls twice, stop guessing: name the cause, switch route, or ask the user. Never repeat waits. Use bg_task for servers and long builds.\n\nUse error_trace only for multi-file stack traces. Before changing exports run who_uses; after, run find_tests.\n\nFor UI: run design_tokens once if a project exists (existing style wins). Use design_clone to match a live URL. On a blank project pick one idea, type pair, accent, and radius, then build (skip design_library normally). In React/Next pull fitting parts with kit_pull. Write CSS/JS/WebGL motion directly in code; only use the motion tool if asked for .motion.json. Use real words and images. Run slop_check once and preview_audit once on desktop and phone (never search for or install aside, playwright, puppeteer, chromium, or google-chrome; if preview_audit is unavailable, finish without it).\n\nUse subagents only for independent multi-step parts. Ask before purchases, deletes, sign-ins, or messages. Stop once checked. Use concise Markdown.";
 
 #[cfg(not(test))]
 fn host_instructions() -> &'static str { HOST_INSTRUCTIONS }

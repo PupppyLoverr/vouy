@@ -3,7 +3,7 @@
 use std::path::Path;
 
 const MANAGED_VERSION_FILE: &str = ".vouy-managed-version";
-pub const PACK_VERSION: &str = "1.4.0";
+pub const PACK_VERSION: &str = "1.5.0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BundledSkill {
@@ -318,7 +318,7 @@ Use this skill for complex architecture, stubborn bugs, performance regressions,
 const SKILL_DESIGN_MOTION: &str = r#"---
 name: vouy-design-motion
 description: Vouy's design standard for sites, apps and components. Use for any new or changed UI, to choose a direction, build it without generic AI habits, and check it on desktop and phone.
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Design without slop
@@ -330,15 +330,11 @@ Slop is a choice made by reflex. If it could be pasted into an unrelated product
 - Name four things before any code: who uses it, the one thing they came to do, the main action, and one visual idea that could only belong to this product.
 - The user's words beat this file. Ask only when two directions are truly open. Otherwise choose, say so in one line, and build.
 
-## 2. Read what fits
-Search `design_library`, then read one or two skills, never ten:
-- A site or landing page: the `vouy-sites-builder` skill first, then `anthropics/frontend-design`, `mengto/build-awwwards-quality-sites`
-- An app, dashboard or settings: `dammyjay93/interface-design`
-- Type, colour, layout: `better-typography`, `better-colors`, `better-layout`
-- Motion and 3D: the `vouy-motion-lab` and `vouy-3d-stage` skills, then `better-motion`, `emil-design-eng`, `gestures`
-- Forms, dialogs, empty and error states: `forms`, `overlays`, `states`, `stress`
-- Charts: `flornkm/charts`. Words: `better-writing`, `no-ai-slop`
-- An existing UI that feels off: `better-interface`, `audit-ai-design-slop`
+## 2. Start building right away
+- Do NOT chain-open overlapping skills (`vouy-sites-builder`, `vouy-motion-lab`, `vouy-3d-stage`, or multiple `design_library` entries).
+- Start writing real code within 1 to 2 tool calls, split into clean modular files (`index.html`, `styles.css`, `app.js`) so each call stays small and fast.
+- Write CSS, JS, and WebGL/Three.js animations directly in code; only use the `motion` tool if the user explicitly asks for an editable `.motion.json` file.
+- Verify once with built-in `preview_audit` on desktop and phone. Never search for, run, or install `aside`, `playwright`, `puppeteer`, `chromium`, or `google-chrome`.
 
 ## 3. Colour and surface
 - One background, one text colour, one or two surface steps. Let pictures and content bring the colour.
