@@ -273,6 +273,7 @@ fn key_aad(name: &str) -> String {
 }
 
 const PROXY_URL_AAD: &str = "config:desktop:proxy_url";
+const INSTANCE_TOKEN_AAD: &str = "config:instance:token";
 
 fn open_keys_map(raw: Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::with_capacity(raw.len());
@@ -1495,6 +1496,161 @@ pub fn set_proxy(url: &str, no_proxy: &str) -> Result<(), String> {
     write(&path, &d, true)
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InstanceConfig {
+    pub url: String,
+    pub token: String,
+    pub email: String,
+    pub org_name: String,
+    pub seats: u32,
+    pub max_seats: u32,
+}
+
+pub fn clean_instance_url(url: &str) -> Result<String, String> {
+    let u = url.trim().trim_end_matches('/');
+    if u.is_empty() {
+        return Err("Enter an instance URL (https://...)".into());
+    }
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("Instance URL must start with http:// or https://".into());
+    }
+    if !valid_base_url(u) {
+        return Err("Enter a valid instance URL".into());
+    }
+    Ok(u.to_string())
+}
+
+fn instance_path() -> PathBuf {
+    dir().join("instance.json")
+}
+
+fn instance_from_path(path: &Path) -> Option<InstanceConfig> {
+    let d = read(path);
+    let url = d["url"].as_str().map(str::trim).filter(|s| !s.is_empty())?.to_string();
+    let raw_token = d["token"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+    let token = crate::vault::open_or_plain(INSTANCE_TOKEN_AAD, raw_token).ok()?;
+    if token.trim().is_empty() {
+        return None;
+    }
+    let email = d["email"].as_str().unwrap_or_default().to_string();
+    let org_name = d["org_name"].as_str().unwrap_or_default().to_string();
+    let seats = d["seats"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
+    let max_seats = d["max_seats"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).filter(|&n| n > 0).unwrap_or(10);
+    Some(InstanceConfig {
+        url,
+        token,
+        email,
+        org_name,
+        seats,
+        max_seats,
+    })
+}
+
+fn save_instance_at(path: &Path, cfg: &InstanceConfig) -> Result<(), String> {
+    let url = clean_instance_url(&cfg.url)?;
+    let token = cfg.token.trim();
+    if token.is_empty() {
+        return Err("Paste an instance token first".into());
+    }
+    let sealed = if crate::vault::is_sealed(token) {
+        token.to_string()
+    } else {
+        crate::vault::seal(INSTANCE_TOKEN_AAD, token)?
+    };
+    let max_seats = if cfg.max_seats == 0 { 10 } else { cfg.max_seats };
+    write_private(
+        path,
+        &json!({
+            "url": url,
+            "token": sealed,
+            "email": cfg.email.trim(),
+            "org_name": cfg.org_name.trim(),
+            "seats": cfg.seats,
+            "max_seats": max_seats,
+        }),
+    )
+}
+
+fn clear_instance_at(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn instance() -> Option<InstanceConfig> {
+    instance_from_path(&instance_path())
+}
+
+pub fn save_instance(cfg: &InstanceConfig) -> Result<(), String> {
+    save_instance_at(&instance_path(), cfg)
+}
+
+pub fn clear_instance() -> Result<(), String> {
+    clear_instance_at(&instance_path())
+}
+
+/// Validates an instance token against `<url>/api/me` when reachable, returning
+/// an enriched `InstanceConfig`. Rejects explicit 401/403 auth failures, and
+/// falls back cleanly if the server is temporarily unreachable.
+pub fn probe_instance(url: &str, token: &str) -> Result<(InstanceConfig, bool), String> {
+    let url = clean_instance_url(url)?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Paste an instance token first".into());
+    }
+    let endpoint = format!("{url}/api/me");
+    let proto = if url.starts_with("https://") { "=https" } else { "=http,https" };
+    let auth_header = format!("Authorization: Bearer {token}");
+    let out = crate::engine::silent_cmd("curl")
+        .args(["-q", "--proto", proto, "--proto-redir", proto, "-sS", "--max-time", "8", "-w", "\n%{http_code}", "-H", &auth_header, &endpoint])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    if let Ok(o) = out && o.status.success() {
+        let text = String::from_utf8_lossy(&o.stdout);
+        if let Some((body, code_str)) = text.rsplit_once('\n') {
+            let code: u16 = code_str.trim().parse().unwrap_or(0);
+            if code == 401 || code == 403 {
+                return Err("Invalid or expired instance token".into());
+            }
+            if code == 200
+                && let Ok(v) = serde_json::from_str::<Value>(body)
+                && v["ok"].as_bool() == Some(true)
+            {
+                let email = v["user"]["email"].as_str().unwrap_or_default().to_string();
+                let org_name = v["org"]["name"].as_str().unwrap_or_default().to_string();
+                let seats = v["org"]["seat_count"].as_u64().or_else(|| v["org"]["seats"].as_u64()).unwrap_or(0).min(u32::MAX as u64) as u32;
+                let max_seats = v["org"]["max_seats"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).filter(|&n| n > 0).unwrap_or(10);
+                return Ok((
+                    InstanceConfig {
+                        url,
+                        token: token.to_string(),
+                        email,
+                        org_name,
+                        seats,
+                        max_seats,
+                    },
+                    true,
+                ));
+            }
+        }
+    }
+    let host = url.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or_default().to_string();
+    Ok((
+        InstanceConfig {
+            url,
+            token: token.to_string(),
+            email: String::new(),
+            org_name: host,
+            seats: 1,
+            max_seats: 10,
+        },
+        false,
+    ))
+}
+
 fn app_pref(key: &str) -> Value {
     crate::db::pref(key).unwrap_or(Value::Null)
 }
@@ -2667,6 +2823,57 @@ mod tests {
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(entries.len(), 1, "no leftover temp files");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn instance_config_roundtrip_encrypts_token_at_rest() {
+        let dir = std::env::temp_dir().join(format!("vouy-config-inst-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("instance.json");
+        let cfg = InstanceConfig {
+            url: "https://vouy.acme.test/".into(),
+            token: "vs1.secret-session-token-9876".into(),
+            email: "alice@acme.test".into(),
+            org_name: "Acme Corp".into(),
+            seats: 3,
+            max_seats: 10,
+        };
+        save_instance_at(&path, &cfg).unwrap();
+
+        let raw_text = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw_text.contains("vs1.secret-session-token-9876"), "plaintext token must never be stored on disk");
+        let raw_json: Value = serde_json::from_str(&raw_text).unwrap();
+        let stored_token = raw_json["token"].as_str().unwrap();
+        assert!(stored_token.starts_with("enc:v1:"), "expected enc:v1: ciphertext, got {stored_token}");
+        assert!(crate::vault::is_sealed(stored_token));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let loaded = instance_from_path(&path).unwrap();
+        assert_eq!(loaded.url, "https://vouy.acme.test");
+        assert_eq!(loaded.token, "vs1.secret-session-token-9876");
+        assert_eq!(loaded.email, "alice@acme.test");
+        assert_eq!(loaded.org_name, "Acme Corp");
+        assert_eq!(loaded.seats, 3);
+        assert_eq!(loaded.max_seats, 10);
+
+        clear_instance_at(&path).unwrap();
+        assert!(instance_from_path(&path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn instance_url_validation_accepts_http_https_only() {
+        assert_eq!(clean_instance_url(" https://vouy.acme.test/ ").as_deref(), Ok("https://vouy.acme.test"));
+        assert_eq!(clean_instance_url("http://localhost:7332/").as_deref(), Ok("http://localhost:7332"));
+        for bad in ["", "vouy.acme.test", "ftp://vouy.acme.test", "javascript:alert(1)", "https://bad host"] {
+            assert!(clean_instance_url(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

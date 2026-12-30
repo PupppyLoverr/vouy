@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.1.49] - 2026-12-29
 
 ### Added
+- **Flock (`/flock`):** Multi-agent swarm across providers and bridged CLIs (Claude Code, Antigravity, OpenCode, Anthropic, OpenAI, Gemini, OpenRouter) with a 4-tab sidebar UI (`Overview`, `Board`, `Members`, `Graph`), cute animated characters, mid-sentence `/flock` command, and a low-token shared board.
+- **Instance Login in Settings:** Connect to your self-hosted `vouy-server` via Google OAuth or encrypted token.
 - **Faster, crash-free Linux & Windows Glide with macOS HUD parity.** Solid neutral surfaces with no glass compositing issues on Linux, and smooth desktop HUD parity across macOS, Windows, and Linux.
 - **AES-256-GCM encrypted credential vault & exploit hardening.** Credentials encrypted at rest, SQLite WAL hardening, automatic crash-log secret scrubbing, and protection against DNS rebinding, CSRF, SSRF, AppleScript injection, and read-only SQLite tampering.
 - **Self-hosted `vouy-server` setup wizard, Google OAuth & 10-seat Admin Panel.** Interactive CLI and web setup wizard for Docker or bare servers, Google OAuth login, realtime WebSocket org sync, and a 10-seat-max Admin Panel.
-- **Cloud Web Beta (`/beta`) & updated `vo.uy/inspo`.** Hosted Web Beta powered by Rust + Zig WebAssembly, plus updated `vo.uy/inspo` with Blender 3D models and After Effects `.jsx` / Motion exports.
+- **Updated `vo.uy/inspo`.** New Blender 3D models and After Effects `.jsx` / Motion exports.
 
 ## [0.1.48] - 2026-12-29
 

@@ -315,7 +315,7 @@ impl VouyApp {
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| this.finish_chat_rename(cx))),
             ));
         }
-        let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.glide.open;
+        let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.flock.open || self.glide.open;
         let sel = !page && self.active.as_deref() == Some(th.id.as_str()) && !self.sub.is_open();
         let running = self.sessions.get(&th.id).is_some_and(|s| s.running);
         let is_pinned = self.pinned_threads.contains(&th.id);
@@ -808,6 +808,13 @@ impl VouyApp {
             };
             out.push(self.nav_row(nav.key(), ic, tr(label), None, on, cx).when(nav == Nav::Crew && unread > 0, |d| d.child(badge(unread))).on_click(cx.listener(move |this, _, window, cx| this.go_nav(nav, window, cx))).into_any_element());
         }
+        let flock_running = self.flock.active_running_count();
+        out.push(
+            self.nav_row("flock", "crew", tr("Flock"), None, self.flock.open, cx)
+                .when(flock_running > 0, |d| d.child(badge(flock_running)))
+                .on_click(cx.listener(|this, _, _, cx| this.open_flock(cx)))
+                .into_any_element(),
+        );
         let open = matches!(self.menu.as_deref(), Some("nav-more" | "nav-edit"));
         out.push(
             div()
@@ -1104,6 +1111,7 @@ impl VouyApp {
         self.settings_open = false;
         self.attention_open = false;
         self.tides.open = false;
+        self.flock.open = false;
         self.searching = true;
         window.focus(&self.search.focus_handle(cx), cx);
         cx.notify();
@@ -1117,7 +1125,7 @@ impl VouyApp {
         let rounded = crate::theme::rounded_canvas();
         let gap = crate::theme::panel_gap();
         let top_h = if gap > 0. { 52. - 2. * gap } else if cfg!(any(target_os = "macos", windows)) { 52. } else if rounded { 38. } else { 50. };
-        let in_special_view = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.glide.open;
+        let in_special_view = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.flock.open || self.glide.open;
         let show_thread = !in_special_view && !self.is_empty_thread();
         div()
             .h(px(top_h))

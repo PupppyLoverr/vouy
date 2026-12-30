@@ -196,6 +196,7 @@ pub struct VouyApp {
     pub ext: crate::view_extensions::Ext,
     pub tides: crate::view_tides::Tides,
     pub crew: crate::view_crew::CrewState,
+    pub flock: crate::view_flock::FlockUiState,
     pub glide: crate::view_glide::GlideState,
     /// Tasks whose engine is still reading them, and what to send once they are open.
     pub opening: HashMap<String, Option<String>>,
@@ -476,6 +477,8 @@ impl VouyApp {
         prefs_subs.extend(tides_subs);
         let (crew, crew_subs) = crate::view_crew::CrewState::new(cx);
         prefs_subs.extend(crew_subs);
+        let (flock, flock_subs) = crate::view_flock::FlockUiState::new(cx);
+        prefs_subs.extend(flock_subs);
         let (glide, glide_subs) = crate::view_glide::GlideState::new(cx);
         prefs_subs.extend(glide_subs);
         let (memory_ui, memory_subs) = crate::view_memory::MemoryUi::new(cx);
@@ -649,6 +652,7 @@ impl VouyApp {
             ext,
             tides,
             crew,
+            flock,
             glide,
             opening: HashMap::new(),
             replays: HashMap::new(),
@@ -994,6 +998,8 @@ impl VouyApp {
             Place::Settings(self.prefs.section)
         } else if self.attention_open {
             Place::Attention
+        } else if self.flock.open {
+            Place::Flock
         } else if let Some(id) = self.active.clone().filter(|_| !self.is_empty_thread()) {
             Place::Thread(id)
         } else {
@@ -1009,6 +1015,7 @@ impl VouyApp {
         self.ext.open = false;
         self.tides.open = false;
         self.crew.open = false;
+        self.flock.open = false;
         self.glide.open = false;
         self.attention_open = true;
         self.attention.update(cx, |a, cx| a.refresh(cx));
@@ -1035,6 +1042,7 @@ impl VouyApp {
         match p {
             Place::Settings(s) => self.show_settings(s, cx),
             Place::Attention => self.show_attention(cx),
+            Place::Flock => self.open_flock(cx),
             Place::Home => self.new_thread(cx),
             Place::Thread(id) => {
                 let t = self.projects.iter().flat_map(|p| p.threads.iter()).find(|t| t.id == id).cloned();
@@ -1093,6 +1101,7 @@ impl VouyApp {
         self.attention_open = false;
         self.tides.open = false;
         self.crew.open = false;
+        self.flock.open = false;
         self.glide.open = false;
         if let Some(id) = self.sessions.iter().find(|(_, s)| s.draft && s.items.is_empty() && s.cwd == self.cwd).map(|(k, _)| k.clone()) {
             self.active = Some(id);
@@ -1170,6 +1179,7 @@ impl VouyApp {
         self.attention_open = false;
         self.tides.open = false;
         self.crew.open = false;
+        self.flock.open = false;
         self.glide.open = false;
         self.cwd = crate::worktrees::project_of(&t.workspace);
         self.active = Some(t.id.clone());
@@ -1290,6 +1300,12 @@ impl VouyApp {
         self.finish_dictation(false, cx);
         let text = text.trim().to_string();
         if text.is_empty() && self.attachments.is_empty() {
+            return;
+        }
+        if let Some(goal) = crate::commands::extract_flock_command(&text) {
+            self.input.update(cx, |i, cx| i.clear(cx));
+            self.save_draft(String::new());
+            self.launch_flock_with_goal(goal, cx);
             return;
         }
         if (self.needs_provider && self.active.is_none()) || (!crate::config::has_connected_provider() && self.config("model").is_none()) {
@@ -3956,6 +3972,7 @@ pub enum Place {
     Thread(String),
     Home,
     Attention,
+    Flock,
     Settings(crate::view_settings::Section),
 }
 
