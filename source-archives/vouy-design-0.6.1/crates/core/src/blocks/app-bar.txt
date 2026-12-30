@@ -1,0 +1,5 @@
+<row name="App bar" w=390 h=56 px=16 gap=12 align=center fill=$bg>
+  <row name="Back button" w=44 h=44 align=center justify=center><icon name=arrow-left color=$ink/></row>
+  <text size=17 weight=600 align=center w=fill color=$ink>Title</text>
+  <row name="More button" w=44 h=44 align=center justify=center><icon name=more color=$ink stroke=2.4/></row>
+</row>

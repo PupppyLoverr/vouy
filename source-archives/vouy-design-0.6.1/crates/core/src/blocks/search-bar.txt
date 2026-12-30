@@ -1,0 +1,4 @@
+<col name="Search bar" w=390 p=20 gap=20 fill=$bg>
+<input w=fill h=48 placeholder="Search" icon=search/>
+<row gap=8><row h=44 px=18 radius=22 fill=$accent align=center><text size=15 weight=500 color=$on-accent>All</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=15 weight=500 color=$ink>Recent</text></row><row h=44 px=18 radius=22 fill=$soft align=center><text size=15 weight=500 color=$ink>Saved</text></row></row>
+</col>

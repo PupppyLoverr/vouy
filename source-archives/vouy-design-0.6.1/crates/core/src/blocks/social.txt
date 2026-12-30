@@ -1,0 +1,26 @@
+<vars collection="Theme" keep><var name="accent" light="#D9472B" dark="#FF9A80"/><var name="accent-soft" light="#FDE8E2" dark="#3D221B"/></vars>
+<col name="Post with a sentence" w=1080 h=1080 p=88 fill=$accent justify=between>
+  <row w=64 h=64 radius=32 fill=$on-accent align=center justify=center><icon name=sparkle size=34 color=$accent/></row>
+  <text size=108 weight=700 leading=1.03 tracking=-4 w=fill color=$on-accent>One thought, in big letters.</text>
+  <text size=32 weight=500 color=$on-accent>@yourname</text>
+</col>
+<frame name="Post with a picture" w=1080 h=1350 clip fill="linear(80, #FCE3C8, #F4B183)">
+  <ellipse x=610 y=150 size=280 fill=#FFF4DF/>
+  <ellipse x=-420 y=620 w=1300 h=1000 fill=#E58657/>
+  <ellipse x=320 y=760 w=1300 h=1000 fill=#C2512F/>
+  <ellipse x=-300 y=960 w=1700 h=900 fill=#7E2F1E/>
+  <col x=88 y=1040 w=904 gap=20><text size=72 weight=700 leading=1.06 tracking=-2.4 w=fill color=#FFFFFF>A picture and a few words</text><text size=32 leading=1.4 w=fill color=#FFFFFF>Tell people where it was taken</text></col>
+</frame>
+<col name="Post with a list" w=1080 h=1080 p=88 gap=56 fill=$bg>
+  <text size=80 weight=700 leading=1.05 tracking=-3 w=fill color=$ink>Three things<br/>for this week</text>
+  <col w=fill h=fill justify=between>
+    <row w=fill h=184 gap=36 align=center border="2 0 0 0 $line"><text size=64 weight=700 tracking=-2 w=88 color=$accent>1</text><text size=40 weight=500 leading=1.3 w=fill color=$ink>Take another way home</text></row>
+    <row w=fill h=184 gap=36 align=center border="2 0 0 0 $line"><text size=64 weight=700 tracking=-2 w=88 color=$accent>2</text><text size=40 weight=500 leading=1.3 w=fill color=$ink>Cook something without a recipe</text></row>
+    <row w=fill h=184 gap=36 align=center border="2 0 0 0 $line"><text size=64 weight=700 tracking=-2 w=88 color=$accent>3</text><text size=40 weight=500 leading=1.3 w=fill color=$ink>Call somebody you miss</text></row>
+  </col>
+</col>
+<col name="Story" w=1080 h=1920 px=88 py=240 fill=$accent-soft justify=between align=center>
+  <row h=72 px=32 radius=36 fill=$accent align=center><text size=30 weight=600 color=$on-accent>This Saturday</text></row>
+  <col w=fill gap=40 align=center><text size=128 weight=700 leading=1.02 tracking=-5 align=center w=fill color=$ink>Come and<br/>join us</text><text size=38 leading=1.45 align=center w=760 color=$muted>Say what it is, when it starts and what people should bring.</text></col>
+  <row gap=20 align=center><icon name=map-pin size=40 color=$accent/><text size=36 weight=600 color=$ink>Street and number</text></row>
+</col>

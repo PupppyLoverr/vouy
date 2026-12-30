@@ -1,0 +1,5 @@
+<col name="Jobs" w=1440 px=80 py=96 align=center fill=$bg>
+<col w=880 gap=8><col w=fill gap=14><text size=40 weight=700 tracking=-1.2 color=$ink>Work with us</text><text size=18 color=$muted>Three open roles.</text></col><component name="Job row" dir=col w=fill ><row w=fill h=96 gap=24 align=center border="0 0 1 0 $line"><col w=fill gap=4><text size=20 weight=600 color=$ink prop="P1">Product designer</text><text size=15 color=$muted prop="P2">Remote, full time</text></col><button variant=secondary>Apply</button></row></component>
+<instance of="Job row" w=fill><prop name="P1" value="Engineer"/><prop name="P2" value="Remote, full time"/></instance>
+<instance of="Job row" w=fill><prop name="P1" value="Writer"/><prop name="P2" value="Part time"/></instance></col>
+</col>

@@ -1,0 +1,16 @@
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:relative;overflow:hidden;flex:none;outline:none}
+.group{position:absolute;left:0;top:0;width:100%;height:100%}
+.part{position:absolute;left:0;top:0;transform-origin:0 0}
+.part>img,.roll>div>img,.film{position:absolute;pointer-events:none;-webkit-user-drag:none}
+.clip{overflow:hidden}
+.roll{position:absolute;left:0;top:0;width:100%;height:100%;scrollbar-width:none}
+.roll::-webkit-scrollbar{display:none}
+.roll>div{position:relative}
+.dim{position:absolute;left:0;top:0;width:100%;height:100%}
+.hot{cursor:pointer}
+.film{left:0;top:0;width:100%;height:100%}
+input{position:absolute;margin:0;padding:0;border:0;background:transparent;font-family:sans-serif;outline:none;user-select:text;-webkit-user-select:text}
+input:focus-visible{outline:2px solid #2f7bf6;outline-offset:2px}

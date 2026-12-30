@@ -1,0 +1,22 @@
+<col name="List" w=390 px=20 fill=$bg>
+  <row name="Row" w=fill h=72 gap=14 align=center border="0 0 1 0 $line">
+    <row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=file size=22 color=$accent/></row>
+    <col w=fill gap=3><text size=16 weight=600 color=$ink>First item</text><text size=14 color=$muted>A short line about it</text></col>
+    <icon name=chevron-right size=20 color=$muted/>
+  </row>
+  <row name="Row" w=fill h=72 gap=14 align=center border="0 0 1 0 $line">
+    <row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=image size=22 color=$accent/></row>
+    <col w=fill gap=3><text size=16 weight=600 color=$ink>Second item</text><text size=14 color=$muted>A short line about it</text></col>
+    <icon name=chevron-right size=20 color=$muted/>
+  </row>
+  <row name="Row" w=fill h=72 gap=14 align=center border="0 0 1 0 $line">
+    <row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=music size=22 color=$accent/></row>
+    <col w=fill gap=3><text size=16 weight=600 color=$ink>Third item</text><text size=14 color=$muted>A short line about it</text></col>
+    <icon name=chevron-right size=20 color=$muted/>
+  </row>
+  <row name="Row" w=fill h=72 gap=14 align=center>
+    <row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=folder size=22 color=$accent/></row>
+    <col w=fill gap=3><text size=16 weight=600 color=$ink>Fourth item</text><text size=14 color=$muted>A short line about it</text></col>
+    <icon name=chevron-right size=20 color=$muted/>
+  </row>
+</col>

@@ -1,0 +1,5 @@
+<col name="Feature cards" w=1440 px=80 py=96 gap=48 fill=$soft>
+<col w=fill gap=14 align=center><text size=40 weight=700 tracking=-1.2 color=$ink>Everything you need</text><text size=18 color=$muted>Nothing you have to set up.</text></col><row w=fill gap=24><component name="Feature card" dir=col w=fill p=28 gap=16 radius=20 fill=$surface border="1 $line"><row w=48 h=48 radius=14 fill=$accent-soft align=center justify=center><icon name=sparkle size=24 color=$accent/></row><text size=20 weight=600 w=fill color=$ink prop="P1">Fast to start</text><text size=16 leading=1.5 w=fill color=$muted prop="P2">Open it and write. No account needed.</text></component>
+<instance of="Feature card" w=fill><prop name="P1" value="Easy to share"/><prop name="P2" value="Send a link and work on it together."/></instance>
+<instance of="Feature card" w=fill><prop name="P1" value="Safe to keep"/><prop name="P2" value="Every version stays, so nothing is lost."/></instance></row>
+</col>

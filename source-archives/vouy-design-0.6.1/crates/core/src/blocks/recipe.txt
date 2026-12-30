@@ -1,0 +1,6 @@
+<col name="Recipe" w=390 p=20 gap=20 fill=$bg>
+<frame name="Picture" w=fill h=240 radius=24 clip fill="linear(60, #FDE68A, #F59E0B)"/><text size=26 weight=600 color=$ink >Tomato soup</text><row gap=10><row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>30 min</text></row><row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>4 people</text></row><row h=26 px=12 radius=13 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>Easy</text></row></row><col w=fill><row w=fill h=48 justify=between align=center border="0 0 1 0 $line"><text size=16 color=$ink >Tomatoes</text><text size=15 color=$muted >1 kg</text></row>
+<row w=fill h=48 justify=between align=center border="0 0 1 0 $line"><text size=16 color=$ink >Onion</text><text size=15 color=$muted >1</text></row>
+<row w=fill h=48 justify=between align=center border="0 0 1 0 $line"><text size=16 color=$ink >Garlic</text><text size=15 color=$muted >2 cloves</text></row>
+<row w=fill h=48 justify=between align=center><text size=16 color=$ink >Stock</text><text size=15 color=$muted >500 ml</text></row></col><button w=fill>Start cooking</button>
+</col>

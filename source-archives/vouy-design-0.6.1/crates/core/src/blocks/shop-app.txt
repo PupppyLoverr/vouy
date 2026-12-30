@@ -1,0 +1,14 @@
+<col name="Browse" x=0 y=0 w=390 fill=$bg>
+@app-bar
+@search-bar
+@product-grid
+@tab-bar
+</col>
+<col name="Basket" x=490 y=0 w=390 fill=$bg>
+@app-bar
+@cart
+</col>
+<col name="Order" x=980 y=0 w=390 fill=$bg>
+@app-bar
+@order-status
+</col>

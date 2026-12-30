@@ -1,0 +1,3 @@
+<col name="Post" w=390 p=20 gap=14 fill=$bg>
+<row w=fill gap=12 align=center><row w=40 h=40 radius=20 fill=$accent-soft align=center justify=center><text size=13 weight=600 color=$accent>AB</text></row><col w=fill gap=2><text size=15 weight=600 color=$ink >Alex Berg</text><text size=13 color=$muted >Two hours ago</text></col><icon name=more size=20 color=$muted/></row><frame name="Picture" w=fill h=350 radius=20 clip fill="linear(60, #BFDBFE, #3B82F6)"/><row w=fill gap=20 align=center><icon name=heart size=22 color=$ink/><icon name=message size=22 color=$ink/><icon name=share size=22 color=$ink/><spacer/><icon name=bookmark size=22 color=$ink/></row><text size=15 color=$ink w=fill>The first warm evening of the year.</text>
+</col>

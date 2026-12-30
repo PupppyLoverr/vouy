@@ -1,0 +1,37 @@
+<vars collection="Theme" keep><var name="accent" light="#5B3DF5" dark="#B5A6FF"/><var name="accent-soft" light="#EEEBFF" dark="#292343"/></vars>
+<col name="1 Title" x=0 y=0 w=1920 h=1080 p=120 fill=$accent>
+  <row w=fill justify=between><text size=22 weight=500 color=$on-accent>Your name</text><text size=22 weight=500 color=$on-accent>1</text></row>
+  <spacer/>
+  <col w=1400 gap=36><text size=132 weight=700 leading=1.02 tracking=-5 w=fill color=$on-accent>The idea in<br/>one short line</text><text size=36 leading=1.4 w=1000 color=$on-accent>What it is, for whom, and why now</text></col>
+</col>
+<col name="2 Problem" x=2080 y=0 w=1920 h=1080 p=120 fill=$bg>
+  <row w=fill justify=between><text size=22 weight=500 color=$muted>Your name</text><text size=22 weight=500 color=$muted>2</text></row>
+  <spacer/>
+  <row w=fill gap=120 align=end><col w=fill gap=32><text size=30 weight=600 color=$accent>The problem</text><text size=84 weight=700 leading=1.08 tracking=-3 w=fill color=$ink>Say what goes wrong today, as somebody would tell a friend.</text></col>
+  <text size=30 leading=1.5 w=480 color=$muted>Add one thing that you saw yourself. It counts for more than a number from a report.</text></row>
+</col>
+<col name="3 Answer" x=4160 y=0 w=1920 h=1080 p=120 fill=$bg>
+  <row w=fill justify=between><text size=22 weight=500 color=$muted>Your name</text><text size=22 weight=500 color=$muted>3</text></row>
+  <spacer/>
+  <col w=fill gap=72><col gap=24><text size=30 weight=600 color=$accent>Our answer</text><text size=84 weight=700 tracking=-3 color=$ink>Three steps, then it is done</text></col>
+  <grid cols=3 gap=32><col gap=28 p=44 radius=32 fill=$soft><row w=72 h=72 radius=36 fill=$accent align=center justify=center><text size=30 weight=700 color=$on-accent>1</text></row><col w=fill gap=14><text size=38 weight=700 tracking=-1 w=fill color=$ink>Ask</text><text size=26 leading=1.5 w=fill color=$muted>A few questions, and only those that change the result.</text></col></col><col gap=28 p=44 radius=32 fill=$soft><row w=72 h=72 radius=36 fill=$accent align=center justify=center><text size=30 weight=700 color=$on-accent>2</text></row><col w=fill gap=14><text size=38 weight=700 tracking=-1 w=fill color=$ink>Make</text><text size=26 leading=1.5 w=fill color=$muted>The first version is there while you still talk about it.</text></col></col><col gap=28 p=44 radius=32 fill=$soft><row w=72 h=72 radius=36 fill=$accent align=center justify=center><text size=30 weight=700 color=$on-accent>3</text></row><col w=fill gap=14><text size=38 weight=700 tracking=-1 w=fill color=$ink>Share</text><text size=26 leading=1.5 w=fill color=$muted>Others see it at once and can say what they think.</text></col></col></grid></col>
+</col>
+<col name="4 Product" x=0 y=1240 w=1920 h=1080 p=120 fill=$bg>
+  <row w=fill justify=between><text size=22 weight=500 color=$muted>Your name</text><text size=22 weight=500 color=$muted>4</text></row>
+  <spacer/>
+  <row w=fill gap=120 align=center><col w=640 gap=28><text size=30 weight=600 color=$accent>The product</text><text size=72 weight=700 leading=1.08 tracking=-2.6 w=fill color=$ink>Show it, do not describe it</text><text size=28 leading=1.5 w=fill color=$muted>Put a picture of the real thing here. If there is none yet, a drawing is fine.</text></col>
+    <frame name="Picture" w=fill h=640 radius=36 clip fill=$accent-soft><col x=96 y=88 w=728 h=600 p=40 gap=28 radius=24 fill=$surface shadow=lg><row w=fill justify=between align=center><rect w=200 h=20 radius=10 fill=$ink/><rect w=120 h=44 radius=14 fill=$accent/></row><row w=fill gap=20><rect w=fill h=150 radius=18 fill=$accent-soft/><rect w=fill h=150 radius=18 fill=$soft/><rect w=fill h=150 radius=18 fill=$soft/></row><rect w=fill h=16 radius=8 fill=$line/><rect w=420 h=16 radius=8 fill=$line/><rect w=520 h=16 radius=8 fill=$line/></col></frame></row>
+  <spacer/>
+</col>
+<col name="5 Numbers" x=2080 y=1240 w=1920 h=1080 p=120 fill=$bg>
+  <row w=fill justify=between><text size=22 weight=500 color=$muted>Your name</text><text size=22 weight=500 color=$muted>5</text></row>
+  <spacer/>
+  <col w=fill gap=88><text size=72 weight=700 leading=1.08 tracking=-2.6 w=1200 color=$ink>Three numbers are enough. Put yours here.</text>
+  <grid cols=3 gap=64><col gap=20 pt=40 border="2 0 0 0 $accent"><text size=120 weight=700 tracking=-5 color=$ink>00</text><text size=28 leading=1.45 w=fill color=$muted>How many people use it, and since when</text></col><col gap=20 pt=40 border="2 0 0 0 $accent"><text size=120 weight=700 tracking=-5 color=$ink>00%</text><text size=28 leading=1.45 w=fill color=$muted>How many come back after a month</text></col><col gap=20 pt=40 border="2 0 0 0 $accent"><text size=120 weight=700 tracking=-5 color=$ink>$00</text><text size=28 leading=1.45 w=fill color=$muted>What one of them pays</text></col></grid></col>
+</col>
+<col name="6 Ask" x=4160 y=1240 w=1920 h=1080 p=120 fill=$bg>
+  <row w=fill justify=between><text size=22 weight=500 color=$muted>Your name</text><text size=22 weight=500 color=$muted>6</text></row>
+  <spacer/>
+  <row w=fill justify=between align=end><col w=1080 gap=32><text size=30 weight=600 color=$accent>What we ask</text><text size=100 weight=700 leading=1.05 tracking=-3.8 w=fill color=$ink>Say what you need and what happens next.</text></col>
+  <col gap=16><row gap=16 align=center><icon name=mail size=32 color=$accent/><text size=30 color=$ink>name@example.com</text></row><row gap=16 align=center><icon name=globe size=32 color=$accent/><text size=30 color=$ink>example.com</text></row></col></row>
+</col>

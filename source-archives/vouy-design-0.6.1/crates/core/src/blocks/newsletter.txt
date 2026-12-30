@@ -1,0 +1,3 @@
+<col name="Newsletter" w=1440 px=80 py=64 fill=$soft>
+<col name="Card" w=fill p=56 gap=18 align=center radius=18 fill=$surface border="1 $line"><text size=32 weight=600 color=$ink >One letter a month</text><text size=17 color=$muted >New things we made and what we learned.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Subscribe</button></row></col>
+</col>

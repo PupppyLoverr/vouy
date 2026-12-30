@@ -1,0 +1,46 @@
+.TH VOUY-DESIGN 1 "" "vo.uy Design" "User Commands"
+.SH NAME
+vouy-design \- desktop visual design app
+.SH SYNOPSIS
+.B vouy-design
+.RI [ FILE ]
+.br
+.B vouy-design export
+.I FILE
+.B \-\-to
+.I OUTPUT
+.RI [ options ]
+.br
+.B vouy-design check
+.I FILE
+.br
+.B vouy-design mcp
+.RB [ \-\-root
+.IR DIR ]
+.SH DESCRIPTION
+Without a command the app opens a window, with
+.I FILE
+if it is given.
+It opens vo.uy Design documents (.vouydesign), SVG, PNG and JPEG files.
+.PP
+.B export
+writes a document to an SVG, PNG, JPEG or PDF file.
+.B check
+says whether a document can be read.
+.B mcp
+serves the tools for agents on standard input and output.
+None of these three opens a window.
+.SH OPTIONS
+.TP
+.B \-\-help
+Shows all commands and their options.
+.TP
+.B \-\-version
+Shows the version.
+.SH FILES
+.TP
+.I ~/.local/share/vouy\-design
+Recovery copies and the place of this program, for vo.uy.
+.TP
+.I ~/.config/vouy\-design
+Settings.

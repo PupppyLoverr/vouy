@@ -1,0 +1,1 @@
+<row name="Announcement" w=1440 h=48 gap=12 fill=$accent align=center justify=center><text size=15 weight=500 color=$on-accent>Version two is here, with a new editor.</text><text size=15 weight=700 color=$on-accent>See what is new</text></row>

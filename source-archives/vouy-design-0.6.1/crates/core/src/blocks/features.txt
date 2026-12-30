@@ -1,0 +1,11 @@
+<col name="Features" w=1440 px=80 py=112 gap=64 fill=$bg>
+  <col w=640 gap=16><text size=44 weight=700 leading=1.1 tracking=-1.2 w=fill color=$ink>What it does for you</text><text size=18 leading=1.55 w=fill color=$muted>Three things, each with one sentence. More than that nobody reads.</text></col>
+  <grid cols=3 gap=24>
+    <col p=32 gap=48 radius=24 fill=$soft><row w=52 h=52 radius=15 fill=$accent align=center justify=center><icon name=bolt color=$on-accent/></row>
+      <col w=fill gap=10><text size=20 weight=700 tracking=-0.3 color=$ink>Quick to start</text><text size=16 leading=1.55 w=fill color=$muted>Say how long the first step takes and what somebody has at the end of it.</text></col></col>
+    <col p=32 gap=48 radius=24 fill=$soft><row w=52 h=52 radius=15 fill=$accent align=center justify=center><icon name=layers color=$on-accent/></row>
+      <col w=fill gap=10><text size=20 weight=700 tracking=-0.3 color=$ink>Everything in one place</text><text size=16 leading=1.55 w=fill color=$muted>Name the tools that it replaces, or the trips between them that go away.</text></col></col>
+    <col p=32 gap=48 radius=24 fill=$soft><row w=52 h=52 radius=15 fill=$accent align=center justify=center><icon name=shield color=$on-accent/></row>
+      <col w=fill gap=10><text size=20 weight=700 tracking=-0.3 color=$ink>Yours alone</text><text size=16 leading=1.55 w=fill color=$muted>Tell people where their data is and who can see it, in plain words.</text></col></col>
+  </grid>
+</col>

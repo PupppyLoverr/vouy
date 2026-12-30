@@ -1,0 +1,34 @@
+<col name="Pricing" w=1440 px=80 py=112 gap=56 fill=$soft align=center>
+  <col w=640 gap=14 align=center><text size=44 weight=700 tracking=-1.2 align=center color=$ink>Simple prices</text><text size=18 align=center color=$muted>Change or stop at any time.</text></col>
+  <row gap=24 w=1120 align=stretch>
+    <col name="Plan Start" w=fill p=32 gap=28 radius=24 fill=$surface border="1 $line">
+      <col w=fill gap=8><text size=18 weight=600 color=$ink>Start</text><text size=15 color=$muted>To try it on your own</text></col>
+      <row gap=6 align=baseline><text size=44 weight=700 tracking=-1.5 color=$ink>$0</text><text size=16 color=$muted>a month</text></row>
+      <button w=fill variant=secondary>Choose Start</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>One project</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>All the basics</text></row>
+      </col>
+    </col>
+    <col name="Plan Team" w=fill p=32 gap=28 radius=24 fill=$surface border="2 $accent">
+      <col w=fill gap=8><row w=fill justify=between align=center><text size=18 weight=600 color=$ink>Team</text><row h=22 px=10 radius=11 fill=$accent-soft align=center><text size=13 weight=600 color=$accent>Our advice</text></row></row><text size=15 color=$muted>For a group that works together</text></col>
+      <row gap=6 align=baseline><text size=44 weight=700 tracking=-1.5 color=$ink>$20</text><text size=16 color=$muted>a month</text></row>
+      <button w=fill>Choose Team</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>As many projects as you like</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>Comments and versions</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>Help by email</text></row>
+      </col>
+    </col>
+    <col name="Plan Company" w=fill p=32 gap=28 radius=24 fill=$surface border="1 $line">
+      <col w=fill gap=8><text size=18 weight=600 color=$ink>Company</text><text size=15 color=$muted>When you have rules to follow</text></col>
+      <row gap=6 align=baseline><text size=44 weight=700 tracking=-1.5 color=$ink>Ask us</text></row>
+      <button w=fill variant=secondary>Write to us</button>
+      <col w=fill gap=14>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>Everything in Team</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>Your own sign in</text></row>
+        <row gap=10 align=center><icon name=check size=18 stroke=2 color=$accent/><text size=15 color=$ink>A person to call</text></row>
+      </col>
+    </col>
+  </row>
+</col>

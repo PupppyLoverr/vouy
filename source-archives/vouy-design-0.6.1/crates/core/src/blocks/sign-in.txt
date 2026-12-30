@@ -1,0 +1,18 @@
+<col name="Sign in" w=390 h=844 px=24 pt=96 pb=32 fill=$bg gap=32>
+  <col w=fill gap=20>
+    <row w=56 h=56 radius=16 fill=$accent align=center justify=center><icon name=sparkle size=28 color=$on-accent/></row>
+    <col w=fill gap=8><text size=30 weight=700 tracking=-0.6 color=$ink>Welcome back</text><text size=16 color=$muted>Sign in to go on where you stopped.</text></col>
+  </col>
+  <col w=fill gap=16>
+    <input label="Email" placeholder="name@example.com"/>
+    <input label="Password" value="••••••••••" />
+    <row w=fill justify=end><text size=14 weight=600 color=$accent>Forgot your password?</text></row>
+  </col>
+  <col w=fill gap=12>
+    <button w=fill size=lg>Sign in</button>
+    <row w=fill gap=12 align=center h=24><rect w=fill h=1 fill=$line/><text size=13 color=$muted>or</text><rect w=fill h=1 fill=$line/></row>
+    <button w=fill size=lg variant=secondary icon=mail>Send me a link</button>
+  </col>
+  <spacer/>
+  <row w=fill gap=6 justify=center><text size=15 color=$muted>New here?</text><text size=15 weight=600 color=$accent>Make an account</text></row>
+</col>

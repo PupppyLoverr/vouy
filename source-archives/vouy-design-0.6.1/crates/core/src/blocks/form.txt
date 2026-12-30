@@ -1,0 +1,14 @@
+<col name="Form" w=390 p=20 gap=20 fill=$bg>
+  <col gap=6><text size=22 weight=700 color=$ink>Your details</text><text size=15 color=$muted>You can change them later.</text></col>
+  <input label="Name" placeholder="First and last name"/>
+  <input label="Email" placeholder="name@example.com" icon=mail/>
+  <col name="Field Message" w=fill gap=6>
+    <text size=13 weight=500 color=$ink>Message</text>
+    <col w=fill h=112 p=14 radius=10 fill=$surface border="1 $line"><text size=15 color=$muted>What is it about?</text></col>
+  </col>
+  <row w=fill gap=12 align=center>
+    <row name="Checkbox" w=24 h=24 radius=7 fill=$accent align=center justify=center><icon name=check size=16 stroke=2 color=$on-accent/></row>
+    <text size=15 w=fill color=$ink>Send me a copy</text>
+  </row>
+  <button w=fill h=52 size=lg>Send</button>
+</col>

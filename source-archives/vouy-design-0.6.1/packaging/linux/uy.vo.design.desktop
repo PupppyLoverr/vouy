@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=vo.uy Design
+GenericName=Design app
+Comment=Draw interfaces, icons and illustrations
+Exec=vouy-design %f
+Icon=vouy-design
+Categories=Graphics;VectorGraphics;2DGraphics;
+MimeType=application/x-vouydesign;
+Keywords=design;vector;svg;prototype;
+Terminal=false
+StartupWMClass=uy.vo.design

@@ -1,0 +1,6 @@
+<col name="To do" w=390 p=20 gap=16 fill=$bg>
+<text size=28 weight=600 color=$ink >Today</text><col w=fill><row name="Task" w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><row w=24 h=24 radius=7 fill=$accent align=center justify=center><icon name=check size=16 color=$on-accent/></row><text size=16 w=fill color=$muted strike>Water the plants</text></row>
+<row name="Task" w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><row w=24 h=24 radius=7 border="2 $line" align=center justify=center></row><text size=16 w=fill color=$ink >Answer the letter</text></row>
+<row name="Task" w=fill h=56 gap=14 align=center border="0 0 1 0 $line"><row w=24 h=24 radius=7 border="2 $line" align=center justify=center></row><text size=16 w=fill color=$ink >Buy bread</text></row>
+<row name="Task" w=fill h=56 gap=14 align=center><row w=24 h=24 radius=7 border="2 $line" align=center justify=center></row><text size=16 w=fill color=$ink >Call the plumber</text></row></col><button w=fill icon=plus>Add a task</button>
+</col>

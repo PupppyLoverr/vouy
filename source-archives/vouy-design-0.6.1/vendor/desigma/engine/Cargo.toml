@@ -1,0 +1,13 @@
+[package]
+name = "vds-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vds-doc.workspace = true
+vds-render.workspace = true
+unicode-segmentation = "1"
+
+[lints.clippy]
+all = "allow"

@@ -1,0 +1,11 @@
+<vars collection="Theme" keep>
+  <var name="bg" light="#FFFFFF" dark="#0E0E10"/>
+  <var name="soft" light="#F5F5F7" dark="#18181B"/>
+  <var name="surface" light="#FFFFFF" dark="#1C1C20"/>
+  <var name="ink" light="#111113" dark="#F4F4F5"/>
+  <var name="muted" light="#65656D" dark="#A1A1AA"/>
+  <var name="line" light="#E5E5EA" dark="#2E2E34"/>
+  <var name="accent" light="#3451E0" dark="#93A5FF"/>
+  <var name="on-accent" light="#FFFFFF" dark="#0E0E10"/>
+  <var name="accent-soft" light="#ECEFFE" dark="#23273F"/>
+</vars>

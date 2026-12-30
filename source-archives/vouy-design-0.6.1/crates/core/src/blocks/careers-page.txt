@@ -1,0 +1,30 @@
+<col name="Careers page" w=1440 fill=$bg>
+<row name="Navigation" w=fill h=80 px=80 fill=$bg justify=between align=center>
+  <row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row>
+  <row name="Links" gap=36><text size=14 weight=500 color=$ink>Product</text><text size=14 weight=500 color=$ink>Pricing</text><text size=14 weight=500 color=$ink>Questions</text><text size=14 weight=500 color=$ink>Contact</text></row>
+  <row gap=8 align=center><button variant=ghost>Sign in</button><button>Get started</button></row>
+</row>
+<col name="Hero numbers" w=fill px=80 py=112 gap=56 fill=$bg>
+<col w=800 gap=20><text size=48 weight=700 leading=1.06 tracking=-2 w=800  color=$ink>Built for teams that ship every week</text><text size=16 leading=1.55 w=640  color=$muted>Plan, design and check in one file.</text><row gap=12><button size=lg>Try it</button><button size=lg variant=secondary>Talk to us</button></row></col><row w=fill gap=64><col gap=4><text size=48 weight=700 tracking=-1.6 color=$accent>12k</text><text size=16 color=$muted >people use it</text></col><col gap=4><text size=48 weight=700 tracking=-1.6 color=$accent>99.9%</text><text size=16 color=$muted >of the time it is up</text></col><col gap=4><text size=48 weight=700 tracking=-1.6 color=$accent>4 min</text><text size=16 color=$muted >to the first design</text></col></row>
+</col>
+<col name="Three steps" w=fill px=80 py=96 gap=48 fill=$bg>
+<col w=fill gap=14 align=center><text size=48 weight=700 tracking=-1.2 color=$ink>How it works</text></col><row w=fill gap=48><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>1</text><text size=20 weight=600 color=$ink >Make a file</text><text size=16 color=$muted w=fill leading=1.5>Start empty or from a template.</text></col><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>2</text><text size=20 weight=600 color=$ink >Design it</text><text size=16 color=$muted w=fill leading=1.5>Drag in blocks and change the words.</text></col><col name="Step" w=fill gap=14><text size=48 weight=700 tracking=-2 color=$accent>3</text><text size=20 weight=600 color=$ink >Share it</text><text size=16 color=$muted w=fill leading=1.5>Send a link or publish a website.</text></col></row>
+</col>
+<col name="Jobs" w=fill px=80 py=96 align=center fill=$bg>
+<col w=880 gap=8><col w=fill gap=14><text size=48 weight=700 tracking=-1.2 color=$ink>Work with us</text><text size=16 color=$muted>Three open roles.</text></col><component name="Job row" dir=col w=fill ><row w=fill h=96 gap=24 align=center border="0 0 1 0 $line"><col w=fill gap=4><text size=20 weight=600 color=$ink prop="P1">Product designer</text><text size=14 color=$muted prop="P2">Remote, full time</text></col><button variant=secondary>Apply</button></row></component>
+<instance of="Job row" w=fill><prop name="P1" value="Engineer"/><prop name="P2" value="Remote, full time"/></instance>
+<instance of="Job row" w=fill><prop name="P1" value="Writer"/><prop name="P2" value="Part time"/></instance></col>
+</col>
+<col name="Call to action" w=fill px=80 py=64 fill=$bg>
+<row w=fill p=56 radius=28 fill=$accent align=center justify=between><col gap=8><text size=32 weight=700 tracking=-0.8 color=$on-accent>Ready when you are</text><text size=16 color=$on-accent>Free to start, no card.</text></col><row h=52 px=28 radius=26 fill=$on-accent align=center><text size=16 weight=600 color=$accent>Get started</text></row></row>
+</col>
+<col name="Footer" w=fill px=80 pt=72 pb=40 gap=64 fill=$bg border="1 0 0 0 $line">
+  <row w=fill gap=80>
+    <col w=fill gap=16><row name="Logo" gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=sparkle size=18 color=$on-accent/></row><text size=16 weight=700 tracking=-0.3 color=$ink>Your name</text></row><text size=14 leading=1.5 w=280 color=$muted>One sentence about who you are and what you make.</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Product</text><text size=14 color=$muted>Overview</text><text size=14 color=$muted>Pricing</text><text size=14 color=$muted>What is new</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Help</text><text size=14 color=$muted>Questions</text><text size=14 color=$muted>Guides</text><text size=14 color=$muted>Contact</text></col>
+    <col w=160 gap=14><text size=14 weight=600 color=$ink>Company</text><text size=14 color=$muted>About</text><text size=14 color=$muted>Jobs</text><text size=14 color=$muted>Privacy</text></col>
+  </row>
+  <row w=fill justify=between align=center><text size=14 color=$muted>© Your name</text><row gap=20><icon name=mail size=20 color=$muted/><icon name=globe size=20 color=$muted/><icon name=message size=20 color=$muted/></row></row>
+</col>
+</col>

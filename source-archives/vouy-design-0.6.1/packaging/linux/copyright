@@ -1,0 +1,22 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: vo.uy Design
+Upstream-Contact: hello@vo.uy
+Source: https://github.com/mohameodo/vouy
+Comment: Everything else in the program, with its licenses, is listed in NOTICE
+ and THIRD-PARTY.txt in this folder.
+
+Files: *
+Copyright: 2026 Woozlit
+License: AGPL-3.0-or-later
+
+Files: vendor/desigma/*
+Copyright: 2026 Deep Founder and the desigma contributors
+License: MIT or Apache-2.0
+
+License: AGPL-3.0-or-later
+ The GNU Affero General Public License, version 3 or any later version. The
+ full text is in /usr/share/doc/vouy-design/AGPL-3.0-or-later.txt.
+
+License: MIT or Apache-2.0
+ The texts are in /usr/share/doc/vouy-design/desigma-MIT.txt and
+ /usr/share/common-licenses/Apache-2.0.

@@ -1,0 +1,4 @@
+<row name="Contact" w=1440 px=80 py=96 gap=96 fill=$bg>
+<col w=fill gap=24><text size=48 weight=700 leading=1.06 tracking=-2 w=fill  color=$ink>Write to us</text><text size=19 leading=1.55 w=480  color=$muted>We answer within two working days.</text><row gap=12 align=center><row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=mail size=22 color=$accent/></row><text size=16 color=$ink >hello@example.com</text></row><row gap=12 align=center><row w=44 h=44 radius=12 fill=$accent-soft align=center justify=center><icon name=map-pin size=22 color=$accent/></row><text size=16 color=$ink >Street and number</text></row></col>
+<col name="Form" w=560 p=32 gap=16 radius=24 fill=$soft><input w=fill label="Name" placeholder="Your name"/><input w=fill label="Email" placeholder="name@example.com"/><input w=fill label="Message" placeholder="What can we do?"/><button w=fill size=lg>Send</button></col>
+</row>

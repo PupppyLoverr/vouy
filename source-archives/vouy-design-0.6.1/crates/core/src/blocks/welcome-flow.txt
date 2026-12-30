@@ -1,0 +1,9 @@
+<col name="Ideas" x=0 y=0 w=390 fill=$bg>
+@welcome-ideas
+</col>
+<col name="Together" x=490 y=0 w=390 fill=$bg>
+@welcome-share
+</col>
+<col name="Private" x=980 y=0 w=390 fill=$bg>
+@welcome-safe
+</col>

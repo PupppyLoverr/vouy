@@ -1,0 +1,264 @@
+[workspace]
+resolver = "3"
+members = ["app", "crates/agents", "crates/core", "crates/kernel", "vendor/desigma/*", "vendor/zeron/harness", "vendor/zeron/proto"]
+default-members = ["app"]
+exclude = ["vendor/gpui_renderer_wgpu"]
+
+[workspace.package]
+version = "0.6.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+vds-doc = { path = "vendor/desigma/doc" }
+vds-engine = { path = "vendor/desigma/engine" }
+vds-render = { path = "vendor/desigma/render" }
+vds-fonts = { path = "vendor/desigma/fonts", default-features = false }
+vds-svg = { path = "vendor/desigma/svg" }
+vds-export = { path = "vendor/desigma/export" }
+vds-fig = { path = "vendor/desigma/fig" }
+vouy-design-agents = { path = "crates/agents" }
+vouy-design-core = { path = "crates/core" }
+vouy-design-kernel = { path = "crates/kernel" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tiny-skia = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+
+# Starts one graphics driver in place of two. See UPSTREAM.md there.
+[patch.crates-io]
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# Small by default. What draws, lays out, reads pictures and text or parses files is built for speed.
+# Panics unwind on purpose: a layer that can not be drawn or a tool that fails must not end the program.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.release.package."vds-doc"]
+opt-level = 3
+
+[profile.release.package."vds-engine"]
+opt-level = 3
+
+[profile.release.package."vds-render"]
+opt-level = 3
+
+[profile.release.package."vouy-design-kernel"]
+opt-level = 3
+
+[profile.release.package."gpui"]
+opt-level = 3
+
+[profile.release.package."gpui_renderer_wgpu"]
+opt-level = 3
+
+[profile.release.package."gpui_sum_tree"]
+opt-level = 3
+
+[profile.release.package."taffy"]
+opt-level = 3
+
+[profile.release.package."etagere"]
+opt-level = 3
+
+[profile.release.package."tiny-skia"]
+opt-level = 3
+
+[profile.release.package."tiny-skia-path"]
+opt-level = 3
+
+[profile.release.package."cosmic-text"]
+opt-level = 3
+
+[profile.release.package."swash"]
+opt-level = 3
+
+[profile.release.package."zeno"]
+opt-level = 3
+
+[profile.release.package."skrifa"]
+opt-level = 3
+
+[profile.release.package."read-fonts"]
+opt-level = 3
+
+[profile.release.package."font-types"]
+opt-level = 3
+
+[profile.release.package."harfrust"]
+opt-level = 3
+
+[profile.release.package."ttf-parser"]
+opt-level = 3
+
+[profile.release.package."kurbo"]
+opt-level = 3
+
+[profile.release.package."i_overlay"]
+opt-level = 3
+
+[profile.release.package."i_float"]
+opt-level = 3
+
+[profile.release.package."i_shape"]
+opt-level = 3
+
+[profile.release.package."i_tree"]
+opt-level = 3
+
+[profile.release.package."i_key_sort"]
+opt-level = 3
+
+[profile.release.package."rayon"]
+opt-level = 3
+
+[profile.release.package."rayon-core"]
+opt-level = 3
+
+[profile.release.package."hashbrown"]
+opt-level = 3
+
+[profile.release.package."slotmap"]
+opt-level = 3
+
+[profile.release.package."png"]
+opt-level = 3
+
+[profile.release.package."image-webp"]
+opt-level = 3
+
+[profile.release.package."zune-core"]
+opt-level = 3
+
+[profile.release.package."zune-jpeg"]
+opt-level = 3
+
+[profile.release.package."fdeflate"]
+opt-level = 3
+
+[profile.release.package."miniz_oxide"]
+opt-level = 3
+
+[profile.release.package."flate2"]
+opt-level = 3
+
+[profile.release.package."zlib-rs"]
+opt-level = 3
+
+[profile.release.package."simd-adler32"]
+opt-level = 3
+
+[profile.release.package."crc32fast"]
+opt-level = 3
+
+[profile.release.package."sha2"]
+opt-level = 3
+
+[profile.release.package."base64"]
+opt-level = 3
+
+[profile.release.package."memchr"]
+opt-level = 3
+
+[profile.release.package."serde_json"]
+opt-level = 3
+
+# Hardly ever run: the desktop bus, screen readers, and picture formats that only gpui knows.
+[profile.release.package."zbus"]
+opt-level = "z"
+[profile.release.package."zvariant"]
+opt-level = "z"
+[profile.release.package."exr"]
+opt-level = "z"
+[profile.release.package."tiff"]
+opt-level = "z"
+[profile.release.package."accesskit_unix"]
+opt-level = "z"
+[profile.release.package."naga"]
+opt-level = "z"
+
+# What speaks with agents waits for them most of the time.
+[profile.release.package."vouy-design-agents"]
+opt-level = "z"
+
+[profile.release.package."zeron-harness"]
+opt-level = "z"
+
+[profile.release.package."zeron-proto"]
+opt-level = "z"
+
+[profile.release.package."tokio"]
+opt-level = "z"
+
+[profile.release.package."tokio-util"]
+opt-level = "z"
+
+[profile.release.package."tokio-rustls"]
+opt-level = "z"
+
+[profile.release.package."reqwest"]
+opt-level = "z"
+
+[profile.release.package."hyper"]
+opt-level = "z"
+
+[profile.release.package."hyper-util"]
+opt-level = "z"
+
+[profile.release.package."hyper-rustls"]
+opt-level = "z"
+
+[profile.release.package."rustls"]
+opt-level = "z"
+
+[profile.release.package."rustls-webpki"]
+opt-level = "z"
+
+[profile.release.package."tower"]
+opt-level = "z"
+
+[profile.release.package."tower-http"]
+opt-level = "z"
+
+[profile.release.package."http"]
+opt-level = "z"
+
+[profile.release.package."httparse"]
+opt-level = "z"
+
+[profile.release.package."url"]
+opt-level = "z"
+
+[profile.release.package."idna"]
+opt-level = "z"
+
+[profile.release.package."chrono"]
+opt-level = "z"
+
+[profile.release.package."serde_yaml_ng"]
+opt-level = "z"
+
+[profile.release.package."unsafe-libyaml"]
+opt-level = "z"
+
+[profile.release.package."tar"]
+opt-level = "z"
+
+[profile.release.package."bzip2"]
+opt-level = "z"
+
+[profile.release.package."pulldown-cmark"]
+opt-level = "z"
+
+[profile.release.package."similar"]
+opt-level = "z"

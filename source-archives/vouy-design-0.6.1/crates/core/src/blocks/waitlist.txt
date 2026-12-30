@@ -1,0 +1,3 @@
+<col name="Waitlist" w=1440 h=900 px=80 gap=28 align=center justify=center fill=$soft>
+<row gap=10 align=center><row w=32 h=32 radius=9 fill=$accent align=center justify=center><icon name=layers size=18 color=$on-accent/></row><text size=17 weight=600 color=$ink >Name</text></row><text size=56 weight=700 leading=1.06 tracking=-2 w=800 align=center color=$ink>Something new is coming</text><text size=19 leading=1.55 w=640 align=center color=$muted>Leave your address and hear first.</text><row gap=10><input w=320 h=52 placeholder="name@example.com"/><button size=lg>Join the list</button></row>
+</col>
