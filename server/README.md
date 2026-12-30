@@ -2,36 +2,64 @@
 
 **Very early beta.** Keep copies of anything that matters.
 
-Run Vouy on a computer that is always on, and connect the app to it. Your projects, chats and model keys stay on that server. A task goes on when you close your laptop.
+Run Vouy on a computer that is always on, and connect the Vouy desktop app or Web Beta (`/beta`) to it. Your projects, chats, org policy (up to **10 seats**), Google OAuth, and model keys stay on your server. A task goes on when you close your laptop.
 
-## Start it
+## Quick start (Docker or Bare Server)
 
-You need Docker with Compose, on x86_64 or arm64.
+### Option A — Interactive CLI Setup Wizard
+
+Run the setup wizard on a bare server or inside Docker:
+
+```bash
+vouy-server setup
+# or with Docker:
+docker run --rm -it -v vouy-data:/data ghcr.io/mohameodo/vouy-server:beta setup
+```
+
+The wizard walks you through:
+1. **Hosting mode**: `docker`, `reverse-proxy` (Caddy / Nginx / Cloudflare Tunnel), or `bare` (built-in TLS)
+2. **Public host/domain & port**
+3. **Organization name & Admin email** (hard cap: **10 seats**)
+4. **Google OAuth** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, with auto-computed `<public_url>/auth/google/callback`)
+5. **Optional provider API keys** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`)
+
+It saves private `0600` config files (`/data/org/org.json` and `/data/org/secrets.env`) and prints your exact start command, Admin Panel URL (`/admin`), and one-time desktop connect link.
+
+### Option B — Docker Compose + One-Time Web Setup Wizard (`/setup`)
 
 1. Put [compose.yaml](compose.yaml) in an empty folder on the server.
-2. Copy [env.example](env.example) next to it as `.env`. Fill in the address of your server and one model key.
-3. Start it and look for the link:
+2. Optionally copy [env.example](env.example) next to it as `.env`.
+3. Start the container:
 
 ```bash
 docker compose up -d
 ```
 
+4. Open **`https://<your-host>:7332/setup`** in your browser to finish the one-time Web Setup Wizard, then manage your team at **`/admin`**.
+
+To stay on one version, write its number in place of `beta` in `compose.yaml`, for example `vouy-server:0.1.49`.
+
+### Connect the Desktop App
+
+In the Vouy app, open **Settings**, **General**, **Your servers**:
+- Click **Connect with Google** (launches `<server>/auth/google?client=desktop`), **or**
+- Paste a one-time link from the setup output or `docker compose exec vouy vouy-server link`.
+
+## Admin Panel & 10-Seat Organization Policy
+
+Open **`/admin`** on your server (or the **Admin** view inside `vo.uy/beta` while connected to your server):
+
+- **Hard 10-seat cap**: Enforced server-side on every invite (`POST /api/admin/members`) and Google OAuth login (`403 Org seat limit reached (10/10)`).
+- **Realtime WebSocket sync (`/ws`)**: Toggling features (`allow_web_beta`, `allow_desktop_app`, `allow_terminal`, `allow_browser_preview`, `allow_glide`), toggling providers, or disabling/removing a member immediately broadcasts an `org_update` event and disconnects any active WebSocket session belonging to a disabled or removed user.
+- **Last-admin protection**: The server blocks disabling, demoting, or removing the last active admin.
+
+Need a fresh admin session token from the terminal?
+
 ```bash
-docker compose logs vouy
+docker compose exec vouy vouy-server admin-token
 ```
 
-4. In the Vouy app, open **Settings**, **General**, **Your servers**, and paste the link.
-5. Start a new task. Click **Local** under the message box, pick your server, then a project.
-
-The link works once, for one hour. For another computer, make a new one:
-
-```bash
-docker compose exec vouy vouy-server link
-```
-
-To stay on one version, write its number in place of `beta` in `compose.yaml`, for example `vouy-server:0.1.48`.
-
-## Who can connect
+## Who can connect (legacy device links)
 
 ```bash
 docker compose exec vouy vouy-server devices
@@ -41,39 +69,32 @@ docker compose exec vouy vouy-server devices
 docker compose exec vouy vouy-server remove "My laptop"
 ```
 
-A removed app is cut off within 20 seconds.
+A removed device is cut off within 20 seconds (disabled org members are cut off immediately).
 
 ## How it keeps you safe
 
-- **The connection is always encrypted.** The link holds a fingerprint of your server's certificate. The app talks to that server and no other, so you need no domain name.
-- **Agents work in a box.** They run as a plain user in a container with a read-only system, and write only to `/work`, their own home and `/tmp`. They can't read the server's certificate key or the list of apps that may connect.
-- **Your computer stays out of it.** The app gives a server none of its own tools. A server can show text and ask you a question. It can't open your files, your browser or your screen.
-- **It asks first.** New servers ask before they change files or run commands. Change that per task in the app.
-
-What the box does not do: agents can use the internet and reach other machines on your network, and they work with your model key. Put the server on its own network if that matters to you. Anyone with an app that is connected can do all that the agents can.
+- **The connection is always encrypted.** Self-signed TLS with certificate pinning for bare/Docker installs, or HTTPS via your reverse proxy (`VOUY_PROXIED=1`).
+- **Agents work in a box.** They run as a plain user (`uid 10001`) in a container with a read-only filesystem, and write only to `/work`, their own home, and `/tmp`. They cannot read `/data/gate` or `/data/org` (`0700` dirs / `0600` files).
+- **Constant-time HMAC-SHA256 sessions & single-use OAuth CSRF state.** Raw provider keys and `GOOGLE_CLIENT_SECRET` are never returned by `/api/admin/state`.
 
 ## With a proxy in front
 
-If Caddy, Traefik or Cloudflare Tunnel already gives you `https`, set `VOUY_PROXIED=1` and `VOUY_HOST=vouy.example.com` in `.env`. The port then has no encryption of its own, so change it to `127.0.0.1:7332:7332`.
+If Caddy, Traefik, Nginx, or Cloudflare Tunnel already gives you `https`, set `VOUY_PROXIED=1` and `VOUY_HOST=vouy.example.com` in `.env`. Change the port mapping in `compose.yaml` to `127.0.0.1:7332:7332`.
 
 ## Settings
 
 | Name | What it does |
 | --- | --- |
-| `VOUY_HOST` | The address in the link. |
-| `VOUY_MODEL` | The first model for new tasks. |
-| `VOUY_PROVIDER_URL`, `VOUY_PROVIDER_KEY` | Any other service with an OpenAI style API, over `https`. |
-| `VOUY_PROXIED` | `1` when a proxy does the encryption. |
-| `VOUY_LISTEN` | Address and port inside the container. `0.0.0.0:7332` if not set. |
-
-The model settings are saved in the `data` volume the first time. Keys are read from the environment and never written there.
-
-## Not there yet
-
-- Files, Review, the browser and undo in the app work with projects on your computer only.
-- You can attach pictures and text files up to 512 KB.
-- When a task needs your OK and no app is connected, the answer is no.
-- Deleting a chat in the app leaves it on the server.
+| `VOUY_HOST` | Public host/domain for links and Google OAuth callback URL. |
+| `VOUY_ORG_NAME` | Organization name when bootstrapping via env. |
+| `VOUY_ADMIN_EMAIL` | Initial admin email when bootstrapping via env. |
+| `VOUY_SETUP_REQUIRED` | Set to `1` to keep `/setup` available until submitted. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 credentials (`<public_url>/auth/google/callback`). |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Optional model provider keys (also manageable in `/admin`). |
+| `VOUY_MODEL` | First model for new tasks. |
+| `VOUY_PROVIDER_URL`, `VOUY_PROVIDER_KEY` | Custom OpenAI-compatible provider over `https`. |
+| `VOUY_PROXIED` | `1` when a reverse proxy handles TLS. |
+| `VOUY_LISTEN` | Address and port inside the container (`0.0.0.0:7332` default). |
 
 ## Build it yourself
 

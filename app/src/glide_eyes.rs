@@ -3,8 +3,13 @@
 //! find a color and act on it with no model in between.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::preview;
+
+const MAX_DIM: usize = 8192;
+const PRINT_W: usize = 64;
+const PRINT_H: usize = 40;
 
 #[derive(Default)]
 pub struct Frame {
@@ -13,6 +18,8 @@ pub struct Frame {
     pub h: usize,
     /// Tight BGRA rows.
     pub px: Vec<u8>,
+    last_fetch: Option<Instant>,
+    failures: u8,
 }
 
 /// A run of pixels of one color, in frame pixels.
@@ -25,29 +32,113 @@ pub struct Spot {
     pub area: usize,
 }
 
-const PRINT_W: usize = 64;
-const PRINT_H: usize = 40;
+fn safe_buffer_len(w: usize, h: usize) -> usize {
+    let cw = w.clamp(1, MAX_DIM);
+    let ch = h.clamp(1, MAX_DIM);
+    cw.saturating_add(8).saturating_mul(ch.saturating_add(8)).saturating_mul(4)
+}
 
 impl Frame {
+    /// True if a valid frame was captured within `max_age`.
+    pub fn is_fresh(&self, max_age: Duration) -> bool {
+        self.ready() && self.last_fetch.is_some_and(|t| t.elapsed() <= max_age)
+    }
+
+    fn ensure_buf(&mut self) {
+        if !self.px.is_empty() {
+            return;
+        }
+        // One pixel for each point of the main screen, safely bounded against corrupt DPI/geometry.
+        let size = crate::desktop::call(serde_json::Value::Null, "screen").ok().and_then(|s| {
+            let w = s["w"].as_f64().filter(|v| v.is_finite() && *v > 0.0)?;
+            let h = s["h"].as_f64().filter(|v| v.is_finite() && *v > 0.0)?;
+            Some((w.round() as usize, h.round() as usize))
+        });
+        let (w, h) = size.unwrap_or((1920, 1080));
+        self.px.resize(safe_buffer_len(w, h), 0);
+    }
+
     /// Takes the newest frame after the one it holds. False when nothing changed.
     pub fn renew(&mut self, ms: i32) -> bool {
-        if self.px.is_empty() {
-            // One pixel for each point of the main screen.
-            let size = crate::desktop::call(serde_json::Value::Null, "screen").ok().and_then(|s| Some((s["w"].as_f64()?, s["h"].as_f64()?)));
-            let (w, h) = size.unwrap_or((0.0, 0.0));
-            self.px.resize((w as usize + 8) * (h as usize + 8) * 4, 0);
-        }
-        match preview::eyes_copy(self.number, ms, &mut self.px) {
-            Some((number, w, h)) => {
+        let wait_ms = ms.max(0);
+        self.ensure_buf();
+        if let Some((number, w, h)) = preview::eyes_copy(self.number, wait_ms, &mut self.px) {
+            if w > 0 && h > 0 && w <= MAX_DIM && h <= MAX_DIM {
                 (self.number, self.w, self.h) = (number, w, h);
-                true
+                self.last_fetch = Some(Instant::now());
+                self.failures = 0;
+                return true;
             }
-            None => false,
         }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return self.renew_fallback(wait_ms);
+        }
+        #[cfg(target_os = "macos")]
+        false
+    }
+
+    /// Cross-platform live screen capture fallback for Linux & Windows.
+    /// Throttled and backed off on failure so idle ticks and settle loops never stall.
+    #[cfg(not(target_os = "macos"))]
+    fn renew_fallback(&mut self, wait_ms: i32) -> bool {
+        // Non-blocking settle polls (`ms == 0`) must never spawn a subprocess in a tight loop.
+        if wait_ms == 0 {
+            return false;
+        }
+        let backoff_ms = match self.failures {
+            0 => 180u64,
+            1 => 450,
+            2 => 900,
+            _ => 1800,
+        };
+        if self.last_fetch.is_some_and(|t| t.elapsed() < Duration::from_millis(backoff_ms)) {
+            return false;
+        }
+        self.last_fetch = Some(Instant::now());
+        let out = crate::computer::run("screenshot", &serde_json::json!({"max_width": 960}));
+        let Some(path) = out["path"].as_str().filter(|p| !p.is_empty()) else {
+            self.failures = self.failures.saturating_add(1);
+            return false;
+        };
+        let Ok(img) = image::open(path) else {
+            self.failures = self.failures.saturating_add(1);
+            return false;
+        };
+        let rgba = img.to_rgba8();
+        let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+        if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM {
+            self.failures = self.failures.saturating_add(1);
+            return false;
+        }
+        let need = match w.checked_mul(h).and_then(|n| n.checked_mul(4)) {
+            Some(n) => n,
+            None => {
+                self.failures = self.failures.saturating_add(1);
+                return false;
+            }
+        };
+        self.px.resize(need, 0);
+        for (dst, src) in self.px.chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
+            dst[0] = src[2]; // B
+            dst[1] = src[1]; // G
+            dst[2] = src[0]; // R
+            dst[3] = src[3]; // A
+        }
+        self.w = w;
+        self.h = h;
+        self.number = self.number.wrapping_add(1).max(1);
+        self.failures = 0;
+        self.last_fetch = Some(Instant::now());
+        true
     }
 
     pub fn ready(&self) -> bool {
-        self.w > 0 && self.h > 0 && self.px.len() >= self.w * self.h * 4
+        self.w > 0
+            && self.h > 0
+            && self.w <= MAX_DIM
+            && self.h <= MAX_DIM
+            && self.w.checked_mul(self.h).and_then(|n| n.checked_mul(4)).is_some_and(|need| self.px.len() >= need)
     }
 
     /// The brightness of a few points of each tile.
@@ -60,10 +151,12 @@ impl Frame {
             for tx in 0..PRINT_W {
                 let mut sum = 0u32;
                 for (fx, fy) in [(1, 1), (3, 1), (2, 2), (1, 3), (3, 3)] {
-                    let x = (tx * 4 + fx) * self.w / (PRINT_W * 4);
-                    let y = (ty * 4 + fy) * self.h / (PRINT_H * 4);
-                    let p = &self.px[(y * self.w + x) * 4..];
-                    sum += (p[0] as u32 + p[1] as u32 * 2 + p[2] as u32) / 4;
+                    let x = ((tx * 4 + fx) * self.w / (PRINT_W * 4)).min(self.w - 1);
+                    let y = ((ty * 4 + fy) * self.h / (PRINT_H * 4)).min(self.h - 1);
+                    let idx = (y * self.w + x) * 4;
+                    if let Some(p) = self.px.get(idx..idx + 4) {
+                        sum += (p[0] as u32 + p[1] as u32 * 2 + p[2] as u32) / 4;
+                    }
                 }
                 out.push((sum / 5) as u8);
             }
@@ -73,47 +166,72 @@ impl Frame {
 
     /// Writes it as a JPEG at most `wide` pixels across.
     pub fn save(&self, wide: usize, path: &Path) -> bool {
-        if !self.ready() {
+        if !self.ready() || wide == 0 {
             return false;
         }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         let w = wide.min(self.w).max(1);
-        let h = (self.h * w / self.w).max(1);
-        let mut rgb = Vec::with_capacity(w * h * 3);
+        let h = ((self.h as u64).saturating_mul(w as u64) / self.w.max(1) as u64).max(1) as usize;
+        let mut rgb = Vec::with_capacity(w.saturating_mul(h).saturating_mul(3));
         for y in 0..h {
-            let (y0, y1) = (y * self.h / h, ((y + 1) * self.h / h).max(y * self.h / h + 1));
+            let y0 = (y * self.h / h).min(self.h - 1);
+            let y1 = (((y + 1) * self.h / h).max(y0 + 1)).min(self.h);
             for x in 0..w {
-                let (x0, x1) = (x * self.w / w, ((x + 1) * self.w / w).max(x * self.w / w + 1));
+                let x0 = (x * self.w / w).min(self.w - 1);
+                let x1 = (((x + 1) * self.w / w).max(x0 + 1)).min(self.w);
                 let (mut b, mut g, mut r, mut n) = (0u32, 0u32, 0u32, 0u32);
                 for sy in y0..y1 {
-                    for p in self.px[(sy * self.w + x0) * 4..(sy * self.w + x1) * 4].chunks_exact(4) {
-                        b += p[0] as u32;
-                        g += p[1] as u32;
-                        r += p[2] as u32;
-                        n += 1;
+                    let row_start = (sy * self.w + x0) * 4;
+                    let row_end = (sy * self.w + x1) * 4;
+                    if let Some(slice) = self.px.get(row_start..row_end) {
+                        for p in slice.chunks_exact(4) {
+                            b += p[0] as u32;
+                            g += p[1] as u32;
+                            r += p[2] as u32;
+                            n += 1;
+                        }
                     }
                 }
-                rgb.extend([(r / n) as u8, (g / n) as u8, (b / n) as u8]);
+                let div = n.max(1);
+                rgb.extend([(r / div) as u8, (g / div) as u8, (b / div) as u8]);
             }
         }
         let mut file = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 74).encode(&rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8).is_ok() && std::fs::write(path, file).is_ok()
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 74)
+            .encode(&rgb, w as u32, h as u32, image::ExtendedColorType::Rgb8)
+            .is_ok()
+            && std::fs::write(path, file).is_ok()
     }
 
     /// Everything of about this color, the largest first. `area` is x, y, w, h
     /// from 0 to 1. Every second pixel is enough, and four times as quick.
     pub fn find(&self, rgb: [u8; 3], near: u8, area: [f64; 4]) -> Vec<Spot> {
-        if !self.ready() {
+        if !self.ready() || self.w < 2 || self.h < 2 {
             return Vec::new();
         }
+        let clean = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let ax = clean(area[0]);
+        let ay = clean(area[1]);
+        let aw = clean(area[2]);
+        let ah = clean(area[3]);
         let at = |v: f64, size: usize| ((v.clamp(0.0, 1.0) * size as f64) as usize).min(size) / 2;
-        let (x0, y0) = (at(area[0], self.w), at(area[1], self.h));
-        let (x1, y1) = (at(area[0] + area[2], self.w), at(area[1] + area[3], self.h));
+        let (x0, y0) = (at(ax, self.w), at(ay, self.h));
+        let (x1, y1) = (at((ax + aw).min(1.0), self.w), at((ay + ah).min(1.0), self.h));
         let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+        if w == 0 || h == 0 {
+            return Vec::new();
+        }
         let mut hit = vec![false; w * h];
         for y in 0..h {
+            let py = (y0 + y) * 2;
             for x in 0..w {
-                let p = &self.px[((y0 + y) * 2 * self.w + (x0 + x) * 2) * 4..];
-                hit[y * w + x] = p[2].abs_diff(rgb[0]) <= near && p[1].abs_diff(rgb[1]) <= near && p[0].abs_diff(rgb[2]) <= near;
+                let px_x = (x0 + x) * 2;
+                let idx = (py * self.w + px_x) * 4;
+                if let Some(p) = self.px.get(idx..idx + 4) {
+                    hit[y * w + x] = p[2].abs_diff(rgb[0]) <= near && p[1].abs_diff(rgb[1]) <= near && p[0].abs_diff(rgb[2]) <= near;
+                }
             }
         }
         let (mut spots, mut todo) = (Vec::new(), Vec::new());
@@ -123,11 +241,11 @@ impl Frame {
             }
             hit[start] = false;
             todo.push(start);
-            let (mut left, mut top, mut right, mut low, mut area) = (w, h, 0, 0, 0);
+            let (mut left, mut top, mut right, mut low, mut area_px) = (w, h, 0, 0, 0);
             while let Some(i) = todo.pop() {
                 let (x, y) = (i % w, i / w);
                 (left, top, right, low) = (left.min(x), top.min(y), right.max(x), low.max(y));
-                area += 1;
+                area_px += 1;
                 for (ok, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)] {
                     if ok && hit[j] {
                         hit[j] = false;
@@ -137,7 +255,13 @@ impl Frame {
             }
             // Smaller things are noise.
             if right - left >= 2 && low - top >= 2 {
-                spots.push(Spot { x: ((x0 + left + x0 + right + 1) as f64), y: ((y0 + top + y0 + low + 1) as f64), w: (right - left + 1) * 2, h: (low - top + 1) * 2, area: area * 4 });
+                spots.push(Spot {
+                    x: ((x0 + left + x0 + right + 1) as f64),
+                    y: ((y0 + top + y0 + low + 1) as f64),
+                    w: (right - left + 1) * 2,
+                    h: (low - top + 1) * 2,
+                    area: area_px * 4,
+                });
             }
         }
         spots.sort_by_key(|s| std::cmp::Reverse(s.area));
@@ -168,7 +292,7 @@ mod tests {
     use super::*;
 
     fn frame(w: usize, h: usize) -> Frame {
-        Frame { number: 1, w, h, px: vec![20; w * h * 4] }
+        Frame { number: 1, w, h, px: vec![20; w * h * 4], ..Default::default() }
     }
 
     fn paint(f: &mut Frame, x: usize, y: usize, w: usize, h: usize, rgb: [u8; 3]) {
@@ -208,5 +332,19 @@ mod tests {
     fn colors_are_read() {
         assert_eq!(color("#4f9cff"), Some([0x4f, 0x9c, 0xff]));
         assert_eq!(color("red"), None);
+    }
+
+    #[test]
+    fn degenerate_geometry_and_nan_never_panic() {
+        let tiny = frame(1, 1);
+        assert!(tiny.find([255, 0, 0], 10, [0.0, 0.0, 1.0, 1.0]).is_empty());
+        assert_eq!(tiny.print().len(), PRINT_W * PRINT_H);
+        let normal = frame(200, 100);
+        assert!(normal.find([255, 0, 0], 10, [f64::NAN, f64::INFINITY, -1.0, f64::NAN]).is_empty());
+        assert!(normal.find([255, 0, 0], 10, [0.9, 0.9, 0.0, 0.0]).is_empty());
+        assert!(!normal.save(0, Path::new("/tmp/never-written.jpg")));
+        let bad = Frame { number: 1, w: usize::MAX, h: 4, px: vec![0; 16], ..Default::default() };
+        assert!(!bad.ready());
+        assert!(bad.print().is_empty());
     }
 }

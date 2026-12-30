@@ -170,11 +170,51 @@ impl VouyApp {
             let made = pair.await;
             let _ = this.update(cx, |app, cx| {
                 app.servers.connecting = false;
-                if made.is_ok() {
+                if let Ok(ref inst) = made {
+                    re::clear_org_info(&inst.id);
                     link.update(cx, |i, cx| i.set_text(String::new(), cx));
                 }
                 app.done(made.map(|_| ()), "Connected. Pick it under the message box when you start a task.", false, cx);
             });
+        })
+        .detach();
+    }
+
+    fn connect_server_google(&mut self, link: &Entity<TextInput>, cx: &mut Context<Self>) {
+        let typed = link.read(cx).text().trim().to_string();
+        let target = if !typed.is_empty() {
+            typed
+        } else if let Some(first) = re::servers().into_iter().next() {
+            first.url
+        } else {
+            String::new()
+        };
+        match re::google_auth_url(&target) {
+            Ok(url) => {
+                cx.open_url(&url);
+                self.done(Ok(()), "Opened Google sign-in in your browser. Paste the returned link to finish connecting.", false, cx);
+            }
+            Err(e) => self.done(Err(e), "", false, cx),
+        }
+    }
+
+    fn open_server_admin(&mut self, server_url: &str, cx: &mut Context<Self>) {
+        match re::admin_panel_url(server_url) {
+            Ok(url) => cx.open_url(&url),
+            Err(e) => self.done(Err(e), "", false, cx),
+        }
+    }
+
+    fn ensure_org_loaded(&self, id: &str, cx: &mut Context<Self>) {
+        if re::org_info(id).is_some() || !re::claim_org_fetch(id) {
+            return;
+        }
+        let id = id.to_string();
+        let fetch = cx.background_executor().spawn(async move { re::fetch_org_info(&id) });
+        cx.spawn(async move |this, cx| {
+            if fetch.await.is_some() {
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
         })
         .detach();
     }
@@ -185,34 +225,52 @@ impl VouyApp {
             .into_iter()
             .enumerate()
             .map(|(i, s)| {
-                let id = s.id.clone();
+                self.ensure_org_loaded(&s.id, cx);
+                let org_line = re::org_info(&s.id).map(|org| match org.user_email {
+                    Some(email) => format!("{} · {} / {} seats · {email}", org.name, org.seat_count, org.max_seats),
+                    None => format!("{} · {} / {} seats", org.name, org.seat_count, org.max_seats),
+                });
+                let id_remove = s.id.clone();
                 let remove = button(("server-remove", i), tr("Remove"), false, cx).on_click(cx.listener(move |this, _, _, cx| {
-                    let res = crate::remote_server::remove_instance(&id);
-                    if re::split(&this.cwd).is_some_and(|(s, _)| s == id) {
+                    re::clear_org_info(&id_remove);
+                    let res = crate::remote_server::remove_instance(&id_remove);
+                    if re::split(&this.cwd).is_some_and(|(srv, _)| srv == id_remove) {
                         this.leave_server(cx);
                     }
                     this.done(res, "Server removed", false, cx);
                 }));
-                let id = s.id.clone();
-                let open = button(("server-open", i), tr("Open"), false, cx).on_click(cx.listener(move |this, _, _, cx| this.open_server(id.clone(), cx)));
-                self.row(s.name, None, div().flex().gap(px(6.)).child(open).child(remove).into_any_element(), cx).into_any_element()
+                let admin_url = s.url.clone();
+                let admin = button(("server-admin", i), tr("Admin Panel"), false, cx).on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_server_admin(&admin_url, cx);
+                }));
+                let id_open = s.id.clone();
+                let open = button(("server-open", i), tr("Open"), false, cx).on_click(cx.listener(move |this, _, _, cx| this.open_server(id_open.clone(), cx)));
+                self.row(
+                    s.name,
+                    org_line,
+                    div().flex().items_center().gap(px(6.)).child(open).child(admin).child(remove).into_any_element(),
+                    cx,
+                )
+                .into_any_element()
             })
             .collect();
         let link = self.prefs.server_link.clone();
+        let google_link = self.prefs.server_link.clone();
         rows.push(
             div()
                 .py(px(10.))
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().text_size(px(12.)).text_color(t.muted).child(tr("Run Vouy on a computer that is always on. Paste the link your server shows.")))
+                .child(div().text_size(px(12.)).text_color(t.muted).child(tr("Run Vouy on a computer that is always on. Paste a server link or connect with Google.")))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .child(div().flex_1().child(field(&self.prefs.server_link, cx)))
-                        .child(button("server-connect", tr(if self.servers.connecting { "Connecting…" } else { "Connect" }), true, cx).on_click(cx.listener(move |this, _, _, cx| this.connect_server(&link, cx)))),
+                        .child(button("server-connect", tr(if self.servers.connecting { "Connecting…" } else { "Connect" }), true, cx).on_click(cx.listener(move |this, _, _, cx| this.connect_server(&link, cx))))
+                        .child(button("server-google", tr("Connect with Google"), false, cx).on_click(cx.listener(move |this, _, _, cx| this.connect_server_google(&google_link, cx)))),
                 )
                 .into_any_element(),
         );

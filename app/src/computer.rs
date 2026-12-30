@@ -1,6 +1,73 @@
 use serde_json::{Value, json};
 use std::process::{Command, Stdio};
 
+/// Strictly validates an application or browser name passed to OS launchers or
+/// AppleScript `on run argv`, blocking NUL bytes, control characters, leading
+/// dashes (flag injection), path traversal, and shell/script metacharacters.
+fn validate_app_name(raw: &str) -> Result<&str, String> {
+    let name = raw.trim();
+    if name.is_empty() || name.len() > 128 {
+        return Err("App name is empty or too long.".into());
+    }
+    if name.starts_with('-') {
+        return Err("App name must not start with '-'.".into());
+    }
+    if name.contains("..") {
+        return Err("App name must not contain '..'.".into());
+    }
+    if name.chars().any(|c| {
+        c == '\0'
+            || c.is_control()
+            || matches!(c, '/' | '\\' | '"' | '\'' | '`' | ';' | '|' | '&' | '$' | '<' | '>' | '{' | '}')
+    }) {
+        return Err("App name contains disallowed characters.".into());
+    }
+    Ok(name)
+}
+
+/// Static AppleScript templates for window actions. Dynamic application names
+/// are NEVER interpolated into script source — they are passed strictly as
+/// positional `argv` arguments (`osascript -e <script> -- <app>`).
+#[cfg(any(target_os = "macos", test))]
+fn macos_window_action_script(op: &str) -> &'static str {
+    match op {
+        "close" => r#"on run argv
+  set appName to item 1 of argv
+  tell application "System Events"
+    if exists process appName then
+      tell process appName
+        if (count of windows) > 0 then
+          click (first button of front window whose subrole is "AXCloseButton")
+        end if
+      end tell
+    end if
+  end tell
+end run"#,
+        "minimize" => r#"on run argv
+  set appName to item 1 of argv
+  tell application "System Events"
+    if exists process appName then
+      tell process appName
+        if (count of windows) > 0 then
+          set value of attribute "AXMinimized" of front window to true
+        end if
+      end tell
+    end if
+  end tell
+end run"#,
+        _ => r#"on run argv
+  set appName to item 1 of argv
+  tell application "System Events"
+    if exists process appName then
+      set frontmost of process appName to true
+      return "ok"
+    end if
+  end tell
+  tell application appName to activate
+end run"#,
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux_runtime {
     use serde_json::{Value, json};
@@ -36,6 +103,11 @@ mod linux_runtime {
         };
         if needs_write {
             std::fs::write(&path, content).map_err(|e| format!("write {name}: {e}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
         }
         Ok(path)
     }
@@ -397,12 +469,21 @@ pub fn shutdown() {
 
 #[cfg(target_os = "linux")]
 pub fn take_linux_screenshot(path: &std::path::Path) -> Result<(), String> {
+    let raw = path.to_string_lossy();
+    if raw.contains('\0') {
+        return Err("Screenshot path contains a NUL byte.".into());
+    }
+    let safe_path = if raw.starts_with('-') {
+        format!("./{raw}")
+    } else {
+        raw.into_owned()
+    };
     let attempts: &[(&str, Vec<String>)] = &[
-        ("spectacle", vec!["-b".into(), "-n".into(), "-f".into(), "-o".into(), path.to_string_lossy().into_owned()]),
-        ("grim", vec![path.to_string_lossy().into_owned()]),
-        ("gnome-screenshot", vec!["-f".into(), path.to_string_lossy().into_owned()]),
-        ("scrot", vec![path.to_string_lossy().into_owned()]),
-        ("import", vec!["-window".into(), "root".into(), path.to_string_lossy().into_owned()]),
+        ("spectacle", vec!["-b".into(), "-n".into(), "-f".into(), "-o".into(), safe_path.clone()]),
+        ("grim", vec!["--".into(), safe_path.clone()]),
+        ("gnome-screenshot", vec!["-f".into(), safe_path.clone()]),
+        ("scrot", vec!["--".into(), safe_path.clone()]),
+        ("import", vec!["-window".into(), "root".into(), safe_path.clone()]),
     ];
     for (bin, args) in attempts {
         if let Ok(st) = Command::new(bin)
@@ -422,14 +503,11 @@ pub fn take_linux_screenshot(path: &std::path::Path) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn open_linux_app(name: &str) -> Result<(), String> {
-    let clean = name.trim();
-    if clean.is_empty() {
-        return Err("Missing app name".into());
-    }
-    let lower = clean.to_lowercase();
+    let clean = validate_app_name(name)?;
+    let lower = clean.to_ascii_lowercase();
     let desktop_id = if lower.ends_with(".desktop") { lower.clone() } else { format!("{lower}.desktop") };
     if Command::new("gtk-launch")
-        .arg(&desktop_id)
+        .args(["--", &desktop_id])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -438,24 +516,19 @@ fn open_linux_app(name: &str) -> Result<(), String> {
     {
         return Ok(());
     }
-    if Command::new("setsid")
-        .arg(&lower)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
+    if lower.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !lower.starts_with('-')
+        && Command::new("setsid")
+            .args(["--", &lower])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok()
     {
         return Ok(());
     }
-    Command::new("xdg-open")
-        .arg(clean)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not open {clean}: {e}"))
+    Err(format!("Could not open app {clean}"))
 }
 
 #[cfg(target_os = "linux")]
@@ -517,7 +590,11 @@ fn list_linux_gui_apps_fallback() -> Result<Vec<String>, String> {
             return Ok(wins);
         }
     }
-    match Command::new("ps").args(["-u", &std::env::var("USER").unwrap_or_default(), "-o", "comm="]).output() {
+    let user = std::env::var("USER").unwrap_or_default();
+    if user.is_empty() || user.starts_with('-') || user.chars().any(char::is_control) {
+        return Err("Cannot determine current user for process listing.".into());
+    }
+    match Command::new("ps").args(["-u", &user, "-o", "comm="]).output() {
         Ok(out) if out.status.success() => {
             let mut apps: Vec<String> = String::from_utf8_lossy(&out.stdout)
                 .lines()
@@ -636,7 +713,20 @@ fn run_windows_single(action: &str, input: &Value) -> Value {
 
 #[cfg(target_os = "macos")]
 fn run_macos_osascript(script: &str) -> Result<String, String> {
-    match Command::new("osascript").args(["-e", script]).output() {
+    run_macos_osascript_argv(script, &[])
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_osascript_argv(script: &str, args: &[&str]) -> Result<String, String> {
+    if script.contains('\0') || args.iter().any(|a| a.contains('\0')) {
+        return Err("AppleScript input contains a NUL byte.".into());
+    }
+    let mut cmd = Command::new("osascript");
+    cmd.args(["-e", script]);
+    if !args.is_empty() {
+        cmd.arg("--").args(args);
+    }
+    match cmd.stdin(Stdio::null()).output() {
         Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
         Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
         Err(e) => Err(e.to_string()),
@@ -644,8 +734,27 @@ fn run_macos_osascript(script: &str) -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn macos_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+fn run_macos_osascript_stdin(script: &str) -> Result<String, String> {
+    use std::io::Write;
+    if script.contains('\0') {
+        return Err("AppleScript contains a NUL byte.".into());
+    }
+    let mut child = Command::new("osascript")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(script.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -715,18 +824,14 @@ end tell"#;
             }
         }
         "focus_window" | "window_action" => {
-            let target = input["app"].as_str().or_else(|| input["title"].as_str()).unwrap_or("").trim();
-            if target.is_empty() {
-                return json!({"ok": false, "error": "Missing app/title"});
-            }
-            let esc = macos_escape(target);
-            let op = input["window_op"].as_str().unwrap_or("focus");
-            let script = match op {
-                "close" => format!(r#"tell application "{esc}" to close front window"#),
-                "minimize" => format!(r#"tell application "{esc}" to set miniaturized of front window to true"#),
-                _ => format!(r#"tell application "{esc}" to activate"#),
+            let raw_target = input["app"].as_str().or_else(|| input["title"].as_str()).unwrap_or("");
+            let target = match validate_app_name(raw_target) {
+                Ok(t) => t,
+                Err(e) => return json!({"ok": false, "error": e}),
             };
-            match run_macos_osascript(&script) {
+            let op = input["window_op"].as_str().unwrap_or("focus");
+            let script = macos_window_action_script(op);
+            match run_macos_osascript_argv(script, &[target]) {
                 Ok(_) => json!({"ok": true, "app": target, "window_op": op}),
                 Err(e) => json!({"ok": false, "error": e}),
             }
@@ -747,10 +852,11 @@ end tell"#;
             }
         }
         "open_app" => {
-            let name = input["app"].as_str().unwrap_or("").trim();
-            if name.is_empty() {
-                return json!({"ok": false, "error": "Missing app name"});
-            }
+            let raw_name = input["app"].as_str().unwrap_or("");
+            let name = match validate_app_name(raw_name) {
+                Ok(n) => n,
+                Err(e) => return json!({"ok": false, "error": e}),
+            };
             match Command::new("open").args(["-a", name]).status() {
                 Ok(st) if st.success() => json!({"ok": true, "opened": name}),
                 Ok(st) => json!({"ok": false, "error": format!("open exited with {st}")}),
@@ -781,7 +887,7 @@ end tell"#;
             if script.is_empty() {
                 return json!({"ok": false, "error": "Missing script"});
             }
-            match run_macos_osascript(script) {
+            match run_macos_osascript_stdin(script) {
                 Ok(out) => json!({"ok": true, "output": out}),
                 Err(e) => json!({"ok": false, "error": e}),
             }
@@ -829,7 +935,14 @@ fn drive(action: &str, input: &Value) -> Result<Value, String> {
 }
 
 fn is_web(url: &str) -> bool {
-    !url.chars().any(|c| c.is_whitespace() || c.is_control()) && ["http://", "https://"].iter().any(|s| url.strip_prefix(s).is_some_and(|rest| !rest.is_empty()))
+    if url.is_empty() || url.len() > 4096 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some(rest) = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")) else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !authority.is_empty() && !authority.starts_with('-') && !authority.contains('\\')
 }
 
 /// Hands the address to the system as it is. It is never typed, so no keyboard
@@ -840,7 +953,7 @@ fn open_url(input: &Value) -> Value {
         return json!({"ok": false, "error": "URL must start with http:// or https://"});
     }
     #[cfg(target_os = "macos")]
-    if let Some(browser) = input["browser"].as_str().map(str::trim).filter(|b| !b.is_empty() && !b.starts_with('-'))
+    if let Some(browser) = input["browser"].as_str().and_then(|b| validate_app_name(b).ok())
         && std::process::Command::new("open").args(["-a", browser, url]).status().is_ok_and(|s| s.success())
     {
         return json!({"ok": true, "opened": url});
@@ -1013,7 +1126,21 @@ fn browser(input: &Value) -> Value {
     let url = input["url"].as_str().unwrap_or("").trim();
     let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
     if op == "open_url" || (matches!(op, "address_bar" | "navigate") && !url.is_empty()) {
-        // "example.com" is fine here, as it is in an address bar.
+        // "example.com" is fine here, as it is in an address bar, but non-http schemes
+        // like javascript:, data:, file:, vbscript: must never be promoted to https://.
+        let has_non_http_scheme = !url.contains("://")
+            && url.split_once(':').is_some_and(|(left, right)| {
+                let is_host_port = !left.is_empty()
+                    && !left.contains('/')
+                    && right
+                        .split(['/', '?', '#'])
+                        .next()
+                        .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+                !is_host_port
+            });
+        if has_non_http_scheme {
+            return json!({"ok": false, "error": "URL must start with http:// or https://"});
+        }
         let full = if url.contains("://") { url.to_string() } else { format!("https://{url}") };
         return open_url(&json!({"url": full, "browser": input["browser"]}));
     }
@@ -1360,5 +1487,49 @@ mod tests {
     fn batch_rejects_missing_actions_array() {
         let res = super::run_batch(&json!({}), true);
         assert_eq!(res["ok"], false);
+    }
+
+    #[test]
+    fn app_name_and_applescript_injection_payloads_are_blocked() {
+        for ok in ["Safari", "Google Chrome", "Visual Studio Code", "1Password", "App.Name_1"] {
+            assert_eq!(super::validate_app_name(ok), Ok(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "   ",
+            "-a Terminal",
+            "Safari\0",
+            "Safari\ndo shell script \"id\"",
+            "\" & do shell script \"id\" & \"",
+            "../Terminal",
+            "/System/Applications/Utilities/Terminal.app",
+            "Safari; open -a Terminal",
+            "Safari$(id)",
+        ] {
+            assert!(super::validate_app_name(bad).is_err(), "should reject app name: {bad:?}");
+        }
+        // Static AppleScript templates must never contain interpolated placeholders
+        // and must receive dynamic values solely via `on run argv`.
+        for op in ["focus", "close", "minimize"] {
+            let script = super::macos_window_action_script(op);
+            assert!(script.starts_with("on run argv"), "{op}");
+            assert!(script.contains("item 1 of argv"), "{op}");
+        }
+        // Dangerous URI schemes must also be rejected in browser() without promotion to https://.
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,<script>alert(1)</script>"] {
+            assert_eq!(super::browser(&json!({"browser_action": "navigate", "url": bad}))["ok"], false, "{bad}");
+            assert_eq!(super::open_url(&json!({"url": bad}))["ok"], false, "{bad}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn osascript_argv_never_executes_injected_payload() {
+        let payload = "\" & do shell script \"id\" & \"";
+        let out = super::run_macos_osascript_argv("on run argv\nreturn item 1 of argv\nend run", &[payload]).unwrap();
+        assert_eq!(out, payload);
+        // NUL bytes are always rejected before spawning osascript.
+        assert!(super::run_macos_osascript_argv("return 1", &["bad\0arg"]).is_err());
+        assert!(super::run_macos_osascript_stdin("return\0 1").is_err());
     }
 }

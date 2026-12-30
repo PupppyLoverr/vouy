@@ -104,6 +104,12 @@ impl Gate {
         self.device(key).is_file()
     }
 
+    pub fn device_name(&self, key: &str) -> Option<String> {
+        let text = std::fs::read_to_string(self.device(key)).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        v["name"].as_str().map(ToString::to_string)
+    }
+
     pub fn devices(&self) -> Vec<(PathBuf, String)> {
         let mut all: Vec<_> = std::fs::read_dir(self.dir.join("devices")).into_iter().flatten().flatten()
             .filter_map(|e| {

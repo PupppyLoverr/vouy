@@ -116,15 +116,15 @@ fn read_json(path: PathBuf) -> Value {
 
 pub fn proxy_env() -> Vec<(String, String)> {
     let mut env = vec![];
-    let proxy = &read_json(crate::config::dir().join("desktop.json"))["proxy"];
-    if let Some(url) = proxy["url"].as_str().filter(|u| !u.is_empty()) {
+    let (url, np) = crate::config::proxy();
+    if !url.is_empty() {
         for n in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"] {
-            env.push((n.into(), url.into()));
+            env.push((n.into(), url.clone()));
         }
     }
-    if let Some(np) = proxy["noProxy"].as_str().filter(|u| !u.is_empty()) {
-        env.push(("no_proxy".into(), np.into()));
-        env.push(("NO_PROXY".into(), np.into()));
+    if !np.is_empty() {
+        env.push(("no_proxy".into(), np.clone()));
+        env.push(("NO_PROXY".into(), np));
     }
     env
 }
@@ -173,10 +173,10 @@ fn environment() -> Vec<(String, String)> {
         env.push(("PATH".into(), full_path));
     }
     let settings = read_json(dir.join("settings.json"));
-    let keys = read_json(dir.join("keys.json"));
+    let keys = crate::config::keys();
     if let Some(providers) = settings["providers"].as_object() {
         for (name, p) in providers {
-            if let (Some(var), Some(key)) = (p["auth"]["env"].as_str(), keys[name].as_str()) {
+            if let (Some(var), Some(key)) = (p["auth"]["env"].as_str(), keys.get(name).and_then(Value::as_str)) {
                 env.push((var.into(), key.into()));
             }
         }

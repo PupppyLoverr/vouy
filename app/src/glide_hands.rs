@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::desktop::{call, place};
 use crate::glide_eyes::Frame;
@@ -14,11 +14,22 @@ use crate::glide_eyes::Frame;
 /// Nothing stays down longer than this, whatever the model forgets.
 const LONGEST: f64 = 45.0;
 
+/// Fast lock-free flag so idle ticks and `release_all` on the UI thread cost zero locks/IPC.
+static ANY_HELD: AtomicBool = AtomicBool::new(false);
+
 /// When the last timed hold ends.
 static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Whether any key or button is currently held down.
+pub fn is_holding() -> bool {
+    ANY_HELD.load(Ordering::Acquire)
+}
+
 /// Whether something still has to be held for its full time.
 pub fn unfinished() -> bool {
+    if !ANY_HELD.load(Ordering::Acquire) {
+        return false;
+    }
     !held().is_empty() && UNTIL.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t > Instant::now())
 }
 
@@ -34,6 +45,28 @@ fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+fn clamp_secs(secs: Option<f64>, min: f64, max: f64, fallback: f64) -> Duration {
+    let raw = secs.filter(|s| s.is_finite()).unwrap_or(fallback);
+    Duration::from_secs_f64(raw.clamp(min, max))
+}
+
+/// Sends a low-level input action to the native Zig driver, falling back to the
+/// persistent Linux/Windows daemon when the native driver returns `Unsupported`.
+fn drive_hand(payload: Value, action: &str) -> Result<Value, String> {
+    match call(payload.clone(), action) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        Err(ref e) if e == "Unsupported" => {
+            let out = crate::computer::run(action, &payload);
+            if out["ok"] == true {
+                Ok(out)
+            } else {
+                Err(out["error"].as_str().unwrap_or("that did not work").to_string())
+            }
+        }
+        other => other,
+    }
+}
+
 /// `mouse`, `left`, `right mouse` and so on. `None` is a key.
 fn button(what: &str) -> Option<&'static str> {
     match what {
@@ -46,8 +79,8 @@ fn button(what: &str) -> Option<&'static str> {
 
 fn set(what: &str, down: bool) -> Result<(), String> {
     match button(what) {
-        Some(b) => call(json!({"button": b}), if down { "mouse_down" } else { "mouse_up" }),
-        None => call(json!({"combo": what}), if down { "key_down" } else { "key_up" }),
+        Some(b) => drive_hand(json!({"button": b}), if down { "mouse_down" } else { "mouse_up" }),
+        None => drive_hand(json!({"combo": what}), if down { "key_down" } else { "key_up" }),
     }
     .map(|_| ())
 }
@@ -55,29 +88,58 @@ fn set(what: &str, down: bool) -> Result<(), String> {
 /// Puts a key or button down. It goes up by itself after `secs`.
 pub fn hold(what: &str, secs: Option<f64>) -> Result<(), String> {
     let what = what.trim().to_lowercase();
+    if what.is_empty() {
+        return Err("BadRequest".into());
+    }
     let turn = TURN.fetch_add(1, Ordering::Relaxed);
-    {
+    let already_down = {
         let mut all = held();
         match all.iter_mut().find(|(w, _)| *w == what) {
             // Still down: only the time is new.
-            Some(old) => old.1 = turn,
-            None => {
-                set(&what, true)?;
-                all.push((what.clone(), turn));
+            Some(old) => {
+                old.1 = turn;
+                true
             }
+            None => false,
         }
+    };
+    if !already_down {
+        set(&what, true)?;
+        let mut all = held();
+        if let Some(old) = all.iter_mut().find(|(w, _)| *w == what) {
+            old.1 = turn;
+        } else {
+            all.push((what.clone(), turn));
+        }
+        ANY_HELD.store(true, Ordering::Release);
     }
-    let wait = Duration::from_secs_f64(secs.unwrap_or(LONGEST).clamp(0.02, LONGEST));
+    let wait = clamp_secs(secs, 0.02, LONGEST, LONGEST);
     if secs.is_some() {
         let end = Instant::now() + wait;
         let mut until = UNTIL.lock().unwrap_or_else(|e| e.into_inner());
         *until = Some(until.map_or(end, |u| u.max(end)));
     }
     std::thread::spawn(move || {
-        std::thread::sleep(wait);
-        let mut all = held();
-        if let Some(i) = all.iter().position(|(w, t)| *w == what && *t == turn) {
-            all.remove(i);
+        let end = Instant::now() + wait;
+        // Wake early if released before timeout so threads do not linger for 45s.
+        while Instant::now() < end {
+            if !ANY_HELD.load(Ordering::Acquire) {
+                return;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            std::thread::sleep(left.min(Duration::from_millis(40)));
+        }
+        let should_release = {
+            let mut all = held();
+            if let Some(i) = all.iter().position(|(w, t)| *w == what && *t == turn) {
+                all.remove(i);
+                ANY_HELD.store(!all.is_empty(), Ordering::Release);
+                true
+            } else {
+                false
+            }
+        };
+        if should_release {
             let _ = set(&what, false);
         }
     });
@@ -85,29 +147,57 @@ pub fn hold(what: &str, secs: Option<f64>) -> Result<(), String> {
 }
 
 pub fn release(what: &str) {
+    if !ANY_HELD.load(Ordering::Acquire) {
+        return;
+    }
     let what = what.trim().to_lowercase();
-    let mut all = held();
-    if let Some(i) = all.iter().position(|(w, _)| *w == what) {
-        all.remove(i);
+    let removed = {
+        let mut all = held();
+        if let Some(i) = all.iter().position(|(w, _)| *w == what) {
+            all.remove(i);
+            ANY_HELD.store(!all.is_empty(), Ordering::Release);
+            true
+        } else {
+            false
+        }
+    };
+    if removed {
         let _ = set(&what, false);
     }
 }
 
 pub fn release_all() {
+    if !ANY_HELD.swap(false, Ordering::AcqRel) {
+        return;
+    }
     *UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let mut all = held();
-    for (what, _) in all.drain(..) {
+    let to_release: Vec<String> = {
+        let mut all = held();
+        all.drain(..).map(|(w, _)| w).collect()
+    };
+    // Perform IPC outside the HELD mutex so the UI thread never deadlocks or stalls behind a lock.
+    for what in to_release {
         let _ = set(&what, false);
     }
 }
 
 pub fn holding() -> Vec<String> {
+    if !ANY_HELD.load(Ordering::Acquire) {
+        return Vec::new();
+    }
     held().iter().map(|(w, _)| w.clone()).collect()
 }
 
 /// Looks around: moves the mouse by this much, smoothly.
 pub fn turn(dx: f64, dy: f64) -> Result<(), String> {
+    if !dx.is_finite() || !dy.is_finite() {
+        return Err("BadRequest".into());
+    }
+    let (dx, dy) = (dx.clamp(-4000.0, 4000.0), dy.clamp(-2000.0, 2000.0));
     let far = dx.hypot(dy);
+    if far < 0.5 {
+        return Ok(());
+    }
     let steps = (far / 14.0).clamp(1.0, 60.0).round();
     // Whole pixels, with what is left carried on, so the sum is exact.
     let (mut x, mut y) = (0.0, 0.0);
@@ -115,8 +205,10 @@ pub fn turn(dx: f64, dy: f64) -> Result<(), String> {
         let t = i as f64 / steps;
         let ease = t * t * (3.0 - 2.0 * t);
         let (nx, ny) = ((dx * ease).round(), (dy * ease).round());
-        call(json!({"dx": nx - x, "dy": ny - y}), "nudge")?;
-        (x, y) = (nx, ny);
+        if (nx - x).abs() >= 1.0 || (ny - y).abs() >= 1.0 {
+            drive_hand(json!({"dx": nx - x, "dy": ny - y}), "nudge")?;
+            (x, y) = (nx, ny);
+        }
         sleep(4);
     }
     Ok(())
@@ -127,9 +219,12 @@ struct Pressed;
 
 impl Pressed {
     fn at(x: f64, y: f64) -> Result<Self, String> {
-        call(json!({"x": x, "y": y}), "move")?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err("BadRequest".into());
+        }
+        drive_hand(json!({"x": x, "y": y}), "move")?;
         sleep(16);
-        call(json!({"x": x, "y": y}), "mouse_down")?;
+        drive_hand(json!({"x": x, "y": y, "button": "left"}), "mouse_down")?;
         sleep(24);
         Ok(Self)
     }
@@ -137,13 +232,16 @@ impl Pressed {
 
 impl Drop for Pressed {
     fn drop(&mut self) {
-        let _ = call(json!({}), "mouse_up");
+        let _ = drive_hand(json!({"button": "left"}), "mouse_up");
     }
 }
 
 /// One stroke through all the points, as a hand draws it. Points are pixels.
 pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, f64)) -> Result<(), String> {
-    let Some(first) = points.first() else { return Err("BadRequest".into()) };
+    let Some(&first) = points.first() else { return Err("BadRequest".into()) };
+    if points.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
+        return Err("BadRequest".into());
+    }
     let _down = Pressed::at(first.0, first.1)?;
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -153,7 +251,7 @@ pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, 
                 return Ok(());
             }
             let t = i as f64 / steps as f64;
-            call(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
+            drive_hand(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
             sleep(3);
         }
         seen(b.0, b.1);
@@ -164,12 +262,15 @@ pub fn draw(points: &[(f64, f64)], stop: &AtomicBool, mut seen: impl FnMut(f64, 
 
 /// Grabs at `a` and lets go at `b` while still moving, so it flies.
 pub fn throw(a: (f64, f64), b: (f64, f64)) -> Result<(), String> {
+    if !a.0.is_finite() || !a.1.is_finite() || !b.0.is_finite() || !b.1.is_finite() {
+        return Err("BadRequest".into());
+    }
     let _down = Pressed::at(a.0, a.1)?;
     sleep(40);
     for i in 1..=12 {
         // Faster and faster.
         let t = (i as f64 / 12.0).powi(2);
-        call(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
+        drive_hand(json!({"x": a.0 + (b.0 - a.0) * t, "y": a.1 + (b.1 - a.1) * t}), "move")?;
         sleep(8);
     }
     Ok(())
@@ -200,18 +301,38 @@ pub struct Watch {
 pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
     let (left, top) = place(0.0, 0.0);
     let mut frame = Frame::default();
-    let end = Instant::now() + Duration::from_secs_f64(w.secs.clamp(0.2, 120.0));
+    let end = Instant::now() + clamp_secs(Some(w.secs), 0.2, 120.0, 10.0);
     let (mut hits, mut seen, mut quickest) = (0usize, 0usize, u128::MAX);
     // Where and when it pressed last, so one target is pressed once.
     let mut last: Option<(f64, f64, Instant)> = None;
     let mut looked = false;
     while Instant::now() < end && !stop.load(Ordering::Acquire) {
-        if !frame.renew(60) && !frame.ready() {
+        let fresh = frame.renew(60);
+        if !fresh && !frame.ready() {
             if looked {
-                return Err("the live view of the screen is off. Allow Screen Recording for Vouy".into());
+                return Err(if cfg!(target_os = "macos") {
+                    "the live view of the screen is off. Allow Screen Recording for Vouy".into()
+                } else {
+                    "the live view of the screen is unavailable. Check screenshot permissions or tools".into()
+                });
             }
             looked = true;
-            sleep(400);
+            for _ in 0..8 {
+                if stop.load(Ordering::Acquire) || Instant::now() >= end {
+                    break;
+                }
+                sleep(50);
+            }
+            continue;
+        }
+        #[cfg(not(target_os = "macos"))]
+        if !fresh {
+            // Inside the capture throttle window on Linux/Windows: sleep instead of busy-spinning on the identical frame.
+            sleep(30);
+            continue;
+        }
+        if frame.w == 0 || frame.h == 0 {
+            sleep(30);
             continue;
         }
         let began = Instant::now();
@@ -226,24 +347,24 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
         seen += 1;
         match w.act {
             Reflex::Click => {
-                call(json!({"x": left + s.x, "y": top + s.y, "ms": 6}), "click")?;
+                drive_hand(json!({"x": left + s.x, "y": top + s.y, "ms": 6}), "click")?;
                 last = Some((s.x, s.y, Instant::now()));
                 hits += 1;
                 quickest = quickest.min(began.elapsed().as_millis());
             }
             Reflex::Follow => {
-                call(json!({"x": left + s.x, "y": top + s.y}), "move")?;
+                drive_hand(json!({"x": left + s.x, "y": top + s.y}), "move")?;
             }
             Reflex::Aim | Reflex::Hit => {
                 let (dx, dy) = (s.x - mx, s.y - my);
                 let on = dx.abs() < (s.w as f64 / 2.0).max(5.0) && dy.abs() < (s.h as f64 / 2.0).max(5.0);
                 if !on || dx.hypot(dy) > 14.0 {
-                    call(json!({"dx": (dx * 0.45).round(), "dy": (dy * 0.45).round()}), "nudge")?;
+                    drive_hand(json!({"dx": (dx * 0.45).round(), "dy": (dy * 0.45).round()}), "nudge")?;
                 }
                 if on && w.act == Reflex::Hit && last.is_none_or(|(_, _, at)| at.elapsed() > Duration::from_millis(260)) {
-                    call(json!({}), "mouse_down")?;
+                    drive_hand(json!({"button": "left"}), "mouse_down")?;
                     sleep(45);
-                    call(json!({}), "mouse_up")?;
+                    drive_hand(json!({"button": "left"}), "mouse_up")?;
                     last = Some((s.x, s.y, Instant::now()));
                     hits += 1;
                     quickest = quickest.min(began.elapsed().as_millis());
@@ -262,10 +383,33 @@ pub fn watch(w: &Watch, stop: &AtomicBool) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn buttons_and_keys_are_told_apart() {
-        assert_eq!(super::button("right mouse"), Some("right"));
-        assert_eq!(super::button("mouse"), Some("left"));
-        assert_eq!(super::button("w"), None);
+        assert_eq!(button("right mouse"), Some("right"));
+        assert_eq!(button("mouse"), Some("left"));
+        assert_eq!(button("w"), None);
+    }
+
+    #[test]
+    fn nan_and_bad_inputs_never_panic() {
+        assert_eq!(clamp_secs(Some(f64::NAN), 0.02, LONGEST, LONGEST), Duration::from_secs_f64(LONGEST));
+        assert_eq!(clamp_secs(Some(f64::INFINITY), 0.02, LONGEST, LONGEST), Duration::from_secs_f64(LONGEST));
+        assert_eq!(clamp_secs(Some(-5.0), 0.02, LONGEST, LONGEST), Duration::from_secs_f64(0.02));
+        assert!(hold("   ", Some(1.0)).is_err());
+        assert!(turn(f64::NAN, 0.0).is_err());
+        assert!(turn(0.0, f64::INFINITY).is_err());
+        assert!(throw((f64::NAN, 0.0), (10.0, 10.0)).is_err());
+        let stop = AtomicBool::new(false);
+        assert!(draw(&[(f64::NAN, 1.0)], &stop, |_, _| {}).is_err());
+    }
+
+    #[test]
+    fn idle_release_and_holding_are_fast_noops() {
+        release_all();
+        assert!(!is_holding());
+        assert!(!unfinished());
+        assert!(holding().is_empty());
     }
 }

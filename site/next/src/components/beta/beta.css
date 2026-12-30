@@ -1,0 +1,1411 @@
+/* Vouy Hosted Cloud Web Beta — 1:1 Desktop Visual System */
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+.vouy-beta-root {
+  --vouy-canvas: #0a0a0a;
+  --vouy-sidebar: #141414;
+  --vouy-composer: #141414;
+  --vouy-field: #1c1c1c;
+  --vouy-menu: #1e1e1e;
+  --vouy-bubble: #1c1c1c;
+  --vouy-code-bg: #141414;
+  --vouy-hover: rgba(255, 255, 255, 0.065);
+  --vouy-selected: rgba(255, 255, 255, 0.115);
+  --vouy-line-strong: rgba(255, 255, 255, 0.14);
+  --vouy-text: #f2f2f2;
+  --vouy-soft: #d4d4d4;
+  --vouy-muted: #9a9a9a;
+  --vouy-faint: #737373;
+  --vouy-accent: #f2f2f2;
+  --vouy-on-accent: #0a0a0a;
+  --vouy-good: #6fd195;
+  --vouy-danger: #f87171;
+  --vouy-info: #6cb2ff;
+  --vouy-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--vouy-sidebar);
+  color: var(--vouy-text);
+  font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+}
+
+.vouy-beta-root[data-theme="light"] {
+  color-scheme: light;
+}
+
+.vouy-beta-root[data-blur="true"] {
+  background:
+    radial-gradient(circle at 18% 20%, rgba(120, 120, 120, 0.16), transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(120, 120, 120, 0.12), transparent 50%),
+    var(--vouy-canvas);
+}
+
+.vouy-beta-root * {
+  box-sizing: border-box;
+}
+
+/* Zero shadows on inputs & canvas, zero borders on cards/search bars */
+.vouy-beta-root input,
+.vouy-beta-root textarea,
+.vouy-beta-root button {
+  font-family: inherit;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.vouy-beta-root button:focus-visible,
+.vouy-beta-root input:focus-visible,
+.vouy-beta-root textarea:focus-visible {
+  outline: 2px solid var(--vouy-accent);
+  outline-offset: 2px;
+}
+
+.vouy-beta-root input::placeholder,
+.vouy-beta-root textarea::placeholder {
+  color: var(--vouy-faint);
+  opacity: 1;
+}
+
+/* Sidebar */
+.vouy-sidebar {
+  width: 248px;
+  flex: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--vouy-sidebar);
+  color: var(--vouy-text);
+  overflow: hidden;
+  transition: width 220ms var(--vouy-ease), transform 240ms var(--vouy-ease);
+  z-index: 30;
+}
+
+.vouy-beta-root[data-blur="true"] .vouy-sidebar {
+  background: color-mix(in srgb, var(--vouy-sidebar) 72%, transparent);
+  backdrop-filter: blur(22px) saturate(1.1);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+}
+
+.vouy-sidebar.is-collapsed {
+  width: 0;
+}
+
+.vouy-sidebar-head {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 14px;
+}
+
+.vouy-wordmark-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  color: var(--vouy-text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background 160ms var(--vouy-ease);
+}
+
+.vouy-wordmark-btn:hover {
+  background: var(--vouy-hover);
+}
+
+.vouy-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vouy-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
+}
+
+.vouy-nav-row {
+  height: 31px;
+  padding: 0 9px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-soft);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-nav-row:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-nav-row.is-active {
+  background: var(--vouy-selected);
+  color: var(--vouy-text);
+}
+
+.vouy-nav-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vouy-nav-kbd {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--vouy-faint);
+  opacity: 0;
+  transition: opacity 150ms var(--vouy-ease);
+}
+
+.vouy-nav-row:hover .vouy-nav-kbd {
+  opacity: 1;
+}
+
+/* Borderless pill search bars — identical across Sidebar, Settings, Providers, Extensions */
+.vouy-search-pill {
+  height: 34px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: var(--vouy-field);
+  color: var(--vouy-text);
+}
+
+.vouy-search-pill input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--vouy-text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Projects section header — chevron appears ONLY on hover */
+.vouy-projects-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 10px 4px 16px;
+}
+
+.vouy-projects-toggle {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  color: var(--vouy-faint);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: left;
+  transition: color 150ms var(--vouy-ease);
+}
+
+.vouy-projects-toggle:hover {
+  color: var(--vouy-soft);
+}
+
+.vouy-projects-chevron {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0;
+  transition: opacity 150ms var(--vouy-ease), transform 180ms var(--vouy-ease);
+}
+
+.vouy-projects-toggle:hover .vouy-projects-chevron,
+.vouy-projects-toggle:focus-visible .vouy-projects-chevron {
+  opacity: 1;
+}
+
+.vouy-projects-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 16px;
+  scrollbar-width: none;
+}
+
+.vouy-projects-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.vouy-project-row {
+  height: 30px;
+  width: 100%;
+  padding: 0 8px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-soft);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-project-row:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-task-row {
+  height: 30px;
+  width: 100%;
+  padding: 0 8px 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-task-row:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-task-row.is-active {
+  background: var(--vouy-selected);
+  color: var(--vouy-text);
+  font-weight: 500;
+}
+
+.vouy-sidebar-foot {
+  flex: none;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Concentric main canvas */
+.vouy-canvas-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  padding: 0;
+  transition: padding 200ms var(--vouy-ease);
+}
+
+.vouy-beta-root[data-rounded="true"] .vouy-canvas-wrap {
+  padding: 6px 6px 6px 0;
+}
+
+.vouy-beta-root[data-rounded="true"][data-sidebar-collapsed="true"] .vouy-canvas-wrap {
+  padding: 6px;
+}
+
+.vouy-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--vouy-canvas);
+  overflow: hidden;
+  border-radius: 0;
+  transition: border-radius 200ms var(--vouy-ease), background 200ms var(--vouy-ease);
+}
+
+.vouy-beta-root[data-rounded="true"] .vouy-canvas {
+  border-radius: 16px;
+}
+
+.vouy-canvas-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.vouy-canvas-bg-veil {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--vouy-canvas) 78%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.vouy-dither-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.72;
+}
+
+/* Top bar */
+.vouy-topbar {
+  position: relative;
+  z-index: 10;
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.vouy-topbar-left,
+.vouy-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Buttons — consistent pill geometry everywhere */
+.vouy-pill-btn {
+  height: 30px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms var(--vouy-ease), opacity 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-pill-btn:hover {
+  background: var(--vouy-selected);
+}
+
+.vouy-pill-btn.is-primary {
+  background: var(--vouy-accent);
+  color: var(--vouy-on-accent);
+}
+
+.vouy-pill-btn.is-primary:hover {
+  opacity: 0.88;
+  background: var(--vouy-accent);
+}
+
+.vouy-pill-btn.is-ghost {
+  background: transparent;
+  color: var(--vouy-muted);
+}
+
+.vouy-pill-btn.is-ghost:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-pill-btn.is-active {
+  background: var(--vouy-selected);
+  color: var(--vouy-text);
+}
+
+.vouy-icon-btn {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-soft);
+  cursor: pointer;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-icon-btn:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-icon-btn.is-active {
+  background: var(--vouy-selected);
+  color: var(--vouy-text);
+}
+
+/* Status badge in top bar */
+.vouy-cloud-badge {
+  height: 26px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: var(--vouy-hover);
+  color: var(--vouy-soft);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Home stage & Chat stage */
+.vouy-stage {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vouy-home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 24px 48px;
+}
+
+.vouy-home-inner {
+  width: 100%;
+  max-width: 664px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vouy-home-title {
+  margin: 0;
+  padding: 0 8px 4px;
+  font-size: clamp(28px, 3.6vw, 38px);
+  font-weight: 600;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  color: var(--vouy-text);
+  text-wrap: balance;
+}
+
+/* Composer */
+.vouy-composer {
+  width: 100%;
+  border-radius: 24px;
+  background: var(--vouy-composer);
+  padding: 13px 12px 9px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vouy-composer-input {
+  width: 100%;
+  min-height: 28px;
+  max-height: 180px;
+  resize: none;
+  background: transparent;
+  color: var(--vouy-text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+.vouy-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vouy-composer-left,
+.vouy-composer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vouy-send-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--vouy-selected);
+  color: var(--vouy-faint);
+  cursor: default;
+  transition: background 150ms var(--vouy-ease), opacity 150ms var(--vouy-ease), transform 140ms var(--vouy-ease);
+}
+
+.vouy-send-btn.is-ready {
+  background: var(--vouy-accent);
+  color: var(--vouy-on-accent);
+  cursor: pointer;
+}
+
+.vouy-send-btn.is-ready:hover {
+  opacity: 0.88;
+}
+
+.vouy-send-btn.is-ready:active {
+  transform: scale(0.95);
+}
+
+.vouy-starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 0;
+}
+
+.vouy-starter-row {
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--vouy-muted);
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-starter-row:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+/* Transcript */
+.vouy-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 24px 36px;
+}
+
+.vouy-transcript-inner {
+  width: 100%;
+  max-width: 684px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.vouy-user-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.vouy-user-bubble {
+  max-width: 520px;
+  padding: 9px 15px;
+  border-radius: 20px;
+  background: var(--vouy-bubble);
+  color: var(--vouy-text);
+  font-size: 14px;
+  line-height: 1.52;
+  font-weight: 400;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.vouy-agent-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.vouy-agent-body {
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--vouy-text);
+  white-space: pre-wrap;
+}
+
+.vouy-chat-dock {
+  flex: none;
+  padding: 8px 24px 16px;
+}
+
+.vouy-chat-dock-inner {
+  width: 100%;
+  max-width: 684px;
+  margin: 0 auto;
+}
+
+/* Expandable Step Rail */
+.vouy-step-rail {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vouy-step-trigger {
+  width: 100%;
+  padding: 5px 8px;
+  margin-left: -8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-step-trigger:hover {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+.vouy-step-list {
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vouy-step-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--vouy-hover);
+  font-size: 12.5px;
+}
+
+/* Exact 4x4 Kinetic Dot-Matrix Loader + Shimmer (NO seconds counter) */
+.vouy-working-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 0;
+}
+
+.vouy-dot-matrix {
+  width: 13px;
+  height: 13px;
+  display: grid;
+  grid-template-columns: repeat(4, 2.2px);
+  grid-template-rows: repeat(4, 2.2px);
+  justify-content: space-between;
+  align-content: space-between;
+  flex: none;
+}
+
+.vouy-dot-cell {
+  width: 2.2px;
+  height: 2.2px;
+  border-radius: 9999px;
+  background: var(--vouy-accent);
+  animation: vouy-dot-wave 1150ms linear infinite;
+}
+
+.vouy-working-shimmer {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vouy-soft);
+  letter-spacing: -0.01em;
+  animation: vouy-shimmer 1400ms ease-in-out infinite;
+}
+
+@keyframes vouy-dot-wave {
+  0%, 100% {
+    opacity: 0.16;
+  }
+  42% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.24;
+  }
+}
+
+@keyframes vouy-shimmer {
+  0%, 100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Popover menu (surface-stepped, zero border, zero drop-shadow clutter) */
+.vouy-popover {
+  position: absolute;
+  z-index: 60;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--vouy-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vouy-popover-item {
+  height: 30px;
+  padding: 0 9px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vouy-soft);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms var(--vouy-ease), color 140ms var(--vouy-ease);
+}
+
+.vouy-popover-item:hover,
+.vouy-popover-item.is-active {
+  background: var(--vouy-hover);
+  color: var(--vouy-text);
+}
+
+/* Right Cloud Sandbox Pane */
+.vouy-right-wrap {
+  width: 440px;
+  flex: none;
+  height: 100%;
+  display: flex;
+  padding: 0;
+}
+
+.vouy-beta-root[data-rounded="true"] .vouy-right-wrap {
+  padding: 6px 6px 6px 0;
+}
+
+.vouy-right-pane {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--vouy-canvas);
+  overflow: hidden;
+  border-radius: 0;
+}
+
+.vouy-beta-root[data-rounded="true"] .vouy-right-pane {
+  border-radius: 16px;
+}
+
+.vouy-right-head {
+  height: 48px;
+  flex: none;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vouy-right-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vouy-right-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.vouy-right-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vouy-code-editor {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 14px 16px;
+  background: var(--vouy-code-bg);
+  color: var(--vouy-text);
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  font-size: 12.5px;
+  line-height: 1.62;
+  resize: none;
+  tab-size: 2;
+}
+
+.vouy-terminal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: var(--vouy-code-bg);
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Settings, Usage, Providers, Extensions, Tides pages */
+.vouy-page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 32px 64px;
+}
+
+.vouy-page-inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.vouy-page-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vouy-page-heading h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--vouy-text);
+}
+
+.vouy-page-heading p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--vouy-muted);
+}
+
+.vouy-section-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vouy-section-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vouy-faint);
+  letter-spacing: -0.005em;
+}
+
+.vouy-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  margin: 0 -12px;
+  border-radius: 12px;
+  transition: background 140ms var(--vouy-ease);
+}
+
+.vouy-setting-row:hover {
+  background: var(--vouy-hover);
+}
+
+.vouy-setting-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vouy-setting-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--vouy-text);
+}
+
+.vouy-setting-sub {
+  font-size: 12.5px;
+  color: var(--vouy-muted);
+}
+
+/* Segmented control */
+.vouy-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9999px;
+  background: var(--vouy-field);
+}
+
+.vouy-seg-btn {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--vouy-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms var(--vouy-ease), color 150ms var(--vouy-ease);
+}
+
+.vouy-seg-btn.is-active {
+  background: var(--vouy-canvas);
+  color: var(--vouy-text);
+}
+
+/* Toggle switch */
+.vouy-toggle {
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--vouy-line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  cursor: pointer;
+  flex: none;
+  transition: background 160ms var(--vouy-ease);
+}
+
+.vouy-toggle.is-on {
+  background: var(--vouy-accent);
+  justify-content: flex-end;
+}
+
+.vouy-toggle-knob {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--vouy-soft);
+  transition: background 160ms var(--vouy-ease);
+}
+
+.vouy-toggle.is-on .vouy-toggle-knob {
+  background: var(--vouy-on-accent);
+}
+
+/* Usage cardless top stats with subtle vertical separators */
+.vouy-usage-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.vouy-usage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.vouy-usage-stat.has-sep {
+  padding-left: 20px;
+  border-left: 1px solid var(--vouy-line-strong);
+}
+
+.vouy-usage-val {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--vouy-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 40-week cardless activity heatmap */
+.vouy-heatmap-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(40, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.vouy-heatmap-col {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.vouy-heatmap-cell {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 3px;
+  background: var(--vouy-hover);
+  transition: transform 140ms var(--vouy-ease);
+}
+
+.vouy-heatmap-cell:hover {
+  transform: scale(1.2);
+}
+
+/* Server & Org / 10-Seat Admin Panel (pure neutral, borderless, zero shadows) */
+.vouy-admin-surface {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--vouy-composer);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vouy-admin-notice {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--vouy-field);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.vouy-admin-form-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vouy-admin-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vouy-admin-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vouy-seat-counter {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vouy-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vouy-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 0 -12px;
+  border-radius: 12px;
+  transition: background 140ms var(--vouy-ease);
+}
+
+.vouy-member-row:hover {
+  background: var(--vouy-hover);
+}
+
+.vouy-member-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vouy-member-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+}
+
+.vouy-status-pill {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--vouy-field);
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.vouy-status-pill.is-active {
+  color: var(--vouy-good);
+}
+
+.vouy-status-pill.is-disabled {
+  color: var(--vouy-danger);
+}
+
+.vouy-wizard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vouy-wizard-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vouy-wizard-field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vouy-muted);
+}
+
+.vouy-snippet-wrap {
+  border-radius: 12px;
+  background: var(--vouy-code-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.vouy-snippet-head {
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--vouy-field);
+}
+
+.vouy-snippet-code {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--vouy-soft);
+  white-space: pre;
+}
+
+/* Mobile backdrop scrim */
+.vouy-mobile-scrim {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .vouy-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 268px;
+    transform: translateX(0);
+    z-index: 50;
+  }
+
+  .vouy-sidebar.is-collapsed {
+    width: 268px;
+    transform: translateX(-100%);
+  }
+
+  .vouy-beta-root[data-rounded="true"] .vouy-canvas-wrap {
+    padding: 0;
+  }
+
+  .vouy-beta-root[data-rounded="true"] .vouy-canvas {
+    border-radius: 0;
+  }
+
+  .vouy-right-wrap {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    padding: 0 !important;
+    z-index: 45;
+  }
+
+  .vouy-beta-root[data-rounded="true"] .vouy-right-pane {
+    border-radius: 0;
+  }
+
+  .vouy-mobile-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 40;
+  }
+
+  .vouy-page-scroll {
+    padding: 16px 18px 48px;
+  }
+
+  .vouy-usage-stats {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .vouy-usage-stat.has-sep {
+    padding-left: 0;
+    border-left: none;
+    padding-top: 14px;
+    border-top: 1px solid var(--vouy-line-strong);
+  }
+
+  .vouy-heatmap-grid {
+    gap: 2px;
+  }
+
+  .vouy-heatmap-col {
+    gap: 2px;
+  }
+
+  .vouy-cloud-badge-detail {
+    display: none;
+  }
+
+  .vouy-wizard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vouy-member-row {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0;
+  }
+
+  .vouy-member-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vouy-dot-cell,
+  .vouy-working-shimmer {
+    animation: none;
+    opacity: 0.85;
+  }
+}

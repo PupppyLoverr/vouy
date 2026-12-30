@@ -3083,6 +3083,15 @@ impl VouyApp {
                         engine.respond(id, json!({"content": "Provide a url to audit (or open a page in the built-in preview first)."}));
                         return;
                     };
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        if let Err(err) = crate::toolkit::validate_web_url(&url) {
+                            engine.respond(id, json!({"content": err}));
+                            return;
+                        }
+                    } else if !url.starts_with("file://") {
+                        engine.respond(id, json!({"content": "preview_audit only allows http://, https://, or local file:// URLs."}));
+                        return;
+                    }
                     let wait_ms = params["input"]["wait_ms"]
                         .as_u64()
                         .unwrap_or(1500)
@@ -3177,6 +3186,10 @@ impl VouyApp {
                         engine.respond(id, json!({"content": "Provide a url for design_clone (e.g. https://example.com)."}));
                         return;
                     };
+                    if let Err(err) = crate::design_clone::validate_url(&url) {
+                        engine.respond(id, json!({"content": err}));
+                        return;
+                    }
                     let wait_ms = params["input"]["wait_ms"]
                         .as_u64()
                         .unwrap_or(2200)

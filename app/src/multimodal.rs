@@ -108,11 +108,7 @@ pub fn configured_audio_model() -> String {
 }
 
 fn provider_api_key(provider: &str) -> Option<String> {
-    let dir = crate::config::dir();
-    let keys: Value = std::fs::read_to_string(dir.join("keys.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null);
+    let keys = crate::config::keys();
     let vendor = match provider {
         "openai" => Some("api.openai.com"),
         "openrouter" => Some("openrouter.ai"),
@@ -120,7 +116,7 @@ fn provider_api_key(provider: &str) -> Option<String> {
         _ => None,
     };
     let for_vendor = vendor.is_none_or(|host| crate::config::at_vendor(provider, host));
-    if let Some(k) = keys[provider].as_str().filter(|s| for_vendor && !s.trim().is_empty()) {
+    if let Some(k) = keys.get(provider).and_then(Value::as_str).filter(|s| for_vendor && !s.trim().is_empty()) {
         return Some(k.to_string());
     }
     let env_name = match provider {

@@ -263,13 +263,13 @@ fn pair(text: &str) -> Option<(Target, Target)> {
 /// All numbers, or none when there is anything else.
 fn numbers(text: &str) -> Vec<f64> {
     let words = text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']')).filter(|w| !w.is_empty() && !matches!(*w, "to" | "->"));
-    words.map(|w| w.parse().ok()).collect::<Option<Vec<f64>>>().unwrap_or_default()
+    words.map(|w| w.parse::<f64>().ok().filter(|n| n.is_finite())).collect::<Option<Vec<f64>>>().unwrap_or_default()
 }
 
 /// `w 2`, `right mouse 1.5s` or `shift`.
 fn timed(text: &str) -> (String, Option<f64>) {
     let text = text.replace(" for ", " ").to_lowercase();
-    match text.trim().rsplit_once(' ').and_then(|(what, n)| Some((what, n.trim_end_matches('s').parse::<f64>().ok()?))) {
+    match text.trim().rsplit_once(' ').and_then(|(what, n)| Some((what, n.trim_end_matches('s').parse::<f64>().ok().filter(|v| v.is_finite())?))) {
         Some((what, secs)) => (what.trim().to_string(), Some(secs)),
         None => (text.trim().to_string(), None),
     }
@@ -288,7 +288,11 @@ fn watching(text: &str) -> Option<Step> {
             "follow" | "move" => act = Reflex::Follow,
             "aim" => act = Reflex::Aim,
             "hit" | "attack" | "shoot" => act = Reflex::Hit,
-            other => secs = other.trim_end_matches('s').parse().unwrap_or(secs),
+            other => {
+                if let Some(parsed) = other.trim_end_matches('s').parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0) {
+                    secs = parsed;
+                }
+            }
         }
     }
     let area = match numbers(area)[..] {
@@ -381,7 +385,7 @@ pub fn parse(line: &str) -> Option<Step> {
             Step::Drag(a, b)
         }
         "wait" if matches!(rest, "jobs" | "job") => Step::Jobs,
-        "wait" if rest.trim_end_matches('s').parse::<f64>().is_ok() => Step::Rest(rest.trim_end_matches('s').parse().ok()?),
+        "wait" if rest.trim_end_matches('s').parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.0) => Step::Rest(rest.trim_end_matches('s').parse().ok()?),
         "wait" => Step::Wait(some(unquote(rest))?),
         "point" | "highlight" | "circle" => {
             let words: Vec<&str> = rest.split_whitespace().collect();
@@ -409,8 +413,11 @@ pub fn parse(line: &str) -> Option<Step> {
 }
 
 fn clip(text: &str, max: usize) -> String {
+    if max == 0 {
+        return String::new();
+    }
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() <= max { line } else { format!("{}…", line.chars().take(max - 1).collect::<String>().trim_end()) }
+    if line.chars().count() <= max { line } else { format!("{}…", line.chars().take(max.saturating_sub(1)).collect::<String>().trim_end()) }
 }
 
 fn short_role(role: &str) -> &'static str {
@@ -715,14 +722,26 @@ pub fn instant(task: &str, desk: &mut dyn Desk) -> Option<Vec<Step>> {
     let mut low = raw.to_lowercase();
     let mut text = raw;
     for lead in ["please ", "can you ", "could you ", "hey vouy ", "vouy "] {
-        if low.starts_with(lead) && raw.is_char_boundary(lead.len()) {
-            text = text[lead.len()..].trim();
+        if low.starts_with(lead)
+            && let Some(tail) = text.get(lead.len()..)
+        {
+            text = tail.trim();
             low = text.to_lowercase();
         }
     }
     let many = [" and ", " then ", ", ", ";", "\n", " after "].iter().any(|s| low.contains(s));
     let ctrl = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
-    let after = |heads: &[&str]| heads.iter().find_map(|h| low.strip_prefix(h).map(|r| if text.len() == low.len() { text[h.len()..].trim().to_string() } else { r.trim().to_string() }));
+    let after = |heads: &[&str]| {
+        heads.iter().find_map(|h| {
+            low.strip_prefix(h).map(|r| {
+                if text.len() == low.len() {
+                    text.get(h.len()..).unwrap_or(r).trim().to_string()
+                } else {
+                    r.trim().to_string()
+                }
+            })
+        })
+    };
     if !many {
         if let Some(what) = after(&["open ", "launch ", "start ", "go to ", "switch to "]) {
             let what = what.strip_prefix("the ").map(str::to_string).unwrap_or(what);
@@ -961,7 +980,9 @@ impl<'a> Run<'a> {
             (self.stale, self.loading) = (false, false);
             return Ok(());
         }
+        let mut scene_t0 = Instant::now();
         let mut now = self.desk.scene()?;
+        let mut scene_ms = scene_t0.elapsed().as_millis() as u64;
         let mut empty_reads = usize::from(now.controls.is_empty());
         if self.stale || now.controls.len() < 3 {
             loop {
@@ -970,8 +991,12 @@ impl<'a> Run<'a> {
                 if self.stopped() || start.elapsed() >= Duration::from_millis(most) {
                     break;
                 }
-                self.rest(25);
+                // Adaptive pacing: fast drivers stay at 25ms, heavier AT-SPI2/UIA scans back off cleanly.
+                let gap = (scene_ms / 2).clamp(25, 140);
+                self.rest(gap);
+                scene_t0 = Instant::now();
                 let next = self.desk.scene()?;
+                scene_ms = scene_t0.elapsed().as_millis() as u64;
                 let still = next.settled(&now) && !next.controls.is_empty();
                 if next.controls.is_empty() && next.app == now.app && next.title == now.title {
                     empty_reads += 1;
@@ -982,7 +1007,7 @@ impl<'a> Run<'a> {
                 if still && !(self.loading && now.settled(&self.scene)) {
                     break;
                 }
-                if !self.loading && empty_reads >= 3 {
+                if !self.loading && (empty_reads >= 3 || (empty_reads >= 2 && scene_ms > 50)) {
                     break;
                 }
             }
@@ -1033,6 +1058,7 @@ impl<'a> Run<'a> {
     fn until(&mut self, ms: u64, test: impl Fn(&Scene) -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
+            let t0 = Instant::now();
             if let Ok(scene) = self.desk.scene() {
                 let hit = test(&scene);
                 self.scene = scene;
@@ -1044,13 +1070,14 @@ impl<'a> Run<'a> {
             if self.stopped() || Instant::now() >= end {
                 return false;
             }
-            self.rest(30);
+            let scene_ms = t0.elapsed().as_millis() as u64;
+            self.rest((scene_ms / 2).clamp(30, 180));
         }
     }
 
     /// The person took the mouse: wait until they let go, then look again.
     fn give_way(&mut self) {
-        let far = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1) > 14.0;
+        let far = |a: (f64, f64), b: (f64, f64)| a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite() && (a.0 - b.0).hypot(a.1 - b.1) > 14.0;
         let (Some(was), Some(mut now)) = (self.mouse, self.desk.mouse()) else { return };
         // A game takes the mouse to the middle by itself.
         if self.live || !far(was, now) {
@@ -1451,7 +1478,7 @@ impl<'a> Run<'a> {
                 self.typed = false;
             }
             Step::Scroll(x, y, at) => {
-                let mut how = json!({"dx": x * 480, "dy": y * 480});
+                let mut how = json!({"dx": x.saturating_mul(480), "dy": y.saturating_mul(480)});
                 // The wheel moves what is under the mouse, so it goes there first.
                 let [wx, wy, ww, wh] = self.scene.window;
                 if let Some(at) = at {
@@ -1502,7 +1529,7 @@ impl<'a> Run<'a> {
         (self.emit)(Event::Did(did.clone()));
         // What a reflex saw comes after the step itself.
         if matches!(step, Step::Watch(_)) && self.log.last().is_some_and(|l| l.starts_with('(')) {
-            let at = self.log.len() - 1;
+            let at = self.log.len().saturating_sub(1);
             self.log.insert(at, "watch".into());
         } else {
             self.log.push(did);
@@ -1986,6 +2013,10 @@ impl Model {
             })
         };
         for line in BufReader::new(out).lines() {
+            if self.stop.load(Ordering::Acquire) {
+                let _ = child.lock().map(|mut c| c.kill());
+                break;
+            }
             let Ok(line) = line else { break };
             if !each(&line) {
                 let _ = child.lock().map(|mut c| c.kill());
@@ -2030,8 +2061,16 @@ impl Model {
     fn engine(&self, effort: &str, system: &str, prompt: &str, picture: Option<&str>, lines: &mut Lines) -> Result<(u64, u64), String> {
         let args = self.args(effort, system, picture);
         let child = take_engine(&args)?;
-        // The next plan is most likely asked the same way.
-        prepare(args);
+        // Only pre-warm when the next plan is likely to reuse the exact same args (avoid spawning
+        // dead processes for one-off timestamped screenshots or cancelled runs).
+        if !self.stop.load(Ordering::Acquire) {
+            let reusable = picture.is_none_or(|p| p.ends_with("eye.jpg"));
+            if reusable {
+                prepare(args);
+            } else {
+                prepare(self.args(effort, system, None));
+            }
+        }
         let (mut used, mut failed) = ((0, 0), None);
         let err = self.stream(child, prompt.as_bytes().to_vec(), &mut |line| {
             let v: Value = serde_json::from_str(line).unwrap_or_default();
@@ -2146,9 +2185,9 @@ impl Model {
             return Ok((0, 0));
         }
         let mut at = efforts().lock().map(|k| k.get(&self.id).copied().unwrap_or(0)).unwrap_or(0);
-        loop {
+        for _ in 0..8 {
             let cur_prompt = prompt_owned.as_deref().unwrap_or(prompt);
-            match self.engine(EFFORTS[at], system, cur_prompt, picture, &mut lines) {
+            match self.engine(EFFORTS[at.min(EFFORTS.len() - 1)], system, cur_prompt, picture, &mut lines) {
                 Err(e) if e == "UnavailableReasoningEffort" && at + 1 < EFFORTS.len() => at += 1,
                 Err(e) if no_image_support(&e) && picture.is_some() && lines.seen == 0 => {
                     remember_blind(&self.id);
@@ -2173,6 +2212,8 @@ impl Model {
                 }
             }
         }
+        lines.end();
+        Err("the model did not answer".into())
     }
 }
 
@@ -2252,23 +2293,47 @@ impl Desk for Computer {
     }
 
     fn picture(&mut self, wide: usize) -> Option<String> {
-        self.frame.renew(if self.frame.ready() { 0 } else { 900 });
-        if self.frame.ready() {
+        let dir = crate::config::dir().join("internal/glide");
+        let _ = std::fs::create_dir_all(&dir);
+        let eye_path = dir.join("eye.jpg");
+        let fresh = if self.frame.is_fresh(Duration::from_millis(220)) {
+            true
+        } else {
+            // On macOS, SCStream keeps the latest frame ready in memory so wait=0 suffices once started.
+            // On Linux/Windows, pass a non-zero wait so renew_fallback captures a fresh screenshot on Round 2+.
+            let wait_ms = if cfg!(target_os = "macos") && self.frame.ready() { 0 } else { 900 };
+            self.frame.renew(wait_ms)
+        };
+        if self.frame.ready() && (cfg!(target_os = "macos") || fresh) {
             // Always the same file, so a waiting engine already knows its name.
-            let path = crate::config::dir().join("internal/glide/eye.jpg");
-            HIGH.store((1000 * self.frame.h / self.frame.w.max(1)) as u32, Ordering::Relaxed);
-            return self.frame.save(wide, &path).then(|| path.to_string_lossy().into_owned());
+            let ratio = ((1000u64).saturating_mul(self.frame.h as u64) / self.frame.w.max(1) as u64).clamp(100, 4000) as u32;
+            HIGH.store(ratio, Ordering::Relaxed);
+            return self.frame.save(wide, &eye_path).then(|| eye_path.to_string_lossy().into_owned());
         }
         let path = crate::computer::run("screenshot", &json!({"max_width": wide}))["path"].as_str().map(str::to_string)?;
         if let Ok((w, h)) = image::image_dimensions(&path) {
-            HIGH.store(1000 * h / w.max(1), Ordering::Relaxed);
+            let ratio = ((1000u64).saturating_mul(h as u64) / w.max(1) as u64).clamp(100, 4000) as u32;
+            HIGH.store(ratio, Ordering::Relaxed);
+        }
+        // Mirror onto the stable eye.jpg path so pre-warmed engine processes hit cache across rounds.
+        if std::fs::copy(&path, &eye_path).is_ok() {
+            return Some(eye_path.to_string_lossy().into_owned());
         }
         Some(path)
     }
 
     fn print(&mut self) -> Vec<u8> {
-        self.frame.renew(0);
-        self.frame.print()
+        #[cfg(target_os = "macos")]
+        {
+            self.frame.renew(0);
+            self.frame.print()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Without a zero-copy live stream, return empty so Run::settle() defers to the adaptive scene settle path
+            // instead of polling a frozen screenshot and falsely flagging "(nothing changed on the screen)".
+            Vec::new()
+        }
     }
 
     fn words(&mut self) -> Vec<Control> {
@@ -2276,7 +2341,10 @@ impl Desk for Computer {
         let origin = crate::desktop::place(0.0, 0.0);
         let far = crate::desktop::place(1.0, 1.0);
         let (sw, sh) = (far.0 - origin.0, far.1 - origin.1);
-        let number = |v: &Value| v.as_f64().unwrap_or(0.0);
+        if !sw.is_finite() || !sh.is_finite() || sw <= 0.0 || sh <= 0.0 {
+            return Vec::new();
+        }
+        let number = |v: &Value| v.as_f64().filter(|n| n.is_finite()).unwrap_or(0.0);
         list.as_array()
             .into_iter()
             .flatten()
@@ -2320,6 +2388,7 @@ impl Desk for Computer {
 
 pub fn scene_from(v: &Value) -> Scene {
     let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let finite = |v: &Value| v.as_f64().filter(|n| n.is_finite()).unwrap_or(0.0);
     let mut controls: Vec<Control> = v["elements"]
         .as_array()
         .into_iter()
@@ -2329,10 +2398,10 @@ pub fn scene_from(v: &Value) -> Scene {
             name: text(&e["name"]),
             value: text(&e["value"]),
             focused: e["focused"] == true,
-            x: e["cx"].as_f64().unwrap_or(0.0),
-            y: e["cy"].as_f64().unwrap_or(0.0),
-            w: e["w"].as_f64().unwrap_or(0.0),
-            h: e["h"].as_f64().unwrap_or(0.0),
+            x: finite(&e["cx"]),
+            y: finite(&e["cy"]),
+            w: finite(&e["w"]),
+            h: finite(&e["h"]),
             handle: e["handle"].as_u64(),
         })
         .filter(|c| !c.name.is_empty() || matches!(short_role(&c.role), "field" | "password"))
@@ -2340,7 +2409,7 @@ pub fn scene_from(v: &Value) -> Scene {
     // Plain text only helps when there is room for it, after everything that can be used.
     controls.sort_by_key(|c| (short_role(&c.role) == "text" || short_role(&c.role) == "image") as u8);
     controls.dedup_by(|a, b| a.role == b.role && a.name == b.name && (a.x - b.x).abs() < 2.0 && (a.y - b.y).abs() < 2.0);
-    let window = std::array::from_fn(|i| v["window"][i].as_f64().unwrap_or(0.0));
+    let window = std::array::from_fn(|i| finite(&v["window"][i]));
     Scene { app: text(&v["app"]), title: text(&v["title"]), controls, window }
 }
 

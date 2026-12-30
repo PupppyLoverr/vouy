@@ -43,6 +43,7 @@ mod assets;
 mod brand;
 mod commands;
 mod config;
+mod vault;
 mod core_engine;
 mod crew;
 mod db;

@@ -36,9 +36,17 @@ fn string_list(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Resolves `out` inside `cwd`, rejecting empty paths, `..` traversal, or any
-/// absolute / symlink path that escapes `cwd`.
+/// Validates a live site URL for `design_clone` using shared SSRF / scheme / CRLF guards.
+pub fn validate_url(url: &str) -> Result<&str, String> {
+    crate::toolkit::validate_web_url(url)
+}
+
+/// Resolves `out` inside `cwd`, rejecting empty paths, NUL/control characters,
+/// `..` traversal, or any absolute / symlink path that escapes `cwd`.
 fn resolve_safe_out(cwd: &str, out: &str) -> Result<PathBuf, String> {
+    if cwd.contains('\0') || out.contains('\0') || out.chars().any(char::is_control) {
+        return Err("`out` contains invalid control characters.".into());
+    }
     let trimmed = out.trim();
     if trimmed.is_empty() {
         return Err("`out` must be a non-empty folder path inside the project.".into());
@@ -119,7 +127,34 @@ pub fn sanitize_easing(raw: &str) -> String {
 }
 
 fn css_quote_url(url: &str) -> String {
-    url.replace('\\', "").replace('"', "%22").replace('\n', "").replace('\r', "")
+    url.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\\' | '"' | '\'' | '(' | ')' | '<' | '>'))
+        .collect::<String>()
+        .replace("*/", "")
+        .replace("/*", "")
+}
+
+fn css_comment_safe(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .replace("*/", "")
+        .replace("/*", "")
+}
+
+fn css_value_safe(val: &str, fallback: &str) -> String {
+    let clean: String = val
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, ';' | '{' | '}'))
+        .collect::<String>()
+        .replace("*/", "")
+        .replace("/*", "");
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Writes starter `tokens.css` and `blueprint.json` into `out` (strictly inside `cwd`).
@@ -196,13 +231,16 @@ pub fn write_scaffold(cwd: &str, out: &str, report: &Value) -> Result<Vec<String
         .map(|e| sanitize_easing(e))
         .unwrap_or_else(|| SMOOTH_EASE.to_string());
 
-    let font_links = string_list(&design["fontLinks"]);
+    let font_links: Vec<String> = string_list(&design["fontLinks"])
+        .into_iter()
+        .filter(|link| validate_url(link).is_ok())
+        .collect();
 
     let mut css = String::new();
-    if url.is_empty() {
+    if url.is_empty() || validate_url(url).is_err() {
         css.push_str("/* Extracted by Vouy design_clone */\n");
     } else {
-        css.push_str(&format!("/* Extracted by Vouy design_clone from {url} */\n"));
+        css.push_str(&format!("/* Extracted by Vouy design_clone from {} */\n", css_comment_safe(url)));
     }
     if !font_links.is_empty() {
         css.push_str("/* HTML <link> tags:\n");
@@ -211,31 +249,29 @@ pub fn write_scaffold(cwd: &str, out: &str, report: &Value) -> Result<Vec<String
         }
         css.push_str("*/\n");
         for link in &font_links {
-            if link.starts_with("http://") || link.starts_with("https://") {
-                css.push_str(&format!("@import url(\"{}\");\n", css_quote_url(link)));
-            }
+            css.push_str(&format!("@import url(\"{}\");\n", css_quote_url(link)));
         }
         css.push('\n');
     }
 
     css.push_str(":root {\n");
-    css.push_str(&format!("  --paper: {paper};\n"));
-    css.push_str(&format!("  --ink: {ink};\n"));
-    css.push_str(&format!("  --accent: {accent};\n"));
-    css.push_str(&format!("  --f1: {};\n", fills[0]));
-    css.push_str(&format!("  --f2: {};\n", fills[1]));
-    css.push_str(&format!("  --f3: {};\n", fills[2]));
-    css.push_str(&format!("  --f4: {};\n", fills[3]));
-    css.push_str(&format!("  --display: {display_font};\n"));
-    css.push_str(&format!("  --body: {body_font};\n"));
-    css.push_str(&format!("  --h1: {h1_size};\n"));
-    css.push_str(&format!("  --h2: {h2_size};\n"));
-    css.push_str(&format!("  --body-size: {body_size};\n"));
-    css.push_str(&format!("  --h1-lh: {h1_lh};\n"));
-    css.push_str(&format!("  --h1-track: {h1_track};\n"));
-    css.push_str(&format!("  --r: {radius};\n"));
-    css.push_str(&format!("  --nav-h: {nav_h};\n"));
-    css.push_str(&format!("  --ease: {ease};\n"));
+    css.push_str(&format!("  --paper: {};\n", css_value_safe(paper, "#ffffff")));
+    css.push_str(&format!("  --ink: {};\n", css_value_safe(ink, "#111111")));
+    css.push_str(&format!("  --accent: {};\n", css_value_safe(accent, "#2563eb")));
+    css.push_str(&format!("  --f1: {};\n", css_value_safe(fills[0], "#ffffff")));
+    css.push_str(&format!("  --f2: {};\n", css_value_safe(fills[1], "#ffffff")));
+    css.push_str(&format!("  --f3: {};\n", css_value_safe(fills[2], "#ffffff")));
+    css.push_str(&format!("  --f4: {};\n", css_value_safe(fills[3], "#ffffff")));
+    css.push_str(&format!("  --display: {};\n", css_value_safe(display_font, "system-ui, sans-serif")));
+    css.push_str(&format!("  --body: {};\n", css_value_safe(body_font, "system-ui, sans-serif")));
+    css.push_str(&format!("  --h1: {};\n", css_value_safe(h1_size, "3rem")));
+    css.push_str(&format!("  --h2: {};\n", css_value_safe(h2_size, "2rem")));
+    css.push_str(&format!("  --body-size: {};\n", css_value_safe(body_size, "16px")));
+    css.push_str(&format!("  --h1-lh: {};\n", css_value_safe(h1_lh, "1.05")));
+    css.push_str(&format!("  --h1-track: {};\n", css_value_safe(h1_track, "-0.03em")));
+    css.push_str(&format!("  --r: {};\n", css_value_safe(radius, "8px")));
+    css.push_str(&format!("  --nav-h: {};\n", css_value_safe(&nav_h, "64px")));
+    css.push_str(&format!("  --ease: {};\n", css_value_safe(&ease, SMOOTH_EASE)));
     css.push_str("}\n");
 
     let tokens_path = dir.join("tokens.css");
@@ -754,6 +790,40 @@ mod tests {
         let bp: Value = serde_json::from_str(&std::fs::read_to_string(root.join("bouncy-ref/blueprint.json")).unwrap()).unwrap();
         assert_eq!(bp["design"]["motion"]["easings"][0], "cubic-bezier(0.34, 1.56, 0.64, 1)");
 
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn validate_url_and_css_sanitization_block_ssrf_and_injection() {
+        assert!(validate_url("https://studio.example.com").is_ok());
+        for bad in [
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[fd00:ec2::254]/latest/meta-data/",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "http://user:pass@example.com/font.css",
+            "https://example.com/a\r\nb",
+        ] {
+            assert!(validate_url(bad).is_err(), "should reject {bad}");
+        }
+
+        let root = temp_workspace("csssec");
+        let mut report = sample_report();
+        report["url"] = json!("https://example.com/*/body{background:red}/*");
+        report["design"]["fontLinks"] = json!([
+            "http://169.254.169.254/latest/meta-data/",
+            "file:///etc/passwd",
+            "https://fonts.googleapis.com/css2?family=Geist"
+        ]);
+        report["design"]["palette"]["bg"] = json!("#fff; } body { display: none; } :root {");
+        write_scaffold(root.to_str().unwrap(), "safe-ref", &report).unwrap();
+        let css = std::fs::read_to_string(root.join("safe-ref/tokens.css")).unwrap();
+        assert!(!css.contains("169.254.169.254"), "{css}");
+        assert!(!css.contains("file:///etc/passwd"), "{css}");
+        assert!(!css.contains("} body {"), "{css}");
+        assert!(css.contains("https://fonts.googleapis.com/css2?family=Geist"), "{css}");
+        assert!(write_scaffold(root.to_str().unwrap(), "bad\0dir", &report).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 }

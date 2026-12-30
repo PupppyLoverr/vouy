@@ -173,7 +173,7 @@ fn installed(name: &str) -> bool {
 pub fn fetch() -> Live {
     let dir = dirs::home_dir().unwrap_or_default().join(".vouy");
     let settings = read(&dir.join("settings.json"));
-    let keys = read(&dir.join("keys.json"));
+    let keys = crate::config::keys();
     let mut live = Live::default();
     let Some(providers) = settings["providers"].as_object() else { return live };
     let mut jobs = vec![];
@@ -182,7 +182,7 @@ pub fn fetch() -> Live {
         let protocol = p["protocol"].as_str().unwrap_or("").to_string();
         let env = p["auth"]["env"].as_str();
         let auth = p["auth"]["type"].as_str();
-        let key = keys[name].as_str().map(str::to_string).or_else(|| env.and_then(|e| std::env::var(e).ok())).filter(|k| !k.trim().is_empty() && auth != Some("none"));
+        let key = keys.get(name).and_then(Value::as_str).map(str::to_string).or_else(|| env.and_then(|e| std::env::var(e).ok())).filter(|k| !k.trim().is_empty() && auth != Some("none"));
         let needs_key = auth == Some("bearer");
         if needs_key && key.is_none() {
             continue;

@@ -146,12 +146,99 @@ fn load_cache(conn: &Connection) -> rusqlite::Result<Cache> {
     Ok(cache)
 }
 
+fn sidecar_paths(path: &Path) -> [std::path::PathBuf; 3] {
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let mut shm = path.as_os_str().to_os_string();
+    shm.push("-shm");
+    let mut journal = path.as_os_str().to_os_string();
+    journal.push("-journal");
+    [wal.into(), shm.into(), journal.into()]
+}
+
+fn quarantine_file(path: &Path, stamp: u64) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let mut dest = path.as_os_str().to_os_string();
+    dest.push(format!(".corrupt.{stamp}"));
+    if std::fs::rename(path, &dest).is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    true
+}
+
+#[cfg(unix)]
+fn tighten_db_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::Permissions::from_mode(0o600);
+    let _ = std::fs::set_permissions(path, mode.clone());
+    for sidecar in sidecar_paths(path) {
+        if sidecar.exists() {
+            let _ = std::fs::set_permissions(&sidecar, mode.clone());
+        }
+    }
+}
+
+#[cfg(unix)]
+fn ensure_private_file(path: &Path) {
+    use std::os::unix::fs::OpenOptionsExt;
+    if !path.exists() {
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path);
+    }
+    tighten_db_permissions(path);
+}
+
+#[cfg(not(unix))]
+fn tighten_db_permissions(_path: &Path) {}
+
+#[cfg(not(unix))]
+fn ensure_private_file(_path: &Path) {}
+
+fn open_verified(path: &Path, legacy: Option<&Path>) -> rusqlite::Result<Store> {
+    ensure_private_file(path);
+    let conn = Connection::open(path)?;
+    let store = Store::with_connection(conn, legacy)?;
+    tighten_db_permissions(path);
+    Ok(store)
+}
+
 impl Store {
     pub fn open(path: &Path, legacy: Option<&Path>) -> rusqlite::Result<Store> {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        Store::with_connection(Connection::open(path)?, legacy)
+        match open_verified(path, legacy) {
+            Ok(store) => Ok(store),
+            Err(first_err) => {
+                let stamp = now_ms();
+                // Step 1: If sidecar journal/WAL files exist, quarantine them and retry.
+                let mut removed_sidecar = false;
+                for sidecar in sidecar_paths(path) {
+                    removed_sidecar |= quarantine_file(&sidecar, stamp);
+                }
+                if removed_sidecar {
+                    if let Ok(store) = open_verified(path, legacy) {
+                        eprintln!("vouy: recovered database after quarantining corrupted journal/WAL sidecars");
+                        return Ok(store);
+                    }
+                }
+                // Step 2: Quarantine a corrupted primary database file and recreate cleanly.
+                if path.exists() {
+                    eprintln!("vouy: database open failed ({first_err}); quarantining corrupted database and recreating");
+                    quarantine_file(path, stamp);
+                    for sidecar in sidecar_paths(path) {
+                        quarantine_file(&sidecar, stamp);
+                    }
+                    return open_verified(path, legacy);
+                }
+                Err(first_err)
+            }
+        }
     }
 
     pub fn memory() -> rusqlite::Result<Store> {
@@ -160,8 +247,19 @@ impl Store {
 
     fn with_connection(conn: Connection, legacy: Option<&Path>) -> rusqlite::Result<Store> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-        conn.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;",
+        )?;
+        let check: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if !check.eq_ignore_ascii_case("ok") {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                Some(format!("quick_check failed: {check}")),
+            ));
+        }
         migrate(&conn, legacy)?;
         let cache = load_cache(&conn)?;
         Ok(Store { conn: Mutex::new(conn), cache: RwLock::new(cache) })
@@ -377,85 +475,107 @@ impl Store {
     }
 }
 
-static STORE: OnceLock<Store> = OnceLock::new();
+static STORE: OnceLock<Option<Store>> = OnceLock::new();
 
-fn store() -> &'static Store {
-    STORE.get_or_init(|| {
-        let dir = crate::config::dir();
-        Store::open(&dir.join("vouy.db"), Some(&dir.join("app.json"))).or_else(|_| Store::memory()).expect("in-memory database")
-    })
+fn store() -> Option<&'static Store> {
+    STORE
+        .get_or_init(|| {
+            let dir = crate::config::dir();
+            match Store::open(&dir.join("vouy.db"), Some(&dir.join("app.json"))) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    eprintln!("vouy: falling back to in-memory database ({e})");
+                    match Store::memory() {
+                        Ok(s) => Some(s),
+                        Err(mem_err) => {
+                            eprintln!("vouy: could not open in-memory database ({mem_err})");
+                            None
+                        }
+                    }
+                }
+            }
+        })
+        .as_ref()
 }
 
 pub fn init() {
-    store();
+    let _ = store();
 }
 
 pub fn pref(key: &str) -> Option<Value> {
-    store().pref(key)
+    store()?.pref(key)
 }
 
 pub fn set_pref(key: &str, value: Value) -> Result<(), String> {
-    store().set_pref(key, value)
+    store().ok_or_else(|| "database unavailable".to_string())?.set_pref(key, value)
 }
 
 pub fn project_style(path: &str) -> (Option<String>, u32) {
-    store().project_style(path)
+    store().map(|s| s.project_style(path)).unwrap_or((None, 0))
 }
 
 pub fn set_project_style(path: &str, icon: Option<&str>, color: Option<u32>) -> Result<(), String> {
-    store().set_project_style(path, icon, color)
+    store().ok_or_else(|| "database unavailable".to_string())?.set_project_style(path, icon, color)
 }
 
 pub fn project_pinned(path: &str) -> bool {
-    store().project_pinned(path)
+    store().is_some_and(|s| s.project_pinned(path))
 }
 
 pub fn set_project_pinned(path: &str, pinned: bool) -> Result<(), String> {
-    store().set_project_pinned(path, pinned)
+    store().ok_or_else(|| "database unavailable".to_string())?.set_project_pinned(path, pinned)
 }
 
 pub fn cached_threads() -> Vec<ThreadRow> {
-    store().cached_threads()
+    store().map(Store::cached_threads).unwrap_or_default()
 }
 
 pub fn replace_threads(rows: Vec<ThreadRow>) -> Result<(), String> {
-    store().replace_threads(rows)
+    store().ok_or_else(|| "database unavailable".to_string())?.replace_threads(rows)
 }
 
 pub fn delete_thread(id: &str) {
-    let _ = store().delete_thread(id);
+    if let Some(s) = store() {
+        let _ = s.delete_thread(id);
+    }
 }
 
 pub fn draft(cwd: &str) -> Option<String> {
-    store().draft(cwd)
+    store()?.draft(cwd)
 }
 
 pub fn set_draft(cwd: &str, text: &str) -> Result<(), String> {
-    store().set_draft(cwd, text)
+    store().ok_or_else(|| "database unavailable".to_string())?.set_draft(cwd, text)
 }
 
 pub fn list_memories() -> Vec<MemoryRow> {
-    store().list_memories()
+    store().map(Store::list_memories).unwrap_or_default()
 }
 
 pub fn add_memory(scope: &str, project_path: &str, category: &str, content: &str, tags: &str) -> Result<MemoryRow, String> {
-    store().add_memory(scope, project_path, category, content, tags)
+    store()
+        .ok_or_else(|| "database unavailable".to_string())?
+        .add_memory(scope, project_path, category, content, tags)
 }
 
 pub fn update_memory(id: i64, content: &str, category: Option<&str>, tags: Option<&str>) -> Result<(), String> {
-    store().update_memory(id, content, category, tags)
+    store()
+        .ok_or_else(|| "database unavailable".to_string())?
+        .update_memory(id, content, category, tags)
 }
 
 pub fn set_memory_enabled(id: i64, enabled: bool) -> Result<(), String> {
-    store().set_memory_enabled(id, enabled)
+    store()
+        .ok_or_else(|| "database unavailable".to_string())?
+        .set_memory_enabled(id, enabled)
 }
 
 pub fn restore_memory(m: &MemoryRow) -> Result<(), String> {
-    store().restore_memory(m)
+    store().ok_or_else(|| "database unavailable".to_string())?.restore_memory(m)
 }
 
 pub fn delete_memory(id: i64) -> Result<(), String> {
-    store().delete_memory(id)
+    store().ok_or_else(|| "database unavailable".to_string())?.delete_memory(id)
 }
 
 #[cfg(test)]
@@ -563,6 +683,60 @@ mod tests {
         assert_eq!(s.draft("/w"), None);
         let s = Store::open(&path, None).unwrap();
         assert_eq!(s.draft("/w"), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pragmas_and_unix_permissions_are_enforced() {
+        let dir = temp("pragmas");
+        let path = dir.join("v.db");
+        let s = Store::open(&path, None).unwrap();
+        {
+            let conn = lock(&s.conn);
+            let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+            let bt: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0)).unwrap();
+            let jm: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+            let sync: i64 = conn.query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+            assert_eq!(fk, 1);
+            assert_eq!(bt, 5000);
+            assert_eq!(jm.to_ascii_lowercase(), "wal");
+            assert_eq!(sync, 1); // NORMAL
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recovers_from_corrupted_journal_and_corrupted_db() {
+        let dir = temp("corrupt");
+        let path = dir.join("v.db");
+        {
+            let s = Store::open(&path, None).unwrap();
+            s.set_pref("kept", json!("yes")).unwrap();
+        }
+        // Corrupt the main DB with invalid header bytes; Store::open must quarantine & recover.
+        std::fs::write(&path, b"not a valid sqlite database at all!").unwrap();
+        let s = Store::open(&path, None).unwrap();
+        s.set_pref("after_recovery", json!(true)).unwrap();
+        assert_eq!(s.pref("after_recovery"), Some(json!(true)));
+        let quarantined = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(quarantined, "corrupted DB should be quarantined rather than silently lost");
+
+        // Corrupt a -journal sidecar on a healthy DB and ensure Store::open still opens cleanly.
+        drop(s);
+        let mut journal = path.as_os_str().to_os_string();
+        journal.push("-journal");
+        std::fs::write(std::path::PathBuf::from(journal), b"\xff\xfe\xfdcorrupted-journal-bytes").unwrap();
+        let s2 = Store::open(&path, None).unwrap();
+        assert_eq!(s2.pref("after_recovery"), Some(json!(true)));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
