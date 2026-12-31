@@ -1,5 +1,11 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use base64::Engine as _;
+use serde_json::json;
+
 use crate::app::{Attached, Draft};
-use crate::core::{Pick, Picture};
+use crate::core::{Core, Pick, Picture};
 use crate::view::OptionView;
 
 use super::compose::{Models, pick};
@@ -7,6 +13,86 @@ use super::compose::{Models, pick};
 pub const REMOTE: &str = "vouy/remote";
 const MOST_PICTURE: u64 = 8 * 1024 * 1024;
 const MOST_TEXT: u64 = 200 * 1024;
+pub const MOST_UPLOAD: u64 = 64 * 1024 * 1024;
+const CHUNK: usize = 512 * 1024;
+
+static SENT: AtomicU64 = AtomicU64::new(0);
+static TOTAL: AtomicU64 = AtomicU64::new(0);
+
+pub struct Up {
+    pub core: Arc<Core>,
+    pub server: String,
+    pub cwd: String,
+}
+
+pub fn progress() -> Option<u8> {
+    let (sent, total) = (SENT.load(Ordering::Relaxed), TOTAL.load(Ordering::Relaxed));
+    (total > 0).then(|| (sent.saturating_mul(100) / total).min(99) as u8)
+}
+
+fn small_text(f: &Attached) -> bool {
+    !f.picture() && f.size <= MOST_TEXT && std::fs::read(&f.path).is_ok_and(|b| std::str::from_utf8(&b).is_ok())
+}
+
+pub fn needs_upload(f: &Attached, all: bool) -> bool {
+    !remote(f) && (all || !small_text(f))
+}
+
+async fn upload_one(up: &Up, f: &Attached) -> Result<String, String> {
+    if f.size > MOST_UPLOAD {
+        return Err(format!("{} is over 64 MB, too big to send from the phone.", f.name));
+    }
+    let path = f.path.clone();
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await.ok().and_then(Result::ok).ok_or_else(|| format!("Couldn't read {}.", f.name))?;
+    let size = bytes.len() as u64;
+    if size > MOST_UPLOAD {
+        return Err(format!("{} is over 64 MB, too big to send from the phone.", f.name));
+    }
+    let (mut at, mut upload) = (0u64, serde_json::Value::Null);
+    loop {
+        let end = (at as usize + CHUNK).min(bytes.len());
+        let data = base64::engine::general_purpose::STANDARD.encode(&bytes[at as usize..end]);
+        let ask = json!({"op": "files.upload", "cwd": up.cwd, "name": f.name, "size": size, "at": at, "data": data, "upload": upload});
+        let got = up.core.call(&up.server, ask).await?;
+        let now = got["got"].as_u64().unwrap_or(0);
+        if got["done"] == true {
+            SENT.fetch_add(size.saturating_sub(at), Ordering::Relaxed);
+            return got["path"].as_str().map(str::to_string).ok_or_else(|| format!("{} didn't arrive.", f.name));
+        }
+        if now <= at && end > at as usize {
+            return Err(format!("{} stopped arriving. Try again.", f.name));
+        }
+        SENT.fetch_add(now.saturating_sub(at), Ordering::Relaxed);
+        upload = got["upload"].clone();
+        at = now;
+    }
+}
+
+pub async fn upload(up: &Up, files: &[Attached]) -> Result<Vec<String>, String> {
+    SENT.store(0, Ordering::Relaxed);
+    TOTAL.store(files.iter().map(|f| f.size.max(1)).sum(), Ordering::Relaxed);
+    let mut paths = Vec::new();
+    let mut out = Ok(());
+    for f in files {
+        match upload_one(up, f).await {
+            Ok(p) => paths.push(p),
+            Err(e) => {
+                out = Err(e);
+                break;
+            }
+        }
+    }
+    TOTAL.store(0, Ordering::Relaxed);
+    out.map(|()| paths)
+}
+
+fn mention(text: &mut String, path: &str) {
+    if !text.is_empty() {
+        text.push(' ');
+    }
+    text.push('@');
+    text.push_str(path);
+}
 
 pub struct Ready {
     pub text: String,
@@ -50,9 +136,23 @@ fn read_one(f: &Attached, text: &mut String, pictures: &mut Vec<Picture>) -> Res
     Ok(())
 }
 
-pub async fn prepare(d: Draft) -> Result<Ready, String> {
+pub async fn prepare(d: Draft, up: Option<Up>) -> Result<Ready, String> {
+    let (sent, d) = match &up {
+        Some(up) => {
+            let check = d.clone();
+            let big: Vec<Attached> = tokio::task::spawn_blocking(move || check.files.iter().filter(|f| needs_upload(f, false)).cloned().collect()).await.unwrap_or_default();
+            let paths = upload(up, &big).await?;
+            let mut rest = d.clone();
+            rest.files.retain(|f| !big.iter().any(|b| b.path == f.path) || (f.picture() && f.size <= MOST_PICTURE));
+            (paths, rest)
+        }
+        None => (Vec::new(), d),
+    };
     let job = tokio::task::spawn_blocking(move || {
         let mut text = plain(&d);
+        for p in &sent {
+            mention(&mut text, p);
+        }
         let mut pictures = Vec::new();
         for f in &d.files {
             read_one(f, &mut text, &mut pictures)?;
@@ -135,6 +235,25 @@ mod tests {
         assert!(picks(&opts, &d, None).is_empty());
         d.picks.push(("fast".into(), "false".into()));
         assert_eq!(picks(&opts, &d, None)[0].value, "false");
+    }
+
+    #[test]
+    fn only_files_that_are_not_small_text_are_uploaded() {
+        let dir = std::env::temp_dir().join(format!("vouy-up-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.rs"), "fn main() {}").unwrap();
+        std::fs::write(dir.join("b.bin"), [0xff, 0xfe, 0]).unwrap();
+        let file = |name: &str, mime: &str| Attached { name: name.into(), mime: mime.into(), path: dir.join(name), size: 12 };
+        assert!(!needs_upload(&file("a.rs", "text/plain"), false));
+        assert!(needs_upload(&file("a.rs", "text/plain"), true));
+        assert!(needs_upload(&file("b.bin", "application/octet-stream"), false));
+        assert!(needs_upload(&file("p.png", "image/png"), false));
+        assert!(!needs_upload(&Attached { mime: REMOTE.into(), ..file("c.rs", "") }, true));
+        let mut t = "look".to_string();
+        mention(&mut t, "/work/site/.vouy/uploads/p.png");
+        assert_eq!(t, "look @/work/site/.vouy/uploads/p.png");
+        assert_eq!(progress(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

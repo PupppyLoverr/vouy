@@ -48,9 +48,9 @@ pub fn mine(op: &str, ask: &Value) -> Answer {
     let q = ask["q"].as_str().unwrap_or_default().trim().to_lowercase();
     Some(Ok(match op {
         "sessions.ideas" => json!({"ideas": [
-            {"title": "Fix CI on main", "sub": "aurora, failing since 9:02", "kind": "ci", "project": "aurora", "prompt": "fix the failing CI on main"},
-            {"title": "Answer Noor's 2 comments", "sub": "site, pull request 48", "kind": "review", "project": "site", "prompt": "answer Noor's 2 comments on pull request 48"},
-            {"title": "Finish the launch notes", "sub": "aurora, still needs pictures", "kind": "draft", "project": "aurora", "prompt": "finish the launch notes, they still need pictures"}
+            {"title": "Fix Rain charts", "sub": "umbrella, No module named 'pandas'", "kind": "failed", "project": "umbrella", "prompt": "The task \"Rain charts\" stopped with this problem: No module named 'pandas' Find out why and fix it."},
+            {"title": "Commit the work in aurora", "sub": "aurora, 3 files changed", "kind": "changes", "project": "aurora", "prompt": "Look over the uncommitted changes in aurora (3 files changed) and commit them with a short message."},
+            {"title": "Follow up on Look for bugs", "sub": "aurora, The login page loses your place after a refresh", "kind": "tide", "project": "aurora", "prompt": "The tide \"Look for bugs\" found this:\n\nThe login page loses your place after a refresh.\n\nFollow up on it."}
         ]}),
         "sessions.search" => {
             if q.chars().count() < 2 {

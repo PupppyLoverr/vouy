@@ -13,7 +13,7 @@ mod texts;
 
 use serde_json::Value;
 
-pub use alerts::note;
+pub use alerts::{leave, note};
 
 use super::Answer;
 use crate::app::{App, Cx, Event, How, Route, Screen, Theme};

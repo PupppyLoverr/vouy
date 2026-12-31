@@ -35,6 +35,10 @@ fn idea_icon(kind: &str) -> &'static str {
         "ci" => "branch",
         "review" => "chat",
         "draft" => "file-edit",
+        "changes" => "diff",
+        "failed" => "retry",
+        "tide" => "tides",
+        "todo" => "todo",
         _ => "task",
     }
 }
@@ -103,7 +107,7 @@ impl Write {
                         let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
                         let d = cx.draft(KEY);
                         d.text = prompt.clone();
-                        if !work.is_empty() {
+                        if !work.is_empty() && !project.is_empty() {
                             d.cwd = Some(format!("{work}/{project}"));
                         }
                     })
@@ -143,16 +147,31 @@ impl Write {
 
     fn go(&mut self, cx: &mut Cx, d: Draft) {
         if let Some(to) = d.who.first().cloned() {
-            if d.files.iter().any(|f| !send::remote(f)) {
+            let here = cx.here();
+            let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
+            let crew = cx.get::<compose::Crew>("crew.list", json!({})).data.and_then(|c| c.project.clone()).filter(|p| !p.is_empty() && !work.is_empty());
+            let cwd = crew.map(|p| format!("{work}/{p}")).or_else(|| project_of(cx, &d)).unwrap_or_default();
+            let phone: Vec<_> = d.files.iter().filter(|f| send::needs_upload(f, true)).cloned().collect();
+            if !phone.is_empty() && cwd.is_empty() {
                 put_back(cx, &d);
-                return cx.sorry("Teammates can't take files from the phone. Remove them or send this to Vouy.");
+                return cx.sorry("Pick a project first, so the files have a place on the server.");
             }
             let text = send::plain(&d);
             self.sending = true;
-            return cx.post("crew.send", json!({"to": to, "text": text}), move |s: &mut Write, cx, got| {
+            cx.draft(KEY).files = d.files.clone();
+            let up = send::Up { core: cx.core.clone(), server: here.clone(), cwd };
+            let work = async move {
+                let files = send::upload(&up, &phone).await?;
+                up.core.call(&up.server, json!({"op": "crew.send", "to": to, "text": text, "files": files})).await.map(|_| to)
+            };
+            return cx.wait(work, move |s: &mut Write, cx, got| {
                 s.sending = false;
                 match got {
-                    Ok(_) => cx.swap(Route::Chat(to.clone())),
+                    Ok(to) => {
+                        cx.draft(KEY).files.clear();
+                        cx.forget("crew");
+                        cx.swap(Route::Chat(to));
+                    }
                     Err(why) => {
                         put_back(cx, &d);
                         cx.sorry(why);
@@ -174,7 +193,8 @@ impl Write {
         let picks = send::picks(&options, &d, models.as_deref());
         self.sending = true;
         cx.draft(KEY).files = d.files.clone();
-        cx.wait(send::prepare(d.clone()), move |s: &mut Write, cx, got| {
+        let up = send::Up { core: cx.core.clone(), server: server.clone(), cwd: cwd.clone() };
+        cx.wait(send::prepare(d.clone(), Some(up)), move |s: &mut Write, cx, got| {
             s.sending = false;
             let ready = match got {
                 Ok(r) => r,

@@ -101,11 +101,11 @@ pub struct Servers {
 
 fn remove(cx: &mut App, e: &Entry) {
     let (id, name) = (e.id.clone(), e.name.clone());
-    confirm(cx, &format!("Remove {name}?"), "Its tasks are removed from this phone. Nothing changes on the server, and you can add it again with its link.", "Remove", move |cx| {
+    confirm(cx, &format!("Remove {name}?"), "Its tasks are removed from this phone, and the server forgets this phone. To add it again, make a new link on the server.", "Remove", move |cx| {
         if id == HOME {
             forget_home();
         } else {
-            cx.remove_server(&id);
+            super::alerts::leave(cx, &id);
         }
         cx.toast(format!("Removed {name}"));
     });

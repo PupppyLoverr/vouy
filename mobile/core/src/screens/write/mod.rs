@@ -13,7 +13,7 @@ use super::Answer;
 use crate::app::{App, Attached, Event, Route, Screen};
 
 pub use compose::{Ask, composer, low};
-pub use send::{Ready, plain, prepare};
+pub use send::{Ready, Up, plain, prepare};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {

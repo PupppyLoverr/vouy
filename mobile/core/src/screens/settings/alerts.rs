@@ -67,6 +67,17 @@ fn random_bytes<const N: usize>() -> [u8; N] {
     b
 }
 
+pub fn leave(app: &mut App, id: &str) {
+    let Some(s) = app.servers().into_iter().find(|s| s.id == id) else { return };
+    if s.demo || s.line != crate::core::Connection::Online {
+        return app.remove_server(id);
+    }
+    let device = device(app);
+    let work = app.core.call(id, json!({"op": "machine.leave", "device": device}));
+    let id = id.to_string();
+    app.spawn(async move { tokio::time::timeout(std::time::Duration::from_secs(5), work).await }, move |app, _| app.remove_server(&id));
+}
+
 pub fn device(app: &mut App) -> String {
     let id = app.parts.get::<Push>().device.clone();
     if !id.is_empty() {
@@ -108,7 +119,9 @@ fn register(app: &mut App) {
     let ask = json!({"op": "push.register", "device": id, "token": token, "key": key, "env": if p.sandbox { "sandbox" } else { "production" },
         "topic": TOPIC, "tz": app.zone() / 60, "name": app.device.clone()});
     for s in app.servers().into_iter().filter(|s| !s.demo) {
-        let work = app.core.call(&s.id, ask.clone());
+        let mut ask = ask.clone();
+        ask["server"] = json!(s.id);
+        let work = app.core.call(&s.id, ask);
         let server = s.id.clone();
         app.spawn(work, move |app, got| {
             if got.is_ok() {
@@ -274,7 +287,8 @@ pub fn read_note(id: &str) -> Value {
 
 pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
     let data = read_note(id);
-    let server = data["server"].as_str().map_or_else(|| app.here(), String::from);
+    let known = app.servers();
+    let server = data["server"].as_str().filter(|s| known.iter().any(|k| k.id == *s)).map_or_else(|| app.here(), String::from);
     let session = data["session"].as_str().unwrap_or_default().to_string();
     let task = (!session.is_empty()).then(|| format!("{server}/{session}"));
     match action {
