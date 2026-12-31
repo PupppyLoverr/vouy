@@ -122,7 +122,7 @@ impl Screen for Side {
         if !mates.is_empty() {
             kids.push(text("Talk to").text_size(15.).color(t.muted).pad(2., 18., 6., 18.));
             let size = ((cx.room.w - 72.).clamp(248., 318.) - 36. - 30.) / 6.;
-            let size = size.min(38.).floor();
+            let size = if cx.pane { 38. } else { size.min(38.).floor() };
             let heads: Vec<Node> = mates
                 .iter()
                 .take(6)
@@ -205,7 +205,7 @@ impl Screen for Side {
         let foot = row().abs().left(10.).right(10.).bottom(10.).gap(8.).child(search).child(gear);
         let body = scroll().abs().left(0.).right(0.).top(0.).bottom(70.).key("side").child(col().pt(16.).pb(16.).kids(kids));
         if cx.pane {
-            return div().inset(0.).child(div().abs().left(0.).right(0.).top(cx.room.top - 18.).bottom(0.).child(body).child(foot));
+            return div().inset(0.).child(div().abs().left(0.).right(0.).top(8.).bottom(0.).child(body).child(foot));
         }
         let w = (cx.room.w - 72.).clamp(248., 318.);
         let panel = kit::thick(div().abs().left(8.).top(cx.room.top + 1.).bottom(8.).w(w).clip(), &t, 34.).key("panel").flag(crate::ui::act::PANEL).child(body).child(foot);
