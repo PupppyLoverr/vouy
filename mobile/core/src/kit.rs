@@ -99,7 +99,7 @@ pub fn wave(cx: &App, name: &str) -> Node {
 }
 
 pub fn low(cx: &App) -> f32 {
-    if cx.keyboard > 0. { cx.keyboard + 12. } else { (cx.room.bottom - 9.).max(14.) }
+    if cx.keyboard > 0. { cx.keyboard + 12. } else { (cx.room.bottom - 9.).max(24.) }
 }
 
 pub fn foot_fade(cx: &App, high: f32) -> Node {
@@ -407,7 +407,7 @@ pub fn seg<S: Screen>(t: &Theme, names: &[&str], on: usize, pick: impl Fn(&mut S
 }
 
 pub fn chip(t: &Theme, kids: impl IntoIterator<Item = Node>) -> Node {
-    glass(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).color(t.text), t, 19.).role(Role::Button).kids(kids)
+    glass(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).track(0.).color(t.text), t, 19.).role(Role::Button).kids(kids)
 }
 
 pub fn round_button(t: &Theme, name: &str, label: &str, on: bool, off: bool) -> Node {

@@ -387,12 +387,20 @@ pub fn preview(p: &Value, w: f32, h: f32) -> Node {
         [x, y, z] => (*x, *y, *z),
         _ => (1., 1., 1.),
     };
-    let (mut pos, mut idx) = (Vec::new(), Vec::new());
-    cube(&mut pos, &mut idx, [0., 0., 0.], [sx, sy, sz]);
+    let small = serde_json::from_value::<Mesh3>(p["mesh"].clone()).ok().filter(|m| !m.positions.is_empty() && m.indices.len() / 3 <= 4000);
+    let (pos, idx) = match small {
+        Some(m) => (m.positions, m.indices),
+        None => {
+            let (mut pos, mut idx) = (Vec::new(), Vec::new());
+            cube(&mut pos, &mut idx, [0., 0., 0.], [sx, sy, sz]);
+            (pos, idx)
+        }
+    };
     let t = crate::app::DARK;
-    let cam = Cam { zoom: 0.92, ..Default::default() };
+    let cam = Cam { zoom: 0.86, ..Default::default() };
     let s = render(&t, &Mesh { p: &pos, i: &idx }, &cam, w, h, None, &Marks::default());
-    div().inset(0.).gradient(180., &[(0., hex(0x2a2c31)), (1., hex(0x1a1b1e))]).child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: s }).inset(0.))
+    let r = (w / 2.).hypot(h * 0.54);
+    div().inset(0.).glow(w / 2., h * 0.46, r, r, &[(0., hex(0x3a3d44)), (1., hex(0x17181b))]).child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: s }).inset(0.))
 }
 
 #[derive(Deserialize, Default, Clone)]

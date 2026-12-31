@@ -430,7 +430,10 @@ fn preview(f: &File) -> Value {
         }
         Body::Design(layers) => json!({"svg": svg(layers)}),
         Body::Html => json!({"svg": null}),
-        Body::Model => json!({"triangles": bracket().1.len() / 3, "size": [80, 120, 30]}),
+        Body::Model => {
+            let (positions, indices) = bracket();
+            json!({"triangles": indices.len() / 3, "size": [80, 120, 30], "mesh": {"positions": positions, "indices": indices}})
+        }
     }
 }
 

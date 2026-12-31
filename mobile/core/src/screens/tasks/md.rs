@@ -19,7 +19,7 @@ pub fn spans(t: &Theme, pieces: &[Piece]) -> Vec<Span> {
                 s = s.strike();
             }
             if p.code {
-                s = s.mono().text_size(15.).back(t.fill2, 5., 3., 0.);
+                s = s.mono().text_size(15.).back(if t.dark { t.fill } else { t.fill2 }, 7., 6., 2.);
             }
             if p.link.is_some() {
                 s = s.color(t.info).under();

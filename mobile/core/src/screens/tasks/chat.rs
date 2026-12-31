@@ -489,7 +489,7 @@ impl Screen for Chat {
         }
         let sub = format!("{} on {}", v.project, super::short(&v.server));
         if cx.pane {
-            let words = col().abs().left(24.).right(14.).top(20.).key("top").child(text(v.title.clone()).font(17., 21.).weight(600).one_line());
+            let words = col().abs().left(24.).right(14.).top(22.).key("top").child(text(v.title.clone()).font(17., 21.).weight(600).one_line());
             page = page.child(words.child(text(sub).font(14., 19.).color(t.muted).one_line()));
         } else {
             let tools = kit::clus(&t, [kit::part("todo", "Plan").go(Route::Plan(self.id.clone())), kit::part("more", "More").go(Route::TaskMenu(self.id.clone()))]);

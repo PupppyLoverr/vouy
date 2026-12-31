@@ -23,7 +23,7 @@ pub fn dock(cx: &Cx, tab: Tab, inside: Node) -> Node {
 }
 
 pub fn chip(t: &Theme, kids: impl IntoIterator<Item = Node>) -> Node {
-    kit::tinted(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).color(t.text), t, kit::pill_tint(t), 10., 19.).role(Role::Button).kids(kids)
+    kit::tinted(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).track(0.).color(t.text), t, kit::pill_tint(t), 10., 19.).role(Role::Button).kids(kids)
 }
 
 pub fn bar(t: &Theme) -> Node {

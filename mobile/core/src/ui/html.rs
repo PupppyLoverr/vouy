@@ -267,7 +267,7 @@ fn one(item: &Item, kids: &HashMap<u64, Vec<Arc<Item>>>, place: &Place, out: &mu
         }
         Kind::Web { html, .. } => {
             if let Some(h) = html {
-                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(h));
+                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(&h.replacen("<head>", "<head>\u{1}", 1)));
             }
         }
         Kind::Camera { .. } => css.push_str("background-color:#0b0b0c;"),
@@ -333,5 +333,6 @@ pub fn page(layers: &[String], w: f32, h: f32, fonts: &str) -> String {
     ]
     .concat();
     let layers: String = layers.iter().map(|l| format!("<div style=\"position:absolute;inset:0\">{l}</div>")).collect();
+    let layers = layers.replace('\u{1}', &esc(&format!("<style>{css}</style>")));
     format!("<!doctype html><meta charset=\"utf-8\"><style>{css}body{{margin:0;background:#000;font:400 16px/24px Geist;letter-spacing:-.16px}}*{{-webkit-font-smoothing:auto}}</style><div data-size=\"{w}x{h}\" style=\"position:relative;width:{w}px;height:{h}px;overflow:hidden\">{layers}</div>")
 }

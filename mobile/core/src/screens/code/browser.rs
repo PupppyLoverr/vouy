@@ -101,13 +101,13 @@ fn demo_html() -> String {
         format!(
             "<!doctype html><html><head><meta name=viewport content=\"width=device-width\"><style>\
             html{{height:100%}}body{{margin:0;height:100%;display:flex;flex-direction:column;background:#f7f3ec;color:#1b1a18;font-family:Geist,-apple-system,system-ui,sans-serif;font-size:16px;line-height:24px;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden}}\
-            header{{display:flex;justify-content:space-between;align-items:center;padding:112px 24px 0;font-size:15px;font-weight:500}}\
+            header{{display:flex;justify-content:space-between;align-items:center;padding:111px 24px 0}}header span{{font-weight:500}}\
             header b{{font-size:18px;font-weight:600;letter-spacing:-.02em}}\
-            main{{padding:30px 24px 0}}\
+            main{{padding:32px 24px 0}}\
             h1{{margin:0;font-size:40px;line-height:43px;font-weight:600;letter-spacing:-.035em}}\
-            p{{margin:15px 0 0;font-size:17px;line-height:25px;letter-spacing:-.024em;color:#56524b}}\
-            a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:21px;border-radius:25px;letter-spacing:-.016em;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
-            .pic{{flex:1;margin-top:35px;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -74.87vw/100vw auto no-repeat}}\
+            p{{margin:14px 0 0;font-size:17px;line-height:25px;color:#56524b}}\
+            a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:22px;border-radius:25px;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
+            .pic{{flex:1;margin-top:34px;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -74.87vw/100vw auto no-repeat}}\
             </style></head><body><header><b>Aurora</b><span>Menu</span></header><main><h1>Notes that stay out of your way</h1>\
             <p>Write it down now, find it again later.</p><a href=\"#\">Start writing</a></main><div class=pic></div>\
             <script>console.error({:?});console.error({:?})</script></body></html>",
