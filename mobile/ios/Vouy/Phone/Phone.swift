@@ -30,7 +30,7 @@ import UIKit
 
     func owns(_ cmd: Cmd) -> Bool {
         switch cmd {
-        case .open, .close, .root, .bars, .draw, .scrollTo, .focus, .blur, .pulled, .web: false
+        case .open, .close, .root, .bars, .draw, .scrollTo, .blur, .pulled, .web: false
         default: true
         }
     }
@@ -59,7 +59,6 @@ import UIKit
         case .unnotify(let id): notes.forget(id)
         case .live(let json): live.show(json)
         case .widgets(let json): Shelf.save(json)
-        case .icon(let name): Task { try? await UIApplication.shared.setAlternateIconName(name) }
         case .theme(let dark): window.overrideUserInterfaceStyle = dark.map { $0 ? .dark : .light } ?? .unspecified
         case .awake(let on): UIApplication.shared.isIdleTimerDisabled = on
         default: break
@@ -82,7 +81,6 @@ import UIKit
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
-        center.addObserver(self, selector: #selector(shot), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
         notes.start()
     }
 
@@ -112,10 +110,6 @@ import UIKit
     @objc private func back() {
         away = true
         send(.back)
-    }
-
-    @objc private func shot() {
-        send(.shot)
     }
 
     @objc private func zoneChanged() {

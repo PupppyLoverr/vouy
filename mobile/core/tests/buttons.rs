@@ -22,6 +22,8 @@ const NAMES: [&str; 111] = [
     "XWriter",
 ];
 
+const GUARD: Duration = Duration::from_millis(650);
+
 const UNBUILT: [&str; 5] = ["Not built yet", "Coming soon", "coming soon", "not built", "Not yet"];
 
 struct Quiet;
@@ -427,6 +429,12 @@ fn attempt_once(c: &Case, t: &Try, typed: bool) -> Attempt {
         }
         r.app.core.calls();
     }
+    let top = items(&r.app);
+    if top.iter().any(|i| i.id == item && ["Allow", "Don't allow", "Keep it", "Merge it"].contains(&i.label.as_str()) || i.id == item && i.label.starts_with("Always allow")) {
+        std::thread::sleep(GUARD);
+    }
+    let typing = top.iter().any(|i| matches!(i.kind, Kind::Input { focus: true, .. }));
+    let hides = typing && top.iter().any(|i| i.id == item && i.label == "Hide the keyboard");
     let before = picture(&r.app);
     let route = r.app.top_route();
     let asking: HashSet<String> = r.app.asking().into_iter().collect();
@@ -437,7 +445,10 @@ fn attempt_once(c: &Case, t: &Try, typed: bool) -> Attempt {
     let calls = r.app.core.calls();
     let asks: Vec<String> = r.app.asking().into_iter().filter(|a| !asking.contains(a)).map(|a| a.split(' ').nth(1).unwrap_or_default().to_string()).collect();
     let moved = (!busy && picture(&r.app) != before) || r.app.top_route() != route;
-    let did = effects(&cmds, &calls, &asks, moved);
+    let mut did = effects(&cmds, &calls, &asks, moved);
+    if hides && cmds.iter().any(|c| matches!(c, Cmd::Blur)) {
+        did.push("hides the keyboard".into());
+    }
     let after = words(&r.app);
     let mut unbuilt: Vec<String> = UNBUILT.iter().filter(|u| after.contains(**u) && !words0.contains(**u)).map(|u| u.to_string()).collect();
     for c in &cmds {

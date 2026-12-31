@@ -257,8 +257,6 @@ final class Deck: UIViewController {
             deck.setNeedsStatusBarAppearanceUpdate()
         case .scrollTo(let id, let item, let at, let ease):
             scrollTo(id, item, at, ease)
-        case .focus(let id, let item):
-            (surfaces[id]?.items[item] as? InputItem)?.focus()
         case .blur:
             window.endEditing(true)
         case .pulled(let id):
