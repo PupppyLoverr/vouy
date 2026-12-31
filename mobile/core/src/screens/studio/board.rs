@@ -408,9 +408,11 @@ impl Board {
             [x, y, w, h] => (*x, *y, w.max(1.), h.max(1.)),
             _ => (0., 0., cx.room.w, 1.),
         };
-        let tall = if cx.room.w < 700. { f32::MAX } else { (cx.room.h - cx.room.top - 285.) / bh };
+        let wide = cx.room.w >= 700.;
+        let tall = if wide { (cx.room.h - cx.room.top - 285.) / bh } else { f32::MAX };
         let z = (((cx.room.w - 36.) / bw * 20.).round() / 20.).min((cx.room.w - 8.) / bw).min(tall).clamp(0.1, 1.);
-        let v = View { z, x: 19. - bx * z, y: cx.room.top + 75. - by * z };
+        let left = if wide { ((cx.room.w - bw * z) / 2.).max(19.) } else { 19. };
+        let v = View { z, x: left - bx * z, y: cx.room.top + 75. - by * z };
         self.view = Some(v);
         v
     }

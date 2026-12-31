@@ -206,3 +206,28 @@ fn a_photo_from_the_camera_button_is_on_the_new_task() {
     assert!(app.top_canvas().and_then(|c| c.find("Remove")).is_some(), "the photo shows in the box");
     app.draft("new").files.clear();
 }
+
+#[test]
+fn a_message_with_a_photo_is_sent_even_if_the_task_is_closed() {
+    let _one = alone();
+    let mut app = start("XHome");
+    let id = app.tasks().into_iter().find(|t| t.title.contains("login")).map(|t| t.id).expect("a finished task");
+    app.open(Route::Task(id.clone()));
+    app.settle(Duration::from_secs(2));
+    let photo = std::env::temp_dir().join(format!("vouy-leaving-chat-{}.jpg", std::process::id()));
+    std::fs::write(&photo, vec![7u8; 6 << 20]).expect("a photo");
+    let d = app.draft(&id);
+    d.text = "Look at this corner please".into();
+    d.attach(&[Picked { path: photo.display().to_string(), name: "Corner.jpg".into(), mime: "image/jpeg".into(), size: 6 << 20 }]);
+    d.added = true;
+    app.event(Event::Room { room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() } });
+    let (send, top) = (app.top_canvas().and_then(|c| c.find("Send")).unwrap_or_else(|| panic!("no Send in\n{}", words(&app))), app.at_top().expect("the page"));
+    app.event(Event::Did { surface: top, item: send, what: Did::Tap });
+    app.event(Event::Gone { surface: top });
+    assert_eq!(app.top_route(), Some(Route::Home), "the task is closed before the photo is up");
+    app.settle(Duration::from_secs(6));
+    let sent = format!("{:?}", app.task(&id).expect("the task").view(0).changed);
+    assert_eq!(sent.matches("Look at this corner please").count(), 1, "{sent}");
+    assert!(!app.draft(&id).ready(), "nothing of it is left in the box");
+    let _ = std::fs::remove_file(photo);
+}

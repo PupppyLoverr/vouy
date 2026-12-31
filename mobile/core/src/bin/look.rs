@@ -42,9 +42,9 @@ fn main() {
         let head = parts.next().unwrap_or_default();
         let (name, size) = head.split_once('@').unwrap_or((head, "390x844"));
         let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))).unwrap_or((390., 844.));
-        let data = Path::new(out).join("data").join(name);
+        let data = Path::new(out).join("data").join(head);
         let _ = std::fs::remove_dir_all(&data);
-        let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &std::env::temp_dir().join(format!("vouy-look-cache-{name}")).display().to_string(), "Preview").expect("app");
+        let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &std::env::temp_dir().join(format!("vouy-look-cache-{head}")).display().to_string(), "Preview").expect("app");
         let phone = w < 500.;
         let (top, bottom) = std::env::var("LOOK_INSETS")
             .ok()
