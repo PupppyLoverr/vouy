@@ -17,14 +17,14 @@ pub fn access_words(access: &str) -> &'static str {
 
 pub fn edit(cx: &mut Cx, id: &str, field: &str, value: Value) {
     let (f, v) = (field.to_string(), value.clone());
-    cx.guess("crew.mate", &json!({"id": id}), |m| m[f.as_str()] = v.clone());
+    cx.guess("crew.mate", &json!({"mate": id}), |m| m[f.as_str()] = v.clone());
     let (f, v, who) = (field.to_string(), value.clone(), id.to_string());
     cx.guess("crew.list", &json!({}), |c| {
         for m in c["mates"].as_array_mut().into_iter().flatten().filter(|m| m["id"] == who.as_str()) {
             m[f.as_str()] = v.clone();
         }
     });
-    let mut args = json!({"id": id});
+    let mut args = json!({"mate": id});
     args[field] = value;
     cx.save("crew.edit", args);
 }
@@ -64,7 +64,7 @@ fn button(t: &crate::app::Theme, name: &str, words: &str) -> Node {
 impl Screen for MatePage {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Mate>("crew.mate", json!({"id": self.id}));
+        let got = cx.get::<Mate>("crew.mate", json!({"mate": self.id}));
         let mut kids = Vec::new();
         let mate = got.data.as_ref().map(|m| (**m).clone());
         match (&mate, &got.error) {
@@ -251,7 +251,7 @@ impl Screen for Remove {
         let id = self.id.clone();
         let remove = kit::bt(&t, "Remove", Look::Bad).does(move |cx| {
             let id = id.clone();
-            cx.post("crew.remove", json!({"id": id}), |_: &mut Remove, cx, got| match got {
+            cx.post("crew.remove", json!({"mate": id}), |_: &mut Remove, cx, got| match got {
                 Ok(_) => {
                     cx.forget("crew");
                     cx.open(Route::Crew);

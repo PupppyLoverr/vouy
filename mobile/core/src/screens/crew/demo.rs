@@ -442,7 +442,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
     }
     let mut st = state();
     st.settle();
-    let id = s(ask, "id").unwrap_or_default().to_string();
+    let id = ["mate", "task", "message"].iter().find_map(|k| s(ask, k)).unwrap_or_default().to_string();
     Some(match op {
         "crew.list" => Ok(st.list()),
         "crew.mate" => mate_out(&st, &id),

@@ -112,6 +112,12 @@ impl Answers {
         }
     }
 
+    pub fn retry_failed(&mut self) {
+        for e in self.all.values_mut().filter(|e| e.error.is_some()) {
+            e.stale = true;
+        }
+    }
+
     pub fn drop_server(&mut self, server: &str) {
         self.all.retain(|k, _| k.split(' ').next() != Some(server));
     }

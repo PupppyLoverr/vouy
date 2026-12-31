@@ -66,8 +66,8 @@ impl TeamPage {
 
     fn act(&mut self, cx: &mut Cx, op: &str) {
         let id = self.id.clone();
-        cx.post(op, json!({"id": self.id}), move |_: &mut TeamPage, cx, got| match got {
-            Ok(v) => cx.guess("crew.task", &json!({"id": id}), |old| *old = v),
+        cx.post(op, json!({"task": self.id}), move |_: &mut TeamPage, cx, got| match got {
+            Ok(v) => cx.guess("crew.task", &json!({"task": id}), |old| *old = v),
             Err(why) => cx.sorry(why),
         });
     }
@@ -79,7 +79,7 @@ impl Talks for TeamPage {
     }
 
     fn sent(&mut self, cx: &mut Cx, words: String) {
-        cx.post("crew.task_tell", json!({"id": self.id, "text": words}), |_: &mut TeamPage, cx, got| match got {
+        cx.post("crew.task_tell", json!({"task": self.id, "text": words}), |_: &mut TeamPage, cx, got| match got {
             Ok(_) => cx.toast("Told the crew"),
             Err(why) => cx.sorry(why),
         });
@@ -125,7 +125,7 @@ fn leg_row(cx: &mut Cx, leg: &Leg, mates: &[Mate], last: bool) -> Node {
 impl Screen for TeamPage {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Relay>("crew.task", json!({"id": self.id}));
+        let got = cx.get::<Relay>("crew.task", json!({"task": self.id}));
         let crew = cx.get::<Crew>("crew.list", json!({}));
         let mates: Vec<Mate> = crew.data.as_ref().map(|c| c.mates.clone()).unwrap_or_default();
         let relay = got.data.as_ref().map(|r| (**r).clone());
@@ -205,7 +205,7 @@ struct TeamMore {
 
 impl Screen for TeamMore {
     fn view(&mut self, cx: &mut Cx) -> Node {
-        let got = cx.get::<Relay>("crew.task", json!({"id": self.id}));
+        let got = cx.get::<Relay>("crew.task", json!({"task": self.id}));
         let line = |name: &str, words: &str| row().gap(14.).h(52.).px(18.).role(Role::Button).child(icon(name, 21.)).child(text(words.to_string()).text_size(17.));
         let mut rows = Vec::new();
         if let Some(r) = &got.data {
@@ -217,7 +217,7 @@ impl Screen for TeamMore {
                 let id = self.id.clone();
                 rows.push(line("play", "Start again").does(move |cx| {
                     let id = id.clone();
-                    cx.post("crew.task_start", json!({"id": id}), |_: &mut TeamMore, cx, got| match got {
+                    cx.post("crew.task_start", json!({"task": id}), |_: &mut TeamMore, cx, got| match got {
                         Ok(_) => {
                             cx.forget("crew");
                             cx.back();

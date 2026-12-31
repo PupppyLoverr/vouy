@@ -69,7 +69,7 @@ impl Maker {
         }
         let op = match &self.edit {
             Some(m) => {
-                args["id"] = json!(m.id);
+                args["mate"] = json!(m.id);
                 "crew.edit"
             }
             None => {

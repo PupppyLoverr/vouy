@@ -27,7 +27,7 @@ impl ChatScreen {
     }
 
     pub fn pick(&mut self, cx: &mut Cx, id: &str, choice: &str) {
-        let args = json!({"id": id, "choice": choice});
+        let args = json!({"message": id, "choice": choice});
         cx.post("crew.pick", args, |s: &mut ChatScreen, cx, got| s.after_send(cx, got));
     }
 
@@ -111,7 +111,7 @@ pub fn spans(t: &crate::app::Theme, words: &str, names: &[String]) -> Vec<Span> 
 }
 
 fn bubble(t: &crate::app::Theme, words: Vec<Span>) -> Node {
-    row().at_end().pl(64.).child(div().bg(t.bub).round(20.).py(10.).px(16.).child(rich(words).font(17., 25.).color(t.text).balance().can_pick()))
+    col().items_end().pl(64.).child(div().bg(t.bub).round(20.).py(10.).px(16.).child(rich(words).font(17., 25.).color(t.text).balance().can_pick()))
 }
 
 fn quote(t: &crate::app::Theme, who: &str, words: &str) -> Node {
@@ -189,14 +189,18 @@ impl Screen for ChatScreen {
                 let mut all = self.older.clone();
                 all.extend(chat.messages.iter().filter(|m| !self.older.iter().any(|o| o.id == m.id)).cloned());
                 first = all.first().map(|m| m.id.clone());
+                let mut shown = None;
                 for (i, m) in all.iter().enumerate() {
                     let prev = if i > 0 { all.get(i - 1) } else { None };
                     if needs_divider(prev, m, more, |a, b| kit::date(cx, a).day == kit::date(cx, b).day) {
-                        let words = super::divider_words(cx, m.at);
+                        let day = kit::date(cx, m.at).day;
+                        let words = if shown == Some(day) { kit::date(cx, m.at).clock() } else { super::divider_words(cx, m.at) };
+                        shown = Some(day);
                         rows.push((format!("d-{}", m.id), text(words.clone()).font(14., 24.).color(t.muted).text_center(), crate::ui::hash(&words)));
                     }
                     let node = self.message(cx, m, &all, &mates, &names);
-                    rows.push((m.id.clone(), node, crate::ui::hash(format!("{m:?}"))));
+                    let rev = crate::ui::hash((format!("{m:?}"), cards::loaded(cx, m), &names, cx.t.dark, cx.style().crew == crate::app::CrewStyle::Simple));
+                    rows.push((m.id.clone(), node, rev));
                 }
                 if all.is_empty() && answering.is_empty() {
                     let who = mate.as_ref().map_or("the crew".to_string(), |m| m.name.clone());
@@ -357,9 +361,6 @@ impl Screen for Extras {
         kit::sheet(cx, "", None, rows)
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: &cards::StepsSheet) {}
 
 #[cfg(test)]
 mod tests {

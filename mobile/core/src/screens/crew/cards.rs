@@ -92,7 +92,7 @@ pub fn card(cx: &mut Cx, m: &Msg, c: &Card, mates: &[Mate], with: &str) -> Optio
                 let mark = if k.ok { icon("check", 20.).color(t.good) } else { icon("close", 20.).color(t.bad) };
                 rows.push(
                     row()
-                        .h(48.)
+                        .h(if i > 0 { 49. } else { 48. })
                         .text_size(17.)
                         .when(i > 0, |n| n.edge(1., 0., 0., 0., t.line))
                         .child(text(k.label.clone()).flex1().one_line())
@@ -153,6 +153,12 @@ fn extension(kind: &str) -> &str {
         "image/gif" => "gif",
         _ => "img",
     }
+}
+
+pub fn loaded(cx: &mut Cx, m: &Msg) -> usize {
+    let Some(c) = m.card.as_ref().filter(|c| c.kind == "pictures") else { return 0 };
+    let paths: Vec<String> = c.pictures.iter().take(4).map(|p| full_path(c.project.as_deref(), &p.path)).collect();
+    paths.iter().filter(|path| cx.get::<Picture>("files.picture", json!({ "path": path })).data.is_some()).count()
 }
 
 pub fn picture(cx: &mut Cx, path: &str) -> Node {
