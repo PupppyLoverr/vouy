@@ -255,7 +255,14 @@ impl Screen for Tasks {
             }
             kids.push(self.row(cx, look, r, false, days.get(i + 1) != Some(&day)));
         }
-        let body = if kids.is_empty() {
+        let trouble = cx.servers().into_iter().find_map(|s| s.trouble);
+        let body = if let (true, Show::All, Some(why)) = (kids.is_empty(), show, trouble) {
+            let again = kit::cap(&t, "Try again", false).say("Try again").tap(|_: &mut Tasks, cx| {
+                let core = cx.core.clone();
+                cx.wait(async move { core.refresh().await }, |_: &mut Tasks, cx, ()| cx.dirty());
+            });
+            col().child(kit::failed(&t, &format!("Could not read your tasks. {why}"))).child(center().pt(16.).child(again))
+        } else if kids.is_empty() {
             let (title, words) = match show {
                 Show::Archived => ("Nothing archived", "Swipe a task to archive it."),
                 Show::All => ("No tasks yet", "Tell Vouy what to do and it starts a task."),

@@ -34,7 +34,7 @@ fn show(cx: &mut Cx, rows: &[TaskRow]) -> Option<Show> {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if server.line == Connection::Online {
         seen.insert(here, cx.now());
-        return rows.is_empty().then_some(Show::Empty);
+        return (rows.is_empty() && server.trouble.is_none()).then_some(Show::Empty);
     }
     if away(cx) {
         let last = rows.iter().filter_map(|r| r.updated).max().unwrap_or(0);

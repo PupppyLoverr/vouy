@@ -85,6 +85,7 @@ pub struct ServerView {
     pub folders: Vec<String>,
     pub demo: bool,
     pub agreed: bool,
+    pub trouble: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -216,6 +217,7 @@ pub(crate) struct Server {
     wake: Notify,
     hang_up: Notify,
     gone: Mutex<bool>,
+    trouble: Mutex<Option<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -354,6 +356,7 @@ impl Server {
             wake: Notify::new(),
             hang_up: Notify::new(),
             gone: Mutex::new(false),
+            trouble: Mutex::default(),
         })
     }
 
@@ -398,6 +401,7 @@ impl Server {
             folders: shelf.folders.iter().map(|f| format!("{}/{f}", shelf.work.trim_end_matches('/'))).collect(),
             demo: saved.id == demo::ID,
             agreed: saved.agreed,
+            trouble: lock(&self.trouble).clone(),
         }
     }
 }
@@ -496,6 +500,15 @@ impl Inner {
     }
 
     async fn refresh(&self, server: &Arc<Server>) -> Result<(), String> {
+        let got = self.list_all(server).await;
+        let was = std::mem::replace(&mut *lock(&server.trouble), got.as_ref().err().cloned());
+        if was.is_some() != got.is_err() {
+            self.listener.servers_changed();
+        }
+        got
+    }
+
+    async fn list_all(&self, server: &Arc<Server>) -> Result<(), String> {
         let folders = server.call(json!({"op": "folders"})).await?;
         {
             let mut shelf = lock(&server.shelf);

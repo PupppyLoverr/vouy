@@ -424,7 +424,7 @@ fn every_area_holds_messy_content() {
     assert!(slow.is_empty(), "too slow in debug: {slow:?}");
 }
 
-const LOCAL: [&str; 9] = ["home", "tasks", "search", "write", "voice", "settings", "servers", "undo", "memory"];
+const LOCAL: [&str; 8] = ["home", "search", "write", "voice", "settings", "servers", "undo", "memory"];
 
 fn check_state(m: Mode, wants: &str, wait: u64) {
     let _one = lock();
@@ -438,6 +438,9 @@ fn check_state(m: Mode, wants: &str, wait: u64) {
         shot(&app, &format!("{m:?}-{name}"));
         assert!(app.top_canvas().is_some_and(|c| !c.list().is_empty()), "{name} draws nothing when {m:?}");
         if !LOCAL.contains(&name) && !said.contains(wants) {
+            bare.push(name);
+        }
+        if name == "home" && m != Mode::Slow && !said.contains("Could not read your tasks") {
             bare.push(name);
         }
         app.faults();
@@ -592,7 +595,7 @@ fn a_server_that_never_answers_gets_words_after_ten_seconds() {
     for (name, route) in areas() {
         let (_, said) = visit(&mut app, &route);
         shot(&app, &format!("Hang-{name}"));
-        if !LOCAL.contains(&name) && !said.contains("Try again") {
+        if !LOCAL.contains(&name) && name != "tasks" && !said.contains("Try again") {
             stuck.push(name);
         }
     }
