@@ -124,7 +124,7 @@ impl Screen for MatePage {
             }
             _ => kids.push(kit::loading(&t)),
         }
-        let list = scroll().inset(0.).key("mate").child(col().pt(cx.room.top + 50.).pb(220.).kids(kids));
+        let list = scroll().inset(0.).key("mate").child(col().px(super::side(cx)).pt(cx.room.top + 50.).pb(220.).kids(kids));
         let edit_button = mate.clone().map(|m| {
             kit::glass(center().h(44.).px(17.).shrink0().text_size(16.).weight(500).color(t.text).role(Role::Button), &t, 22.)
                 .child(text("Edit"))

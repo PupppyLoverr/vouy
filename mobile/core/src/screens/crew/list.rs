@@ -128,7 +128,7 @@ impl Screen for CrewList {
             }
             _ => kids.push(kit::loading(&t)),
         }
-        let list = kit::list(cx, "", 180., [col().kids(kids)]);
+        let list = kit::list(cx, "", 180., [col().px(super::side(cx)).kids(kids)]);
         let tools = kit::clus(
             &t,
             [

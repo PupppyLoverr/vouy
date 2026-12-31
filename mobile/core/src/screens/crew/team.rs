@@ -169,7 +169,7 @@ impl Screen for TeamPage {
             }
             _ => kids.push(kit::loading(&t)),
         }
-        let list = scroll().inset(0.).key("team").child(col().pt(cx.room.top + 69.).pb(220.).kids(kids));
+        let list = scroll().inset(0.).key("team").child(col().px(super::side(cx)).pt(cx.room.top + 69.).pb(220.).kids(kids));
         let running = relay.as_ref().is_some_and(|r| r.state == "running" && !r.pausing);
         let can_stop = relay.as_ref().is_some_and(|r| matches!(r.state.as_str(), "running" | "paused"));
         let pause = if running {

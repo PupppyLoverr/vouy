@@ -115,12 +115,17 @@ pub fn panel(cx: &App, head: &str, inside: impl IntoIterator<Item = Node>) -> No
     let start = text(head).font(20., 27.).weight(600).track(-0.3).pad(20., 18., 12., 18.).role(Role::Header);
     let room = (cx.room.h - cx.room.top - 16. - cx.keyboard).max(200.);
     let body = crate::ui::scroll().key("panel-body").shrink(1.).min_h(0.).child(col().kids(inside));
-    let p = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).max_h(room).clip().pb(18.), &cx.t, 34.)
+    let side = kit::sheet_side(cx);
+    let p = kit::thick(col().abs().left(side).right(side).bottom(8. + cx.keyboard).max_h(room).clip().pb(18.), &cx.t, 34.)
         .key("panel")
         .flag(act::PANEL)
         .child(start.shrink0())
         .child(body);
     div().child(kit::scrim(0.6, 6.)).child(p)
+}
+
+pub fn side(cx: &App) -> f32 {
+    ((cx.room.w - 720.) / 2.).max(0.)
 }
 
 pub fn pair(left: Node, right: Node) -> Node {

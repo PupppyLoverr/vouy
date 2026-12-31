@@ -243,7 +243,7 @@ impl Screen for ChatScreen {
             206.
         };
         let stacked = stack(gap, rows.into_iter().map(|(k, n, rev)| one(k, rev, move || n.clone())));
-        let body = col().min_h(room.h).at_end().px(20.).pt(room.top + 69.).pb(bottom).child(stacked);
+        let body = col().min_h(room.h).at_end().px(20. + super::side(cx)).pt(room.top + 69.).pb(bottom).child(stacked);
         let list = scroll()
             .inset(0.)
             .key(("chat", self.with.as_str()))
