@@ -1259,6 +1259,47 @@ mod tests {
         fn key_remove(&self, _: String) {}
     }
 
+    fn asking_for_the_cursor(app: &App) -> Vec<u32> {
+        let asks = |c: &Canvas| c.list().iter().any(|i| matches!(i.kind, crate::ui::Kind::Input { focus: true, .. }));
+        app.stack.iter().copied().filter(|id| app.surfaces.get(id).is_some_and(|s| asks(&s.canvas))).collect()
+    }
+
+    #[test]
+    fn only_the_top_page_asks_for_the_cursor() {
+        let dir = std::env::temp_dir().join(format!("vouy-cursor-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        let task = format!("{}/button", crate::demo::ID);
+        let wait = std::time::Duration::from_millis(300);
+        for (from, opens, key) in [(Route::Write, "", "new".to_string()), (Route::Task(task.clone()), "Tell Vouy more", task.clone()), (Route::Everyone, "Message everyone", format!("{}/everyone", crate::demo::ID))] {
+            for over in [Route::Who, Route::Attach(key.clone()), Route::Model(key.clone()), Route::TaskMenu(task.clone()), Route::NewMate] {
+                let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+                app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XHome".into()) });
+                app.settle(wait);
+                app.open(from.clone());
+                app.settle(wait);
+                if !opens.is_empty() {
+                    assert!(app.press(opens), "{from:?} has no {opens:?}");
+                    app.settle(wait);
+                }
+                assert_eq!(asking_for_the_cursor(&app), [app.at_top().unwrap()], "{from:?} wants the cursor when it opens");
+                app.event(Event::Keyboard { h: 336. });
+                app.open(over.clone());
+                let said = app.event(Event::Keyboard { h: 336. });
+                let top = app.at_top().unwrap();
+                assert!(asking_for_the_cursor(&app).iter().all(|id| *id == top), "{over:?} over {from:?}");
+                assert!(said.iter().any(|c| matches!(c, Cmd::Blur)), "{over:?} over {from:?} puts the keyboard away");
+                app.event(Event::Keyboard { h: 0. });
+                app.settle(wait);
+                app.close_from(top);
+                app.event(Event::Keyboard { h: 0. });
+                app.settle(wait);
+                assert_eq!(asking_for_the_cursor(&app), [app.at_top().unwrap()], "{from:?} takes the cursor back after {over:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     struct Boom(u32);
 
     impl Screen for Boom {

@@ -460,7 +460,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
                 .font(17., 24.)
                 .hint_color(t.muted)
                 .spec(|s| s.tint = Some(t.info))
-                .focus_now(cx.keyboard > 0. || ask.focus)
+                .focus_now(!cx.covered() && (cx.keyboard > 0. || ask.focus))
                 .key("field")
                 .act(On::Text, Arc::new(move |_, cx, said| cx.draft(&k).text = said.text.clone()));
             let field = div().pad(8., 10., 14., 10.).child(field);

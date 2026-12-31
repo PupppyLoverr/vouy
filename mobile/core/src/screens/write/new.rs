@@ -282,7 +282,7 @@ impl Screen for Write {
             kids.push(kit::foot_fade(cx, 232.));
             kids.push(kit::wave(cx, "blue").bottom(26.));
         }
-        let mut ask = Ask::new(|s: &mut Write, cx, d| s.go(cx, d)).sending(self.sending).focus(!self.typed && !self.sending && !cx.covered());
+        let mut ask = Ask::new(|s: &mut Write, cx, d| s.go(cx, d)).sending(self.sending).focus(!self.typed && !self.sending);
         if !open {
             ask = ask.above(Self::chips(cx));
         }

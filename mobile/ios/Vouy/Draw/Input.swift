@@ -11,7 +11,9 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     var mentions = false
     static let mention = try? NSRegularExpression(pattern: "(?<!\\S)@[\\p{L}\\p{N}._/-]*")
     var attrs: [NSAttributedString.Key: Any] = [:]
-    var wantFocus = false
+    var asked = false
+    var aim: Bool?
+    var aiming = false
 
     override var sort: Sort { .input }
     override var catches: Bool { true }
@@ -24,17 +26,29 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         editor?.becomeFirstResponder()
     }
 
-    func focus() {
-        if window == nil { wantFocus = true } else { editor?.becomeFirstResponder() }
-    }
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard wantFocus, window != nil else { return }
-        wantFocus = false
+        if window != nil, let aim { steer(aim) }
+    }
+
+    func steer(_ on: Bool) {
+        aim = on
+        guard !aiming else { return }
+        aiming = true
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil, self.item != nil else { return }
-            self.editor?.becomeFirstResponder()
+            guard let self else { return }
+            self.aiming = false
+            self.reach()
+        }
+    }
+
+    func reach() {
+        guard let on = aim, window != nil, item != nil, let editor else { return }
+        aim = nil
+        if on {
+            if !editor.isFirstResponder { editor.becomeFirstResponder() }
+        } else if editor.isFirstResponder {
+            editor.resignFirstResponder()
         }
     }
 
@@ -105,12 +119,14 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         }
         let named = item?.label ?? ""
         editor?.accessibilityLabel = named.isEmpty ? (hintText.isEmpty ? nil : hintText) : named
-        if focus && !typing && editor?.isFirstResponder == false {
-            if window == nil { wantFocus = true } else { editor?.becomeFirstResponder() }
-        } else if !focus && typing && editor?.isFirstResponder == true {
-            editor?.resignFirstResponder()
+        if focus && !typing {
+            typing = true
+            steer(true)
+        } else if !focus && asked {
+            typing = false
+            steer(false)
         }
-        typing = focus
+        asked = focus
     }
 
     func sameInk(_ was: Kind?, _ ink: Ink) -> Bool {
@@ -241,12 +257,17 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
 
     func began() {
         typing = true
-        if let n = item { surface?.did(n.id, .focus(on: true)) }
+        turned(true)
     }
 
     func ended() {
         typing = false
-        if let n = item { surface?.did(n.id, .focus(on: false)) }
+        turned(false)
+    }
+
+    func turned(_ on: Bool) {
+        guard let id = item?.id, let surface else { return }
+        DispatchQueue.main.async { [weak surface] in surface?.did(id, .focus(on: on)) }
     }
 
     func textFieldDidBeginEditing(_ textField: UITextField) {
@@ -281,7 +302,8 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         super.recycle()
         said.removeAll()
         typing = false
-        wantFocus = false
+        asked = false
+        aim = nil
         field?.text = ""
         area?.text = ""
     }

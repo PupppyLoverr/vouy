@@ -113,7 +113,7 @@ pub fn bar<S: Talks>(cx: &mut Cx, say: &Say, b: Bar) -> Node {
     let t = cx.t;
     if say.open {
         let key = b.key.to_string();
-        let mut ask = Ask::new(move |s: &mut S, cx, d| send(s, cx, key.clone(), d)).busy(b.stop).focus(say.fresh && !cx.covered()).crew().stop(|s: &mut S, cx| s.stop(cx));
+        let mut ask = Ask::new(move |s: &mut S, cx, d| send(s, cx, key.clone(), d)).busy(b.stop).focus(say.fresh).crew().stop(|s: &mut S, cx| s.stop(cx));
         if let Some((_, name)) = &say.reply {
             ask = ask.above(reply_bar::<S>(cx, name));
         }

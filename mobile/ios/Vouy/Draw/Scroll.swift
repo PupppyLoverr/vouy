@@ -87,6 +87,7 @@ final class ScrollItem: ItemView, UIScrollViewDelegate {
         scroll.showsVerticalScrollIndicator = bars && ax != .across
         scroll.showsHorizontalScrollIndicator = bars && ax != .down
         scroll.alwaysBounceVertical = ax != .across
+        scroll.keyboardDismissMode = ax == .across ? .none : .interactive
         scroll.alwaysBounceHorizontal = ax == .across
         scroll.isDirectionalLockEnabled = ax == .both
         scroll.maximumZoomScale = max(cg(zoom), 1)

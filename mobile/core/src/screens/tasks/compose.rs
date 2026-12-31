@@ -70,7 +70,7 @@ pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
         let key = b.key.to_string();
         let field = input(d.text.clone(), b.hint)
             .multi(6)
-            .focus_now(cx.keyboard > 0. || (w.fresh && !cx.covered()))
+            .focus_now(!cx.covered() && (cx.keyboard > 0. || w.fresh))
             .hint_color(t.soft)
             .flex1()
             .text_size(17.)
@@ -128,7 +128,7 @@ pub fn composer<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar, tab: kit::Tab, wall
             s.send(cx, d);
         })
         .busy(b.running)
-        .focus(w.fresh && !cx.covered())
+        .focus(w.fresh)
         .stop(|s: &mut S, cx| s.stop(cx));
         return write::composer::<S>(cx, b.key, b.hint, ask);
     }

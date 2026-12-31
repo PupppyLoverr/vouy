@@ -86,7 +86,7 @@ jobs:
       - name: Size
         if: always()
         run: scripts/ios/size.sh build/Build/Products/Release-iphonesimulator/Vouy.app > out-size.txt || true; cat out-size.txt
-      - name: Screenshots
+      - name: Tap and type
         run: |
           mkdir -p shots
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
@@ -95,6 +95,14 @@ jobs:
           for tip in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
             xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences "$tip" -bool true || true
           done
+          TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild test-without-building \
+            -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -only-testing:Shots/Hands > hands.log 2>&1 && ran=0 || ran=$?
+          grep -E "error: |Test Case .*(passed|failed)|crash|\*\* " hands.log || tail -40 hands.log
+          exit "$ran"
+      - name: Screenshots
+        run: |
+          mkdir -p shots
           xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
           start="$(date +"%Y-%m-%d %H:%M:%S")"
           export TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')"
@@ -102,7 +110,8 @@ jobs:
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            -resultBundlePath shots.xcresult > test.log 2>&1 && ran=0 || ran=$?
+            -resultBundlePath shots.xcresult -skip-testing:Shots/Hands > test.log 2>&1 && ran=0 || ran=$?
+          grep -E "error: " test.log || true
           tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
@@ -165,6 +174,7 @@ jobs:
             out-start.txt
             start.log
             build.log
+            hands.log
             test.log
             pad.log
           if-no-files-found: warn

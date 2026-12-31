@@ -2,7 +2,7 @@ import CoreText
 import UIKit
 import os
 
-final class Deck: UIViewController {
+final class Deck: UIViewController, UIGestureRecognizerDelegate {
     weak var stage: Stage?
     var link: CADisplayLink?
 
@@ -20,6 +20,22 @@ final class Deck: UIViewController {
         c.addObserver(self, selector: #selector(motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self], action: #selector(styled))
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(resized))
+        let rest = UITapGestureRecognizer(target: self, action: #selector(restKeys))
+        rest.cancelsTouchesInView = false
+        rest.delegate = self
+        view.addGestureRecognizer(rest)
+    }
+
+    @objc func restKeys() {
+        stage?.window.endEditing(true)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        stage?.idle(touch) ?? false
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -99,6 +115,7 @@ final class Deck: UIViewController {
     var lastRoom: Room?
     var keyboard: (TimeInterval, UIView.AnimationOptions) = (0.25, .curveEaseInOut)
     var keyboardH: CGFloat = 0
+    var keys: (CGFloat, TimeInterval, UIView.AnimationOptions)?
     var busy = false
     var waiting: [Event] = []
     var soonKeys: [String] = []
@@ -214,10 +231,40 @@ final class Deck: UIViewController {
     }
 
     func keyboardMoved(_ h: CGFloat, _ duration: TimeInterval, _ curve: UIView.AnimationOptions) {
+        let first = keys == nil
+        keys = (h, duration, curve)
+        guard first else { return }
+        DispatchQueue.main.async { [weak self] in self?.keysMoved() }
+    }
+
+    func keysMoved() {
+        guard let (h, duration, curve) = keys else { return }
+        keys = nil
         guard abs(h - keyboardH) > 0.5 else { return }
         keyboardH = h
         keyboard = (max(duration, 0.1), curve)
         tell(.keyboard(h: Float(h)))
+    }
+
+    func idle(_ touch: UITouch) -> Bool {
+        guard keyboardH > 0, let hit = touch.view else { return false }
+        let boxes = surfaces.values.flatMap { $0.items.values }.compactMap { ($0 as? InputItem)?.editor }
+        guard let editor = boxes.first(where: { $0.isFirstResponder }) else { return false }
+        var list: ScrollItem?
+        var at: UIView? = hit
+        while let v = at, v !== deck.view {
+            if v is UIControl || v is UITextView { return false }
+            if let item = v as? ItemView {
+                if item.wantsTaps || (item.item?.acts ?? 0) & (Acts.tap | Acts.scrim | Acts.drag) != 0 { return false }
+                if list == nil { list = item as? ScrollItem }
+            }
+            at = v.superview
+        }
+        guard list != nil || hit is SurfaceView else { return false }
+        let box = editor.convert(editor.bounds, to: deck.view)
+        let y = touch.location(in: deck.view).y
+        if y < box.minY - 20 { return true }
+        return y > box.maxY + 20 && list.map { editor.isDescendant(of: $0) } ?? false
     }
 
     func motionChanged() {
