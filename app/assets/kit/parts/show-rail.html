@@ -1,0 +1,24 @@
+{"name":"Gallery","group":"show","about":"a row you can throw sideways, with weight; dishes, rooms, people, shots","needs":["items"],"may":["title","text"],"lists":{"items":["name","note","art"]},"sample":{"title":"On the shelf now","text":"Changes when the season does.","items":["Oolong | Smoky, slow","River stones | Set of five","Peony | Until June","Side A | Pressed in Porto","Table lamp | Linen shade"]}}
+<style>
+.show-rail{overflow:clip}
+.show-rail header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px 48px;margin-bottom:clamp(28px,3.6vw,56px)}
+.show-rail .run{display:flex;gap:clamp(10px,1.2vw,20px);padding-inline:var(--edge);overflow-x:auto;scrollbar-width:none;cursor:grab;touch-action:pan-x pan-y;user-select:none}
+.show-rail .run::-webkit-scrollbar{display:none}
+.show-rail .run.held{cursor:grabbing}
+.show-rail figure{flex:none;width:clamp(250px,29vw,470px)}
+.show-rail .art{aspect-ratio:4/5;border-radius:min(var(--r),48px);--bg:var(--f1)}
+.show-rail figure:nth-child(3n+2) .art{--bg:var(--f3)}.show-rail figure:nth-child(3n) .art{--bg:var(--f2)}
+.show-rail figcaption{padding:16px 6px 0;display:flex;justify-content:space-between;gap:12px;font-weight:600}
+</style>
+<section class="show-rail pad"><header class="in">{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}{{?text}}<p class="lead">{{text}}</p>{{/?text}}</header><div class="run" tabindex="0" role="region" aria-label="{{title}}">{{#items}}<figure><div class="art" {{scene:art}}>{{img:art}}</div><figcaption><span>{{name}}</span><span class="soft">{{note}}</span></figcaption></figure>{{/items}}</div></section>
+<script>
+const run = root.querySelector('.run'); let held = false, last = 0, v = 0;
+const off = [
+  kit.on(run, 'pointerdown', e => { if (e.pointerType !== 'mouse') return; held = true; last = e.clientX; v = 0; run.classList.add('held'); run.setPointerCapture(e.pointerId); }),
+  kit.on(run, 'pointermove', e => { if (!held) return; v = last - e.clientX; last = e.clientX; run.scrollLeft += v; }),
+  kit.on(run, 'pointerup', () => { held = false; run.classList.remove('held'); }),
+  kit.on(run, 'pointercancel', () => { held = false; run.classList.remove('held'); }),
+  kit.loop(run, () => { if (!held && Math.abs(v) > .2) { run.scrollLeft += v; v *= .94; } }),
+];
+return () => off.forEach(f => f());
+</script>

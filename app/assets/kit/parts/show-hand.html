@@ -1,0 +1,28 @@
+{"name":"Cards","group":"show","about":"a pile of big picture cards; pull the top one off and it swings to the back","needs":["items"],"may":["title","text"],"lists":{"items":["name","note","art"]},"sample":{"title":"Five we keep going back to","text":"Pull a card, or press it.","items":["Harbour bath | Open all winter","The arcade | Best at six","Dune walk | Two slow hours","Record shop | Ask for Lena","Corner bar | No sign outside"]}}
+<style>
+.show-hand{display:grid;grid-template-columns:4fr 6fr;gap:40px;align-items:center;min-height:100svh;overflow:clip}
+.show-hand .s{display:grid;gap:18px}
+.show-hand .lead{color:var(--fg)}
+.show-hand .pile{position:relative;height:min(74svh,760px);display:grid;place-items:center;touch-action:pan-y}
+.show-hand .card{position:absolute;height:100%;aspect-ratio:3/4;max-width:88vw;border:0;padding:0;border-radius:min(var(--r),44px);overflow:hidden;cursor:grab;text-align:left;background:var(--bg);color:var(--fg);transform-origin:50% 118%;transition:transform 720ms cubic-bezier(.22,1,.36,1);user-select:none}
+.show-hand .card.held{cursor:grabbing;transition:none}
+.show-hand .card .art{position:absolute;inset:0}
+.show-hand .cap{position:absolute;left:0;right:0;bottom:0;padding:26px;display:flex;justify-content:space-between;align-items:end;gap:16px;font-weight:600}
+.show-hand .cap .t{font:var(--weight) clamp(26px,2.6vw,42px)/1 var(--display);letter-spacing:var(--track);text-transform:var(--case)}
+@media(max-width:860px){.show-hand{grid-template-columns:1fr}.show-hand .pile{height:98vw;max-height:70svh}}
+</style>
+<section class="show-hand in pad"><div class="s">{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}{{?text}}<p class="lead">{{text}}</p>{{/?text}}</div><div class="pile">{{#items}}<button type="button" class="card" data-field="{{field}}"><div class="art" {{scene:art}} data-shift="0,.12">{{img:art}}</div><span class="cap"><span class="t">{{name}}</span><span>{{note}}</span></span></button>{{/items}}</div></section>
+<script>
+const pile = [...root.querySelectorAll('.card')], n = pile.length; let x0 = 0, dx = 0, held = null, moved = false;
+const lay = () => pile.forEach((c, i) => { c.style.zIndex = n - i; c.style.transform = `translate3d(${i * 9}%,${i * 1.2}%,0) rotate(${i * 5 - 4}deg) scale(${1 - i * .035})`; c.tabIndex = i ? -1 : 0; c.style.visibility = i > 4 ? 'hidden' : 'visible'; });
+const next = way => { const c = pile.shift(); pile.push(c); c.style.transform = `translate3d(${way * 118}%,8%,0) rotate(${way * 26}deg)`; pile.slice(0, -1).forEach((p, i) => { p.style.zIndex = n - i; }); setTimeout(() => { lay(); }, kit.still() ? 0 : 300); };
+lay();
+const box = root.querySelector('.pile');
+const off = [
+  kit.on(box, 'pointerdown', e => { const c = e.target.closest('.card'); if (c !== pile[0]) return; held = c; x0 = e.clientX; dx = 0; moved = false; }),
+  kit.on(window, 'pointermove', e => { if (!held) return; dx = e.clientX - x0; if (Math.abs(dx) > 6) { moved = true; held.classList.add('held'); held.style.transform = `translate3d(${dx}px,${Math.abs(dx) * .06}px,0) rotate(${dx * .045 - 4}deg)`; } }),
+  kit.on(window, 'pointerup', () => { if (!held) return; held.classList.remove('held'); held = null; if (moved) Math.abs(dx) > 70 ? next(Math.sign(dx)) : lay(); }),
+  kit.on(box, 'click', e => { if (moved) { moved = false; return; } if (e.target.closest('.card') === pile[0]) { next(1); pile[0].focus({ preventScroll: true }); } }),
+];
+return () => off.forEach(f => f());
+</script>

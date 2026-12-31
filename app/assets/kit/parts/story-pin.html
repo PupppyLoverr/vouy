@@ -1,0 +1,21 @@
+{"name":"Story","group":"story","about":"a 3D object stays and turns while three to five short moments pass","needs":["moments"],"may":[],"lists":{"moments":["title","text"]},"art":"","sample":{"moments":["It starts green | Raw beans arrive in jute sacks and rest for a week.","Then the heat | Eleven minutes, two cracks, no timers. Marta listens.","Then your cup | Ground when you order, never before."]}}
+<style>
+.story-pin{height:calc(var(--n,3)*92svh + 40svh)}
+.story-pin .hold{position:sticky;top:0;height:100svh;overflow:clip}
+.story-pin .art{position:absolute;inset:0 0 0 50%}
+@media(max-width:760px){.story-pin .art{inset:0 0 52% 0}}
+.story-pin .m{position:absolute;left:0;bottom:clamp(40px,9svh,110px);width:min(48%,820px);display:grid;gap:20px}
+.story-pin h2{font-size:calc(var(--h2)*1.1)}
+.story-pin .lead{color:var(--fg);max-width:24em}
+.js .story-pin .m{will-change:transform,opacity}
+@media(max-width:760px){.story-pin .m{width:100%}}
+@media(prefers-reduced-motion:reduce){.story-pin{height:auto}.story-pin .hold{position:static;height:auto}.story-pin .art{position:relative;height:60svh}.story-pin .m{position:static;width:auto;padding-block:32px}}
+</style>
+<section class="story-pin" data-field="2"><div class="hold"><div class="art" {{scene:art}}>{{img:art}}</div>{{#moments}}<div class="m in"><h2>{{title}}</h2><p class="lead">{{text}}</p></div>{{/moments}}</div></section>
+<script>
+const ms = [...root.querySelectorAll('.m')], n = ms.length;
+root.style.setProperty('--n', n);
+if (kit.still()) return;
+const ease = t => t * t * (3 - 2 * t);
+return kit.scroll(root, p => { const at = p * (n - 1); ms.forEach((m, i) => { const d = at - i, o = ease(kit.clamp(1 - (Math.abs(d) - .22) / .26)); m.style.opacity = o; m.style.transform = `translate3d(0,${-Math.sign(d) * (1 - o) * 70}px,0)`; m.style.visibility = o ? 'visible' : 'hidden'; }); }, true);
+</script>

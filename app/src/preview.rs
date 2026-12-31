@@ -110,6 +110,8 @@ mod imp {
         fn vouy_preview_console_clear(id: i64);
         fn vouy_preview_error_count(id: i64) -> i32;
         fn vouy_preview_set_inspect(id: i64, enabled: bool);
+        fn vouy_preview_run_js(id: i64, script: *const c_char);
+        fn vouy_preview_set_zoom(id: i64, factor: f64);
         fn vouy_preview_take_inspected(id: i64, buf: *mut c_char, cap: usize) -> usize;
         fn vouy_preview_snapshot(id: i64, path: *const c_char) -> i32;
         fn vouy_preview_dom_summary(id: i64, buf: *mut c_char, cap: usize) -> usize;
@@ -225,6 +227,18 @@ mod imp {
 
     pub fn set_inspect(id: i64, enabled: bool) {
         unsafe { vouy_preview_set_inspect(id, enabled) };
+    }
+
+    /// Runs a script in the page. Nothing comes back.
+    pub fn run_js(id: i64, script: &str) {
+        if let Ok(c) = CString::new(script) {
+            unsafe { vouy_preview_run_js(id, c.as_ptr()) };
+        }
+    }
+
+    /// Shows the page smaller or larger, and lays it out for that size.
+    pub fn set_zoom(id: i64, factor: f64) {
+        unsafe { vouy_preview_set_zoom(id, factor) };
     }
 
     pub fn take_inspected(id: i64) -> Option<String> {
@@ -453,6 +467,8 @@ mod imp {
     pub fn console_clear(_id: i64) {}
     pub fn error_count(_id: i64) -> usize { 0 }
     pub fn set_inspect(_id: i64, _enabled: bool) {}
+    pub fn run_js(_id: i64, _script: &str) {}
+    pub fn set_zoom(_id: i64, _factor: f64) {}
     pub fn take_inspected(_id: i64) -> Option<String> { None }
     pub fn snapshot(_id: i64, _path: &std::path::Path) -> bool { false }
     pub fn dom_summary(_id: i64) -> String { String::new() }
@@ -481,8 +497,8 @@ pub use imp::{
     audit_viewport, back, console_clear, console_logs, create, destroy, dom_summary, error_count,
     forward, glide_clear_annotations, glide_exec_action, glide_hud_hide,
     glide_hud_is_open, glide_hud_poll_event, glide_hud_set_state, glide_hud_show,
-    load, reload, request_screen_capture, screen_capture_allowed,
-    set_inspect, snapshot, state, sync_frame, take_inspected,
+    load, reload, request_screen_capture, run_js, screen_capture_allowed,
+    set_inspect, set_zoom, snapshot, state, sync_frame, take_inspected,
     voice_clear_transcript, voice_start_in, voice_state, voice_stop,
 };
 

@@ -29,6 +29,8 @@ pub struct Engine {
     /// The folder and memory text this engine was given.
     memory: Mutex<(String, String)>,
     providers: Mutex<Value>,
+    /// The server it runs on. None on this computer.
+    server: Option<String>,
 }
 
 static KEYS: AtomicU64 = AtomicU64::new(1);
@@ -114,15 +116,15 @@ fn read_json(path: PathBuf) -> Value {
 
 pub fn proxy_env() -> Vec<(String, String)> {
     let mut env = vec![];
-    let proxy = &read_json(crate::config::dir().join("desktop.json"))["proxy"];
-    if let Some(url) = proxy["url"].as_str().filter(|u| !u.is_empty()) {
+    let (url, np) = crate::config::proxy();
+    if !url.is_empty() {
         for n in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"] {
-            env.push((n.into(), url.into()));
+            env.push((n.into(), url.clone()));
         }
     }
-    if let Some(np) = proxy["noProxy"].as_str().filter(|u| !u.is_empty()) {
-        env.push(("no_proxy".into(), np.into()));
-        env.push(("NO_PROXY".into(), np.into()));
+    if !np.is_empty() {
+        env.push(("no_proxy".into(), np.clone()));
+        env.push(("NO_PROXY".into(), np));
     }
     env
 }
@@ -171,10 +173,10 @@ fn environment() -> Vec<(String, String)> {
         env.push(("PATH".into(), full_path));
     }
     let settings = read_json(dir.join("settings.json"));
-    let keys = read_json(dir.join("keys.json"));
+    let keys = crate::config::keys();
     if let Some(providers) = settings["providers"].as_object() {
         for (name, p) in providers {
-            if let (Some(var), Some(key)) = (p["auth"]["env"].as_str(), keys[name].as_str()) {
+            if let (Some(var), Some(key)) = (p["auth"]["env"].as_str(), keys.get(name).and_then(Value::as_str)) {
                 env.push((var.into(), key.into()));
             }
         }
@@ -215,7 +217,7 @@ fn writer(mut stdin: ChildStdin) -> std::sync::mpsc::Sender<Vec<u8>> {
 impl Engine {
     /// Holds a task's place while its real engine starts. Every request fails at once.
     pub fn standin() -> Arc<Self> {
-        Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::default(), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default() })
+        Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::default(), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default(), server: None })
     }
 
     /// An engine that answers nothing.
@@ -223,7 +225,25 @@ impl Engine {
     pub fn mute() -> Arc<Self> {
         let mut child = std::process::Command::new("sleep").arg("20").stdin(Stdio::piped()).spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
-        Arc::new(Self { key: 0, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default() })
+        Arc::new(Self { key: 0, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: Arc::default(), next: AtomicU64::new(1), stderr: Arc::default(), memory: Mutex::default(), providers: Mutex::default(), server: None })
+    }
+
+    /// The engine for a folder: on this computer, or on the server the folder is on.
+    pub fn spawn_for(cwd: &str, tx: mpsc::UnboundedSender<(u64, Incoming)>) -> Result<Arc<Self>, String> {
+        let Some((server, _)) = crate::remote_engine::split(cwd) else { return Self::spawn(tx) };
+        let (lines, taken) = crate::remote_engine::line();
+        let (out, input) = std::io::pipe().map_err(|e| e.to_string())?;
+        let stderr = Arc::new(Mutex::new(String::new()));
+        crate::remote_engine::start(server, taken, input, stderr.clone())?;
+        let engine = Arc::new(Self { key: KEYS.fetch_add(1, Ordering::Relaxed), lines: Mutex::new(Some(lines)), child: Mutex::default(), pending: Arc::default(), next: AtomicU64::new(1), stderr, memory: Mutex::default(), providers: Mutex::default(), server: Some(server.to_string()) });
+        engine.listen(out, tx);
+        Ok(engine)
+    }
+
+    /// Whether it runs on a server. Such an engine never gets to use this
+    /// computer: it is given none of the app's tools and any call is refused.
+    pub fn remote(&self) -> bool {
+        self.server.is_some()
     }
 
     pub fn spawn(tx: mpsc::UnboundedSender<(u64, Incoming)>) -> Result<Arc<Self>, String> {
@@ -241,7 +261,7 @@ impl Engine {
         let key = KEYS.fetch_add(1, Ordering::Relaxed);
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>> = Arc::default();
         let stderr = Arc::new(Mutex::new(String::new()));
-        let engine = Arc::new(Self { key, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: pending.clone(), next: AtomicU64::new(1), stderr: stderr.clone(), memory: Mutex::default(), providers: Mutex::default() });
+        let engine = Arc::new(Self { key, lines: Mutex::new(Some(writer(stdin))), child: Mutex::new(Some(child)), pending: pending.clone(), next: AtomicU64::new(1), stderr: stderr.clone(), memory: Mutex::default(), providers: Mutex::default(), server: None });
         {
             let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
             live.retain(|e| e.strong_count() > 0);
@@ -254,7 +274,7 @@ impl Engine {
                 if n == 0 {
                     break;
                 }
-                let mut s = stderr.lock().unwrap();
+                let mut s = stderr.lock().unwrap_or_else(|e| e.into_inner());
                 s.push_str(&String::from_utf8_lossy(&buf[..n]));
                 if s.len() > 8000 {
                     let cut = s.len() - 4000;
@@ -264,7 +284,14 @@ impl Engine {
             }
         });
 
-        let stderr_tail = engine.stderr.clone();
+        engine.listen(stdout, tx);
+        Ok(engine)
+    }
+
+    /// Reads what the engine says until it ends.
+    fn listen(&self, stdout: impl Read + Send + 'static, tx: mpsc::UnboundedSender<(u64, Incoming)>) {
+        let (key, pending) = (self.key, self.pending.clone());
+        let stderr_tail = self.stderr.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut line=String::with_capacity(8192);
@@ -292,7 +319,7 @@ impl Engine {
                     }
                     (None, false) => {
                         if let Some(n) = id.as_u64()
-                            && let Some(done) = pending.lock().unwrap().remove(&n)
+                            && let Some(done) = pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&n)
                         {
                             let res = if msg.get("error").is_none_or(Value::is_null) {
                                 Ok(msg.remove("result").unwrap_or_default())
@@ -305,13 +332,12 @@ impl Engine {
                     _ => {}
                 }
             }
-            for (_, done) in pending.lock().unwrap().drain() {
+            for (_, done) in pending.lock().unwrap_or_else(|e| e.into_inner()).drain() {
                 let _ = done.send(Err("Session disconnected. Send again to reconnect.".into()));
             }
-            let tail = stderr_tail.lock().unwrap().lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
+            let tail = stderr_tail.lock().unwrap_or_else(|e| e.into_inner()).lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
             let _ = tx.unbounded_send((key, Incoming::Exited(tail)));
         });
-        Ok(engine)
     }
 
     fn send(&self, msg: Value) -> std::io::Result<()> {
@@ -321,16 +347,19 @@ impl Engine {
         lines.as_ref().and_then(|l| l.send(line).ok()).ok_or(std::io::ErrorKind::BrokenPipe.into())
     }
 
-    pub fn call(&self, method: &str, params: Value) -> oneshot::Receiver<Result<Value, String>> {
+    pub fn call(&self, method: &str, mut params: Value) -> oneshot::Receiver<Result<Value, String>> {
+        if self.remote() && let Some((_, path)) = params["cwd"].as_str().and_then(crate::remote_engine::split) {
+            params["cwd"] = json!(path);
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (done, rx) = oneshot::channel();
         {
-            let mut pending=self.pending.lock().unwrap();
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             pending.retain(|_,tx|!tx.is_canceled());
             pending.insert(id,done);
         }
         if self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).is_err()
-            && let Some(tx)=self.pending.lock().unwrap().remove(&id) {
+            && let Some(tx) = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
             let _=tx.send(Err("Engine disconnected before the request was sent.".into()));
         }
         rx
@@ -355,16 +384,24 @@ impl Engine {
     /// `cwd` picks which project's memories the model gets. They are fixed for
     /// the engine's life, so it keeps what it sent (see `memory_stale`).
     pub async fn initialize(&self, cwd: &str) -> Result<Value, String> {
+        if self.remote() {
+            // No tools of this computer, no memories and no names of its folders.
+            return self.request("initialize", json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}},
+                "clientInfo": {"name": "vouy-app", "title": "Vouy", "version": env!("CARGO_PKG_VERSION")}
+            })).await;
+        }
         let memory = crate::memory::host_instructions(cwd);
-        *self.memory.lock().unwrap() = (cwd.to_string(), memory.clone());
+        *self.memory.lock().unwrap_or_else(|e| e.into_inner()) = (cwd.to_string(), memory.clone());
         let cloud = crate::toolkit::icloud_note(cwd);
         let tools = tools();
-        *self.providers.lock().unwrap() = crate::config::provider_entries();
+        *self.providers.lock().unwrap_or_else(|e| e.into_inner()) = crate::config::provider_entries();
         self.request(
             "initialize",
             json!({
                 "protocolVersion": 1,
-                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}, "libvouy": {"tools": tools, "instructions": format!("{HOST_INSTRUCTIONS}{}{}{cloud}{}{memory}", telegram_note(), if crate::config::persistent_mode_enabled() { PERSISTENT_INSTRUCTIONS } else { "" }, crate::toolkit::menu(cwd))}},
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}, "libvouy": {"tools": tools, "instructions": format!("{}{}{}{cloud}{}{memory}", host_instructions(), telegram_note(), if crate::config::persistent_mode_enabled() { PERSISTENT_INSTRUCTIONS } else { "" }, crate::toolkit::menu(cwd))}},
                 "clientInfo": {"name": "vouy-app", "title": "Vouy", "version": env!("CARGO_PKG_VERSION")}
             }),
         )
@@ -373,16 +410,18 @@ impl Engine {
 
     /// Whether the saved memories have changed since this engine got them.
     pub fn memory_stale(&self) -> bool {
-        let (cwd, sent) = self.memory.lock().unwrap().clone();
+        if self.remote() { return false }
+        let (cwd, sent) = self.memory.lock().unwrap_or_else(|e| e.into_inner()).clone();
         crate::memory::host_instructions(&cwd) != sent
     }
 
     pub fn knows(&self, provider: &str) -> bool {
-        same_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries())
+        self.remote() || same_entry(provider, &self.providers.lock().unwrap_or_else(|e| e.into_inner()), &crate::config::provider_entries())
     }
 
     pub fn lost_provider(&self, provider: &str) -> Option<String> {
-        lost_entry(provider, &self.providers.lock().unwrap(), &crate::config::provider_entries()).map(worded)
+        if self.remote() { return None }
+        lost_entry(provider, &self.providers.lock().unwrap_or_else(|e| e.into_inner()), &crate::config::provider_entries()).map(worded)
     }
 
     pub fn stop(&self) {
@@ -729,7 +768,14 @@ pub const FOLLOWUP_TAG: &str = "[[followups:";
 
 const PERSISTENT_INSTRUCTIONS: &str = " Persistent mode is ON: work autonomously end-to-end without stopping for routine check-ins, diagnose and fix build or test failures yourself, and only stop when the task is verified complete or truly blocked on user input.";
 
-const HOST_INSTRUCTIONS: &str = "Work fast and spend few steps. Before acting, know the shortest path to done: read the project's own scripts and use them. For a failing test or a named file, go straight there. To build, deploy or find your way in an unknown project, call app_tools project_info once instead of listing and reading files. Batch independent reads, edits and checks in one step, chain dependent commands with &&, and print only what you need (tail, grep, --quiet). For small work skip plans, scaffolding and installs; a standalone page is plain HTML and CSS.\n\nTo deploy: find the deploy script or config, build, deploy with that one command, open the live address once in the same command, report the link. Do not explore first, retry a login, or try other hosts.\n\nWhen a command is quiet or slow, look once at what it is doing. If the same thing fails or stalls twice, stop guessing: name the cause you can prove, take a different route, or tell the user exactly what blocks you and what to run. Never repeat a wait, never test theories one by one with throwaway commands. Leave servers and long builds running with bg_task and say so.\n\nWhen something fails, give the error to error_trace and fix the cause it shows. Before changing what a file exports run who_uses, and run what find_tests names after.\n\nFor any UI: run design_tokens, or on a blank project read one or two skills from design_library and settle one idea, one type pairing, one accent and one kind of corner that fit this product. Build with real words and real pictures. Then run slop_check, look at preview_audit on desktop and phone, fix what you see, and look once more before you say it is done.\n\nUse subagents only for independent parts that are each worth several steps, with a separate scope for each and a cheap, fast model for searching and simple edits. Ask before purchases, deleting, signing in, or messaging anyone. Stop as soon as the result is checked. Use concise Markdown.";
+const HOST_INSTRUCTIONS: &str = "Work fast in few steps. Start writing real code within 1-2 calls; open at most 1 skill unless asked, never chain overlapping skills. Use project scripts and project_info once instead of exploring. Batch independent reads/edits, chain commands with &&, trim output. Split web builds into modular files (index.html, styles.css, app.js) so tool calls never stall.\n\nTo deploy: build and deploy with the project's script in one command, check the live URL once, report the link.\n\nIf a command fails or stalls twice, stop guessing: name the cause, switch route, or ask the user. Never repeat waits. Use bg_task for servers and long builds.\n\nUse error_trace only for multi-file stack traces. Before changing exports run who_uses; after, run find_tests.\n\nFor UI: run design_tokens once if a project exists (existing style wins). Use design_clone to match a live URL. On a blank project pick one idea, type pair, accent, and radius, then build (skip design_library normally). In React/Next pull fitting parts with kit_pull. Write CSS/JS/WebGL motion directly in code; only use the motion tool if asked for .motion.json. Use real words and images. Run slop_check once and preview_audit once on desktop and phone (never search for or install aside, playwright, puppeteer, chromium, or google-chrome; if preview_audit is unavailable, finish without it).\n\nUse subagents only for independent multi-step parts. Ask before purchases, deletes, sign-ins, or messages. Stop once checked. Use concise Markdown.";
+
+#[cfg(not(test))]
+fn host_instructions() -> &'static str { HOST_INSTRUCTIONS }
+
+/// A design round compares these words with the ones of an older version.
+#[cfg(test)]
+fn host_instructions() -> String { crate::design_round::instructions(HOST_INSTRUCTIONS) }
 
 /// Only for people who linked Telegram.
 fn telegram_note() -> &'static str {

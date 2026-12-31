@@ -1,0 +1,16 @@
+<style>
+.opening .cut{display:block;z-index:2}
+.opening .name{display:block;z-index:1;top:21svh;font-size:min(25vw,42svh);color:var(--accent)}
+.opening .name span{display:inline-block}
+.opening .say{grid-template-columns:7fr 4fr;column-gap:clamp(32px,6vw,110px);align-items:start}
+.opening h1{max-width:12em;font-size:calc(var(--h2)*.86)}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr}.opening .name{top:39svh;font-size:32vw}}
+</style>
+<script>
+const name = root.querySelector('.name'), span = name.firstElementChild, pic = root.querySelector('.pic');
+const size = () => { name.style.fontSize = ''; const k = innerWidth * .95 / span.offsetWidth; if (k < 1) name.style.fontSize = parseFloat(getComputedStyle(name).fontSize) * k + 'px'; };
+document.fonts?.ready.then(size); const off = [kit.on(window, 'resize', size)]; size();
+if (!kit.still()) { span.animate([{ transform: 'translate3d(0,70%,0)' }, { transform: 'none' }], { duration: 1300, easing: 'cubic-bezier(.19,1,.22,1)', fill: 'backwards' });
+  off.push(kit.scroll(root, p => { const t = kit.clamp((p - .5) * 2); name.style.transform = `translate3d(0,${t * 62}svh,0)`; pic.style.transform = `translate3d(0,${t * 20}svh,0)`; })); }
+return () => off.forEach(f => f());
+</script>

@@ -1,0 +1,57 @@
+name: server
+
+# Builds the server image, starts it as compose.yaml does and tests it. It is
+# published only when "publish" is ticked.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/mohameodo/vouy-server
+
+jobs:
+  image:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, on: ubuntu-24.04 }
+          - { arch: arm64, on: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build
+        run: docker build -f server/Dockerfile -t "$IMAGE:beta" .
+      - name: Test in its box
+        run: |
+          cd server
+          printf 'VOUY_HOST=127.0.0.1\nVOUY_PROVIDER_URL=http://127.0.0.1:8911/v1\nVOUY_PROVIDER_KEY=test\nVOUY_MODEL=fake-1\n' > .env
+          docker compose up -d
+          docker compose cp smoke_model.py vouy:/work/smoke_model.py || docker compose exec -T -u vouy vouy sh -c 'cat > /work/smoke_model.py' < smoke_model.py
+          docker compose exec -d -u vouy vouy python3 /work/smoke_model.py 8911 /tmp/model.log
+          sleep 4
+          LINK=$(docker compose logs vouy | grep -o 'vouy://[^ ]*' | head -1)
+          bun smoke.ts "$LINK" boxed || { docker compose logs; exit 1; }
+      - name: Publish this half
+        if: inputs.publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:beta" "$IMAGE:beta-${{ matrix.arch }}"
+          docker push "$IMAGE:beta-${{ matrix.arch }}"
+  publish:
+    if: inputs.publish
+    needs: image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:beta" -t "$IMAGE:$V" "$IMAGE:beta-amd64" "$IMAGE:beta-arm64"

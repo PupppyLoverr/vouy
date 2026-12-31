@@ -1,9 +1,0 @@
-{
-  "servers": {
-    "vouy-video": {
-      "type": "stdio",
-      "command": "/opt/vouy-video/vouy-video",
-      "args": ["mcp"]
-    }
-  }
-}

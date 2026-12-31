@@ -35,6 +35,13 @@ pub struct Panel {
     pub asking: bool,
     pub listening: bool,
     pub speaking: bool,
+    pub paused: bool,
+    pub dictating: bool,
+    pub watching_screen: bool,
+    /// True when waiting for a yes/no computer-use permission decision.
+    pub allow_prompt: bool,
+    /// True on Linux when desktop control permission has not been enabled yet.
+    pub needs_desktop_control: bool,
     pub level: f32,
     pub hint: String,
     /// A question, or what is wrong.
@@ -52,6 +59,21 @@ pub struct Panel {
     pub choices: Vec<(String, String)>,
     /// How long it works already, and how many steps that took.
     pub count: usize,
+}
+
+/// Safe theme lookup that never panics if the global theme is absent.
+pub(crate) fn safe_theme(cx: &gpui::App) -> Theme {
+    cx.try_global::<Theme>().copied().unwrap_or_else(|| Theme::resolve("dark", true))
+}
+
+/// Clamps, removes NaN/Inf, applies a quiet noise floor, and quantizes voice
+/// level into discrete steps so microphone jitter never triggers 20Hz redraws.
+pub(crate) fn sanitize_level(level: f32) -> f32 {
+    if !level.is_finite() || level <= 0.012 {
+        return 0.0;
+    }
+    let clamped = level.clamp(0.0, 1.0);
+    (clamped * 24.0).round() / 24.0
 }
 
 /// Wakes the panel's loop, so it needs no fast polling.
@@ -84,6 +106,11 @@ fn step_act(kind: &str) -> Act {
         "job" => Act::Agent,
         _ => Act::Computer,
     }
+}
+
+/// Icon asset name for a Glide step kind (matches macOS `glide_hud.swift`).
+pub(crate) fn step_icon(kind: &str) -> &'static str {
+    step_act(kind).icon()
 }
 
 /// The colors of the app, for the panel.
@@ -136,8 +163,8 @@ pub struct GlideState {
     brief: String,
     folded: usize,
     folding: bool,
-    chat_gen: u64,
-    dictating: bool,
+    pub(crate) chat_gen: u64,
+    pub(crate) dictating: bool,
     dictated: String,
     block: Option<Block>,
     checked: Option<Instant>,
@@ -160,7 +187,10 @@ pub struct GlideState {
     heard: Option<Instant>,
     paused: bool,
     /// The small floating window, where there is no native one.
-    pill: Option<gpui::AnyWindowHandle>,
+    pill: Option<gpui::WindowHandle<crate::glide_pill::GlidePill>>,
+    /// Incremented whenever Glide's visual state actually changes, so the
+    /// floating pill never re-renders on unrelated main-window updates.
+    pub(crate) ui_rev: u64,
     /// Tokens read and written by the last task.
     used: (u64, u64),
 }
@@ -214,6 +244,7 @@ impl GlideState {
                 heard: None,
                 paused: false,
                 pill: None,
+                ui_rev: 1,
                 used: (0, 0),
             },
             vec![sub],
@@ -330,6 +361,89 @@ fn capture_desktop_frame() -> Option<(Arc<gpui::Image>, String)> {
 }
 
 impl VouyApp {
+    /// Notifies only the active Glide surface(s) when visual state changes.
+    /// When only the floating pill is open (and the full Glide page is closed),
+    /// this avoids re-rendering the entire main `VouyApp` tree.
+    fn notify_glide_ui(&mut self, cx: &mut Context<Self>) {
+        self.glide.ui_rev = self.glide.ui_rev.wrapping_add(1);
+        if self.glide.open {
+            cx.notify();
+        }
+        if let Some(pill) = self.glide.pill {
+            cx.defer(move |cx| {
+                let _ = pill.update(cx, |_, _, cx| cx.notify());
+            });
+        }
+    }
+
+    pub fn toggle_glide_dictation(&mut self, cx: &mut Context<Self>) {
+        self.glide.dictating = !self.glide.dictating;
+        self.glide.dictated.clear();
+        self.glide.live_transcript.clear();
+        if self.glide.dictating && !self.glide.voice_live {
+            self.listen(true, cx);
+        } else {
+            wake();
+            self.notify_glide_ui(cx);
+        }
+    }
+
+    pub fn toggle_glide_thinking(&mut self, cx: &mut Context<Self>) {
+        self.glide.thinking_mode = !self.glide.thinking_mode;
+        wake();
+        self.notify_glide_ui(cx);
+    }
+
+    /// Text to copy for Glide's Copy action (matches macOS `copyText()`).
+    pub fn last_glide_copy_text(&self) -> Option<String> {
+        let g = &self.glide;
+        if g.dictating {
+            let text = if !g.live_transcript.trim().is_empty() {
+                g.live_transcript.trim()
+            } else {
+                g.dictated.trim()
+            };
+            if !text.is_empty() {
+                return Some(text.to_string());
+            }
+        }
+        g.turns
+            .iter()
+            .rev()
+            .find(|t| !t.user && !t.text.trim().is_empty())
+            .or_else(|| g.turns.iter().rev().find(|t| !t.text.trim().is_empty()))
+            .map(|t| t.text.trim().to_string())
+    }
+
+    pub fn allow_linux_computer_use(&mut self, cx: &mut Context<Self>) {
+        let _ = crate::db::set_pref("computer_use", serde_json::json!(true));
+        wake();
+        self.notify_glide_ui(cx);
+    }
+
+    /// Pops out the floating Glide pill from the full-page view on Linux/Windows.
+    pub fn pop_out_glide_pill(&mut self, cx: &mut Context<Self>) {
+        if cfg!(vouy_preview) {
+            self.glide.open = false;
+            if !self.glide.hud_open {
+                self.open_glide(cx);
+            } else {
+                cx.notify();
+            }
+            return;
+        }
+        if self.glide.pill.is_some() {
+            self.glide.open = false;
+            self.notify_glide_ui(cx);
+            cx.notify();
+            return;
+        }
+        self.glide.open = false;
+        self.glide.hud_open = false;
+        self.open_glide(cx);
+        cx.notify();
+    }
+
     fn glide_model_list(&self) -> (Vec<(String, String)>, String, String) {
         let mut models: Vec<(String, String)> = Vec::new();
         let mut active = self.glide.selected_model.clone();
@@ -435,7 +549,7 @@ impl VouyApp {
             .collect();
         #[cfg(vouy_preview)]
         preview::glide_furry();
-        let info = serde_json::json!({"models": names, "labels": words, "icons": icons, "theme": palette(crate::theme::Theme::get(cx)), "thinking": self.glide.thinking_mode});
+        let info = serde_json::json!({"models": names, "labels": words, "icons": icons, "theme": palette(&safe_theme(cx)), "thinking": self.glide.thinking_mode});
         preview::glide_hud_show(&info.to_string(), &self.glide.model_label);
     }
 
@@ -456,7 +570,7 @@ impl VouyApp {
             voice::hush();
         }
         wake();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     /// A click on the voice bars. Remembered for the next time.
@@ -471,7 +585,7 @@ impl VouyApp {
         self.glide.model_label = crate::brand::model_name(&id);
         self.glide.selected_model = id;
         self.glide.model_notice = None;
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     /// Models for the panel's menu, and the one in use.
@@ -546,7 +660,7 @@ impl VouyApp {
             let _ = p.reply.send(answer);
         }
         wake();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     fn show_glide_question(&mut self, q: crate::glide::Question, reply: mpsc::Sender<Option<String>>) {
@@ -569,7 +683,7 @@ impl VouyApp {
         self.glide.voice_error = None;
         self.save_glide_chat();
         wake();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     pub fn show_glide_page(&mut self, cx: &mut Context<Self>) {
@@ -594,9 +708,13 @@ impl VouyApp {
             if g.doing.is_empty() { tr("Working…") } else { crate::glide::unmarked(&g.doing) }
         } else if g.voice_live {
             tr(if g.dictating { "Dictation" } else { "Listening…" })
+        } else if g.dictating {
+            tr("Dictation")
         } else {
             tr("What should I do?")
         };
+        let needs_desktop_control = cfg!(target_os = "linux") && !crate::config::computer_use_enabled();
+        let allow_prompt = g.asking.is_some();
         let (note, button) = if let Some(p) = &g.picking {
             (p.text.clone(), String::new())
         } else if let Some((question, _)) = &g.asking {
@@ -615,6 +733,8 @@ impl VouyApp {
                 };
                 (now.error.unwrap_or(default_msg), tr("Set up voice"))
             }
+        } else if needs_desktop_control && g.turns.is_empty() {
+            (tr("Allow Glide to open apps, capture your screen, and control your Linux desktop."), tr("Allow control"))
         } else if let Some(err) = &g.voice_error {
             (err.clone(), String::new())
         } else if let Some(notice) = &g.model_notice {
@@ -626,7 +746,27 @@ impl VouyApp {
         };
         let choices = g.picking.as_ref().map(|p| p.choices.iter().map(|(a, b, _)| (a.clone(), b.clone())).collect()).unwrap_or_default();
         let count = g.turns.iter().rev().find(|t| t.user).map_or(0, |t| t.did.len());
-        Panel { steps: if g.busy { g.steps.clone() } else { Vec::new() }, plan: g.plan.clone(), jobs: g.jobs, choices, count, busy: g.busy, asking: g.asking.is_some() || g.picking.is_some(), listening: g.voice_live, speaking: g.speaking, level: g.voice_level, hint, note, button, heard: g.live_transcript.clone() }
+        Panel {
+            steps: if g.busy { g.steps.clone() } else { Vec::new() },
+            plan: g.plan.clone(),
+            jobs: g.jobs,
+            choices,
+            count,
+            busy: g.busy,
+            asking: g.asking.is_some() || g.picking.is_some(),
+            listening: g.voice_live,
+            speaking: g.speaking,
+            paused: g.paused,
+            dictating: g.dictating,
+            watching_screen: g.live,
+            allow_prompt,
+            needs_desktop_control,
+            level: sanitize_level(g.voice_level),
+            hint,
+            note,
+            button,
+            heard: g.live_transcript.clone(),
+        }
     }
 
     /// The button under the note.
@@ -642,8 +782,13 @@ impl VouyApp {
             Some(Block::Voice) => {
                 voice::install();
                 wake();
+                self.notify_glide_ui(cx);
             }
-            None => {}
+            None => {
+                if cfg!(target_os = "linux") && !crate::config::computer_use_enabled() {
+                    self.allow_linux_computer_use(cx);
+                }
+            }
         }
     }
 
@@ -741,7 +886,7 @@ impl VouyApp {
         if self.glide.voice_live {
             let now = voice::state();
             self.glide.speaking = false;
-            self.glide.voice_level = now.level;
+            self.glide.voice_level = sanitize_level(now.level);
             if now.needs_model {
                 self.glide.block = Some(Block::Voice);
                 if !cfg!(windows) {
@@ -791,7 +936,7 @@ impl VouyApp {
                 let pairs = |list: &[(String, String)]| -> Vec<Value> { list.iter().map(|(a, b)| serde_json::json!([a, b])).collect() };
                 let mut state = serde_json::json!({
                     "hint": panel.hint, "ask": panel.note, "button": panel.button,
-                    "theme": palette(crate::theme::Theme::get(cx)), "steps": panel.steps.iter().map(|(kind, words)| {
+                    "theme": palette(&safe_theme(cx)), "steps": panel.steps.iter().map(|(kind, words)| {
                         let (verb, name) = crate::glide::verb_and_name(words);
                         serde_json::json!([kind, verb, name])
                     }).collect::<Vec<_>>(), "choices": pairs(&panel.choices), "jobs": panel.jobs, "count": panel.count,
@@ -804,12 +949,16 @@ impl VouyApp {
                 let flags = panel.listening as i32 | (panel.busy as i32) << 1 | (panel.speaking as i32) << 2 | (panel.asking as i32) << 5;
                 preview::glide_hud_set_state(&state.to_string(), &panel.heard, flags, panel.level);
             }
-            if self.glide.open || self.glide.pill.is_some() {
-                cx.notify();
-            }
+            self.notify_glide_ui(cx);
             *shown = (panel, chat.0, chat.1, chat.2);
         }
-        Some(if self.glide.voice_live { 50 } else if self.glide.block.is_some() { 400 } else { 1000 })
+        Some(if self.glide.voice_live {
+            if self.glide.voice_level > 0.0 || !self.glide.live_transcript.is_empty() { 66 } else { 120 }
+        } else if self.glide.block.is_some() {
+            400
+        } else {
+            1000
+        })
     }
 
     pub fn open_screen_recording_settings(&mut self, cx: &mut Context<Self>) {
@@ -830,7 +979,8 @@ impl VouyApp {
             self.glide.screen_frame = None;
             self.glide.screen_path = None;
             self.glide.screen_denied = false;
-            cx.notify();
+            wake();
+            self.notify_glide_ui(cx);
             return;
         }
         #[cfg(target_os = "macos")]
@@ -838,7 +988,8 @@ impl VouyApp {
             self.glide.screen_denied = true;
             self.glide.live = false;
             if self.glide.hud_open { self.open_screen_recording_settings(cx); }
-            cx.notify();
+            wake();
+            self.notify_glide_ui(cx);
             return;
         }
         self.glide.screen_denied = false;
@@ -860,7 +1011,8 @@ impl VouyApp {
                         app.glide.screen_denied = true;
                         app.glide.screen_path = None;
                         app.glide.screen_frame = None;
-                        cx.notify();
+                        wake();
+                        app.notify_glide_ui(cx);
                     });
                     break;
                 }
@@ -890,7 +1042,8 @@ impl VouyApp {
             }
         })
         .detach();
-        cx.notify();
+        wake();
+        self.notify_glide_ui(cx);
     }
 
     pub fn toggle_glide_voice(&mut self, cx: &mut Context<Self>) {
@@ -927,14 +1080,14 @@ impl VouyApp {
             let _ = reply.send(yes);
         }
         wake();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     /// Stops the task and stays open, ready for the next words.
     pub fn stop_glide_run(&mut self, cx: &mut Context<Self>) {
         self.halt_glide();
         self.rest_glide_eyes(cx);
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     pub fn stop_glide(&mut self, cx: &mut Context<Self>) {
@@ -952,7 +1105,7 @@ impl VouyApp {
         self.glide.req_gen = self.glide.req_gen.wrapping_add(1);
         voice::stop();
         preview::glide_clear_annotations();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     pub fn send_glide(&mut self, cx: &mut Context<Self>) {
@@ -1009,7 +1162,8 @@ impl VouyApp {
             self.glide.screen_denied = true;
             preview::request_screen_capture();
         }
-        let past = crate::glide::memory(&self.glide.brief, &self.glide.turns[self.glide.folded..]);
+        let folded = self.glide.folded.min(self.glide.turns.len());
+        let past = crate::glide::memory(&self.glide.brief, &self.glide.turns[folded..]);
         let past = if spoken { format!("{past}(This request was spoken. A word or a name can be misheard: go with what makes sense.)\n") } else { past };
         let asked = self.glide.turns.len();
         self.glide.turns.push(Said { user: true, text: text.clone(), did: Vec::new() });
@@ -1092,20 +1246,28 @@ impl VouyApp {
                                 app.glide.used.0 += read;
                                 app.glide.used.1 += wrote;
                             }
-                            Note::Event(Event::Did(what)) => app.glide.turns[asked].did.push(what),
+                            Note::Event(Event::Did(what)) => {
+                                if let Some(turn) = app.glide.turns.get_mut(asked) {
+                                    turn.did.push(what);
+                                }
+                            }
                             Note::Event(Event::Say(said)) => {
-                                match answer {
-                                    Some(at) => app.glide.turns[at].text.push_str(&format!("\n{said}")),
-                                    None => {
-                                        answer = Some(app.glide.turns.len());
-                                        app.glide.turns.push(Said { user: false, text: said, did: Vec::new() });
+                                if let Some(at) = answer
+                                    && let Some(turn) = app.glide.turns.get_mut(at)
+                                {
+                                    if !turn.text.is_empty() {
+                                        turn.text.push('\n');
                                     }
+                                    turn.text.push_str(&said);
+                                } else {
+                                    answer = Some(app.glide.turns.len());
+                                    app.glide.turns.push(Said { user: false, text: said, did: Vec::new() });
                                 }
                             }
                             Note::Ask(q, reply) => app.glide.asking = Some((q, reply)),
                         }
                         wake();
-                        cx.notify();
+                        app.notify_glide_ui(cx);
                         true
                     })
                     .unwrap_or(false);
@@ -1138,20 +1300,22 @@ impl VouyApp {
                 app.glide.doing.clear();
                 let failed = out.error.is_some();
                 let said = out.error.unwrap_or(out.say);
-                match answer {
-                    Some(at) if !failed => app.glide.turns[at].text = said,
-                    _ => {
-                        app.glide.turns.push(Said { user: false, text: said, did: Vec::new() });
-                    }
+                if let Some(at) = answer
+                    && !failed
+                    && let Some(turn) = app.glide.turns.get_mut(at)
+                {
+                    turn.text = said;
+                } else if !said.trim().is_empty() {
+                    app.glide.turns.push(Said { user: false, text: said, did: Vec::new() });
                 }
                 app.save_glide_chat();
                 app.fold_glide(cx);
                 wake();
-                cx.notify();
+                app.notify_glide_ui(cx);
             });
         })
         .detach();
-        cx.notify();
+        self.notify_glide_ui(cx);
     }
 
     /// Stops watching the screen a little after the work, so a next request is quick.
@@ -1176,7 +1340,8 @@ impl VouyApp {
     /// Makes the older part of a long chat short. This runs after an answer, so
     /// nobody waits for it, and the panel still shows every word.
     fn fold_glide(&mut self, cx: &mut Context<Self>) {
-        let turns = &self.glide.turns[self.glide.folded..];
+        let folded = self.glide.folded.min(self.glide.turns.len());
+        let turns = &self.glide.turns[folded..];
         let count = crate::glide::due(turns);
         if count == 0 || self.glide.folding {
             return;
@@ -1195,7 +1360,7 @@ impl VouyApp {
                 app.glide.folding = false;
                 if let Some(short) = short {
                     app.glide.brief = short;
-                    app.glide.folded += count;
+                    app.glide.folded = (app.glide.folded + count).min(app.glide.turns.len());
                 }
             });
         })
@@ -1203,10 +1368,11 @@ impl VouyApp {
     }
 
     pub fn render_glide(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = *Theme::get(cx);
+        let t = safe_theme(cx);
         let s = &self.glide;
         let active_stop = s.live || s.voice_live || s.busy || s.speaking;
         let has_text = !s.input.read(cx).text().trim().is_empty();
+        let level = sanitize_level(s.voice_level);
 
         let mut canvas_solid = t.canvas;
         canvas_solid.a = 1.0;
@@ -1220,7 +1386,7 @@ impl VouyApp {
             .right_0()
             .bg(linear_gradient(
                 180.,
-                linear_color_stop(canvas_solid, 0.58),
+                linear_color_stop(canvas_solid, 0.62),
                 linear_color_stop(canvas_clear, 1.0),
             ))
             .child(
@@ -1242,7 +1408,38 @@ impl VouyApp {
                             .text_color(t.text)
                             .child("Glide"),
                     )
+                    .when(s.paused, |d| {
+                        d.child(
+                            div()
+                                .h(px(24.))
+                                .px(px(10.))
+                                .rounded_full()
+                                .bg(t.field)
+                                .flex()
+                                .items_center()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.soft)
+                                .child(tr("You have the mouse")),
+                        )
+                    })
                     .child(div().flex_1())
+                    .when(!s.turns.is_empty(), |d| {
+                        d.child(
+                            button("glide-new-chat", tr("New chat"), false, cx)
+                                .h(px(30.))
+                                .px(px(12.))
+                                .text_size(px(12.5))
+                                .on_click(cx.listener(|this, _, _, cx| this.new_glide_chat(cx))),
+                        )
+                    })
+                    .child(
+                        button("glide-dictation", tr("Dictation"), s.dictating, cx)
+                            .h(px(30.))
+                            .px(px(12.))
+                            .text_size(px(12.5))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_glide_dictation(cx))),
+                    )
                     .child(
                         button(
                             "glide-voice",
@@ -1271,6 +1468,15 @@ impl VouyApp {
                         .text_size(px(12.5))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_glide_live(cx))),
                     )
+                    .when(!cfg!(vouy_preview) && s.pill.is_none(), |d| {
+                        d.child(
+                            button("glide-popout", tr("Float"), false, cx)
+                                .h(px(30.))
+                                .px(px(12.))
+                                .text_size(px(12.5))
+                                .on_click(cx.listener(|this, _, _, cx| this.pop_out_glide_pill(cx))),
+                        )
+                    })
                     .when(active_stop, |d| {
                         d.child(
                             button("glide-stop", tr("Stop"), false, cx)
@@ -1379,9 +1585,8 @@ impl VouyApp {
                                 .h(px(32.))
                                 .px(px(14.))
                                 .text_size(px(12.5))
-                                .on_click(cx.listener(|_, _, _, cx| {
-                                    let _ = crate::db::set_pref("computer_use", serde_json::json!(true));
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.allow_linux_computer_use(cx);
                                 })),
                         ),
                 );
@@ -1418,14 +1623,14 @@ impl VouyApp {
             );
         }
 
-        if s.voice_live && (!s.live_transcript.is_empty() || s.voice_level > 0.01) {
-            let pct = (s.voice_level * 100.0).clamp(6.0, 100.0);
+        if s.voice_live && (!s.live_transcript.is_empty() || level > 0.01) {
+            let pct = (level * 100.0).clamp(6.0, 100.0);
             feed_col = feed_col.child(
                 div()
                     .w_full()
                     .px(px(14.))
                     .py(px(10.))
-                    .rounded(px(12.))
+                    .rounded(px(14.))
                     .bg(t.field)
                     .flex()
                     .flex_col()
@@ -1488,6 +1693,9 @@ impl VouyApp {
         }
 
         for (idx, turn) in s.turns.iter().enumerate() {
+            if turn.text.trim().is_empty() {
+                continue;
+            }
             if turn.user {
                 feed_col = feed_col.child(
                     div()
@@ -1509,14 +1717,44 @@ impl VouyApp {
                         ),
                 );
             } else {
+                let copy = turn.text.clone();
+                let group = SharedString::from(format!("glide-turn-g-{idx}"));
                 feed_col = feed_col.child(
                     div()
                         .id(SharedString::from(format!("glide-turn-{idx}")))
+                        .group(group.clone())
                         .w_full()
-                        .text_size(px(14.))
-                        .line_height(px(21.))
-                        .text_color(t.text)
-                        .child(markdown::render(&turn.text, &t, 14.)),
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .w_full()
+                                .text_size(px(14.))
+                                .line_height(px(21.))
+                                .text_color(t.text)
+                                .child(markdown::render(&turn.text, &t, 14.)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .invisible()
+                                .group_hover(group, |s| s.visible())
+                                .child(
+                                    crate::ui::icon_button(
+                                        SharedString::from(format!("glide-copy-{idx}")),
+                                        "copy",
+                                        14.,
+                                        cx,
+                                        move |_, _, cx| {
+                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                                        },
+                                    )
+                                    .size(px(24.)),
+                                ),
+                        ),
                 );
             }
         }
@@ -1540,8 +1778,18 @@ impl VouyApp {
                 let last = i + 1 == s.steps.len();
                 list = list.child(Step::new(format!("glide-step-{i}"), step_act(kind), &t).words(verb, name).live(last && s.asking.is_none() && s.picking.is_none()).draw(!last, t, |_, _, _| {}));
             }
+            if s.jobs > 0 {
+                list = list.child(
+                    div()
+                        .pl(px(27.))
+                        .pt(px(2.))
+                        .text_size(px(12.))
+                        .text_color(t.faint)
+                        .child(crate::tf!("{n} in the background", n = s.jobs)),
+                );
+            }
             feed_col = feed_col.child(list);
-            if s.paused || s.steps.is_empty() {
+            if s.asking.is_none() && s.picking.is_none() {
                 feed_col = feed_col.child(working_indicator("glide-working", if s.paused { tr("You have the mouse") } else { tr("Working") }, cx));
             }
         }
@@ -1590,20 +1838,20 @@ impl VouyApp {
         let thinking_pill = div()
             .id("glide-mode-toggle")
             .h(px(28.))
-            .px(px(9.))
-            .rounded(px(9.))
+            .px(px(11.))
+            .rounded_full()
             .flex()
             .items_center()
             .gap(px(5.))
             .cursor_pointer()
             .bg(if s.thinking_mode { t.selected } else { t.hover })
+            .hover(|st| st.bg(t.selected))
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if s.thinking_mode { t.text } else { t.muted })
             .child(if s.thinking_mode { tr("Thinking") } else { tr("Instant") })
             .on_click(cx.listener(|this, _, _, cx| {
-                this.glide.thinking_mode = !this.glide.thinking_mode;
-                cx.notify();
+                this.toggle_glide_thinking(cx);
             }));
 
         let model_pick = self.model_selector(cx);
@@ -1666,5 +1914,42 @@ impl VouyApp {
             .child(topbar)
             .child(composer)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_level_guards_nan_inf_and_noise_floor() {
+        assert_eq!(sanitize_level(f32::NAN), 0.0);
+        assert_eq!(sanitize_level(f32::INFINITY), 0.0);
+        assert_eq!(sanitize_level(f32::NEG_INFINITY), 0.0);
+        assert_eq!(sanitize_level(-0.5), 0.0);
+        assert_eq!(sanitize_level(0.01), 0.0);
+        assert_eq!(sanitize_level(2.5), 1.0);
+        let q = sanitize_level(0.5);
+        assert!((q - 0.5).abs() < 1e-6);
+        // Nearby noise snaps to identical quantized step to prevent 20Hz redraws.
+        assert_eq!(sanitize_level(0.251), sanitize_level(0.254));
+    }
+
+    #[test]
+    fn plain_handles_empty_and_markdown() {
+        assert_eq!(plain(""), "");
+        assert_eq!(plain("### **Hello** `world`"), "Hello world");
+        assert_eq!(plain("Line 1\n## Line 2"), "Line 1\n Line 2");
+    }
+
+    #[test]
+    fn step_icon_maps_all_glide_kinds() {
+        assert_eq!(step_icon("open"), "browser-window");
+        assert_eq!(step_icon("web"), "browser-window");
+        assert_eq!(step_icon("look"), "file-read");
+        assert_eq!(step_icon("think"), "thought");
+        assert_eq!(step_icon("job"), "subagents");
+        assert_eq!(step_icon("click"), "cursor");
+        assert_eq!(step_icon(""), "cursor");
     }
 }

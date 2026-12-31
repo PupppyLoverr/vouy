@@ -31,6 +31,7 @@ pub(crate) enum Act {
     Page,
     Memory,
     Image,
+    Design,
     Computer,
     Agent,
     Ask,
@@ -55,6 +56,7 @@ impl Act {
             Act::Page => "browser-window",
             Act::Memory => "memory",
             Act::Image => "image",
+            Act::Design => "st-design",
             Act::Computer => "cursor",
             Act::Agent => "subagents",
             Act::Ask => "chat",
@@ -86,12 +88,15 @@ pub(crate) fn act_of(c: &ToolCall, detail: Option<&Detail>) -> Act {
     if is(&["web_search", "websearch", "search_web", "google_search"]) {
         return Act::Web;
     }
-    if name.starts_with("browser") || is(&["web_fetch", "webfetch", "read_url_content", "open_page", "preview_audit", "site_check", "link_check", "wait_for_url"]) || c.kind == "fetch" {
+    if name.starts_with("browser") || is(&["web_fetch", "webfetch", "read_url_content", "open_page", "preview_audit", "design_clone", "site_check", "link_check", "wait_for_url"]) || c.kind == "fetch" {
         return Act::Page;
     }
     if name == "whiteboard" {
         let reads = c.input["action"] == "read" || ["add", "change", "remove", "title", "action"].iter().all(|k| c.input[*k].is_null());
         return if c.input["action"] == "new" { Act::New } else if reads { Act::Read } else { Act::Edit };
+    }
+    if name == "design_kit" || name == "motion" {
+        return Act::Design;
     }
     if name.contains("memory") {
         return Act::Memory;
@@ -163,6 +168,12 @@ fn folder(path: &str, cwd: &str) -> String {
         Some(rest) => format!("~/{rest}"),
         None => dir,
     }
+}
+
+/// The page of a folder is its `index.html`.
+fn page_name(path: &str) -> String {
+    let name = base(path);
+    if name.is_empty() || !name.contains('.') || name == "." { "index.html".into() } else { name }
 }
 
 fn host(url: &str) -> String {
@@ -801,6 +812,21 @@ impl VouyApp {
                 _ => (say("Updating memory", "Updated memory"), one_line(c.input["content"].as_str().unwrap_or_default(), 90), false),
             },
             Act::Image => (say("Creating an image", "Created an image"), String::new(), false),
+            Act::Design => {
+                let kit = c.name == "design_kit";
+                let given = |k: &str| c.input[k].as_str().or(c.input["args"][k].as_str()).unwrap_or_default().to_string();
+                let looks = matches!(given("action").as_str(), "looks" | "parts" | "presets" | "read" | "");
+                let file = ["file", "path", "folder"].iter().map(|k| given(k)).find(|v| !v.is_empty()).unwrap_or_default();
+                match (kit, looks) {
+                    (true, true) => (say("Choosing a design", "Chose a design"), String::new(), false),
+                    (true, false) => (say("Designing the page", "Designed the page"), one_line(&page_name(&file), 60), false),
+                    (false, true) => (say("Looking at motion", "Looked at motion"), String::new(), false),
+                    (false, false) => {
+                        let name = Some(given("name")).filter(|n| !n.is_empty()).unwrap_or_else(|| base(&file).trim_end_matches(".motion.json").to_string());
+                        (say("Animating", "Animated"), one_line(&name, 60), false)
+                    }
+                }
+            }
             Act::Skill => (say("Using the skill", "Used the skill"), one_line(c.input["skill"].as_str().or(c.input["name"].as_str()).unwrap_or(&subject), 60), false),
             Act::Ask => (say("Asking you", "Asked you"), one_line(c.input["question"].as_str().unwrap_or_default(), 90), false),
             Act::Computer => (crate::view_chat::desktop_title(c).unwrap_or_else(|| c.title.clone()), String::new(), false),

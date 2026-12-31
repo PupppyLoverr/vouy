@@ -1,0 +1,21 @@
+<style>
+.opening{background:var(--f3);color:var(--f3-ink)}
+.opening .pic{clip-path:inset(0 0 0 50%)}
+.opening .cut{display:block;z-index:2}
+.opening .say{width:50%;grid-template-rows:1fr auto;align-content:stretch;padding-right:clamp(120px,14vw,240px)}
+.opening h1{font-size:calc(var(--h1)*.78);max-width:6em}
+.js .opening .pic{animation:door .9s cubic-bezier(.16,1,.3,1) backwards}
+@keyframes door{from{clip-path:inset(0 0 0 100%)}}
+@media(max-width:760px){.opening .pic{clip-path:inset(54% 0 0 0)}.opening .say{width:auto;padding-right:var(--edge);grid-template-rows:auto auto;align-content:start}.opening h1{font-size:var(--h2)}@keyframes door{from{clip-path:inset(100% 0 0 0)}}}
+@media(prefers-reduced-motion:reduce){.js .opening .pic{animation:none}}
+</style>
+<script>
+// Two colours meet behind the chair, which sits across the seam and turns towards the pointer.
+const cut = root.querySelector('.cut'), off = [];
+if (!kit.still()) {
+  let x = 0, tx = 0;
+  off.push(kit.on(root, 'pointermove', e => { tx = e.clientX / innerWidth - .5; }));
+  off.push(kit.loop(root, () => { x += (tx - x) * .05; cut.style.transform = `translate3d(${x * 26}px,0,0)`; }));
+}
+return () => off.forEach(f => f());
+</script>

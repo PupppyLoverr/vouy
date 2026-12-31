@@ -1,8 +1,0 @@
-recipe: clean_interview
-name: Clean up an interview
-called: a clean interview
-about: Cuts pauses and fillers, adds cutaways, captions and balanced sound.
-blank: media | needed | File or media id
-
-for the AI:
-Clean up the interview {media}. Transcribe it, put it on the timeline and read it with words_get. Remove false starts and digressions with words_cut, and keep the meaning of what was said. Then run speech_clean. Add cutaways with b_roll where footage fits. Level and clean the voice with sound_effect_add. Add captions with captions_make. Show me the text of what you removed before you export.

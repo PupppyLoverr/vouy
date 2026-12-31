@@ -61,8 +61,11 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
     let parent = path.parent().ok_or("bad path")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), seq));
-    let payload = serde_json::to_string_pretty(value).unwrap_or_default() + "\n";
+    let mut rand_bytes = [0u8; 6];
+    let _ = getrandom::fill(&mut rand_bytes);
+    let rand_hex: String = rand_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let tmp = path.with_extension(format!("{}.{}.{}.tmp", std::process::id(), seq, rand_hex));
+    let mut payload = (serde_json::to_string_pretty(value).map_err(|e| e.to_string())? + "\n").into_bytes();
 
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -72,9 +75,28 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
         opts.mode(if private { 0o600 } else { 0o644 });
     }
 
-    let mut file = opts.open(&tmp).map_err(|e| e.to_string())?;
-    if let Err(e) = file.write_all(payload.as_bytes()).and_then(|_| file.sync_all()) {
+    let mut file = opts.open(&tmp).map_err(|e| {
+        if private {
+            crate::vault::zeroize_bytes(&mut payload);
+        }
+        e.to_string()
+    })?;
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+            drop(file);
+            let _ = std::fs::remove_file(&tmp);
+            crate::vault::zeroize_bytes(&mut payload);
+            return Err(e.to_string());
+        }
+    }
+    if let Err(e) = file.write_all(&payload).and_then(|_| file.sync_all()) {
+        drop(file);
         let _ = std::fs::remove_file(&tmp);
+        if private {
+            crate::vault::zeroize_bytes(&mut payload);
+        }
         return Err(e.to_string());
     }
     #[cfg(windows)]
@@ -91,7 +113,12 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
     let mut last_err = None;
     for attempt in 0..5 {
         match std::fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                if private {
+                    crate::vault::zeroize_bytes(&mut payload);
+                }
+                return Ok(());
+            }
             Err(e) => {
                 last_err = Some(e);
                 if attempt < 4 {
@@ -111,7 +138,7 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
                 .truncate(true)
                 .open(path)
                 .and_then(|mut f| {
-                    f.write_all(payload.as_bytes())?;
+                    f.write_all(&payload)?;
                     f.sync_all()?;
                     if private {
                         use std::os::windows::io::AsRawHandle;
@@ -124,6 +151,9 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
             match res {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&tmp);
+                    if private {
+                        crate::vault::zeroize_bytes(&mut payload);
+                    }
                     return Ok(());
                 }
                 Err(e) => {
@@ -135,11 +165,17 @@ fn write(path: &Path, value: &Value, private: bool) -> Result<(), String> {
             }
         }
         let _ = std::fs::remove_file(&tmp);
+        if private {
+            crate::vault::zeroize_bytes(&mut payload);
+        }
         if let Some(e) = fallback_err {
             return Err(e.to_string());
         }
     }
 
+    if private {
+        crate::vault::zeroize_bytes(&mut payload);
+    }
     let _ = std::fs::remove_file(&tmp);
     Err(last_err.map(|e| e.to_string()).unwrap_or_else(|| "write failed".into()))
 }
@@ -232,19 +268,79 @@ fn save_settings(v: &Value) -> Result<(), String> {
     write(&path, v, false)
 }
 
+fn key_aad(name: &str) -> String {
+    format!("config:keys:{name}")
+}
+
+const PROXY_URL_AAD: &str = "config:desktop:proxy_url";
+const INSTANCE_TOKEN_AAD: &str = "config:instance:token";
+
+fn open_keys_map(raw: Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::with_capacity(raw.len());
+    for (name, val) in raw {
+        match val {
+            Value::String(s) if !s.is_empty() => match crate::vault::open_or_plain(&key_aad(&name), &s) {
+                Ok(plain) => {
+                    out.insert(name, Value::String(plain));
+                }
+                Err(_) => {
+                    eprintln!("vouy: could not decrypt saved credential for provider '{name}'");
+                }
+            },
+            other => {
+                out.insert(name, other);
+            }
+        }
+    }
+    out
+}
+
+fn seal_keys_map(plain: Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let mut out = Map::with_capacity(plain.len());
+    for (name, val) in plain {
+        match val {
+            Value::String(s) if !s.is_empty() => {
+                let sealed = if crate::vault::is_sealed(&s) {
+                    s
+                } else {
+                    crate::vault::seal(&key_aad(&name), &s)?
+                };
+                out.insert(name, Value::String(sealed));
+            }
+            other => {
+                out.insert(name, other);
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn keys() -> Map<String, Value> {
-    read(&dir().join("keys.json")).as_object().cloned().unwrap_or_default()
+    let raw = read(&dir().join("keys.json")).as_object().cloned().unwrap_or_default();
+    open_keys_map(raw)
 }
 
 fn save_keys(k: Map<String, Value>) -> Result<(), String> {
-    write(&dir().join("keys.json"), &Value::Object(k), true)
+    let sealed = seal_keys_map(k)?;
+    write(&dir().join("keys.json"), &Value::Object(sealed), true)
 }
 
 fn obj<'a>(v: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
-    if !v[key].is_object() {
-        v[key] = json!({});
+    if !v.is_object() {
+        *v = Value::Object(Map::new());
     }
-    v[key].as_object_mut().unwrap()
+    let root = match v {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    };
+    let entry = root.entry(key.to_string()).or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
+    }
+    match entry {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
 }
 
 pub fn providers() -> (Option<String>, Vec<Provider>) {
@@ -727,9 +823,9 @@ fn valid_base_url(url: &str) -> bool {
             if !byte.is_some_and(|b| b >= 0x20 && b != 0x7f) {
                 return false;
             }
-            left = &left[3..];
+            left = left.get(3..).unwrap_or_default();
         } else if c.is_ascii_alphanumeric() || "/-._~!$&'()*+,;=:@".contains(c) {
-            left = &left[1..];
+            left = left.get(c.len_utf8()..).unwrap_or_default();
         } else {
             return false;
         }
@@ -1294,10 +1390,7 @@ pub fn use_if_default_cannot_start(name: &str, gateway_refused: bool) -> Result<
 pub fn set_model_meta(provider: &str, model: &str, context_window: u64, max_output: u64) -> Result<(), String> {
     let mut s = settings();
     let entry = obj(&mut s, "providers").get_mut(provider).ok_or("unknown provider")?;
-    if !entry["model_metadata"].is_object() {
-        entry["model_metadata"] = json!({});
-    }
-    let meta = entry["model_metadata"].as_object_mut().unwrap();
+    let meta = obj(entry, "model_metadata");
     let slot = meta.entry(model.to_string()).or_insert_with(|| json!({"supports_tool_use": true, "supports_vision": false}));
     if slot["context_window"].as_u64() == Some(context_window) && slot["max_output_tokens"].as_u64() == Some(max_output) {
         return Ok(());
@@ -1375,7 +1468,13 @@ pub fn logout(login: &str) -> Result<(), String> {
 
 pub fn proxy() -> (String, String) {
     let d = read(&dir().join("desktop.json"));
-    (d["proxy"]["url"].as_str().unwrap_or_default().into(), d["proxy"]["noProxy"].as_str().unwrap_or_default().into())
+    let raw_url = d["proxy"]["url"].as_str().unwrap_or_default();
+    let url = if raw_url.is_empty() {
+        String::new()
+    } else {
+        crate::vault::open_or_plain(PROXY_URL_AAD, raw_url).unwrap_or_default()
+    };
+    (url, d["proxy"]["noProxy"].as_str().unwrap_or_default().into())
 }
 
 pub fn set_proxy(url: &str, no_proxy: &str) -> Result<(), String> {
@@ -1388,8 +1487,168 @@ pub fn set_proxy(url: &str, no_proxy: &str) -> Result<(), String> {
     if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("socks5://")) {
         return Err("The proxy must start with http://, https:// or socks5://".into());
     }
-    d["proxy"] = json!({"url": url, "noProxy": no_proxy.trim()});
+    let stored_url = if url.is_empty() {
+        String::new()
+    } else {
+        crate::vault::seal(PROXY_URL_AAD, url)?
+    };
+    d["proxy"] = json!({"url": stored_url, "noProxy": no_proxy.trim()});
     write(&path, &d, true)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InstanceConfig {
+    pub url: String,
+    pub token: String,
+    pub email: String,
+    pub org_name: String,
+    pub seats: u32,
+    pub max_seats: u32,
+}
+
+pub fn clean_instance_url(url: &str) -> Result<String, String> {
+    let u = url.trim().trim_end_matches('/');
+    if u.is_empty() {
+        return Err("Enter an instance URL (https://...)".into());
+    }
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("Instance URL must start with http:// or https://".into());
+    }
+    if !valid_base_url(u) {
+        return Err("Enter a valid instance URL".into());
+    }
+    Ok(u.to_string())
+}
+
+fn instance_path() -> PathBuf {
+    dir().join("instance.json")
+}
+
+fn instance_from_path(path: &Path) -> Option<InstanceConfig> {
+    let d = read(path);
+    let url = d["url"].as_str().map(str::trim).filter(|s| !s.is_empty())?.to_string();
+    let raw_token = d["token"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+    let token = crate::vault::open_or_plain(INSTANCE_TOKEN_AAD, raw_token).ok()?;
+    if token.trim().is_empty() {
+        return None;
+    }
+    let email = d["email"].as_str().unwrap_or_default().to_string();
+    let org_name = d["org_name"].as_str().unwrap_or_default().to_string();
+    let seats = d["seats"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
+    let max_seats = d["max_seats"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).filter(|&n| n > 0).unwrap_or(10);
+    Some(InstanceConfig {
+        url,
+        token,
+        email,
+        org_name,
+        seats,
+        max_seats,
+    })
+}
+
+fn save_instance_at(path: &Path, cfg: &InstanceConfig) -> Result<(), String> {
+    let url = clean_instance_url(&cfg.url)?;
+    let token = cfg.token.trim();
+    if token.is_empty() {
+        return Err("Paste an instance token first".into());
+    }
+    let sealed = if crate::vault::is_sealed(token) {
+        token.to_string()
+    } else {
+        crate::vault::seal(INSTANCE_TOKEN_AAD, token)?
+    };
+    let max_seats = if cfg.max_seats == 0 { 10 } else { cfg.max_seats };
+    write_private(
+        path,
+        &json!({
+            "url": url,
+            "token": sealed,
+            "email": cfg.email.trim(),
+            "org_name": cfg.org_name.trim(),
+            "seats": cfg.seats,
+            "max_seats": max_seats,
+        }),
+    )
+}
+
+fn clear_instance_at(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn instance() -> Option<InstanceConfig> {
+    instance_from_path(&instance_path())
+}
+
+pub fn save_instance(cfg: &InstanceConfig) -> Result<(), String> {
+    save_instance_at(&instance_path(), cfg)
+}
+
+pub fn clear_instance() -> Result<(), String> {
+    clear_instance_at(&instance_path())
+}
+
+/// Validates an instance token against `<url>/api/me` when reachable, returning
+/// an enriched `InstanceConfig`. Rejects explicit 401/403 auth failures, and
+/// falls back cleanly if the server is temporarily unreachable.
+pub fn probe_instance(url: &str, token: &str) -> Result<(InstanceConfig, bool), String> {
+    let url = clean_instance_url(url)?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Paste an instance token first".into());
+    }
+    let endpoint = format!("{url}/api/me");
+    let proto = if url.starts_with("https://") { "=https" } else { "=http,https" };
+    let auth_header = format!("Authorization: Bearer {token}");
+    let out = crate::engine::silent_cmd("curl")
+        .args(["-q", "--proto", proto, "--proto-redir", proto, "-sS", "--max-time", "8", "-w", "\n%{http_code}", "-H", &auth_header, &endpoint])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    if let Ok(o) = out && o.status.success() {
+        let text = String::from_utf8_lossy(&o.stdout);
+        if let Some((body, code_str)) = text.rsplit_once('\n') {
+            let code: u16 = code_str.trim().parse().unwrap_or(0);
+            if code == 401 || code == 403 {
+                return Err("Invalid or expired instance token".into());
+            }
+            if code == 200
+                && let Ok(v) = serde_json::from_str::<Value>(body)
+                && v["ok"].as_bool() == Some(true)
+            {
+                let email = v["user"]["email"].as_str().unwrap_or_default().to_string();
+                let org_name = v["org"]["name"].as_str().unwrap_or_default().to_string();
+                let seats = v["org"]["seat_count"].as_u64().or_else(|| v["org"]["seats"].as_u64()).unwrap_or(0).min(u32::MAX as u64) as u32;
+                let max_seats = v["org"]["max_seats"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).filter(|&n| n > 0).unwrap_or(10);
+                return Ok((
+                    InstanceConfig {
+                        url,
+                        token: token.to_string(),
+                        email,
+                        org_name,
+                        seats,
+                        max_seats,
+                    },
+                    true,
+                ));
+            }
+        }
+    }
+    let host = url.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or_default().to_string();
+    Ok((
+        InstanceConfig {
+            url,
+            token: token.to_string(),
+            email: String::new(),
+            org_name: host,
+            seats: 1,
+            max_seats: 10,
+        },
+        false,
+    ))
 }
 
 fn app_pref(key: &str) -> Value {
@@ -2515,6 +2774,113 @@ mod tests {
         assert!(!has_thinking_budget(&defaults) && !has_thinking_budget(&meta[preset.model]));
         assert!(has_thinking_budget(&meta["claude-haiku-4-5"]));
         assert_eq!(meta["claude-opus-5-6"]["reasoning_efforts"]["max"]["output_config"]["effort"], "max");
+    }
+
+    #[test]
+    fn keys_map_seals_opens_migrates_legacy_and_rejects_transplant() {
+        let mut legacy = Map::new();
+        legacy.insert("openai".into(), json!("sk-legacy-openai-1234"));
+        legacy.insert("anthropic".into(), json!("sk-ant-legacy-5678"));
+
+        // Legacy plaintext loads seamlessly.
+        let opened_legacy = open_keys_map(legacy.clone());
+        assert_eq!(opened_legacy.get("openai").and_then(Value::as_str), Some("sk-legacy-openai-1234"));
+        assert_eq!(opened_legacy.get("anthropic").and_then(Value::as_str), Some("sk-ant-legacy-5678"));
+
+        // Saving encrypts every key with provider-bound AAD.
+        let sealed = seal_keys_map(opened_legacy).unwrap();
+        let openai_ct = sealed.get("openai").and_then(Value::as_str).unwrap().to_string();
+        assert!(crate::vault::is_sealed(&openai_ct));
+        assert!(!openai_ct.contains("sk-legacy-openai-1234"));
+
+        // Re-opening decrypts back to original plaintext.
+        let reopened = open_keys_map(sealed.clone());
+        assert_eq!(reopened.get("openai").and_then(Value::as_str), Some("sk-legacy-openai-1234"));
+        assert_eq!(reopened.get("anthropic").and_then(Value::as_str), Some("sk-ant-legacy-5678"));
+
+        // Transplanting openai's ciphertext under anthropic fails AAD binding and is dropped.
+        let mut transplanted = Map::new();
+        transplanted.insert("anthropic".into(), Value::String(openai_ct));
+        let opened_bad = open_keys_map(transplanted);
+        assert!(opened_bad.get("anthropic").is_none());
+    }
+
+    #[test]
+    fn write_private_is_atomic_and_0600_on_unix() {
+        let dir = std::env::temp_dir().join(format!("vouy-config-priv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("secret.json");
+        write_private(&path, &json!({"token": "abc"})).unwrap();
+        assert_eq!(read(&path), json!({"token": "abc"}));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(entries.len(), 1, "no leftover temp files");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn instance_config_roundtrip_encrypts_token_at_rest() {
+        let dir = std::env::temp_dir().join(format!("vouy-config-inst-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("instance.json");
+        let cfg = InstanceConfig {
+            url: "https://vouy.acme.test/".into(),
+            token: "vs1.secret-session-token-9876".into(),
+            email: "alice@acme.test".into(),
+            org_name: "Acme Corp".into(),
+            seats: 3,
+            max_seats: 10,
+        };
+        save_instance_at(&path, &cfg).unwrap();
+
+        let raw_text = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw_text.contains("vs1.secret-session-token-9876"), "plaintext token must never be stored on disk");
+        let raw_json: Value = serde_json::from_str(&raw_text).unwrap();
+        let stored_token = raw_json["token"].as_str().unwrap();
+        assert!(stored_token.starts_with("enc:v1:"), "expected enc:v1: ciphertext, got {stored_token}");
+        assert!(crate::vault::is_sealed(stored_token));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let loaded = instance_from_path(&path).unwrap();
+        assert_eq!(loaded.url, "https://vouy.acme.test");
+        assert_eq!(loaded.token, "vs1.secret-session-token-9876");
+        assert_eq!(loaded.email, "alice@acme.test");
+        assert_eq!(loaded.org_name, "Acme Corp");
+        assert_eq!(loaded.seats, 3);
+        assert_eq!(loaded.max_seats, 10);
+
+        clear_instance_at(&path).unwrap();
+        assert!(instance_from_path(&path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn instance_url_validation_accepts_http_https_only() {
+        assert_eq!(clean_instance_url(" https://vouy.acme.test/ ").as_deref(), Ok("https://vouy.acme.test"));
+        assert_eq!(clean_instance_url("http://localhost:7332/").as_deref(), Ok("http://localhost:7332"));
+        for bad in ["", "vouy.acme.test", "ftp://vouy.acme.test", "javascript:alert(1)", "https://bad host"] {
+            assert!(clean_instance_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn obj_recovers_safely_from_non_object_values() {
+        let mut v = json!([1, 2, 3]);
+        obj(&mut v, "providers").insert("acme".into(), json!(true));
+        assert_eq!(v["providers"]["acme"], json!(true));
     }
 }
 

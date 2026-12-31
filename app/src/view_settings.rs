@@ -49,9 +49,10 @@ pub struct Prefs {
     pub email_to: Entity<TextInput>,
     pub email_from: Entity<TextInput>,
     pub remote_pw: Entity<TextInput>,
-    pub inst_name: Entity<TextInput>,
-    pub inst_url: Entity<TextInput>,
-    pub inst_token: Entity<TextInput>,
+    pub server_link: Entity<TextInput>,
+    pub instance_url: Entity<TextInput>,
+    pub instance_token: Entity<TextInput>,
+    pub instance_connecting: bool,
     pub hex: Entity<TextInput>,
     pub search: Entity<TextInput>,
     pub provider_search: Entity<TextInput>,
@@ -84,9 +85,15 @@ impl Prefs {
             i
         });
         let remote_pw = cx.new(|cx| TextInput::new("Set server password", cx).translated().masked());
-        let inst_name = cx.new(|cx| TextInput::new("Home server", cx).translated());
-        let inst_url = cx.new(|cx| TextInput::new("https://vouy.example.com", cx));
-        let inst_token = cx.new(|cx| TextInput::new("Paste passkey or bearer token", cx).translated().masked());
+        let server_link = cx.new(|cx| TextInput::new("vouy://your-server:7332/?code=...", cx));
+        let instance_url = cx.new(|cx| {
+            let mut i = TextInput::new("https://vouy.yourcompany.com", cx);
+            if let Some(inst) = crate::config::instance() {
+                i.set_text(inst.url, cx);
+            }
+            i
+        });
+        let instance_token = cx.new(|cx| TextInput::new("Paste instance token", cx).translated().masked());
         let hex = cx.new(|cx| TextInput::new("#4f8cff", cx));
         let search = cx.new(|cx| TextInput::new("Search settings...", cx).translated());
         let provider_search = cx.new(|cx| TextInput::new("Search providers...", cx).translated());
@@ -95,7 +102,11 @@ impl Prefs {
             InputEvent::Submit(_) => this.save_key(cx),
             _ => cx.notify(),
         }));
-        for e in [&proxy, &no_proxy, &imessage, &email_to, &email_from, &remote_pw, &inst_name, &inst_url, &inst_token, &hex, &search, &provider_search] {
+        subs.push(cx.subscribe(&instance_token, |this, _, ev: &InputEvent, cx| match ev {
+            InputEvent::Submit(_) => this.connect_instance(cx),
+            _ => cx.notify(),
+        }));
+        for e in [&proxy, &no_proxy, &imessage, &email_to, &email_from, &remote_pw, &server_link, &instance_url, &hex, &search, &provider_search] {
             subs.push(cx.subscribe(e, |_, _, _: &InputEvent, cx| cx.notify()));
         }
         let (active, providers) = config::providers();
@@ -121,9 +132,10 @@ impl Prefs {
                 email_to,
                 email_from,
                 remote_pw,
-                inst_name,
-                inst_url,
-                inst_token,
+                server_link,
+                instance_url,
+                instance_token,
+                instance_connecting: false,
                 hex,
                 search,
                 provider_search,
@@ -1352,9 +1364,167 @@ impl VouyApp {
         self.group("Route", rows, cx)
     }
 
+    fn open_instance_google_auth(&mut self, cx: &mut Context<Self>) {
+        let raw = self.prefs.instance_url.read(cx).text().to_string();
+        match config::clean_instance_url(&raw) {
+            Ok(url) => {
+                let auth_url = format!("{url}/auth/google?client=desktop");
+                cx.open_url(&auth_url);
+                self.prefs.status = Some((true, tr("Finish connecting in your browser, then paste your instance token below.")));
+                cx.notify();
+            }
+            Err(e) => self.done(Err(e), "", false, cx),
+        }
+    }
+
+    fn connect_instance(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.instance_connecting {
+            return;
+        }
+        let raw_url = self.prefs.instance_url.read(cx).text().to_string();
+        let raw_token = self.prefs.instance_token.read(cx).text().to_string();
+        let url = match config::clean_instance_url(&raw_url) {
+            Ok(u) => u,
+            Err(e) => {
+                self.done(Err(e), "", false, cx);
+                return;
+            }
+        };
+        let token = raw_token.trim().to_string();
+        if token.is_empty() {
+            self.done(Err("Paste an instance token first".into()), "", false, cx);
+            return;
+        }
+        self.prefs.instance_connecting = true;
+        self.prefs.status = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let (cfg, verified) = config::probe_instance(&url, &token)?;
+                    config::save_instance(&cfg)?;
+                    Ok::<bool, String>(verified)
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.prefs.instance_connecting = false;
+                match res {
+                    Ok(verified) => {
+                        app.prefs.instance_token.update(cx, |i, cx| i.clear(cx));
+                        let msg = if verified { "Connected to instance" } else { "Connected to instance (token saved encrypted)" };
+                        app.done(Ok(()), msg, false, cx);
+                    }
+                    Err(e) => app.done(Err(e), "", false, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn disconnect_instance(&mut self, cx: &mut Context<Self>) {
+        let res = config::clear_instance();
+        if res.is_ok() {
+            self.prefs.instance_token.update(cx, |i, cx| i.clear(cx));
+        }
+        self.done(res, "Disconnected from instance", false, cx);
+    }
+
+    fn instance_group(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = *Theme::get(cx);
+        let rows: Vec<AnyElement> = if let Some(inst) = config::instance() {
+            let title = if inst.org_name.trim().is_empty() {
+                Self::host(&inst.url)
+            } else {
+                inst.org_name.clone()
+            };
+            let seats_label = format!("{} / {} seats", inst.seats, inst.max_seats);
+            let sub = if inst.email.trim().is_empty() {
+                format!("{}  ·  {}", inst.url, seats_label)
+            } else {
+                format!("{}  ·  {}", inst.email, seats_label)
+            };
+            let admin_url = format!("{}/admin", inst.url.trim_end_matches('/'));
+            let actions = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(button("instance-admin", tr("Admin Panel"), false, cx).on_click(move |_, _, cx| {
+                    if let Ok(clean) = config::clean_instance_url(&admin_url) {
+                        cx.open_url(&clean);
+                    }
+                }))
+                .child(button("instance-disconnect", tr("Disconnect"), false, cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.disconnect_instance(cx);
+                })))
+                .into_any_element();
+            vec![
+                self.row(title, Some(sub), actions, cx).into_any_element(),
+                self.row(
+                    tr("Instance URL"),
+                    Some(inst.url),
+                    div().px(px(10.)).py(px(4.)).rounded_full().bg(t.field).text_size(px(11.5)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.text).child(tr("Connected")).into_any_element(),
+                    cx,
+                )
+                .into_any_element(),
+            ]
+        } else {
+            let label = |s: &'static str| div().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.muted).child(tr(s));
+            let connect_btn: AnyElement = if self.prefs.instance_connecting {
+                div().px(px(10.)).child(spinner("instance-spin", 15., t.muted)).into_any_element()
+            } else {
+                button("instance-connect", tr("Connect"), true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.connect_instance(cx)))
+                    .into_any_element()
+            };
+            vec![
+                div()
+                    .py(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(label("Instance URL"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().flex_1().min_w_0().child(field(&self.prefs.instance_url, cx)))
+                                    .child(button("instance-google", tr("Connect with Google"), false, cx).on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_instance_google_auth(cx);
+                                    }))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(label("Instance Token"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().flex_1().min_w_0().child(field(&self.prefs.instance_token, cx)))
+                                    .child(connect_btn),
+                            ),
+                    )
+                    .into_any_element(),
+            ]
+        };
+        self.group("Instance", rows, cx)
+    }
+
     fn page_general(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = *Theme::get(cx);
         let mut out = vec![self.heading("General", "Choose how you write, work and get notified.", cx)];
+        out.push(self.instance_group(cx));
         let picker = self.language_picker(cx);
         let compact=crate::config::compact_composer();
         out.push(self.group("Writing",vec![
@@ -1989,110 +2159,8 @@ impl VouyApp {
                 .into_any_element(),
             ];
             out.push(self.group("Remote server & mobile", remote_rows, cx));
-            let saved_instances = crate::remote_server::instances();
-            let mut inst_rows: Vec<AnyElement> = saved_instances
-                .into_iter()
-                .enumerate()
-                .map(|(idx, inst)| {
-                    let id_use = inst.id.clone();
-                    let id_del = inst.id.clone();
-                    let is_active = inst.active;
-                    let title = if inst.name.trim().is_empty() { inst.url.clone() } else { inst.name.clone() };
-                    let sub = (!inst.name.trim().is_empty()).then_some(inst.url.clone());
-                    self.row(
-                        title,
-                        sub,
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                button(
-                                    SharedString::from(format!("remote-inst-use-{idx}")),
-                                    tr(if is_active { "Active" } else { "Use" }),
-                                    is_active,
-                                    cx,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let target = if is_active { None } else { Some(id_use.as_str()) };
-                                    let res = crate::remote_server::set_active_instance(target);
-                                    this.done(
-                                        res,
-                                        if is_active { "Switched to local instance" } else { "Active remote instance updated" },
-                                        false,
-                                        cx,
-                                    );
-                                })),
-                            )
-                            .child(
-                                button(SharedString::from(format!("remote-inst-del-{idx}")), tr("Remove"), false, cx).on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        let res = crate::remote_server::remove_instance(&id_del);
-                                        this.done(res, "Remote instance removed", false, cx);
-                                    }),
-                                ),
-                            )
-                            .into_any_element(),
-                        cx,
-                    )
-                    .into_any_element()
-                })
-                .collect();
-            inst_rows.push(
-                div()
-                    .py(px(10.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(div().text_size(px(13.5)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.text).child(tr("Add remote server")))
-                            .child(div().text_size(px(12.)).text_color(t.muted).child(tr("Connect to another Vouy instance over HTTPS or a tunnel."))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(div().flex_1().child(field(&self.prefs.inst_name, cx)))
-                            .child(div().flex_1().child(field(&self.prefs.inst_url, cx))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(div().flex_1().child(field(&self.prefs.inst_token, cx)))
-                            .child(button("remote-inst-add", tr("Add"), true, cx).on_click(cx.listener(|this, _, _, cx| {
-                                let name = this.prefs.inst_name.read(cx).text().trim().to_string();
-                                let url = this.prefs.inst_url.read(cx).text().trim().to_string();
-                                let token = this.prefs.inst_token.read(cx).text().trim().to_string();
-                                if url.is_empty() {
-                                    this.done(Err("Enter a server URL".into()), "", false, cx);
-                                    return;
-                                }
-                                let inst = crate::remote_server::RemoteInstance {
-                                    id: String::new(),
-                                    name: if name.is_empty() { url.clone() } else { name },
-                                    url,
-                                    token,
-                                    active: crate::remote_server::instances().is_empty(),
-                                };
-                                let res = crate::remote_server::save_instance(inst);
-                                if res.is_ok() {
-                                    this.prefs.inst_name.update(cx, |i, cx| i.set_text(String::new(), cx));
-                                    this.prefs.inst_url.update(cx, |i, cx| i.set_text(String::new(), cx));
-                                    this.prefs.inst_token.update(cx, |i, cx| i.set_text(String::new(), cx));
-                                }
-                                this.done(res, "Remote server added", false, cx);
-                            }))),
-                    )
-                    .into_any_element(),
-            );
-            out.push(self.group("Remote instances", inst_rows, cx));
+            let server_rows = self.server_rows(cx);
+            out.push(self.group("Your servers", server_rows, cx));
         }
         let label = |s: &'static str| div().text_size(px(12.)).text_color(t.muted).child(tr(s));
         out.push(self.group(

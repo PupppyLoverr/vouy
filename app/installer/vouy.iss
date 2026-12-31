@@ -41,6 +41,10 @@ Filename: "{app}\Vouy.exe"; Description: "Open Vouy"; Flags: nowait postinstall
 ; The background Tides runner, when the person turned it on.
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Vouy Tides"; Flags: dontcreatekey uninsdeletevalue
+; vouy:// links from vo.uy open the app.
+Root: HKCU; Subkey: "Software\Classes\vouy"; ValueType: string; ValueData: "URL:Vouy"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\vouy"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\vouy\shell\open\command"; ValueType: string; ValueData: """{app}\Vouy.exe"" ""%1"""
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Vouy Tides"""; Flags: runhidden; RunOnceId: "VouyTides"

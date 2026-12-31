@@ -1,3 +1,0 @@
-gpui_renderer_d3d11 0.3.0
-shaders.hlsl sha256 2ad091dc17a94084f160656f1bedd7fb76dbe0691e6a2908bd952cd94695b8e2
-compiler vkd3d-shader 2.2 from wine-11.23

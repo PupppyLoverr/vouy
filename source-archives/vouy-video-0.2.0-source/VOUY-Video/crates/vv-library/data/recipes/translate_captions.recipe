@@ -1,8 +1,0 @@
-recipe: translate_captions
-name: Translate captions
-called: translated captions
-about: Adds a caption track in another language.
-blank: language | needed | Language to translate to
-
-for the AI:
-Read the captions with captions_get, or make them first with captions_make. Translate every line to {language}. Keep the times, keep lines short enough to read, and keep names and terms the same throughout. Write them with captions_make lines, with the language as the name of the track.

@@ -1,0 +1,41 @@
+{"name":"Dashboard","group":"app","about":"a working dashboard: side menu, headline number, live chart you can read by pointing, a list","needs":["brand","title","value"],"may":["note","chart","unit","list"],"lists":{"menu":["label"],"points":["x","y"],"numbers":["name","value","note"],"rows":["name","note","state","value"]},"sample":{"brand":"Harbour","title":"Good morning, Ines","value":"€18,240","note":"taken this week, €1,310 more than last","unit":"€","menu":["Today","Orders","Stock","People"],"chart":"This week","points":["Mon | 1820","Tue | 2140","Wed | 1980","Thu | 2860","Fri | 3420","Sat | 3910","Sun | 2110"],"numbers":["Orders | 642 | 38 waiting","Average basket | €28.40 | up €1.20","Returns | 4 | two today"],"list":"Needs you","rows":["Order 2041 | Address missing | Waiting | €64","Oat milk | Runs out Thursday | Low | 6 left","Rui | Asked for Friday off | Reply | 1 day","Order 2038 | Card declined | Waiting | €112"]}}
+<style>
+.app-board{min-height:100svh;display:grid;grid-template-columns:232px 1fr;font-size:16px}
+.app-board aside{position:sticky;top:0;height:100svh;padding:28px 16px;display:flex;flex-direction:column;gap:28px}
+.app-board .brand{font:var(--weight) 26px/1 var(--display);letter-spacing:var(--track);padding-inline:14px}
+.app-board aside button{display:flex;align-items:center;width:100%;min-height:44px;padding:0 14px;border:0;background:none;border-radius:14px;font-weight:600;cursor:pointer;text-align:left;transition:background 160ms}
+.app-board aside button:hover{background:color-mix(in oklab,var(--ink) 7%,transparent)}
+.app-board aside button[aria-current]{background:var(--ink);color:var(--paper)}
+.app-board main{padding:clamp(20px,2.4vw,36px) clamp(16px,2.4vw,36px) 48px 8px;display:grid;gap:14px;align-content:start;min-width:0}
+.app-board .hero{--bg:var(--f1);--fg:var(--f1-ink);background:var(--bg);color:var(--fg);border-radius:min(var(--r),36px);padding:clamp(20px,2.2vw,34px);display:grid;grid-template-columns:minmax(260px,4fr) 7fr;gap:28px;position:relative}
+.app-board h1{font-size:clamp(24px,2vw,32px);line-height:1.1}
+.app-board .big{font-size:clamp(48px,4.9vw,104px);line-height:.9;margin-top:clamp(40px,9svh,110px)}
+.app-board .big+p{margin-top:14px}
+.app-board .bars{display:flex;align-items:flex-end;gap:clamp(5px,.7vw,12px);height:clamp(230px,36svh,380px)}
+.app-board .bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;text-align:center;border:0;background:none;padding:0;font-weight:600;cursor:pointer}
+.app-board .bar i{display:block;border-radius:min(var(--r),16px);background:var(--fg);opacity:.3;height:calc(var(--h)*(100% - 30px));transform-origin:bottom;transition:opacity 200ms}
+.app-board .bar[aria-pressed=true] i,.app-board .bar:hover i{opacity:1}
+.js .app-board .bar i{animation:board-up 900ms cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--i)*50ms)}
+@keyframes board-up{from{transform:scaleY(0)}}
+.app-board .cap{display:flex;justify-content:space-between;font-weight:600;margin-bottom:14px}
+.app-board .ns{display:grid;grid-auto-flow:column;grid-template-columns:minmax(0,2fr);grid-auto-columns:minmax(0,1fr);gap:14px}
+.app-board .ns div{--bg:var(--f3);--fg:var(--f3-ink);background:var(--bg);color:var(--fg);border-radius:min(var(--r),28px);padding:22px 24px;display:grid;gap:4px}
+.app-board .ns div:nth-child(2){--bg:var(--f2);--fg:var(--f2-ink)}
+.app-board .ns .v{font:var(--weight) clamp(30px,3vw,48px)/1.05 var(--display);letter-spacing:var(--track)}
+.app-board h2{font-size:clamp(24px,2vw,32px);margin:22px 12px 6px}
+.app-board .row{display:grid;grid-template-columns:2fr 3fr 1fr auto;gap:16px;align-items:center;min-height:60px;padding:0 16px;border-radius:14px;transition:background 160ms}
+.app-board .row:hover{background:color-mix(in oklab,var(--ink) 6%,transparent)}
+.app-board .row>:last-child{font-weight:600;text-align:right;min-width:4.5em}
+@media(max-width:900px){.app-board{grid-template-columns:minmax(0,1fr)}.app-board aside{min-width:0}.app-board aside{position:static;height:auto;padding:16px;gap:12px}.app-board aside ul{display:flex;overflow-x:auto;scrollbar-width:none}.app-board aside button{width:auto}.app-board main{padding:0 12px 40px}.app-board .hero{grid-template-columns:minmax(0,1fr)}.app-board .big{margin-top:24px}.app-board .bar{min-width:0}.app-board .ns{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.app-board .ns div:first-child{grid-column:1/-1}.app-board .ns div{padding:20px;overflow-wrap:anywhere}.app-board .ns .v{font-size:min(30px,7.4vw)}.app-board .ns div:nth-child(even):last-child{grid-column:1/-1}.app-board .row{grid-template-columns:1fr auto;padding-block:12px;gap:2px 16px}.app-board .row>:nth-child(2){grid-row:2}}
+@media(prefers-reduced-motion:reduce){.js .app-board .bar i{animation:none}}
+</style>
+<section class="app-board"><aside><p class="brand">{{brand}}</p><ul>{{#menu}}<li><button type="button">{{label}}</button></li>{{/menu}}</ul></aside><main><div class="hero"><div><h1>{{title}}</h1><p class="big num">{{value}}</p><p>{{note}}</p></div><div><p class="cap"><span>{{chart}}</span><span class="now num"></span></p><div class="bars" data-unit="{{unit}}">{{#points}}<button type="button" class="bar" data-y="{{y}}" style="--i:{{i}}"><i></i><span>{{x}}</span></button>{{/points}}</div></div></div><div class="ns">{{#numbers}}<div><span>{{name}}</span><span class="v num">{{value}}</span><span>{{note}}</span></div>{{/numbers}}</div>{{?list}}<h2>{{list}}</h2>{{/?list}}<ul>{{#rows}}<li class="row"><b>{{name}}</b><span class="soft">{{note}}</span><span>{{state}}</span><span class="num">{{value}}</span></li>{{/rows}}</ul></main></section>
+<script>
+const box = root.querySelector('.bars'), bars = [...box.children], now = root.querySelector('.now'), top = Math.max(1, ...bars.map(b => +b.dataset.y || 0));
+const pick = b => { bars.forEach(x => x.setAttribute('aria-pressed', x === b)); now.textContent = b.lastElementChild.textContent + '  ' + box.dataset.unit + Number(b.dataset.y).toLocaleString(); };
+bars.forEach(b => b.style.setProperty('--h', (+b.dataset.y || 0) / top));
+if (bars.length) pick(bars.reduce((a, b) => +b.dataset.y > +a.dataset.y ? b : a));
+const menu = [...root.querySelectorAll('aside button')]; menu[0]?.setAttribute('aria-current', 'page');
+const off = [...bars.flatMap(b => [kit.on(b, 'pointerenter', () => pick(b)), kit.on(b, 'focus', () => pick(b)), kit.on(b, 'click', () => pick(b))]), ...menu.map(m => kit.on(m, 'click', () => menu.forEach(x => x === m ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'))))];
+return () => off.forEach(f => f());
+</script>

@@ -53,7 +53,8 @@ pub(crate) fn greeting_type(line: String, color: gpui::Hsla) -> gpui::StyledText
                 "Back" | "mind" | "model" => (1, "Instrument Serif", "Lobster"),
                 _ => continue,
             };
-            let start = line.find(word).unwrap();
+            let Some(start) = line.find(word) else { continue; };
+            if split >= key.len() || !key.is_char_boundary(split) { continue; }
             push(start, "Geist");
             push(split, first);
             push(key.len()-split, last);
@@ -1505,6 +1506,10 @@ impl VouyApp {
                                             if this.session().is_some_and(|s| s.running) {
                                                 this.cancel(cx);
                                             }
+                                        } else if let Some(goal) = crate::commands::extract_flock_command(&text) {
+                                            this.input.update(cx, |i, cx| i.clear(cx));
+                                            this.save_draft(String::new());
+                                            this.launch_flock_with_goal(goal, cx);
                                         } else {
                                             this.submit_typed(text, window, cx);
                                         }
@@ -1514,47 +1519,10 @@ impl VouyApp {
             ))
             .when(self.is_empty_thread(), |d| {
                 let open_inst = self.menu.as_deref() == Some("instance");
-                let active_inst = crate::remote_server::active_instance();
-                let in_worktree = active_inst.is_none() && self.worktree.on(&self.cwd);
-                let inst_label = active_inst.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| tr(if in_worktree { "New worktree" } else { "Local" }));
-                let inst_menu = if open_inst {
-                    let mut items: Vec<AnyElement> = vec![
-                        menu_item("inst-local", tr("Local"), active_inst.is_none() && !in_worktree, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let _ = crate::remote_server::set_active_instance(None);
-                                this.worktree.picked = false;
-                                this.menu = None;
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                        self.worktree_menu_item(cx),
-                    ];
-                    for inst in crate::remote_server::instances() {
-                        let id = inst.id.clone();
-                        let on = active_inst.as_ref().is_some_and(|a| a.id == inst.id);
-                        items.push(
-                            menu_item(SharedString::from(format!("inst-{}", inst.id)), inst.name.clone(), on, cx)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let _ = crate::remote_server::set_active_instance(Some(&id));
-                                    this.worktree.picked = false;
-                                    this.menu = None;
-                                    cx.notify();
-                                }))
-                                .into_any_element(),
-                        );
-                    }
-                    items.push(
-                        menu_item("inst-manage", tr("Remote server & tunnels…"), false, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.menu = None;
-                                this.show_settings(Section::General, cx);
-                            }))
-                            .into_any_element(),
-                    );
-                    Some(self.popover("instance", items, cx))
-                } else {
-                    None
-                };
+                let server = crate::remote_engine::split(&self.cwd).and_then(|(id, _)| crate::remote_engine::server(id));
+                let in_worktree = server.is_none() && self.worktree.on(&self.cwd);
+                let inst_label = server.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| tr(if in_worktree { "New worktree" } else { "Local" }));
+                let inst_menu = open_inst.then(|| self.place_menu(in_worktree, cx));
                 d.child(
                     div()
                         .flex()
@@ -1569,9 +1537,8 @@ impl VouyApp {
                                 .child(
                                     div()
                                         .relative()
-                                        .child(icon_chip("chip-instance", Some((if active_inst.is_some() { "network" } else if in_worktree { "st-model" } else { "laptop" }, None)), inst_label, open_inst, cx).on_click(cx.listener(|this, _, _, cx| {
-                                            this.menu = if this.menu.as_deref() == Some("instance") { None } else { Some("instance".into()) };
-                                            cx.notify();
+                                        .child(icon_chip("chip-instance", Some((if server.is_some() { "network" } else if in_worktree { "st-model" } else { "laptop" }, None)), inst_label, open_inst, cx).on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_place_menu(cx);
                                         })))
                                         .children(inst_menu),
                                 )
@@ -1659,6 +1626,18 @@ impl Render for VouyApp {
         if !preview_visible {
             self.sync_preview(window, None, false);
         }
+        let covered = self.onboarding.is_some()
+            || self.settings_open
+            || self.attention_open
+            || self.menu.is_some()
+            || self.tides.open
+            || self.crew.open
+            || self.glide.open
+            || self.media_viewer.is_some()
+            || self.extras.covers();
+        if covered || !self.gallery_shown() {
+            self.sync_gallery(window, None, false);
+        }
         if self.onboarding.is_some() {
             return self.render_onboarding(window, cx).into_any_element();
         }
@@ -1672,10 +1651,17 @@ impl Render for VouyApp {
             || (self.right_panel
                 && (self.file_search.focus_handle(cx).is_focused(window)
                     || self.preview_url.focus_handle(cx).is_focused(window)
-                    || self.folio_edit_input.focus_handle(cx).is_focused(window)));
+                    || self.folio_edit_input.focus_handle(cx).is_focused(window)
+                    || (self.right_tab == crate::app::RightTab::Flock
+                        && (self.flock.goal_input.focus_handle(cx).is_focused(window)
+                            || self.flock.board_input.focus_handle(cx).is_focused(window)
+                            || self.flock.member_name_input.focus_handle(cx).is_focused(window)
+                            || self.flock.member_brief_input.focus_handle(cx).is_focused(window)))));
         // A page that hides the composer also hides what had the keyboard, and
         // with it every shortcut.
         let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.glide.open;
+        let full = self.right_full && self.right_panel && !page;
+        let page = page || full;
         if page && !self.extras.covers() && (self.input.focus_handle(cx).is_focused(window) || self.extras.had_focus(window, cx)) {
             window.focus(&self.root_focus, cx);
         } else if !page && self.root_focus.is_focused(window) {
@@ -1694,8 +1680,8 @@ impl Render for VouyApp {
             let input = if self.sub.is_open() { &self.sub.input } else { &self.input };
             window.focus(&input.focus_handle(cx), cx);
         }
-        let width = self.sidebar_width();
-        let right_width = self.right_panel_width();
+        let (width, right_width) = (self.sidebar_width(), self.right_panel_width());
+        let (width, right_width) = if full { (None, Some(f32::from(window.viewport_size().width))) } else { (width, right_width) };
         if self.sidebar_anim.is_some() || self.right_anim.is_some() {
             window.request_animation_frame();
         }
@@ -1763,7 +1749,7 @@ impl Render for VouyApp {
                 .flex_none()
                 .overflow_hidden()
                 .child(self.render_right_sidebar(window, cx))
-                .child(
+                .when(!full, |d| d.child(
                     div()
                         .id("right-resize")
                         .absolute()
@@ -1776,7 +1762,7 @@ impl Render for VouyApp {
                             this.right_resizing = true;
                             cx.notify();
                         })),
-                )
+                ))
         });
         let media_viewer = self.render_media_viewer(window, cx);
         let win_w = f32::from(window.viewport_size().width);
@@ -1842,10 +1828,18 @@ impl Render for VouyApp {
                 this.shortcuts_open = !this.shortcuts_open;
                 cx.notify();
             }))
+            .when(full, |d| {
+                d.on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        this.set_right_full(false, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &ToggleRightPanel, _, cx| this.toggle_right_panel(cx)))
             .children(sidebar)
-            .child(
+            .when(!full, |d| d.child(
                 div()
                     .relative()
                     .flex_1()
@@ -1886,7 +1880,18 @@ impl Render for VouyApp {
                                 .w_full()
                                 .pt(px(10.))
                                 .pb(px(14.))
-                                .child(div().w_full().max_w(px(WIDTH)).mx_auto().px(px(28.)).child(self.render_composer(cx))),
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .max_w(px(WIDTH))
+                                        .mx_auto()
+                                        .px(px(28.))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(8.))
+                                        .children(self.render_flock_chat_strip(cx))
+                                        .child(self.render_composer(cx)),
+                                ),
                         )
                     })
                     .children(err.map(|e| {
@@ -1929,7 +1934,7 @@ impl Render for VouyApp {
                             -6.,
                         ))
                     })),
-            )
+            ))
             .children(right_sidebar)
             .children(self.shortcuts_open.then(|| self.render_shortcuts(cx)))
             .when(!cfg!(target_os = "macos") && self.media_viewer.is_none(), |d| d.child(div().absolute().top(px(13.)).right(px(12.)).child(self.window_controls(window, cx))))

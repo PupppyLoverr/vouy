@@ -1,9 +1,0 @@
-recipe: social_cuts
-name: Clips for social media
-called: a set of social clips
-about: Finds the best moments of a long video and makes vertical clips with captions.
-blank: media | needed | File or media id
-blank: count | How many
-
-for the AI:
-Find the {count|3} strongest moments in {media} with highlights, 20 to 45 seconds each. Each must make sense alone and start with a hook. Reframe each one to vertical with reframe, add captions with captions_make style social, and check every clip with view_strip. Export them with export_batch at -14 LUFS.

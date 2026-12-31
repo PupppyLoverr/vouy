@@ -109,6 +109,15 @@ pub fn reel(name: &str, side: u32) -> Option<(Vec<u8>, usize, u16)> {
     Some((all, clip.count(), clip.fps))
 }
 
+/// The first frame of a clip as a PNG, for a page that cannot read a clip.
+pub fn still_png(name: &str, side: u32) -> Option<Vec<u8>> {
+    let full = Clip::load(name)?.picture(0)?;
+    let small = image::imageops::resize(&full, side, side, image::imageops::FilterType::CatmullRom);
+    let mut out = std::io::Cursor::new(vec![]);
+    small.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 /// The first frame of a clip, sampled down once to `side` pixels. A small face
 /// drawn straight from the full frame looks jagged.
 pub fn portrait(name: &str, side: u32) -> Option<Arc<RenderImage>> {

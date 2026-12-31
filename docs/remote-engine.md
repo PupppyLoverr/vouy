@@ -8,6 +8,8 @@ The goal: your agent keeps working when your laptop is closed. You run the same 
 - Shared state in `~/.vouy`: sessions, skills, settings, MCP servers, keys.
 - Monitors: the engine already schedules recurring work (`src/core/monitor`). Tides builds on them.
 
+- The server, as a first beta: [server/](../server/README.md) runs one engine per task in a container and carries the same ACP lines over a TLS WebSocket. The app connects with a link that works once, and keeps the server's certificate fingerprint (`app/src/remote_engine.rs`). Steps 1, 2 and 7 below are partly there: files, Review and Tides on a server are not.
+
 ## Plan
 
 1. **Headless host.** `vouy serve` runs the engine with no window. It keeps sessions, Tides and MCP connections alive, and accepts ACP over a WebSocket on one port instead of stdio. The ACP messages stay exactly the same, so nothing in the agent changes.

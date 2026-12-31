@@ -21,6 +21,8 @@ pub enum Ask {
     Touched(std::path::PathBuf),
     /// This file goes by this name now.
     Named(std::path::PathBuf, String),
+    /// Run this script on the page in the web preview.
+    Play(String),
 }
 
 /// A small square button. `on` marks the chosen tool.

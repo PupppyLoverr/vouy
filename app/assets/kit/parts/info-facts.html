@@ -1,0 +1,30 @@
+{"name":"Facts","group":"info","about":"two to four real numbers, very large, on different colours; value is only the number, such as 4 or 11 min, text says of what","needs":["items"],"may":[],"lists":{"items":["value","text"]},"sample":{"items":["4 | farms we buy from, by name","11 min | is how long a roast takes","0 | syrups behind the counter"]}}
+<style>
+.info-facts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:clamp(10px,1.2vw,18px);padding:clamp(24px,3vw,48px) var(--edge)}
+.info-facts div{--bg:var(--f1);--fg:var(--f1-ink);background:var(--bg);color:var(--fg);border-radius:min(var(--r),38px);padding:clamp(26px,2.8vw,44px);min-height:clamp(300px,34vw,540px);display:flex;flex-direction:column;justify-content:space-between;gap:24px;overflow:hidden}
+.info-facts div:nth-child(3n+2){--bg:var(--f3);--fg:var(--f3-ink)}.info-facts div:nth-child(3n){--bg:var(--f2);--fg:var(--f2-ink)}
+.info-facts .big{font-size:clamp(68px,10vw,190px);line-height:.88;overflow-wrap:normal;word-break:keep-all}
+.info-facts .big.long{font-size:clamp(42px,4.4vw,84px);line-height:.96}
+.info-facts p:last-child{font-size:clamp(18px,1.5vw,25px);max-width:15em;line-height:1.32}
+@media(max-width:760px){.info-facts{grid-auto-flow:row}.info-facts div{min-height:240px}}
+</style>
+<section class="info-facts">{{#items}}<div data-in style="--i:{{i}}"><p class="big num" data-lines>{{value}}</p><p>{{text}}</p></div>{{/items}}</section>
+<script>
+const fit = () => {
+  root.querySelectorAll('.big').forEach(b => {
+    b.style.fontSize = '';
+    const long = b.textContent.trim().length > 4;
+    b.classList.toggle('long', long);
+    if (b.scrollWidth > b.clientWidth + 1) {
+      if (!long) b.classList.add('long');
+      const cur = parseFloat(getComputedStyle(b).fontSize);
+      if (b.scrollWidth > b.clientWidth + 1 && cur > 24) b.style.fontSize = Math.max(24, cur * (b.clientWidth / b.scrollWidth) * .96) + 'px';
+    }
+  });
+};
+fit();
+document.fonts?.ready.then(fit);
+const ro = new ResizeObserver(fit); ro.observe(root);
+const off = kit.on(window, 'resize', fit);
+return () => { ro.disconnect(); off(); };
+</script>

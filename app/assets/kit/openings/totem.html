@@ -1,0 +1,16 @@
+<style>
+.opening .pic,.opening .cut{right:auto;width:max(128vw,178svh)}
+.opening .cut{display:block;z-index:2}
+.opening .name{display:block;z-index:1;top:max(12svh,96px);font-size:min(27vw,44svh)}
+.opening .name span{display:inline-block}
+.opening .say{align-content:end;grid-template-columns:7fr 4fr;column-gap:clamp(32px,6vw,110px);align-items:end}
+.opening h1{max-width:12em;font-size:calc(var(--h2)*.86)}
+@media(max-width:860px){.opening .say{grid-template-columns:1fr}.opening .name{top:15svh;font-size:32vw}.opening .pic,.opening .cut{width:max(150vw,86svh)}}
+</style>
+<script>
+const name = root.querySelector('.name'), span = name.firstElementChild, both = [root.querySelector('.pic'), root.querySelector('.cut')];
+const size = () => { name.style.fontSize = ''; const k = innerWidth * .95 / span.offsetWidth; if (k < 1) name.style.fontSize = parseFloat(getComputedStyle(name).fontSize) * k + 'px'; };
+document.fonts?.ready.then(size); const off = [kit.on(window, 'resize', size)]; size();
+if (!kit.still()) { let x = 1, to = 0; off.push(kit.scroll(root, p => { to = kit.clamp((p - .5) * 2); }), kit.loop(root, () => { x += (to - x) * .07; const w = both[0].offsetWidth - innerWidth; both.forEach(b => { b.style.transform = `translate3d(${-x * w}px,0,0)`; }); })); }
+return () => off.forEach(f => f());
+</script>

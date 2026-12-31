@@ -1,0 +1,47 @@
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;font:500 clamp(16px,.35vw + 14px,19px)/1.55 var(--body);overflow-x:clip;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+h1,h2,h3,.big{font-family:var(--display);font-weight:var(--weight);letter-spacing:var(--track);line-height:var(--lead);text-transform:var(--case);text-wrap:balance}
+h1,.big{font-size:var(--h1)}
+h2{font-size:var(--h2)}
+h3{font-size:var(--h3);line-height:1.12}
+p{text-wrap:pretty}
+a{color:inherit;text-decoration-thickness:.07em;text-underline-offset:.2em}
+img,canvas,video{display:block;max-width:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--fg);outline-offset:3px;border-radius:6px}
+[data-part]{--bg:var(--paper);--fg:var(--ink);--soft:var(--muted);--btn:var(--accent);--btn-fg:var(--on-accent);position:relative;background:var(--bg);color:var(--fg)}
+[data-field="1"]{--bg:var(--f1);--fg:var(--f1-ink);--soft:var(--f1-ink);--btn:var(--f1-ink);--btn-fg:var(--f1)}
+[data-field="2"]{--bg:var(--f2);--fg:var(--f2-ink);--soft:var(--f2-ink);--btn:var(--f2-ink);--btn-fg:var(--f2)}
+[data-field="3"]{--bg:var(--f3);--fg:var(--f3-ink);--soft:var(--f3-ink);--btn:var(--f3-ink);--btn-fg:var(--f3)}
+.in{padding-inline:max(var(--edge),env(safe-area-inset-left))}
+.pad{padding-block:clamp(72px,11vw,168px)}
+.lead{font-size:clamp(18px,1.5vw,24px);line-height:1.45;color:var(--soft);max-width:34em}
+.soft{color:var(--soft)}
+.num{font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 26px;border-radius:var(--pill);background:var(--btn);color:var(--btn-fg);font-weight:600;text-decoration:none;transition:opacity 180ms,transform 220ms var(--in-ease,cubic-bezier(.22,1,.36,1))}
+.btn:hover{opacity:.86}
+.btn:active{transform:scale(.97)}
+.link{font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px}
+.art{position:relative;overflow:hidden;background:var(--bg)}
+.art:has(>img[src]){background:none}
+.art>img{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);max-width:none;object-fit:cover}
+canvas.w,canvas.t{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);object-fit:cover}
+img.w,img.t{width:100%;height:100%;object-fit:cover}
+img.t,canvas.t{display:none}
+@media(max-width:760px){img.w,canvas.w{display:none}img.t,canvas.t{display:block}}
+.js [data-in]{opacity:0;transform:translate3d(var(--in-x,0px),var(--in-y,28px),0) scale(var(--in-scale,1)) rotate(var(--in-rot,0deg))}
+.js [data-in].on{opacity:1;transform:none;transition:opacity var(--in-ms,.85s) var(--in-ease,cubic-bezier(.22,1,.36,1)),transform var(--in-ms,.85s) var(--in-ease,cubic-bezier(.22,1,.36,1));transition-delay:calc(var(--i,0)*65ms)}
+.js [data-lines] .ln{display:inline-block;overflow:hidden;vertical-align:bottom;padding-bottom:.14em;margin-bottom:-.14em}
+.js [data-lines] .ln>span{display:inline-block;transform:translate3d(0,112%,0) scale(var(--in-scale,1))}
+.js [data-lines].on .ln>span{transform:none;transition:transform var(--in-ms,.85s) var(--in-ease,cubic-bezier(.22,1,.36,1));transition-delay:calc(var(--i,0)*50ms)}
+.js [data-part][data-curtain]{--curt-x:calc(3.2% * (1 - var(--curt,1)));--curt-r:calc(min(var(--r,24px),44px) * (1 - var(--curt,1)));clip-path:inset(0 var(--curt-x) 0 var(--curt-x) round var(--curt-r));will-change:clip-path}
+.js [data-part][data-curtain="done"]{clip-path:none;will-change:auto}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.js [data-in],.js [data-lines] .ln>span{opacity:1;transform:none;transition:none}.js [data-part][data-curtain]{clip-path:none!important;will-change:auto}}
+.calm *{animation:none!important;transition:none!important}
+.calm [data-in],.calm [data-lines] .ln>span{opacity:1!important;transform:none!important}
+.calm [data-part][data-curtain]{clip-path:none!important;will-change:auto}
+@media print{.js [data-in]{opacity:1;transform:none}.js [data-part][data-curtain]{clip-path:none!important}}

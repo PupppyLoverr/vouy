@@ -1,0 +1,22 @@
+{"name":"Story","group":"story","about":"scrolling down moves you sideways along a path of stops","needs":["stops"],"may":["title"],"lists":{"stops":["title","text","art"]},"sample":{"title":"One day, start to finish","stops":["06:10 | First train to the coast.","09:30 | Coffee with Rui, who builds the boards.","13:00 | In the water until your arms give up.","19:45 | Grilled sardines on the harbour wall."]}}
+<style>
+.story-path{height:calc(var(--n,4)*70svh + 60svh)}
+.story-path .hold{position:sticky;top:0;height:100svh;overflow:clip;display:flex;align-items:center}
+.story-path .run{display:flex;gap:clamp(28px,4vw,72px);padding-inline:var(--edge);will-change:transform;align-items:center}
+.story-path .t{flex:none;width:min(72vw,9em);font-size:var(--h1)}
+.story-path .s{flex:none;width:min(76vw,46svh + 14vw);display:grid;gap:18px}
+.story-path .s:nth-child(odd){margin-top:9svh}.story-path .s:nth-child(even){margin-top:-6svh}
+.story-path .art{height:52svh;border-radius:min(var(--r),48px)}
+.story-path .s:nth-child(3n) .art{--bg:var(--f1)}.story-path .s:nth-child(3n+1) .art{--bg:var(--f3)}.story-path .s:nth-child(3n+2) .art{--bg:var(--f2)}
+@media(prefers-reduced-motion:reduce){.story-path{height:auto}.story-path .hold{position:static;height:auto;overflow-x:auto;padding-block:64px}}
+</style>
+<section class="story-path"><div class="hold"><div class="run">{{?title}}<h2 class="t">{{title}}</h2>{{/?title}}{{#stops}}<article class="s"><div class="art" {{scene:art}} data-zoom=".9">{{img:art}}</div><div><h3 class="num">{{title}}</h3><p class="lead">{{text}}</p></div></article>{{/stops}}</div></div></section>
+<script>
+const run = root.querySelector('.run');
+root.style.setProperty('--n', run.children.length);
+if (kit.still()) return;
+let to = 0, at = 0;
+const a = kit.scroll(root, p => { to = p * (run.scrollWidth - innerWidth); }, true);
+const b = kit.loop(root, () => { at += (to - at) * .12; run.style.transform = `translate3d(${-at}px,0,0)`; });
+return () => { a(); b(); };
+</script>

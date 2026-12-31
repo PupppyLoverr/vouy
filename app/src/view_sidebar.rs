@@ -1208,6 +1208,38 @@ impl VouyApp {
                         })),
                 )
             })
+            .when(!in_special_view && (self.active_chat_flock().is_some() || self.flock.active_running_count() > 0), |d| {
+                let on = self.right_panel && self.right_tab == crate::app::RightTab::Flock;
+                let running = self.active_chat_flock().is_some_and(|s| s.status == crate::flock::FlockStatus::Running)
+                    || self.flock.active_running_count() > 0;
+                d.child(
+                    div()
+                        .id("tb-flock")
+                        .when(cfg!(windows), |d| d.occlude())
+                        .h(px(28.))
+                        .px(px(8.))
+                        .mr(px(2.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(px(9.))
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .font_weight(if on { gpui::FontWeight::MEDIUM } else { gpui::FontWeight::NORMAL })
+                        .text_color(if on { t.text } else { t.muted })
+                        .when(on, |d| d.bg(t.selected))
+                        .hover(|s| s.bg(t.hover).text_color(t.text))
+                        .child(icon("crew", 15., if on { t.text } else if running { t.accent } else { t.muted }))
+                        .child(tr("Flock"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.right_panel && this.right_tab == crate::app::RightTab::Flock {
+                                this.toggle_right_panel(cx);
+                            } else {
+                                this.open_right_tab(crate::app::RightTab::Flock, cx);
+                            }
+                        })),
+                )
+            })
             .when(!self.settings_open, |d| {
                 d.child(crate::ui::title_button("tb-panel", "panel", 19., cx, cx.listener(|this, _, _, cx| this.toggle_right_panel(cx))))
             })

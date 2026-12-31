@@ -1,9 +1,0 @@
-vouy status
-
-Show configuration and runtime information
-
-Usage:
-  vouy status [--json]
-
-Options:
-  --json  Emit machine-readable JSON instead of text

@@ -277,7 +277,7 @@ impl VouyApp {
         .detach();
     }
 
-    fn open_url_here_or_out(&mut self, url: String, cx: &mut Context<Self>) {
+    pub(crate) fn open_url_here_or_out(&mut self, url: String, cx: &mut Context<Self>) {
         if crate::preview::supported() {
             self.load_preview_url(url, cx);
         } else if let Some(u) = crate::preview::normalize_url(&url) {
@@ -333,10 +333,15 @@ impl VouyApp {
                 RightTab::Review => ("Review", "brands/github", (file_count > 0).then_some(file_count)),
                 RightTab::Files => ("Files", "tab-files", None),
                 RightTab::Browser => ("Browser", "tab-browser", (self.preview_errors > 0).then_some(self.preview_errors)),
+                RightTab::Design => ("Design", "st-design", None),
                 RightTab::Simulator => ("iOS", "tab-ios", None),
                 RightTab::Folios => ("Folios", "tab-folios", (!self.folios.is_empty()).then_some(self.folios.len())),
                 RightTab::Memory => ("Memory", "memory", None),
                 RightTab::Tasks => ("Tasks", "tab-tasks", (task_count > 0).then_some(task_count)),
+                RightTab::Flock => {
+                    let n = self.flock.active_running_count();
+                    ("Flock", "crew", (n > 0).then_some(n))
+                }
                 RightTab::Studio(id) => {
                     let (name, ic) = self.studio.tab(id);
                     return (name, ic, None);
@@ -352,6 +357,7 @@ impl VouyApp {
         }
         all_tabs.push(RightTab::Folios);
         all_tabs.push(RightTab::Tasks);
+        all_tabs.push(RightTab::Flock);
         all_tabs.push(RightTab::Memory);
 
         let header = div()
@@ -360,7 +366,8 @@ impl VouyApp {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pl(px(10.))
+            // The window's own buttons are at the left on a Mac.
+            .pl(px(if self.right_full && cfg!(target_os = "macos") && !window.is_fullscreen() { 84. } else { 10. }))
             .pr(px(if cfg!(target_os = "windows") { 140. } else { 10. }))
             .map(crate::ui::window_drag)
             .children(open_tabs.into_iter().enumerate().map(|(i, tb)| {
@@ -497,6 +504,10 @@ impl VouyApp {
                         this.folio_scope.clear();
                         this.refresh_folios();
                     }
+                    RightTab::Design => this.reload_gallery(),
+                    RightTab::Flock => {
+                        this.flock.providers = crate::flock::available_providers();
+                    }
                     RightTab::Tasks | RightTab::Memory | RightTab::Studio(_) => {}
                 }
                 cx.notify();
@@ -505,14 +516,17 @@ impl VouyApp {
 
         self.refresh_folios();
         self.poll_preview_inspect(cx);
+        self.poll_gallery(cx);
 
         let body: AnyElement = match self.right_tab {
             RightTab::Review => self.render_review(cx),
             RightTab::Files => self.render_files_tab(&cwd, cx),
             RightTab::Browser => self.render_browser_tab(window, urls, cx),
+            RightTab::Design => self.render_design_tab(window, cx),
             RightTab::Simulator => self.render_simulator_tab(window, cx),
             RightTab::Folios => self.render_folios_tab(&cwd, cx),
             RightTab::Tasks => self.render_tasks_tab(subagents, plan, cx),
+            RightTab::Flock => self.render_flock_panel(cx),
             RightTab::Memory => self.render_memory_tab(cx),
             RightTab::Studio(id) => self.studio.render(id),
         };
@@ -721,18 +735,18 @@ impl VouyApp {
 
     /// On Linux the window draws the page, and hands it the mouse and the keys.
     #[cfg(target_os = "linux")]
-    fn drawn_page(&mut self, page: gpui::Stateful<gpui::Div>, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    pub(crate) fn drawn_page(&mut self, page: gpui::Stateful<gpui::Div>, id: Option<i64>, bounds: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         use gpui::{CursorStyle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent};
         use serde_json::json;
-        let next = self.preview_id.and_then(crate::preview::live_image);
+        let next = id.and_then(crate::preview::live_image);
         if self.preview_image.as_ref().map(|i| i.id) != next.as_ref().map(|i| i.id)
             && let Some(old) = std::mem::replace(&mut self.preview_image, next)
         {
             cx.drop_image(old, Some(window));
         }
-        let Some(id) = self.preview_id else { return page };
-        let at = |this: &Self, p: gpui::Point<Pixels>| {
-            let o = this.preview_bounds.map(|b| b.origin).unwrap_or_default();
+        let Some(id) = id else { return page };
+        let at = move |_: &Self, p: gpui::Point<Pixels>| {
+            let o = bounds.map(|b| b.origin).unwrap_or_default();
             (f32::from(p.x - o.x), f32::from(p.y - o.y))
         };
         let name = |b: MouseButton| match b { MouseButton::Right => "right", MouseButton::Middle => "middle", _ => "left" };
@@ -781,16 +795,13 @@ impl VouyApp {
     }
 
     fn render_browser_tab(&mut self, window: &mut Window, urls: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(not(target_os = "linux"))]
-        let _ = window;
+        self.live_tick(cx);
         let t = *Theme::get(cx);
         let supported = crate::preview::supported();
         let st = self.preview_state.clone();
         let has_url = !self.preview_loaded.is_empty();
         let embedded = supported && has_url;
         let active_url = if has_url { self.preview_loaded.clone() } else { st.url.clone() };
-        let typed = self.preview_url.read(cx).text().to_string();
-
         let mut recents = urls;
         if let Some(u) = self.session().and_then(|s| s.detect_preview_url())
             && !recents.contains(&u)
@@ -798,131 +809,7 @@ impl VouyApp {
             recents.push(u);
         }
 
-        let nav_bar = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .px(px(12.))
-            .pb(px(8.))
-            .when(embedded, |d| {
-                d.child(
-                    icon_button("pv-back", "arrow-left", 14., cx, cx.listener(|this, _, _, cx| {
-                        if let Some(id) = this.preview_id {
-                            crate::preview::back(id);
-                        }
-                        cx.notify();
-                    }))
-                    .size(px(28.))
-                    .rounded(px(9.))
-                    .when(!st.can_back, |d| d.opacity(0.35)),
-                )
-                .child(
-                    icon_button("pv-fwd", "chevron-right", 14., cx, cx.listener(|this, _, _, cx| {
-                        if let Some(id) = this.preview_id {
-                            crate::preview::forward(id);
-                        }
-                        cx.notify();
-                    }))
-                    .size(px(28.))
-                    .rounded(px(9.))
-                    .when(!st.can_forward, |d| d.opacity(0.35)),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .h(px(32.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.5))
-                    .child(if st.loading && embedded { spinner("pv-load", 12., t.muted).into_any_element() } else { icon("globe", 12., t.faint).into_any_element() })
-                    .child(div().flex_1().min_w_0().child(self.preview_url.clone())),
-            )
-            .when(embedded, |d| {
-                let inspecting = self.preview_inspect;
-                let console_on = self.preview_console_open;
-                let errs = self.preview_errors;
-                d.child(
-                    div()
-                        .id("pv-inspect")
-                        .size(px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(9.))
-                        .cursor_pointer()
-                        .when(inspecting, |s| s.bg(t.selected))
-                        .hover(|s| s.bg(t.hover))
-                        .child(icon("cursor", 14., if inspecting { t.text } else { t.muted }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.preview_inspect = !this.preview_inspect;
-                            if let Some(id) = this.preview_id {
-                                crate::preview::set_inspect(id, this.preview_inspect);
-                            }
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    icon_button("pv-shot", "camera", 14., cx, cx.listener(|this, _, _, cx| {
-                        this.attach_preview_screenshot(cx);
-                    }))
-                    .size(px(28.))
-                    .rounded(px(9.)),
-                )
-                .child(
-                    div()
-                        .id("pv-console")
-                        .h(px(28.))
-                        .px(px(7.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .rounded(px(9.))
-                        .cursor_pointer()
-                        .when(console_on, |s| s.bg(t.selected))
-                        .hover(|s| s.bg(t.hover))
-                        .child(icon("terminal", 13., if errs > 0 { t.danger } else if console_on { t.text } else { t.muted }))
-                        .when(errs > 0, |s| s.child(div().font_family("Geist").text_size(px(11.)).text_color(t.danger).child(errs.to_string())))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.preview_console_open = !this.preview_console_open;
-                            if this.preview_console_open
-                                && let Some(id) = this.preview_id
-                            {
-                                this.preview_console = crate::preview::console_logs(id);
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(if embedded {
-                let open_ext = active_url.clone();
-                icon_button("pv-ext", "external", 14., cx, move |_, _, _| {
-                    crate::config::reveal(std::path::Path::new(&open_ext));
-                })
-                .size(px(28.))
-                .rounded(px(9.))
-                .into_any_element()
-            } else {
-                div()
-                    .id("pv-open")
-                    .h(px(28.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(9.))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(if typed.trim().is_empty() { t.faint } else { t.soft })
-                    .hover(|s| s.text_color(t.text).bg(t.hover))
-                    .child(tr("Open"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let text = this.preview_url.read(cx).text().to_string();
-                        this.open_url_here_or_out(text, cx);
-                    }))
-                    .into_any_element()
-            });
+        let nav_bar = self.browser_bar(embedded, active_url, cx);
 
         let body: AnyElement = if embedded {
             let entity = cx.entity().clone();
@@ -943,11 +830,13 @@ impl VouyApp {
                         .relative()
                         .flex_1()
                         .min_h_0()
+                        .w_full()
+                        .when(self.page_size == crate::view_browser::PageSize::Phone, |d| d.max_w(px(crate::view_browser::PHONE.0)).max_h(px(crate::view_browser::PHONE.1)).mx_auto())
                         .overflow_hidden()
                         .rounded(px(12.))
                         .bg(t.code_bg);
                     #[cfg(target_os = "linux")]
-                    let page = self.drawn_page(page, window, cx);
+                    let page = self.drawn_page(page, self.preview_id, self.preview_bounds, window, cx);
                     page
                         .child(
                             div().absolute().inset_0().child(
@@ -1065,33 +954,8 @@ impl VouyApp {
                     )
                 })
                 .into_any_element()
-        } else if recents.is_empty() {
-            div().flex_1().flex().items_center().justify_center().px(px(24.)).child(appear("pv-empty", div().text_size(px(12.5)).text_color(t.muted).child(tr("No dev server detected yet")), 4.)).into_any_element()
         } else {
-            let rows = recents.into_iter().enumerate().map(|(i, url)| {
-                let label = url.strip_prefix("http://").or_else(|| url.strip_prefix("file://")).unwrap_or(&url).to_string();
-                let u = url.clone();
-                div()
-                    .id(SharedString::from(format!("pv-pre-{i}")))
-                    .h(px(28.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(t.soft)
-                    .hover(|s| s.bg(t.hover).text_color(t.text))
-                    .child(div().flex_1().min_w_0().truncate().child(label))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_url_here_or_out(u.clone(), cx)))
-            });
-            div()
-                .id("pv-recent")
-                .flex_1()
-                .overflow_y_scroll()
-                .px(px(12.))
-                .child(appear("pv-list", div().flex().flex_col().child(div().px(px(8.)).pb(px(4.)).text_size(px(11.5)).text_color(t.faint).child(tr("Recent"))).children(rows), 4.))
-                .into_any_element()
+            self.browser_start(recents, window, cx)
         };
 
         div().flex_1().min_h_0().flex().flex_col().child(nav_bar).child(body).into_any_element()

@@ -1,0 +1,18 @@
+{"name":"Menu","group":"menu","about":"name left, links, one button","needs":["brand"],"may":["action"],"lists":{"links":["label"]},"sample":{"brand":"Fennel","links":["Menu > #menu","Story > #story","Visit > #visit"],"action":"Book a table > #visit"}}
+<style>
+.nav-plain{position:absolute;inset:0 0 auto;z-index:20;background:none;display:flex;align-items:center;gap:32px;padding-block:max(18px,env(safe-area-inset-top)) 18px}
+.nav-plain .brand{font:var(--weight) clamp(22px,2vw,30px)/1 var(--display);letter-spacing:var(--track);text-transform:var(--case);text-decoration:none;margin-right:auto;padding-block:10px}
+.nav-plain .to{font-weight:600;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.nav-plain .to:hover{text-decoration:underline}
+.nav-plain .btn{min-height:44px;padding-inline:20px}
+@media(max-width:760px){.nav-plain{gap:18px}.nav-plain .to{display:none}}
+</style>
+<nav class="nav-plain in" aria-label="Main"><a class="brand" href="#top">{{brand}}</a>{{#links}}<a class="to" href="{{label@}}">{{label}}</a>{{/links}}{{?action}}<a class="btn" href="{{action@}}">{{action}}</a>{{/?action}}</nav>
+<script>
+// It lies on the first section, so it takes that section's colours.
+const under = root.parentElement.querySelector('[data-part]:not([data-part^="nav"])') || root.nextElementSibling;
+const take = () => { const f = under && (under.matches('[data-field]') ? under : under.firstElementChild?.matches?.('[data-field]') ? under.firstElementChild : null); if (f) root.dataset.field = f.dataset.field; else delete root.dataset.field; };
+take();
+const seen = under ? new MutationObserver(take) : null; seen?.observe(under, { attributes: true, attributeFilter: ['data-field'] });
+return () => seen?.disconnect();
+</script>

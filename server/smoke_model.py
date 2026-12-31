@@ -1,0 +1,23 @@
+import json,sys,time
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+class H(BaseHTTPRequestHandler):
+    def log_message(s,*a): pass
+    def do_GET(s):
+        b=json.dumps({"object":"list","data":[{"id":"fake-1","object":"model"}]}).encode(); s.send_response(200); s.send_header("content-type","application/json"); s.send_header("content-length",str(len(b))); s.end_headers(); s.wfile.write(b)
+    def do_POST(s):
+        r=json.loads(s.rfile.read(int(s.headers["content-length"])))
+        open(sys.argv[2],"a").write(json.dumps({"auth":s.headers.get("authorization"),"tools":[t["function"]["name"] for t in r.get("tools",[])],"last":r["messages"][-1]})+"\n")
+        last=r["messages"][-1]; text=json.dumps(last)
+        users=[m for m in r["messages"] if m["role"]=="user"]; u=json.dumps(users[-1]) if users else ""
+        names=[t["function"]["name"] for t in r.get("tools",[])]
+        s.send_response(200); s.send_header("content-type","text/event-stream"); s.end_headers()
+        def ev(d,f=None): s.wfile.write(("data: "+json.dumps({"id":"x","object":"chat.completion.chunk","model":"fake-1","choices":[{"index":0,"delta":d,"finish_reason":f}]})+"\n\n").encode()); s.wfile.flush()
+        if last["role"]=="user" and "RUN:" in u and names:
+            cmd=u.split("RUN:")[1].split(":END")[0]
+            tool=next((n for n in names if n in("bash","shell","run_command","exec","terminal")),names[0])
+            ev({"role":"assistant","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":tool,"arguments":json.dumps({"command":cmd})}}]}); ev({},"tool_calls")
+        else:
+            if "SLOW" in u: time.sleep(5)
+            ev({"role":"assistant","content":"done: "+(text[:300] if last["role"]=="tool" else "hello")}); ev({},"stop")
+        s.wfile.write(b"data: [DONE]\n\n")
+ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),H).serve_forever()

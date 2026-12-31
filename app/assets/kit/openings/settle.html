@@ -1,0 +1,10 @@
+<style>
+.opening .say{grid-template-rows:auto 1fr;align-content:stretch}
+.opening h1{font-size:calc(var(--h1)*.74);max-width:7.2em}
+.opening .low{align-self:end;max-width:24em}
+@media(max-width:860px){.opening h1{font-size:calc(var(--h2)*1.2)}.opening .low{background:var(--paper);color:var(--ink);--btn:var(--accent);--btn-fg:var(--on-accent);padding:18px 20px;border-radius:min(var(--r),28px)}}
+</style>
+<script>
+const pic = root.querySelector('.pic'), say = root.querySelector('.say');
+return kit.still() ? 0 : kit.scroll(root, p => { const t = kit.clamp((p - .5) * 2); pic.style.transformOrigin = '62% 70%'; pic.style.transform = `scale(${1 + t * .7})`; say.style.opacity = 1 - t * 1.7; });
+</script>

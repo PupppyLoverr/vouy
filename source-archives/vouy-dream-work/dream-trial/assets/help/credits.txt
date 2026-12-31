@@ -1,9 +1,0 @@
-vouy credits
-
-Show the AI Gateway credit balance
-
-Usage:
-  vouy credits [--json]
-
-Options:
-  --json  Emit machine-readable JSON instead of text

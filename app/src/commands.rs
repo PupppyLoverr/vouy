@@ -172,6 +172,9 @@ pub static ALL: &[Command] = &[
         act: Act::Ask("Use the native `tides` tool to create, inspect, schedule, or run the requested recurring Tide automation."),
     },
     app("crew", "crew", Group::Vouy, "Open Crew", "", |a, _, _, cx| a.open_crew(cx)),
+    app("flock", "crew", Group::Vouy, "Run a parallel multi-agent Flock in this chat", "[goal]", |a, arg, _, cx| {
+        a.launch_flock_with_goal(arg.to_string(), cx);
+    }),
     app("attention", "bell", Group::Vouy, "Open your tasks and notes, or add one", "[task to add]", |a, arg, _, cx| {
         if arg.is_empty() {
             return a.show_attention(cx);
@@ -251,7 +254,65 @@ pub const HIDDEN: &[(&str, &str, &str)] = &[
 ];
 
 pub fn find(name: &str) -> Option<&'static Command> {
-    ALL.iter().find(|c| c.name == name)
+    let canonical = match name {
+        "swarm" => "flock",
+        other => other,
+    };
+    ALL.iter().find(|c| c.name == canonical)
+}
+
+/// Finds byte ranges of standalone `/flock` or `/swarm` tokens anywhere in `text`
+/// (start, middle, or end), ignoring URLs (`https://example.com/flock`) and paths (`/usr/flock/bin`).
+fn flock_command_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    for (at, _) in text.match_indices('/') {
+        let valid_before = at == 0
+            || text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '\''));
+        if !valid_before {
+            continue;
+        }
+        let after = &text[at + 1..];
+        let token_len = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '/')))
+            .unwrap_or(after.len());
+        let token = &after[..token_len];
+        if !(token.eq_ignore_ascii_case("flock") || token.eq_ignore_ascii_case("swarm")) {
+            continue;
+        }
+        let end = at + 1 + token_len;
+        let valid_after = end == bytes.len()
+            || text[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_whitespace() || matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '"' | '\''));
+        if valid_after {
+            out.push(at..end);
+        }
+    }
+    out
+}
+
+/// Detects `/flock` or `/swarm` anywhere in a sentence (start, middle, or end) and returns
+/// the cleaned goal text with the command token(s) removed. Returns `None` for URLs or paths.
+pub fn extract_flock_command(text: &str) -> Option<String> {
+    let hits = flock_command_ranges(text);
+    if hits.is_empty() {
+        return None;
+    }
+    let mut rebuilt = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for r in hits {
+        rebuilt.push_str(&text[cursor..r.start]);
+        rebuilt.push(' ');
+        cursor = r.end;
+    }
+    rebuilt.push_str(&text[cursor..]);
+    let cleaned = rebuilt.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(cleaned)
 }
 
 /// Splits `/name rest` or `$name rest`. A path such as `/usr/bin` is not one.
@@ -383,6 +444,12 @@ fn ranges_with(text: &str, starts: impl Fn(char, &str) -> bool, skill: impl Fn(&
             out.push(at..at + 1 + word.len());
         }
     }
+    for r in flock_command_ranges(text) {
+        if !out.iter().any(|existing| existing.start < r.end && r.start < existing.end) {
+            out.push(r);
+        }
+    }
+    out.sort_by_key(|r| r.start);
     out
 }
 
@@ -588,7 +655,6 @@ impl VouyApp {
         if !self.is_empty_thread() {
             self.new_thread(cx);
         }
-        let _ = crate::remote_server::set_active_instance(None);
         self.worktree.picked = true;
         self.pending_composer_focus = true;
         self.probe_worktree(cx);
@@ -799,5 +865,37 @@ mod tests {
         assert_eq!(got.iter().map(|o| format!("{}{}", o.sigil, o.name)).collect::<Vec<_>>(), ["/ship", "$lint"]);
         assert_eq!(own_prompt(&got[0], "now"), "Ship it now");
         assert!(own_prompt(&got[1], "src").contains("bun lint src\n"));
+    }
+
+    #[test]
+    fn detects_and_highlights_mid_sentence_flock_and_swarm() {
+        assert_eq!(
+            extract_flock_command("build the auth flow /flock using Claude Code and Antigravity"),
+            Some("build the auth flow using Claude Code and Antigravity".to_string())
+        );
+        assert_eq!(
+            extract_flock_command("/flock build the auth flow"),
+            Some("build the auth flow".to_string())
+        );
+        assert_eq!(
+            extract_flock_command("build the auth flow /swarm"),
+            Some("build the auth flow".to_string())
+        );
+        assert_eq!(
+            extract_flock_command("/swarm"),
+            Some(String::new())
+        );
+        assert_eq!(extract_flock_command("check https://example.com/flock for docs"), None);
+        assert_eq!(extract_flock_command("see /usr/local/flock/bin"), None);
+        assert_eq!(extract_flock_command("watch /flocking birds"), None);
+        assert_eq!(extract_flock_command("plain message"), None);
+
+        assert!(find("flock").is_some());
+        assert_eq!(find("swarm").map(|c| c.name), Some("flock"));
+
+        let got = |t: &str| ranges(t).into_iter().map(|r| t[r].to_string()).collect::<Vec<_>>();
+        assert_eq!(got("build auth /flock with claude"), ["/flock"]);
+        assert_eq!(got("ship it /swarm!"), ["/swarm"]);
+        assert_eq!(got("visit https://example.com/flock now"), [""; 0]);
     }
 }

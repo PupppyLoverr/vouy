@@ -1,3 +1,0 @@
-# The repository leaves folders named tests out of source archives. This project needs them to build.
-tests -export-ignore
-**/tests -export-ignore

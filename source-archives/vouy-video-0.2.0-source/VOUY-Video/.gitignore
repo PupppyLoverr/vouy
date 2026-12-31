@@ -1,6 +1,0 @@
-target/
-third_party/
-dist/
-*.vvcache/
-.DS_Store
-__pycache__/

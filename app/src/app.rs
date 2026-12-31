@@ -19,9 +19,12 @@ pub enum RightTab {
     Review,
     Files,
     Browser,
+    /// Vouy's looks, parts and motion.
+    Design,
     Simulator,
     Folios,
     Tasks,
+    Flock,
     Memory,
     /// A project file open in its own page.
     Studio(u32),
@@ -137,6 +140,14 @@ pub struct VouyApp {
     pub preview_console_open: bool,
     pub preview_console: Vec<String>,
     pub preview_errors: usize,
+    pub(crate) live: crate::live::Live,
+    pub(crate) gallery: crate::view_design::Gallery,
+    pub(crate) pages: crate::view_browser::Pages,
+    pub(crate) page_size: crate::view_browser::PageSize,
+    /// The size the browser was last told, and which browser.
+    pub(crate) zoom_sent: Option<(i64, f64)>,
+    /// The side panel has the whole window.
+    pub(crate) right_full: bool,
     pub folios: Vec<crate::folios::Folio>,
     pub active_folio: Option<String>,
     pub folio_scope: String,
@@ -153,6 +164,7 @@ pub struct VouyApp {
     pub sim_polling: bool,
     pub sim_error: Option<String>,
     pub menu: Option<String>,
+    pub(crate) servers: crate::view_servers::Servers,
     pub menu_pos: Option<gpui::Point<gpui::Pixels>>,
     pub open_tools: HashSet<String>,
     pub engine_error: Option<String>,
@@ -185,6 +197,7 @@ pub struct VouyApp {
     pub ext: crate::view_extensions::Ext,
     pub tides: crate::view_tides::Tides,
     pub crew: crate::view_crew::CrewState,
+    pub flock: crate::view_flock::FlockUiState,
     pub glide: crate::view_glide::GlideState,
     /// Tasks whose engine is still reading them, and what to send once they are open.
     pub opening: HashMap<String, Option<String>>,
@@ -465,6 +478,8 @@ impl VouyApp {
         prefs_subs.extend(tides_subs);
         let (crew, crew_subs) = crate::view_crew::CrewState::new(cx);
         prefs_subs.extend(crew_subs);
+        let (flock, flock_subs) = crate::view_flock::FlockUiState::new(cx);
+        prefs_subs.extend(flock_subs);
         let (glide, glide_subs) = crate::view_glide::GlideState::new(cx);
         prefs_subs.extend(glide_subs);
         let (memory_ui, memory_subs) = crate::view_memory::MemoryUi::new(cx);
@@ -514,7 +529,7 @@ impl VouyApp {
             .unwrap_or_default();
         let saved_cwd = crate::db::pref("last_cwd")
             .and_then(|v| v.as_str().map(str::to_string))
-            .filter(|p| std::path::Path::new(p).is_dir() && !threads::is_hidden(p));
+            .filter(|p| threads::there(p) && !threads::is_hidden(p));
         let cwd = saved_cwd
             .or_else(|| threads::last_cwd().filter(|c| projects.iter().any(|p| &p.path == c)))
             .or_else(|| projects.first().map(|p| p.path.clone()))
@@ -527,6 +542,7 @@ impl VouyApp {
             input,
             projects,
             projects_hidden: false,
+            servers: Default::default(),
             idea_offset: 0,
             sky_origin: Default::default(),
             sky_hover: None,
@@ -584,6 +600,12 @@ impl VouyApp {
             preview_console_open: false,
             preview_console: vec![],
             preview_errors: 0,
+            live: Default::default(),
+            gallery: Default::default(),
+            pages: Default::default(),
+            page_size: Default::default(),
+            zoom_sent: None,
+            right_full: false,
             folios: vec![],
             active_folio: None,
             folio_scope: String::new(),
@@ -631,6 +653,7 @@ impl VouyApp {
             ext,
             tides,
             crew,
+            flock,
             glide,
             opening: HashMap::new(),
             replays: HashMap::new(),
@@ -707,6 +730,9 @@ impl VouyApp {
             while news.next().await.is_some() {
                 while news.try_recv().is_ok() {}
                 let cont = this.update(cx, |app, cx| {
+                    if app.gallery_shown() {
+                        cx.notify();
+                    }
                     if app.right_panel
                         && app.right_tab == RightTab::Browser
                         && let Some(id) = app.preview_id
@@ -777,7 +803,7 @@ impl VouyApp {
     pub(crate) fn spawn_engine_in(&self, cwd: String, cx: &mut Context<Self>) -> gpui::Task<Result<Arc<Engine>, String>> {
         let tx = self.tx.clone();
         cx.background_executor().spawn(async move {
-            let engine = Engine::spawn(tx)?;
+            let engine = Engine::spawn_for(&cwd, tx)?;
             engine.initialize(&cwd).await?;
             Ok(engine)
         })
@@ -808,7 +834,9 @@ impl VouyApp {
                     .ok_or_else(|| "Could not open a new task".to_string())?;
                 let mut config: Vec<_> = v["configOptions"].as_array().into_iter().flatten().map(ConfigOption::parse).collect();
                 let mut desired = config.clone();
-                for (cid, value) in remembered_choices(&mut desired) {
+                // A server has its own model and permissions.
+                let choices = if engine.remote() { vec![] } else { remembered_choices(&mut desired) };
+                for (cid, value) in choices {
                     if let Ok(reply) = engine.request("session/set_config_option", json!({"sessionId": sid, "configId": cid, "value": value})).await {
                         if let Some(options) = reply["configOptions"].as_array().filter(|list| !list.is_empty()) {
                             config = options.iter().map(ConfigOption::parse).collect();
@@ -859,6 +887,9 @@ impl VouyApp {
                             app.needs_provider = false;
                             app.engine_error = None;
                         }
+                    }
+                    Err(e) if app.active.is_none() && crate::remote_engine::is_remote(&cwd) => {
+                        app.engine_error = Some(if e.contains("AI_GATEWAY_API_KEY") { crate::i18n::tr("This server has no model yet. Add a provider key on the server and start it again.") } else { e });
                     }
                     Err(e) if app.active.is_none() && e.contains("AI_GATEWAY_API_KEY") => {
                         app.needs_provider = true;
@@ -1266,6 +1297,12 @@ impl VouyApp {
         if text.is_empty() && self.attachments.is_empty() {
             return;
         }
+        if let Some(goal) = crate::commands::extract_flock_command(&text) {
+            self.input.update(cx, |i, cx| i.clear(cx));
+            self.save_draft(String::new());
+            self.launch_flock_with_goal(goal, cx);
+            return;
+        }
         if (self.needs_provider && self.active.is_none()) || (!crate::config::has_connected_provider() && self.config("model").is_none()) {
             self.engine_error = None;
             self.show_settings(crate::view_settings::Section::Providers, cx);
@@ -1393,13 +1430,24 @@ impl VouyApp {
                 prompt.push(json!({"type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(bytes)}));
                 if !shown.is_empty() { shown.push('\n'); }
                 shown.push_str(&format!("![Image]({})", local_file_uri(file)));
-            } else if crate::media_viewer::kind_of(file) == Some(crate::media_viewer::Kind::Video) {
+            } else if crate::media_viewer::kind_of(file) == Some(crate::media_viewer::Kind::Video) && !self.sessions.get(&id).is_some_and(|s| s.engine.remote()) {
                 prompt.push(json!({"type": "resource", "resource": {
                     "uri": local_file_uri(file),
                     "text": format!("Attached video: {name} at {}. Inspect it as part of the request (for example extract frames with ffmpeg).", file.display())
                 }}));
                 if !shown.is_empty() { shown.push('\n'); }
                 shown.push_str(&format!("![Video]({})", local_file_uri(file)));
+            } else if self.sessions.get(&id).is_some_and(|s| s.engine.remote()) {
+                // The server can't open a file on this computer, so its text goes along.
+                let text = std::fs::metadata(file).ok().filter(|m| m.len() <= 512 * 1024).and_then(|_| std::fs::read_to_string(file).ok());
+                let Some(text) = text else {
+                    self.engine_error = Some(crate::tf!("{name} can't go to your server. Pictures and text files up to 512 KB can.", name = name));
+                    cx.notify();
+                    return;
+                };
+                prompt.push(json!({"type": "text", "text": format!("Attached file {name}:\n\n{text}")}));
+                if !shown.is_empty() { shown.push('\n'); }
+                shown.push_str(&format!("📎 {name}"));
             } else {
                 prompt.push(json!({"type": "resource", "resource": {
                     "uri": local_file_uri(file),
@@ -1422,7 +1470,9 @@ impl VouyApp {
         self.attachments.clear();
         self.composer_tags.clear();
         let text = shown;
-        let s = self.sessions.get_mut(&id).unwrap();
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return;
+        };
         if s.running {
             s.queue.push_back((text, json!(prompt)));
             self.pending_composer_focus = true;
@@ -1611,7 +1661,7 @@ impl VouyApp {
         if !crate::route::enabled() || crate::route::is_cancel(error) {
             return false;
         }
-        let Some(s) = self.sessions.get_mut(sid) else { return false };
+        let Some(s) = self.sessions.get_mut(sid).filter(|s| !s.engine.remote()) else { return false };
         if s.route_tried.len() >= 2 || s.items.iter().skip(s.turn_user).any(|item| matches!(item, Item::Tool(_))) {
             return false;
         }
@@ -1967,6 +2017,7 @@ impl VouyApp {
     }
 
     pub fn toggle_right_panel(&mut self, cx: &mut Context<Self>) {
+        self.right_full = false;
         self.right_panel = !self.right_panel;
         self.right_anim = Some((Instant::now(), self.right_panel));
         if self.right_panel {
@@ -2044,6 +2095,7 @@ impl VouyApp {
 
     pub fn load_preview_url(&mut self, raw: String, cx: &mut Context<Self>) {
         let Some(url) = crate::preview::normalize_url(&raw) else { return };
+        self.remember_page(&url);
         self.preview_loaded = url.clone();
         self.preview_url.update(cx, |i, cx| i.set_text(url.clone(), cx));
         if let Some(id) = self.preview_id {
@@ -2069,7 +2121,10 @@ impl VouyApp {
                 }
             }
         }
+        self.sync_zoom();
         if let Some(id) = self.preview_id {
+            // A page that is about to be built in front of you is not shown whole first.
+            let visible = visible && !self.live.holds_page();
             crate::preview::sync_frame(id, Some(window), self.preview_bounds, visible);
             if visible {
                 let now = Instant::now();
@@ -2165,6 +2220,12 @@ impl VouyApp {
                 self.folio_scope.clear();
                 self.refresh_folios();
             }
+            RightTab::Flock => {
+                self.ensure_flock_loaded();
+                if let Some(linked) = self.active_chat_flock().map(|s| s.id.clone()) {
+                    self.flock.active_id = Some(linked);
+                }
+            }
             _ => {}
         }
         cx.notify();
@@ -2179,6 +2240,9 @@ impl VouyApp {
             return;
         }
         self.open_tabs.retain(|t| *t != tab);
+        if tab == RightTab::Design {
+            self.drop_gallery();
+        }
         if self.right_tab == tab {
             self.right_tab = self.open_tabs[0];
         }
@@ -2707,7 +2771,7 @@ impl VouyApp {
             self.set_model_effort(value, None, cx);
             return;
         }
-        let remember = c.category != "thought_level";
+        let remember = c.category != "thought_level" && !s.engine.remote();
         let mode_pick = usize::from(c.category == "mode");
         if c.category == "thought_level" {
             if let Some(opt) = s.config.iter_mut().find(|c| c.id == config_id) {
@@ -2771,6 +2835,7 @@ impl VouyApp {
             cx.notify();
             return;
         }
+        self.sync_active_flock_lead_model(&model);
         if self.pick_after_reload(&model) {
             cx.notify();
             return;
@@ -2901,12 +2966,17 @@ impl VouyApp {
                     }
                     let sid = params["sessionId"].as_str().map(str::to_string).or(owner);
                     if let Some(s) = sid.and_then(|id| self.sessions.get_mut(&id)).filter(|s| s.engine.key == key) {
+                        let remote = s.engine.remote();
                         let before = s.title.clone();
                         let update_kind = params["update"]["sessionUpdate"].as_str().unwrap_or_default();
                         let update_status = params["update"]["status"].as_str().unwrap_or_default();
                         let waited = s.permission.as_ref().map(|p| p.rpc_id.clone());
                         s.apply(&params["update"]);
                         let asks = s.permission.as_ref().filter(|p| Some(&p.rpc_id) != waited.as_ref()).map(|_| s.id.clone());
+                        let wrote: Vec<String> = s.items.iter().rev().take(24).find_map(|i| match i {
+                            Item::Tool(c) if update_status == "completed" && params["update"]["toolCallId"] == c.id.as_str() => Some(c.diffs.iter().map(|d| d.path.clone()).collect()),
+                            _ => None,
+                        }).unwrap_or_default();
                         if s.title.as_deref().is_some_and(threads::placeholder) { s.title = before.clone(); }
                         if s.title != before {
                             let (id, title, cwd) = (s.id.clone(), s.title.clone().unwrap_or_default(), s.cwd.clone());
@@ -2930,6 +3000,9 @@ impl VouyApp {
                                 if mutating && self.right_panel {
                                     self.refresh_git(cx);
                                 }
+                                if update_status == "completed" && !wrote.is_empty() && !remote {
+                                    self.live_wrote(wrote);
+                                }
                             }
                         }
                         if let Some(sid) = asks {
@@ -2942,6 +3015,11 @@ impl VouyApp {
                 let inner = (method == "libvouy/tool_call").then(|| crate::toolkit::unwrap(params["name"].as_str().unwrap_or(""), &params["input"])).flatten();
                 let Some(s) = owner.and_then(|sid| self.sessions.get_mut(&sid)).filter(|s| s.engine.key == key) else { return };
                 if params["sessionId"].as_str().is_some_and(|sid| sid != s.id) {
+                    s.engine.respond_error(id);
+                    return;
+                }
+                // A server may ask the person, and use nothing on this computer.
+                if s.engine.remote() && method != "session/request_permission" {
                     s.engine.respond_error(id);
                     return;
                 }
@@ -3025,20 +3103,31 @@ impl VouyApp {
                         engine.respond(id, json!({"content": "Provide a url to audit (or open a page in the built-in preview first)."}));
                         return;
                     };
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        if let Err(err) = crate::toolkit::validate_web_url(&url) {
+                            engine.respond(id, json!({"content": err}));
+                            return;
+                        }
+                    } else if !url.starts_with("file://") {
+                        engine.respond(id, json!({"content": "preview_audit only allows http://, https://, or local file:// URLs."}));
+                        return;
+                    }
                     let wait_ms = params["input"]["wait_ms"]
                         .as_u64()
-                        .unwrap_or(600)
+                        .unwrap_or(1500)
                         .clamp(100, 5000) as u32;
                     let ts = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_millis())
                         .unwrap_or(0);
                     let cache_dir = crate::config::dir().join("cache/preview");
+                    let _ = std::fs::create_dir_all(&cache_dir);
                     let desktop_path = cache_dir.join(format!("audit-{ts}-desktop.png"));
                     let mobile_path = cache_dir.join(format!("audit-{ts}-mobile.png"));
                     cx.background_executor()
                         .spawn(async move {
                             use base64::Engine as _;
+                            crate::atelier::settle();
                             let desktop_raw = crate::preview::audit_viewport(&url, 1440, 900, wait_ms, &desktop_path);
                             let mobile_raw = crate::preview::audit_viewport(&url, 390, 844, wait_ms, &mobile_path);
                             if desktop_raw.is_none() && mobile_raw.is_none() {
@@ -3050,7 +3139,11 @@ impl VouyApp {
                             }
                             let parse_report = |raw: Option<String>| -> serde_json::Value {
                                 match raw {
-                                    Some(s) => serde_json::from_str::<serde_json::Value>(&s).unwrap_or_else(|_| json!(s)),
+                                    Some(s) => {
+                                        let mut val = serde_json::from_str::<serde_json::Value>(&s).unwrap_or_else(|_| json!(s));
+                                        crate::design_clone::strip_blueprint(&mut val);
+                                        val
+                                    }
                                     None => serde_json::Value::Null,
                                 }
                             };
@@ -3079,6 +3172,118 @@ impl VouyApp {
                                 "mobilePath": mobile_path.to_string_lossy()
                             })
                             .to_string();
+                            if !images.is_empty() {
+                                engine.respond(
+                                    id,
+                                    json!({
+                                        "contentType": "rich",
+                                        "content": serde_json::json!({
+                                            "text": summary,
+                                            "images": images
+                                        }).to_string()
+                                    }),
+                                );
+                            } else {
+                                engine.respond(id, json!({"content": summary}));
+                            }
+                        })
+                        .detach();
+                    cx.notify();
+                } else if method == "libvouy/tool_call" && params["name"].as_str() == Some("design_clone") {
+                    let engine = s.engine.clone();
+                    let cwd = s.cwd.clone();
+                    let raw_url = params["input"]["url"]
+                        .as_str()
+                        .filter(|u| !u.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            if !self.preview_state.url.is_empty() {
+                                self.preview_state.url.clone()
+                            } else {
+                                self.preview_loaded.clone()
+                            }
+                        });
+                    let Some(url) = crate::preview::normalize_url(&raw_url) else {
+                        engine.respond(id, json!({"content": "Provide a url for design_clone (e.g. https://example.com)."}));
+                        return;
+                    };
+                    if let Err(err) = crate::design_clone::validate_url(&url) {
+                        engine.respond(id, json!({"content": err}));
+                        return;
+                    }
+                    let wait_ms = params["input"]["wait_ms"]
+                        .as_u64()
+                        .unwrap_or(2200)
+                        .clamp(500, 10_000) as u32;
+                    let out_dir = params["input"]["out"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string);
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0);
+                    let cache_dir = crate::config::dir().join("cache/preview");
+                    let desktop_path = cache_dir.join(format!("clone-{ts}-desktop.png"));
+                    let mobile_path = cache_dir.join(format!("clone-{ts}-mobile.png"));
+                    cx.background_executor()
+                        .spawn(async move {
+                            use base64::Engine as _;
+                            crate::atelier::settle();
+                            let desktop_raw = crate::preview::audit_viewport(&url, 1440, 900, wait_ms, &desktop_path);
+                            let mobile_raw = crate::preview::audit_viewport(&url, 390, 844, wait_ms, &mobile_path);
+                            if desktop_raw.is_none() && mobile_raw.is_none() {
+                                engine.respond(
+                                    id,
+                                    json!({"content": "Offscreen design_clone is unavailable on this platform or the page failed to load."}),
+                                );
+                                return;
+                            }
+                            let parse_report = |raw: Option<String>| -> serde_json::Value {
+                                match raw {
+                                    Some(s) => serde_json::from_str::<serde_json::Value>(&s).unwrap_or_else(|_| json!(s)),
+                                    None => serde_json::Value::Null,
+                                }
+                            };
+                            let desktop_val = parse_report(desktop_raw);
+                            let mobile_val = parse_report(mobile_raw);
+                            let mut written = Vec::new();
+                            let mut scaffold_err = None;
+                            if let Some(out) = out_dir.as_deref() {
+                                match crate::design_clone::write_scaffold(&cwd, out, &desktop_val) {
+                                    Ok(paths) => written = paths,
+                                    Err(err) => scaffold_err = Some(err),
+                                }
+                            }
+                            let mut summary = crate::design_clone::format_summary(
+                                &url,
+                                &desktop_val,
+                                &mobile_val,
+                                &written,
+                                &desktop_path,
+                                &mobile_path,
+                            );
+                            if let Some(err) = scaffold_err {
+                                summary.push_str(&format!("\n\nScaffold warning: {err}"));
+                            }
+                            let mut images: Vec<serde_json::Value> = Vec::new();
+                            let mut total_b64 = 0usize;
+                            for path in [&desktop_path, &mobile_path] {
+                                if let Ok(bytes) = std::fs::read(path)
+                                    && !bytes.is_empty()
+                                {
+                                    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                                    if b64.len() <= 4_800_000 && total_b64 + b64.len() <= 7_500_000 {
+                                        total_b64 += b64.len();
+                                        images.push(json!({
+                                            "type": "image",
+                                            "data": b64,
+                                            "mimeType": "image/png"
+                                        }));
+                                    }
+                                }
+                            }
                             if !images.is_empty() {
                                 engine.respond(
                                     id,
@@ -3327,12 +3532,25 @@ impl VouyApp {
                 } else if let Some((name, input)) = inner {
                     let engine = s.engine.clone();
                     let cwd = s.cwd.clone();
-                    cx.background_executor()
-                        .spawn(async move {
-                            let (text, failed) = crate::toolkit::run(&name, &input, &cwd).map_or_else(|e| (e, true), |t| (t, false));
-                            engine.respond(id, json!({"content": text, "isError": failed}));
+                    let (sid, designs) = (s.id.clone(), name == "design_kit");
+                    let work = cx.background_executor().spawn(async move {
+                        let (text, failed) = crate::toolkit::run(&name, &input, &cwd).map_or_else(|e| (e, true), |t| (t, false));
+                        engine.respond(id, json!({"content": text, "isError": failed}));
+                    });
+                    if designs {
+                        cx.spawn(async move |this, cx| {
+                            work.await;
+                            let _ = this.update(cx, |app, cx| {
+                                // Another task's page never covers what is on screen.
+                                if let Some(page) = crate::design_kit::take_opened().filter(|_| app.active.as_ref() == Some(&sid)) {
+                                    app.show_designed(&page, cx);
+                                }
+                            });
                         })
                         .detach();
+                    } else {
+                        work.detach();
+                    }
                 } else {
                     s.engine.respond_error(id);
                 }
@@ -3383,6 +3601,7 @@ impl Drop for VouyApp {
         if let Some(id) = self.preview_id.take() {
             crate::preview::destroy(id);
         }
+        self.drop_gallery();
     }
 }
 

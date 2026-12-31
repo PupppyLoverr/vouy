@@ -35,15 +35,23 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
 const BASE_PORT: u16 = 11437;
-/// Images travel inside the request.
-const MAX_BODY: usize = 48 * 1024 * 1024;
+/// Cap request headers and body to prevent Slowloris and memory exhaustion DoS.
+const MAX_HEADERS: usize = 32 * 1024;
+const MAX_HEADER_COUNT: usize = 128;
+const MAX_BODY: usize = 16 * 1024 * 1024;
+const MAX_CHUNK_LINE: usize = 4096;
+const MAX_CONNS: usize = 32;
+const READ_TIMEOUT: Duration = Duration::from_secs(15);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+const HEAD_DEADLINE: Duration = Duration::from_secs(15);
+const BODY_DEADLINE: Duration = Duration::from_secs(60);
 const MAX_LINE: u64 = 32 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 /// The engine gives up on a server that sends no headers in 120 seconds.
@@ -72,6 +80,29 @@ const LIMITS: Limits = Limits { start: Duration::from_secs(120), idle: Duration:
 
 static PORT: AtomicU16 = AtomicU16::new(0);
 static SECRET: OnceLock<String> = OnceLock::new();
+static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
+
+struct ConnGuard;
+
+impl ConnGuard {
+    fn try_acquire() -> Option<Self> {
+        loop {
+            let cur = ACTIVE_CONNS.load(Ordering::Acquire);
+            if cur >= MAX_CONNS {
+                return None;
+            }
+            if ACTIVE_CONNS.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                return Some(Self);
+            }
+        }
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        ACTIVE_CONNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 pub const CLAUDE_PROVIDER: &str = "claude-code";
 pub const AGY_PROVIDER: &str = "antigravity";
@@ -148,9 +179,10 @@ fn answers(url: &str) -> bool {
     let Ok(addr) = host.parse::<std::net::SocketAddr>() else { return false };
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
     let mut reply = String::new();
-    s.write_all(format!("GET /k/{secret}/ping HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).is_ok() && {
-        let _ = s.read_to_string(&mut reply);
+    s.write_all(format!("GET /k/{secret}/ping HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).is_ok() && {
+        let _ = s.take(4096).read_to_string(&mut reply);
         reply.contains("vouy-cli-bridge")
     }
 }
@@ -163,8 +195,16 @@ pub fn start() {
     let _ = SECRET.set(secret);
     let Some((p, listener)) = (0..8u16).find_map(|o| TcpListener::bind(("127.0.0.1", BASE_PORT + o)).ok().map(|l| (BASE_PORT + o, l))) else { return };
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || serve(stream, SECRET.get().map(String::as_str).unwrap_or("")));
+        for mut stream in listener.incoming().flatten() {
+            let Some(guard) = ConnGuard::try_acquire() else {
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                respond(&mut stream, "503 Service Unavailable", &json!({"error": {"message": "Too many concurrent bridge connections.", "type": "cli_error", "code": "busy"}}));
+                continue;
+            };
+            std::thread::spawn(move || {
+                let _guard = guard;
+                serve(stream, SECRET.get().map(String::as_str).unwrap_or(""));
+            });
         }
     });
     PORT.store(p, Ordering::Relaxed);
@@ -387,36 +427,84 @@ pub fn claude_models() -> Vec<(String, String)> {
     .to_vec()
 }
 
-fn read_chunked_body<R: BufRead>(reader: &mut R) -> Option<Vec<u8>> {
+fn read_bounded_line<R: BufRead>(reader: &mut R, limit: usize) -> Result<Option<String>, ReadError> {
+    let mut buf = Vec::new();
+    let n = reader.take((limit + 1) as u64).read_until(b'\n', &mut buf).map_err(|_| ReadError::Closed)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.len() > limit {
+        return Err(ReadError::TooLarge);
+    }
+    String::from_utf8(buf).map(Some).map_err(|_| ReadError::BadRequest)
+}
+
+fn read_exact_bounded<R: Read>(reader: &mut R, len: usize, deadline: Instant) -> Result<Vec<u8>, ReadError> {
+    if len > MAX_BODY {
+        return Err(ReadError::TooLarge);
+    }
+    let mut out = Vec::with_capacity(len.min(64 * 1024));
+    let mut buf = [0u8; 16 * 1024];
+    while out.len() < len {
+        if Instant::now() > deadline {
+            return Err(ReadError::Closed);
+        }
+        let want = (len - out.len()).min(buf.len());
+        let n = reader.read(&mut buf[..want]).map_err(|_| ReadError::Closed)?;
+        if n == 0 {
+            return Err(ReadError::Closed);
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    Ok(out)
+}
+
+fn read_chunked_body<R: BufRead>(reader: &mut R, deadline: Instant) -> Result<Vec<u8>, ReadError> {
     let mut body = Vec::new();
     loop {
-        let mut size_line = String::new();
-        if reader.read_line(&mut size_line).ok()? == 0 {
-            break;
+        if Instant::now() > deadline {
+            return Err(ReadError::Closed);
         }
+        let Some(size_line) = read_bounded_line(reader, MAX_CHUNK_LINE)? else {
+            return Err(ReadError::Closed);
+        };
         let hex = size_line.split(';').next().unwrap_or("").trim();
-        let chunk_size = usize::from_str_radix(hex, 16).ok()?;
+        let chunk_size = usize::from_str_radix(hex, 16).map_err(|_| ReadError::BadRequest)?;
         if chunk_size == 0 {
             // Consume trailing headers/CRLF after final 0-size chunk.
+            let mut trailers = 0usize;
             loop {
-                let mut trailer = String::new();
-                if reader.read_line(&mut trailer).ok()? == 0 || trailer == "\r\n" || trailer == "\n" {
+                if Instant::now() > deadline {
+                    return Err(ReadError::Closed);
+                }
+                let Some(trailer) = read_bounded_line(reader, MAX_CHUNK_LINE)? else {
                     break;
+                };
+                if trailer == "\r\n" || trailer == "\n" {
+                    break;
+                }
+                trailers += 1;
+                if trailers > MAX_HEADER_COUNT {
+                    return Err(ReadError::TooLarge);
                 }
             }
             break;
         }
-        if body.len().saturating_add(chunk_size) > MAX_BODY {
-            return None;
+        let next_total = body.len().checked_add(chunk_size).ok_or(ReadError::TooLarge)?;
+        if next_total > MAX_BODY {
+            return Err(ReadError::TooLarge);
         }
-        let start = body.len();
-        body.resize(start + chunk_size, 0);
-        reader.read_exact(&mut body[start..]).ok()?;
+        let mut chunk = read_exact_bounded(reader, chunk_size, deadline)?;
+        body.append(&mut chunk);
         // Consume CRLF after chunk payload.
-        let mut crlf = String::new();
-        let _ = reader.read_line(&mut crlf);
+        let Some(crlf) = read_bounded_line(reader, 16)? else {
+            return Err(ReadError::Closed);
+        };
+        if crlf != "\r\n" && crlf != "\n" {
+            return Err(ReadError::BadRequest);
+        }
     }
-    Some(body)
+    Ok(body)
 }
 
 struct Request {
@@ -431,60 +519,137 @@ struct Request {
 enum ReadError {
     Closed,
     TooLarge,
+    BadRequest,
+    Forbidden,
 }
 
-fn read_http(stream: &TcpStream) -> Result<Request, ReadError> {
+fn read_http(stream: &TcpStream, expected_port: Option<u16>) -> Result<Request, ReadError> {
     let closed = |_| ReadError::Closed;
+    let started = Instant::now();
+    let head_deadline = started + HEAD_DEADLINE;
     let mut reader = BufReader::new(stream.try_clone().map_err(closed)?);
-    let mut head = (&mut reader).take(64 * 1024);
-    let mut first = String::new();
-    head.read_line(&mut first).map_err(closed)?;
+    let Some(first) = read_bounded_line(&mut reader, MAX_HEADERS)? else {
+        return Err(ReadError::Closed);
+    };
+    let mut head_bytes = first.len();
     let mut parts = first.split_whitespace();
-    let (Some(method), Some(path)) = (parts.next(), parts.next()) else { return Err(ReadError::Closed) };
+    let (Some(method), Some(path), Some(version), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return Err(ReadError::BadRequest);
+    };
+    if !version.starts_with("HTTP/1.") || path.chars().any(char::is_control) {
+        return Err(ReadError::BadRequest);
+    }
     let mut req = Request { method: method.into(), path: path.into(), host: String::new(), from_browser: false, body: vec![] };
-    let mut len = 0usize;
+    let mut len: Option<usize> = None;
     let mut chunked = false;
+    let mut host_count = 0usize;
+    let mut header_count = 0usize;
     loop {
-        let mut line = String::new();
-        if head.read_line(&mut line).map_err(closed)? == 0 {
+        if Instant::now() > head_deadline {
             return Err(ReadError::Closed);
         }
+        let remaining = MAX_HEADERS.saturating_sub(head_bytes);
+        if remaining == 0 {
+            return Err(ReadError::TooLarge);
+        }
+        let Some(line) = read_bounded_line(&mut reader, remaining)? else {
+            return Err(ReadError::Closed);
+        };
+        head_bytes += line.len();
         if line == "\r\n" || line == "\n" {
             break;
         }
-        let Some((k, v)) = line.split_once(':') else { continue };
+        header_count += 1;
+        if header_count > MAX_HEADER_COUNT {
+            return Err(ReadError::TooLarge);
+        }
+        let Some((k, v)) = line.split_once(':') else { return Err(ReadError::BadRequest) };
         let v = v.trim();
         match k.trim().to_ascii_lowercase().as_str() {
-            "content-length" => len = v.parse().map_err(|_| ReadError::Closed)?,
-            "transfer-encoding" => chunked = v.to_ascii_lowercase().contains("chunked"),
-            "host" => req.host = v.to_ascii_lowercase(),
-            "origin" | "referer" | "sec-fetch-site" | "sec-fetch-mode" => req.from_browser = true,
+            "content-length" => {
+                if len.is_some() {
+                    return Err(ReadError::BadRequest);
+                }
+                len = Some(v.parse().map_err(|_| ReadError::BadRequest)?);
+            }
+            "transfer-encoding" => {
+                if v.to_ascii_lowercase().contains("chunked") {
+                    chunked = true;
+                } else {
+                    return Err(ReadError::BadRequest);
+                }
+            }
+            "host" => {
+                host_count += 1;
+                req.host = v.to_ascii_lowercase();
+            }
+            "origin"
+            | "referer"
+            | "sec-fetch-site"
+            | "sec-fetch-mode"
+            | "sec-fetch-dest"
+            | "sec-fetch-user"
+            | "access-control-request-method"
+            | "access-control-request-headers" => req.from_browser = true,
             _ => {}
         }
     }
+    if req.from_browser || host_count != 1 || !is_loopback_host(&req.host, expected_port) || req.method.eq_ignore_ascii_case("OPTIONS") {
+        return Err(ReadError::Forbidden);
+    }
+    if chunked && len.is_some() {
+        return Err(ReadError::BadRequest);
+    }
+    let body_deadline = Instant::now() + BODY_DEADLINE;
     if chunked {
-        req.body = read_chunked_body(&mut reader).ok_or(ReadError::TooLarge)?;
-    } else if len > MAX_BODY {
-        return Err(ReadError::TooLarge);
-    } else {
-        req.body = vec![0u8; len];
-        reader.read_exact(&mut req.body).map_err(closed)?;
+        req.body = read_chunked_body(&mut reader, body_deadline)?;
+    } else if let Some(n) = len {
+        req.body = read_exact_bounded(&mut reader, n, body_deadline)?;
     }
     Ok(req)
 }
 
-/// A name that points at this machine. Another name that resolves here is how
-/// a web page gets around the browser's own rules.
-fn is_loopback_host(host: &str) -> bool {
-    let name = match host.rsplit_once(':') {
-        Some((name, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => name,
-        _ => host,
+/// Strictly validates the `Host` header against loopback + the bound listener port
+/// (`127.0.0.1:<port>`, `localhost:<port>`, or `[::1]:<port>`) to defeat DNS rebinding.
+fn is_loopback_host(host: &str, expected_port: Option<u16>) -> bool {
+    let host = host.trim();
+    if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some((name, port_str)) = host.rsplit_once(':') else {
+        return false;
     };
+    if port_str.is_empty() || !port_str.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(port) = port_str.parse::<u16>() else {
+        return false;
+    };
+    if port == 0 {
+        return false;
+    }
+    if let Some(expected) = expected_port
+        && expected > 0
+        && port != expected
+    {
+        return false;
+    }
     matches!(name, "127.0.0.1" | "localhost" | "[::1]")
 }
 
-fn same_secret(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+/// Constant-time comparison over the expected secret length (no early-return length leak).
+fn same_secret(given: &str, expected: &str) -> bool {
+    let a = given.as_bytes();
+    let b = expected.as_bytes();
+    if b.is_empty() {
+        return false;
+    }
+    let mut diff = a.len() ^ b.len();
+    for (i, &exp) in b.iter().enumerate() {
+        let got = if i < a.len() { a[i] } else { 0 };
+        diff |= usize::from(got ^ exp);
+    }
+    std::hint::black_box(diff) == 0
 }
 
 /// Splits `/k/<secret>/<provider>/v1/...`. None when the secret is wrong.
@@ -1623,15 +1788,18 @@ fn models(route: Option<Cli>) -> Value {
 }
 
 fn serve(mut stream: TcpStream, secret: &str) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
+    let expected_port = stream.local_addr().ok().map(|a| a.port());
     let refuse = |stream: &mut TcpStream, status: &str, message: &str| respond(stream, status, &json!({"error": {"message": message, "type": "cli_error", "code": "refused"}}));
-    let req = match read_http(&stream) {
+    let req = match read_http(&stream, expected_port) {
         Ok(r) => r,
         Err(ReadError::Closed) => return,
+        Err(ReadError::BadRequest) => return refuse(&mut stream, "400 Bad Request", "Malformed HTTP request."),
+        Err(ReadError::Forbidden) => return refuse(&mut stream, "403 Forbidden", "This address only answers Vouy."),
         Err(ReadError::TooLarge) => return refuse(&mut stream, "413 Content Too Large", "This message is too large. Remove some images and send again."),
     };
-    if req.from_browser || !is_loopback_host(&req.host) {
+    if req.from_browser || !is_loopback_host(&req.host, expected_port) {
         return refuse(&mut stream, "403 Forbidden", "This address only answers Vouy.");
     }
     let Some((route, sub)) = parse_route(&req.path, secret) else {
@@ -1710,12 +1878,35 @@ mod tests {
 
     #[test]
     fn only_loopback_names_pass() {
-        for ok in ["127.0.0.1:11437", "localhost:11437", "localhost", "[::1]:11437", "[::1]"] {
-            assert!(is_loopback_host(ok), "{ok}");
+        for ok in ["127.0.0.1:11437", "localhost:11437", "[::1]:11437"] {
+            assert!(is_loopback_host(ok, Some(11437)), "{ok}");
         }
-        for bad in ["", "evil.example", "evil.example:11437", "127.0.0.1.evil.example", "localhost.evil.example:80", "0.0.0.0:11437"] {
-            assert!(!is_loopback_host(bad), "{bad}");
+        for bad in [
+            "",
+            "localhost",
+            "[::1]",
+            "127.0.0.1",
+            "127.0.0.1:11438",
+            "localhost:9999",
+            "127.0.0.1:0",
+            "evil.example",
+            "evil.example:11437",
+            "127.0.0.1.evil.example:11437",
+            "localhost.evil.example:11437",
+            "0.0.0.0:11437",
+        ] {
+            assert!(!is_loopback_host(bad, Some(11437)), "{bad}");
         }
+    }
+
+    #[test]
+    fn constant_time_secret_comparison() {
+        assert!(same_secret("abcdef0123456789", "abcdef0123456789"));
+        assert!(!same_secret("abcdef0123456780", "abcdef0123456789"));
+        assert!(!same_secret("abcdef", "abcdef0123456789"));
+        assert!(!same_secret("abcdef0123456789extra", "abcdef0123456789"));
+        assert!(!same_secret("", "abcdef0123456789"));
+        assert!(!same_secret("", ""));
     }
 
     #[test]
@@ -1985,9 +2176,10 @@ mod tests {
         assert!(ids.iter().any(|i| i == CLAUDE_DEFAULT_MODEL));
     }
 
-    fn http(head: &str) -> String {
+    fn http_with_port(build: impl FnOnce(u16) -> String) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
+        let head = build(addr.port());
         std::thread::spawn(move || serve(l.accept().unwrap().0, "abc"));
         let mut s = TcpStream::connect(addr).unwrap();
         s.write_all(head.as_bytes()).unwrap();
@@ -1998,19 +2190,31 @@ mod tests {
 
     #[test]
     fn web_pages_are_refused() {
-        let ok = http("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n");
-        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains("vouy-cli-bridge"), "{ok}");
-        for bad in [
-            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nOrigin: https://evil.example\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\nSec-Fetch-Site: cross-site\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\nHost: evil.example\r\n\r\n",
-            "GET /k/abc/ping HTTP/1.1\r\n\r\n",
-            "GET /k/nope/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
-            "GET /claude-code/v1/models HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
-        ] {
-            assert!(http(bad).starts_with("HTTP/1.1 403"), "{bad}");
+        for host_fmt in ["127.0.0.1", "localhost", "[::1]"] {
+            let ok = http_with_port(|p| format!("GET /k/abc/ping HTTP/1.1\r\nHost: {host_fmt}:{p}\r\n\r\n"));
+            assert!(ok.starts_with("HTTP/1.1 200") && ok.contains("vouy-cli-bridge"), "{host_fmt}: {ok}");
         }
-        assert!(http("POST /k/abc/claude-code/v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 999999999\r\n\r\n").starts_with("HTTP/1.1 413"));
+        for make_bad in [
+            Box::new(|p: u16| format!("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: https://evil.com\r\n\r\n")) as Box<dyn FnOnce(u16) -> String>,
+            Box::new(|p: u16| format!("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nSec-Fetch-Site: cross-site\r\n\r\n")),
+            Box::new(|p: u16| format!("GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nSec-Fetch-Site: same-site\r\n\r\n")),
+            Box::new(|_| "GET /k/abc/ping HTTP/1.1\r\nHost: evil.com\r\n\r\n".into()),
+            Box::new(|p: u16| format!("GET /k/abc/ping HTTP/1.1\r\nHost: evil.com:{p}\r\n\r\n")),
+            Box::new(|_| "GET /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n".into()),
+            Box::new(|_| "GET /k/abc/ping HTTP/1.1\r\nHost: localhost\r\n\r\n".into()),
+            Box::new(|p: u16| format!("GET /k/abc/ping HTTP/1.1\r\nHost: evil.com\r\nHost: 127.0.0.1:{p}\r\n\r\n")),
+            Box::new(|_| "GET /k/abc/ping HTTP/1.1\r\n\r\n".into()),
+            Box::new(|p: u16| format!("GET /k/nope/ping HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\n\r\n")),
+            Box::new(|p: u16| format!("GET /claude-code/v1/models HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\n\r\n")),
+            Box::new(|p: u16| format!("OPTIONS /k/abc/ping HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\n\r\n")),
+        ] {
+            let res = http_with_port(make_bad);
+            assert!(res.starts_with("HTTP/1.1 403"), "expected 403, got: {res}");
+            assert!(!res.contains("abc"), "secret must never be echoed: {res}");
+        }
+        assert!(http_with_port(|p| format!("POST /k/abc/claude-code/v1/chat/completions HTTP/1.1\r\nHost: localhost:{p}\r\nContent-Length: 999999999\r\n\r\n")).starts_with("HTTP/1.1 413"));
+        let huge_hdr = "X-Pad: ".to_string() + &"a".repeat(36 * 1024);
+        assert!(http_with_port(|p| format!("GET /k/abc/ping HTTP/1.1\r\nHost: localhost:{p}\r\n{huge_hdr}\r\n\r\n")).starts_with("HTTP/1.1 413"));
     }
 
     /// Runs a shell script in place of the CLI, over a real socket.

@@ -1,0 +1,18 @@
+{"name":"Menu","group":"menu","about":"round bar that floats at the bottom and marks where you are","needs":[],"may":[],"lists":{"links":["label"]},"sample":{"links":["Work > #work","Studio > #studio","Contact > #contact"]}}
+<style>
+.nav-dock{position:fixed;z-index:30;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;background:var(--ink);color:var(--paper);border-radius:99px;padding:6px}
+.nav-dock .pill{position:absolute;top:6px;bottom:6px;left:0;border-radius:99px;background:var(--accent);opacity:0;transition:transform 420ms cubic-bezier(.22,1,.36,1),width 420ms cubic-bezier(.22,1,.36,1),opacity 200ms}
+.nav-dock a{position:relative;min-height:44px;padding:0 20px;display:flex;align-items:center;font-weight:600;text-decoration:none;transition:color 200ms}
+.nav-dock a[aria-current]{color:var(--on-accent)}
+@media(max-width:480px){.nav-dock a{padding:0 14px}}
+</style>
+<nav class="nav-dock" aria-label="Main"><span class="pill"></span>{{#links}}<a href="{{label@}}">{{label}}</a>{{/links}}</nav>
+<script>
+const pill = root.querySelector('.pill'), links = [...root.querySelectorAll('a')];
+// A dark accent on a dark bar would hide the mark, so it swaps to the page colours.
+const s = getComputedStyle(document.documentElement);
+if (s.getPropertyValue('--accent').trim() === s.getPropertyValue('--ink').trim()) { pill.style.background = 'var(--paper)'; root.style.setProperty('--on-accent', 'var(--ink)'); }
+const mark = a => { links.forEach(l => l.toggleAttribute('aria-current', l === a)); if (!a) { pill.style.opacity = 0; return; } pill.style.opacity = 1; pill.style.width = a.offsetWidth + 'px'; pill.style.transform = `translate3d(${a.offsetLeft}px,0,0)`; };
+const spots = links.map(a => [a, a.hash && document.querySelector(a.hash)]).filter(x => x[1]);
+return kit.scroll(document.body, () => { let now = null; for (const [a, el] of spots) if (el.getBoundingClientRect().top < innerHeight * .5) now = a; mark(now); });
+</script>

@@ -1,8 +1,0 @@
-Icons in this folder that are not from Tabler Icons
-
-menu.svg       three lines, the button that opens the menu of the program
-busy-ring.svg  the ring of the busy mark, 14 by 14
-busy-arc.svg   the quarter of that ring that turns, 14 by 14
-
-They were drawn for V-O-U-Y VIDEO in the style of the set (a line of 1.6, round ends) and are under the licence of
-the program, AGPL-3.0-or-later. Every other icon here is from Tabler Icons, MIT: ../licenses/tabler-icons-MIT.txt.

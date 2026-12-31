@@ -6,6 +6,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.51] - 2026-12-30
+
+### Changed
+- **In-chat Flock side panel:** Moved Flock out of a standalone full-screen page and left sidebar entry into its own dedicated `Flock` right side panel (`RightTab::Flock`) with compact `Overview`, `Board`, `Team`, and `Graph` tabs, styled after Antigravity `/swarm` using Vouy's neutral luminance system.
+- **Active model selector as Team Lead:** Launching `/flock` or `/swarm` now uses the active chat's selected model as the Team Lead (`coordinator`), and switching the chat's model selector updates the Team Lead automatically when not mid-turn.
+- **Chat integration:** Launching `/flock <goal>` posts the prompt into the current chat, shows a compact inline Flock strip above the composer with live status and animated avatars, adds a top-bar `Flock` toggle pill, and posts the Team Lead's final `[done]` synthesis back into the chat.
+
+## [0.1.50] - 2026-12-30
+
+### Fixed
+- **Agent stalls and skill loops across all models:** Eliminated recursive skill cascades, capped `design_library` reads at 6,000 chars, removed forced `.motion.json` and `error_trace` detours, stopped external browser/Chromium hunting in favor of built-in `preview_audit`, and bumped bundled skills to `1.5.0` so existing installs auto-update on launch.
+- **Desktop crash and stability hardening:** Eliminated non-test `.unwrap()` panics across `engine.rs` mutex locks, `app.rs` session submission, `view_chat.rs` greeting typography (with char-boundary safety), and `view_home.rs`.
+- **Preview audit & motion tool fixes:** Automatically creates `cache/preview` before saving `preview_audit` screenshots, and auto-normalizes `.motion.json` paths when creating motion files.
+
+### Added
+- **Server `VOUY_ALLOWED_ORIGINS` support:** Generic comma-separated allowlist for custom web client CORS and OAuth redirect URLs in `vouy-server`.
+
+## [0.1.49] - 2026-12-29
+
+### Added
+- **Flock (`/flock`):** Multi-agent swarm across providers and bridged CLIs (Claude Code, Antigravity, OpenCode, Anthropic, OpenAI, Gemini, OpenRouter) with a 4-tab sidebar UI (`Overview`, `Board`, `Members`, `Graph`), cute animated characters, mid-sentence `/flock` command, and a low-token shared board.
+- **Instance Login in Settings:** Connect to your self-hosted `vouy-server` via Google OAuth or encrypted token.
+- **Faster, crash-free Linux & Windows Glide with macOS HUD parity.** Solid neutral surfaces with no glass compositing issues on Linux, and smooth desktop HUD parity across macOS, Windows, and Linux.
+- **AES-256-GCM encrypted credential vault & exploit hardening.** Credentials encrypted at rest, SQLite WAL hardening, automatic crash-log secret scrubbing, and protection against DNS rebinding, CSRF, SSRF, AppleScript injection, and read-only SQLite tampering.
+- **Self-hosted `vouy-server` setup wizard, Google OAuth & 10-seat Admin Panel.** Interactive CLI and web setup wizard for Docker or bare servers, Google OAuth login, realtime WebSocket org sync, and a 10-seat-max Admin Panel.
+- **Updated `vo.uy/inspo`.** New Blender 3D models and After Effects `.jsx` / Motion exports.
+
+## [0.1.48] - 2026-12-29
+
+### Added
+- **Pick your server version.** The Docker image now also comes with a version number, `ghcr.io/mohameodo/vouy-server:0.1.48`. Stay on one version, or use `beta` for the newest. Still a very early beta.
+
+### Fixed
+- Components and websites from vo.uy/inspo look the same in projects that use Tailwind.
+
+## [0.1.47] - 2026-12-29
+
+### Added
+- **Your own server (very early beta).** Run Vouy on a computer that is always on and connect the app with one link. Tasks go on when you close your laptop. Agents work in a locked box there, and the server gets none of the tools on your computer. Files, Review and undo work with projects on your computer only for now.
+- **Whole websites in Vouy Kit.** vo.uy/inspo has complete, moving websites next to its components, with the full code. Vouy can put one into your project and make it yours.
+- **Open in Vouy.** Press it on vo.uy/inspo and Vouy opens with the request ready in the message box. Nothing is sent until you press Enter.
+
+### Fixed
+- Components from vo.uy/inspo now bring every helper file and font they need.
+
+## [0.1.46] - 2026-12-29
+
+### Added
+- **Watch pages come together.** When Vouy builds a page, the browser beside the chat follows along and shows what it changes, on a desktop and a phone size.
+- **A start page in the browser** with your project's pages and the servers running on this computer, one click away.
+- **Motion files.** Ask for an animation and get a file you can adjust by hand: a timeline with keys, speed curves and playback. It exports to CSS, JavaScript and SwiftUI.
+- **Ready website components.** Vouy can look through the moving React components on vo.uy/inspo and put the ones that fit into your project.
+- **Match a site you like.** Give Vouy a link and it reads the colors, type, spacing and movement of that page, on desktop and phone, and starts from there.
+
+### Changed
+- Vouy spots more signs of a generated looking page before it calls a design done, and fixes them.
+
 ## [0.1.45] - 2026-12-27
 
 ### Added

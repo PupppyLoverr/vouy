@@ -1,0 +1,13 @@
+{"name":"Programme","group":"info","about":"a line-up or timetable; the row under the pointer opens","needs":["items"],"may":["title"],"lists":{"items":["time","name","place","text"]},"sample":{"title":"The running order","items":["20:00 | Ana Lua | Room 1 | Slow house from Lisbon, on vinyl only.","21:30 | Field Recorder | Yard | Two hours built from sounds of the docks.","23:00 | Kemi & Sons | Room 1 | A family band. Bring your parents.","00:30 | Night Bus | Basement | Fast, dark, last orders at two."]}}
+<style>
+.info-times h2{margin-bottom:clamp(28px,4vw,64px)}
+.info-times li{border-radius:min(var(--r),32px);transition:background 260ms,color 260ms;margin-inline:calc(var(--edge)*-.5);padding:clamp(14px,1.6vw,26px) calc(var(--edge)*.5)}
+.info-times .top{display:grid;grid-template-columns:minmax(4.4em,1fr) 5fr 1.4fr;gap:20px;align-items:baseline}
+.info-times h3{font-size:clamp(30px,5.2vw,92px);line-height:.95}
+.info-times .x{display:grid;grid-template-rows:0fr;transition:grid-template-rows 420ms cubic-bezier(.22,1,.36,1)}
+.info-times .x p{overflow:hidden;margin-left:calc((100% - 40px)/7.4 + 20px);max-width:34em}
+.info-times li:hover,.info-times li:focus-within{background:var(--btn);color:var(--btn-fg)}
+.info-times li:hover .x,.info-times li:focus-within .x{grid-template-rows:1fr}
+@media(max-width:760px),(hover:none){.info-times .top{grid-template-columns:4.2em 1fr}.info-times .top span:last-child{grid-column:2}.info-times .x{grid-template-rows:1fr}.info-times .x p{margin-left:calc(4.2em + 20px)}}
+</style>
+<section class="info-times in pad" data-field="2">{{?title}}<h2 data-lines>{{title}}</h2>{{/?title}}<ul>{{#items}}<li tabindex="0"><div class="top"><span class="num">{{time}}</span><h3>{{name}}</h3><span>{{place}}</span></div><div class="x"><p>{{text}}</p></div></li>{{/items}}</ul></section>

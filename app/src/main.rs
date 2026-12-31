@@ -6,6 +6,7 @@ macro_rules! key {
     };
 }
 
+mod atelier;
 mod app;
 mod backdrop;
 mod wardrobe;
@@ -30,6 +31,7 @@ mod greet;
 mod hooks;
 mod kimi;
 mod mimo;
+mod motion;
 mod ollama_cloud;
 mod update;
 mod usage;
@@ -41,14 +43,20 @@ mod assets;
 mod brand;
 mod commands;
 mod config;
+mod vault;
 mod core_engine;
 mod crew;
 mod db;
+mod design_clone;
+mod design_kit;
+#[cfg(test)]
+mod design_round;
 mod design_tools;
 mod engine;
 mod engine_ffi;
 mod extras;
 mod file_icons;
+mod flock;
 mod i18n;
 mod import;
 mod imessage_bridge;
@@ -59,12 +67,14 @@ mod chat_media;
 mod checkpoints;
 mod media_viewer;
 mod lifeline;
+mod live;
 mod memory;
 mod multimodal;
 mod notices;
 mod oauth;
 mod preview;
 mod reload;
+mod remote_engine;
 mod remote_server;
 mod review;
 mod session;
@@ -88,17 +98,21 @@ mod view_provider;
 mod view_review;
 mod view_attention;
 mod view_chat;
+mod view_browser;
 mod view_checkpoints;
 mod view_commands;
 mod view_crew;
+mod view_design;
 mod view_media;
 mod view_memory;
 mod view_extensions;
+mod view_flock;
 mod view_glide;
 mod view_home;
 mod view_onboarding;
 mod view_pet;
 mod view_right;
+mod view_servers;
 mod view_settings;
 mod view_sidebar;
 mod view_steps;
@@ -116,10 +130,13 @@ fn main() {
     lifeline::obey();
     crash::install();
     let args = core_engine::normalize_args(std::env::args().collect());
-    // A clicked notification on Windows starts the program with its task.
-    if args.get(1).and_then(|a| notices::linked_task(a)).is_some_and(notices::hand_over) {
+    // A clicked notification on Windows, or a vouy:// link from vo.uy, starts the program with what to open.
+    // The app that runs already takes it. Without one this program opens its window, and that window takes it.
+    let link = args.get(1).and_then(|a| notices::linked(a));
+    if link.as_deref().is_some_and(notices::hand_over) {
         return;
     }
+    let args = if link.is_some() { vec![args[0].clone(), "--gui".to_string()] } else { args };
     match args.get(1).map(String::as_str) {
         Some("telegram") => { if let Err(error)=integrations::telegram(){ eprintln!("{error}"); std::process::exit(1); } return; }
         Some("telegram-send") => {
@@ -297,7 +314,27 @@ fn main() {
         }
         if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
     });
+    // macOS brings links to the running app this way.
+    let (links, mut clicked) = futures::channel::mpsc::unbounded::<String>();
+    app.on_open_urls(move |urls| {
+        for link in urls.iter().filter_map(|u| notices::linked(u)) {
+            let _ = links.unbounded_send(link);
+        }
+    });
     app.run(|cx: &mut App| {
+        cx.spawn(async move |cx| {
+            use futures::StreamExt;
+            while let Some(link) = clicked.next().await {
+                notices::hand_over(&link);
+                let _ = cx.update(|cx| {
+                    if cx.windows().is_empty() {
+                        open_main(cx);
+                    }
+                    if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
+                });
+            }
+        })
+        .detach();
         assets::load_fonts(cx);
         config::leave_apple_default();
         config::migrate_legacy_model();
@@ -330,6 +367,7 @@ fn main() {
         // Every way of quitting ends here: menu, shortcut, tray, last window, update.
         cx.on_app_quit(|_| {
             lifeline::shutdown();
+            notices::gone();
             async {}
         })
         .detach();

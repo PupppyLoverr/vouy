@@ -127,7 +127,7 @@ build_linux() {
   node "$ROOT/scripts/check-release.mjs" "$d"
   cp "$APP/assets/icon/vouy-full.png" "$d/vouy.png"
   cp "$APP/assets/icon/vouy-full.png" "$d/usr/share/icons/hicolor/512x512/apps/vouy.png"
-  printf '[Desktop Entry]\nType=Application\nName=Vouy\nExec=vouy\nIcon=vouy\nCategories=Development;\nTerminal=false\nStartupWMClass=uy.vo.app\n' > "$d/uy.vo.app.desktop"
+  printf '[Desktop Entry]\nType=Application\nName=Vouy\nExec=vouy %%u\nIcon=vouy\nCategories=Development;\nMimeType=x-scheme-handler/vouy;\nTerminal=false\nStartupWMClass=uy.vo.app\n' > "$d/uy.vo.app.desktop"
   printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -z "$1" ]; }; then\n  exec "$HERE/usr/bin/vouy" --gui\nfi\nexec "$HERE/usr/bin/vouy" "$@"\n' > "$d/AppRun"
   chmod +x "$d/AppRun"
   local tool="$HOME/.local/bin/appimagetool"
@@ -148,7 +148,7 @@ build_linux() {
     cp "$out" "$HOME/Applications/Vouy.AppImage"
     chmod +x "$HOME/Applications/Vouy.AppImage"
     cp "$APP/assets/icon/vouy-full.png" "$HOME/.local/share/icons/hicolor/512x512/apps/vouy.png"
-    printf '[Desktop Entry]\nType=Application\nName=Vouy\nExec=%s\nIcon=vouy\nCategories=Development;\nTerminal=false\nStartupWMClass=uy.vo.app\n' "$HOME/Applications/Vouy.AppImage" > "$HOME/.local/share/applications/uy.vo.app.desktop"
+    printf '[Desktop Entry]\nType=Application\nName=Vouy\nExec=%s %%u\nIcon=vouy\nCategories=Development;\nMimeType=x-scheme-handler/vouy;\nTerminal=false\nStartupWMClass=uy.vo.app\n' "$HOME/Applications/Vouy.AppImage" > "$HOME/.local/share/applications/uy.vo.app.desktop"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
     say "Installed"
     info "App:      $HOME/Applications/Vouy.AppImage"

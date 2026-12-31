@@ -43,7 +43,7 @@ fn detect_protocol(name: &str, base_url: &str, explicit: Option<&str>) -> Protoc
 fn collect_targets(requested: &[String], max_count: usize) -> Vec<Target> {
     let dir = crate::config::dir();
     let settings = read_json(dir.join("settings.json"));
-    let keys = read_json(dir.join("keys.json"));
+    let keys = crate::config::keys();
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let Some(providers) = settings["providers"].as_object() else { return out };
@@ -65,8 +65,9 @@ fn collect_targets(requested: &[String], max_count: usize) -> Vec<Target> {
         {
             continue;
         }
-        let key = keys[name]
-            .as_str()
+        let key = keys
+            .get(name)
+            .and_then(Value::as_str)
             .map(str::to_string)
             .or_else(|| p["auth"]["env"].as_str().and_then(|v| std::env::var(v).ok()));
         let needs_key = !base_url.contains("localhost") && !base_url.contains("127.0.0.1");

@@ -1,0 +1,12 @@
+{"name":"Ending","group":"ending","about":"last full screen of colour with the action, 3D object rising from below","needs":["title","action"],"may":["text"],"art":"","sample":{"title":"See you at the counter","text":"Open tomorrow from half past seven.","action":"Get directions > #visit"}}
+<style>
+.end-call{min-height:96svh;display:grid;grid-template-rows:auto 1fr;gap:clamp(32px,5svh,64px);overflow:clip;text-align:center;padding-block:clamp(68px,10svh,124px) clamp(18px,2.6vw,36px)}
+.end-call .say{position:relative;z-index:1;display:grid;gap:clamp(18px,2.6svh,30px);justify-items:center}
+.end-call .say h2{max-width:12em}
+.end-call .lead{color:var(--fg)}
+.end-call .btn{min-height:60px;padding:0 36px;font-size:clamp(17px,1.3vw,21px)}
+.end-call .art{order:2;min-height:clamp(280px,46svh,560px);margin-inline:var(--edge);border-radius:min(var(--r),48px);--bg:var(--f3)}
+.end-call[data-field="3"] .art{--bg:var(--f1)}
+@media(max-width:760px){.end-call{min-height:88svh}.end-call .art{min-height:42svh}}
+</style>
+<section class="end-call" data-field="1"><div class="art" data-field="3" {{scene:art}}>{{img:art}}</div><div class="say in"><h2 class="big" data-lines>{{title}}</h2>{{?text}}<p class="lead" data-in style="--i:4">{{text}}</p>{{/?text}}<div data-in style="--i:5"><a class="btn" href="{{action@}}">{{action}}</a></div></div></section>

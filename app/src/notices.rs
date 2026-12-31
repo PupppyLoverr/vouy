@@ -51,6 +51,11 @@ fn click_file() -> PathBuf {
     crate::config::dir().join("open-task")
 }
 
+/// The app quit, so the next link has to start it again.
+pub fn gone() {
+    let _ = std::fs::remove_file(state_file());
+}
+
 /// What the running app last said about its window. `None` when no app runs.
 /// Tides run in a process of their own, so they read it from a file.
 fn window_in_front() -> Option<bool> {
@@ -82,6 +87,18 @@ fn safe_id(id: &str) -> Option<&str> {
 /// The task in a `vouy://task/ID` link.
 pub fn linked_task(arg: &str) -> Option<&str> {
     safe_id(arg.strip_prefix("vouy://task/")?.trim_end_matches('/'))
+}
+
+/// The component in a `vouy://kit/ID` link from vo.uy/inspo.
+pub fn linked_kit(arg: &str) -> Option<&str> {
+    let id = arg.strip_prefix("vouy://kit/")?.trim_end_matches('/');
+    (!id.is_empty() && id.len() <= 40 && id.bytes().all(|c| c.is_ascii_alphanumeric())).then_some(id)
+}
+
+/// What a link asks for, in the words `hand_over` takes. A link only ever opens
+/// a task or fills the message box. It never sends anything.
+pub fn linked(arg: &str) -> Option<String> {
+    linked_task(arg).map(str::to_string).or_else(|| linked_kit(arg).map(|id| format!("kit:{id}")))
 }
 
 /// Asks the running app to open a task. False when no app runs, and then the
@@ -217,7 +234,9 @@ impl VouyApp {
                 }
                 if let Ok(id) = std::fs::read_to_string(click_file()) {
                     let _ = std::fs::remove_file(click_file());
-                    if let Some(id) = safe_id(id.trim()) {
+                    if let Some(id) = id.trim().strip_prefix("kit:").and_then(|id| linked_kit(&format!("vouy://kit/{id}")).map(str::to_string)) {
+                        let _ = this.update(cx, |app, cx| app.ask_for_kit(&id, cx));
+                    } else if let Some(id) = safe_id(id.trim()) {
                         let _ = this.update(cx, |app, cx| app.open_from_notice(id, cx));
                     }
                 }
@@ -225,6 +244,19 @@ impl VouyApp {
             }
         })
         .detach();
+    }
+
+    /// Fills the message box of a new task. The person reads it and sends it.
+    fn ask_for_kit(&mut self, id: &str, cx: &mut Context<Self>) {
+        if std::env::var("VOUY_HOOK").is_err() { cx.activate(true); }
+        self.new_thread(cx);
+        let ask = crate::tf!("Add {name} from Vouy Kit (vo.uy/inspo) to this project. Put it where it fits, use my own words and pictures, and keep the Made with Vouy credit.", name = id);
+        let old = self.input.read(cx).text().trim_end().to_string();
+        if !old.contains(&ask) {
+            let text = if old.is_empty() { ask } else { format!("{old}\n\n{ask}") };
+            self.input.update(cx, |i, cx| i.set_text(text, cx));
+        }
+        cx.notify();
     }
 
     fn open_from_notice(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -252,6 +284,17 @@ mod tests {
         assert_eq!(linked_task("vouy://task/ab/"), Some("ab"));
         for bad in ["vouy://task/", "vouy://task/../x", "vouy://task/a b", "vouy://pair?url=x", "ab-12"] {
             assert_eq!(linked_task(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_plain_kit_links_fill_the_message_box() {
+        assert_eq!(linked("vouy://kit/PillFill").as_deref(), Some("kit:PillFill"));
+        assert_eq!(linked("vouy://kit/PillFill/").as_deref(), Some("kit:PillFill"));
+        assert_eq!(linked("vouy://task/ab-1").as_deref(), Some("ab-1"));
+        let long = format!("vouy://kit/{}", "a".repeat(41));
+        for bad in ["vouy://kit/", "vouy://kit/../x", "vouy://kit/a%20b", "vouy://kit/a b", "vouy://kit/a?x=1", "vouy://box:7332/?code=c", "https://vo.uy", &long] {
+            assert_eq!(linked(bad), None, "{bad}");
         }
     }
 

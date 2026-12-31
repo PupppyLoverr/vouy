@@ -1,0 +1,15 @@
+{"name":"Story","group":"story","about":"full screens of colour that slide over each other, one idea and one picture each","needs":["cards"],"may":["id"],"lists":{"cards":["title","text","art"]},"sample":{"cards":["Bread at six | The oven goes on at three so the first loaf is warm when you walk in.","Soup at noon | One pot. When it's gone, it's gone.","Wine at five | Small growers, poured by the glass."]}}
+<style>
+.story-stack .c{position:sticky;top:0;min-height:100svh;display:grid;grid-template-columns:1fr 1fr;align-items:center;background:var(--bg);color:var(--fg);border-radius:min(var(--r),48px) min(var(--r),48px) 0 0;overflow:clip}
+.story-stack .c>div:first-child{display:grid;gap:22px;position:relative;z-index:1}
+.story-stack .c h2{font-size:calc(var(--h1)*.78)}
+.story-stack .lead{color:var(--fg);max-width:23em}
+.story-stack .art{align-self:stretch;height:100%;min-height:100%}
+@media(max-width:760px){.story-stack .c{grid-template-columns:1fr;grid-template-rows:1fr auto;padding-bottom:36px}.story-stack .c>div:first-child{order:2}.story-stack .art{min-height:52svh}}
+</style>
+<section class="story-stack">{{#cards}}<article class="c" data-field="{{field}}"><div class="in"><h2 data-lines>{{title}}</h2><p class="lead" data-in style="--i:3">{{text}}</p></div><div class="art" {{scene:art}} data-zoom=".95">{{img:art}}</div></article>{{/cards}}</section>
+<script>
+if (kit.still()) return;
+const cs = [...root.querySelectorAll('.c')];
+return kit.scroll(root, () => cs.forEach((c, i) => { const next = cs[i + 1]; if (!next) return; const k = kit.clamp(1 - next.getBoundingClientRect().top / innerHeight); c.firstElementChild.style.transform = `translate3d(0,${-k * 90}px,0)`; }));
+</script>

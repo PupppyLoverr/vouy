@@ -1,0 +1,26 @@
+services:
+  vouy:
+    image: ghcr.io/mohameodo/vouy-server:beta
+    restart: unless-stopped
+    ports:
+      - "7332:7332"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+      - work:/work
+    # The sandbox: a system that can't be changed, and no rights beyond handing
+    # the engine to its own user.
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=2g
+    cap_drop: [ALL]
+    cap_add: [CHOWN, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    mem_limit: 4g
+
+volumes:
+  data:
+  work:

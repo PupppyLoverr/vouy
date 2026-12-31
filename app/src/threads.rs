@@ -127,7 +127,15 @@ pub fn forget(path: &str) {
 pub fn last_cwd() -> Option<String> {
     crate::db::pref("last_cwd")
         .and_then(|v| v.as_str().map(str::to_string))
-        .filter(|p| Path::new(p).is_dir() && !is_hidden(p))
+        .filter(|p| there(p) && !is_hidden(p))
+}
+
+/// Whether a project can still be opened. One on a server counts while the app knows the server.
+pub fn there(path: &str) -> bool {
+    match crate::remote_engine::split(path) {
+        Some((server, _)) => crate::remote_engine::server(server).is_some(),
+        None => Path::new(path).is_dir(),
+    }
 }
 
 pub fn display_name(path: &str) -> String {
@@ -491,7 +499,7 @@ fn build(threads: Vec<Thread>) -> Vec<Project> {
     let mut seen_keys: HashSet<String> = projects.iter().map(|p| norm_path(&p.path)).collect();
     for path in known() {
         let key = norm_path(&path);
-        if !key.is_empty() && !hide.contains(&key) && !seen_keys.contains(&key) && Path::new(&path).is_dir() {
+        if !key.is_empty() && !hide.contains(&key) && !seen_keys.contains(&key) && there(&path) {
             seen_keys.insert(key);
             let name = display_name(&path);
             projects.push(Project { path, name, threads: vec![] });

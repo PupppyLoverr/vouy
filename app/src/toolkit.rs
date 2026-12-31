@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 #[path = "toolkit_code.rs"]
 mod code;
 #[path = "toolkit_design.rs"]
-mod design;
+pub(crate) mod design;
 
 pub const GATEWAY: &str = "app_tools";
 
@@ -47,13 +47,16 @@ const MENU: &[(&str, &str, &str)] = &[
     ("contrast_check", "text*, background*", "WCAG and APCA contrast of two colours"),
     ("notify", "title*, message", "show a desktop notification"),
     ("preview_audit", "url, wait_ms", "screenshots of a page on desktop and phone with overflow, broken images, fonts, headings and console errors"),
+    ("design_clone", "url*, out, wait_ms", "inspect any live site for cloning: desktop+phone shots, palette, fonts, type, radii, motion, sections; writes tokens.css + blueprint.json if out is set"),
+    ("kit_pull", "action*=list|pull, query, category, id, dest", "browse and pull Vouy Kit from vo.uy/inspo straight into a project: whole React/TS websites (category website) and moving components (heroes, navs, buttons, galleries, scroll, shaders, 3D)"),
     ("font_pair_search", "mood", "distinctive font pairs with CSS"),
     ("motion_preset", "name", "GPU-safe motion snippets; no name lists them"),
+    ("motion", "action*=presets|create|edit|read|export, path, preset, target, tracks[], remove[], duration, trigger=load|view|scroll|hover|click, loop, format=css|js|swiftui, output", "optional editable .motion.json file (only if requested; write normal CSS/JS/WebGL motion directly in code)"),
     ("generate_icon_svg", "name*, size", "outline SVG icons"),
-    ("design_library", "query | id, file", "607 design skills: search, then read one by id. Read one or two before any new UI"),
+    ("design_library", "query | id, file", "optional design reference (skip on normal builds; read at most 1 entry if truly needed)"),
     ("slop_check", "path", "habits that make a UI look generated, with places and fixes; run before calling UI done"),
     ("design_tokens", "path", "colours, fonts, corners, sizes and DESIGN.md a project already uses"),
-    ("error_trace", "text*", "source around each project line in an error or stack trace"),
+    ("error_trace", "text*", "source lines around a multi-file stack trace (skip for simple 1-line errors)"),
     ("who_uses", "path*", "files that import a file; check before changing what it exports"),
     ("find_tests", "path*", "tests that cover a file, and how to run them"),
     ("duplicate_code", "path", "copies of 8 lines or more"),
@@ -83,6 +86,8 @@ pub fn menu(cwd: &str) -> String {
         if *name == "icloud_files" && !cfg!(target_os = "macos") {
             continue;
         }
+        #[cfg(test)]
+        if crate::design_round::hidden(name) { continue }
         add(name, args, does);
     }
     if crate::ios_sim::available() {
@@ -128,7 +133,7 @@ pub fn unknown(name: &str) -> String {
 
 pub fn run(name: &str, a: &Value, cwd: &str) -> Result<String, String> {
     let at = |key: &str| a[key].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let root = resolve(cwd, at("path").unwrap_or("."));
+    let root = resolve_checked(cwd, at("path").unwrap_or("."))?;
     let need = |key: &str| at(key).ok_or_else(|| format!("{name} needs `{key}`."));
     match name {
         "project_info" => project_info(&root),
@@ -143,20 +148,28 @@ pub fn run(name: &str, a: &Value, cwd: &str) -> Result<String, String> {
         "site_check" => site_check(&strings(&a["urls"], at("url"))),
         "link_check" => link_check(need("target")?, cwd),
         "dns_check" => dns_check(need("domain")?),
-        "sitemap" => sitemap(&resolve(cwd, need("folder")?), need("base_url")?),
+        "sitemap" => sitemap(&resolve_within(cwd, need("folder")?)?, need("base_url")?),
         "package_info" => package_info(&strings(&a["names"], at("name")), at("registry").unwrap_or("npm")),
         "read_document" => { need("path")?; read_document(&root, number(&a["max_chars"]).unwrap_or(20_000.).clamp(500., 80_000.) as usize) }
         "csv_info" => { need("path")?; csv_info(&root, at("column"), a["equals"].as_str(), number(&a["limit"]).unwrap_or(5.).clamp(0., 100.) as usize) }
         "sqlite_query" => { need("path")?; sqlite_query(&root, at("sql")) }
         "text_stats" => text_stats(&match a["text"].as_str() { Some(t) => t.to_string(), None => { need("path")?; read_text(&root)? } }),
         "image_info" => { need("path")?; image_info(&root) }
-        "image_convert" => { need("path")?; image_convert(&root, &resolve(cwd, need("output")?), a) }
-        "favicon_set" => { need("path")?; favicon_set(&root, &resolve(cwd, need("folder")?)) }
+        "image_convert" => { need("path")?; image_convert(&root, &resolve_within(cwd, need("output")?)?, a) }
+        "favicon_set" => { need("path")?; favicon_set(&root, &resolve_within(cwd, need("folder")?)?) }
         "color_ramp" => color_ramp(need("color")?),
         "contrast_check" => contrast_check(need("text")?, need("background")?),
+        "design_kit" => crate::design_kit::run(a, cwd),
+        "kit_pull" => {
+            if let Some(d) = at("dest") {
+                resolve_within(cwd, d)?;
+            }
+            design::kit_pull(at("action").unwrap_or("list"), at("query"), at("category"), at("id"), at("dest"), cwd)
+        }
         "design_library" => design::library(at("query"), at("id"), at("file")),
         "slop_check" => design::slop_check(&root),
         "design_tokens" => design::design_tokens(&root),
+        "motion" => crate::motion::run(a, cwd),
         "error_trace" => code::error_trace(need("text")?, cwd),
         "who_uses" => { need("path")?; code::who_uses(&root, cwd) }
         "find_tests" => { need("path")?; code::find_tests(&root, cwd) }
@@ -164,7 +177,7 @@ pub fn run(name: &str, a: &Value, cwd: &str) -> Result<String, String> {
         "api_routes" => code::api_routes(&root),
         "big_files" => code::big_files(&root),
         "hotspots" => code::hotspots(&root, at("file")),
-        "json_diff" => { need("path")?; code::json_diff(&root, &resolve(cwd, need("other")?)) }
+        "json_diff" => { need("path")?; code::json_diff(&root, &resolve_checked(cwd, need("other")?)?) }
         "notify" => { crate::config::notify(need("title")?, at("message").unwrap_or("")); Ok("Shown.".into()) }
         _ => Err(unknown(name)),
     }
@@ -172,12 +185,63 @@ pub fn run(name: &str, a: &Value, cwd: &str) -> Result<String, String> {
 
 // Shared helpers.
 
-fn resolve(cwd: &str, p: &str) -> PathBuf {
+fn resolve_checked(cwd: &str, p: &str) -> Result<PathBuf, String> {
+    if cwd.contains('\0') || p.contains('\0') {
+        return Err("Path contains a NUL byte.".into());
+    }
     let p = match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
         Some(rest) => dirs::home_dir().unwrap_or_default().join(rest),
         None => PathBuf::from(p),
     };
-    if p.is_absolute() { p } else { Path::new(cwd).join(p) }
+    Ok(if p.is_absolute() { p } else { Path::new(cwd).join(p) })
+}
+
+fn resolve(cwd: &str, p: &str) -> PathBuf {
+    resolve_checked(cwd, p).unwrap_or_default()
+}
+
+/// Resolves a write target strictly inside `cwd`, blocking NUL bytes, `..` traversal,
+/// and symlink escapes outside the project directory.
+fn resolve_within(cwd: &str, p: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    if cwd.contains('\0') || p.contains('\0') || p.chars().any(char::is_control) {
+        return Err("Path contains invalid control characters.".into());
+    }
+    let trimmed = p.trim();
+    if trimmed.is_empty() {
+        return Err("Path must not be empty.".into());
+    }
+    let out_path = Path::new(trimmed);
+    if out_path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("Refusing to write outside the project: `{trimmed}` contains `..`."));
+    }
+    let cwd_path = Path::new(cwd);
+    let cwd_canon = std::fs::canonicalize(cwd_path).unwrap_or_else(|_| cwd_path.to_path_buf());
+    let target = if out_path.is_absolute() {
+        out_path.to_path_buf()
+    } else {
+        cwd_canon.join(out_path)
+    };
+    let mut probe = target.as_path();
+    let mut tail = Vec::new();
+    while !probe.exists() {
+        if let Some(name) = probe.file_name() {
+            tail.push(name.to_os_string());
+        }
+        match probe.parent() {
+            Some(parent) if parent != probe => probe = parent,
+            _ => break,
+        }
+    }
+    let existing_canon = std::fs::canonicalize(probe).unwrap_or_else(|_| probe.to_path_buf());
+    let mut resolved = existing_canon;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    if !resolved.starts_with(&cwd_canon) {
+        return Err(format!("Refusing to write outside the project directory: `{trimmed}`."));
+    }
+    Ok(resolved)
 }
 
 fn number(v: &Value) -> Option<f64> {
@@ -277,28 +341,197 @@ fn cmd(program: &str, args: &[&str], cwd: &Path) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn parse_legacy_ipv4_part(part: &str) -> Option<u32> {
+    if part.is_empty() {
+        return None;
+    }
+    if let Some(hex) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+        if hex.is_empty() {
+            return None;
+        }
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if part.len() > 1 && part.starts_with('0') {
+        return u32::from_str_radix(part, 8).ok();
+    }
+    part.parse::<u32>().ok()
+}
+
+/// Parses standard dotted IPv4 as well as legacy `inet_aton` decimal/hex/octal
+/// encodings (e.g. `2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376`).
+fn parse_legacy_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return Some(ip);
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+    let nums: Vec<u32> = parts.into_iter().map(parse_legacy_ipv4_part).collect::<Option<_>>()?;
+    let val = match nums.as_slice() {
+        [a] => *a,
+        [a, b] if *a <= 0xff && *b <= 0xff_ffff => (*a << 24) | *b,
+        [a, b, c] if *a <= 0xff && *b <= 0xff && *c <= 0xffff => (*a << 24) | (*b << 16) | *c,
+        [a, b, c, d] if *a <= 0xff && *b <= 0xff && *c <= 0xff && *d <= 0xff => (*a << 24) | (*b << 16) | (*c << 8) | *d,
+        _ => return None,
+    };
+    Some(std::net::Ipv4Addr::from(val))
+}
+
+fn is_blocked_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let oct = ip.octets();
+    // 169.254.0.0/16 link-local (AWS/GCP/Azure/ECS metadata 169.254.169.254, 169.254.170.2)
+    // 0.0.0.0/8 unspecified ("this host")
+    // 100.100.100.200 (Alibaba Cloud metadata)
+    ip.is_link_local()
+        || oct[0] == 0
+        || ip == std::net::Ipv4Addr::new(100, 100, 100, 200)
+        || ip.is_multicast()
+        || ip.is_broadcast()
+}
+
+fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
+    let seg = ip.segments();
+    // :: unspecified, fe80::/10 link-local, fd00:ec2::/32 (AWS IPv6 IMDS fd00:ec2::254)
+    ip.is_unspecified()
+        || (seg[0] & 0xffc0 == 0xfe80)
+        || (seg[0] == 0xfd00 && seg[1] == 0x0ec2)
+        || ip.to_ipv4_mapped().is_some_and(is_blocked_ipv4)
+        || (seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 && !(seg[6] == 0 && seg[7] <= 1) && is_blocked_ipv4(std::net::Ipv4Addr::new((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8)))
+}
+
+/// Validates an HTTP(S) URL against SSRF, credential injection, and CRLF/whitespace attacks.
+pub(crate) fn validate_web_url(url: &str) -> Result<&str, String> {
+    if url.is_empty() || url.len() > 4096 {
+        return Err("URL is empty or too long.".into());
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("URL must not contain whitespace or control characters.".into());
+    }
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .ok_or_else(|| format!("{url} is not an http or https address."))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return Err(format!("{url} is missing a host."));
+    }
+    if authority.contains('@') {
+        return Err("URLs with embedded credentials (user:pass@) are not allowed.".into());
+    }
+    if authority.contains('\\') {
+        return Err("URL host contains invalid backslash.".into());
+    }
+    let host_raw = if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((v6, tail)) = after_open.split_once(']') else {
+            return Err("URL has malformed IPv6 host.".into());
+        };
+        if v6.contains('%') {
+            return Err("URL IPv6 zone identifiers are not allowed.".into());
+        }
+        if !tail.is_empty() {
+            let Some(port) = tail.strip_prefix(':') else {
+                return Err("URL has malformed port.".into());
+            };
+            if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || port.parse::<u16>().is_err_and(|_| true) || port.parse::<u16>().ok() == Some(0) {
+                return Err("URL has an invalid port.".into());
+            }
+        }
+        let ip = v6.parse::<std::net::Ipv6Addr>().map_err(|_| "URL has an invalid IPv6 address.".to_string())?;
+        if is_blocked_ipv6(ip) {
+            return Err(format!("Blocked restricted or cloud metadata address: {v6}."));
+        }
+        return Ok(url);
+    } else {
+        match authority.rsplit_once(':') {
+            Some((h, port)) => {
+                if h.contains(':') {
+                    return Err("URL IPv6 host must be bracketed.".into());
+                }
+                if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || port.parse::<u16>().ok().is_none_or(|p| p == 0) {
+                    return Err("URL has an invalid port.".into());
+                }
+                h
+            }
+            None => authority,
+        }
+    };
+    let host = host_raw.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || host.starts_with('-') || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return Err(format!("{url} has an invalid host."));
+    }
+    if matches!(
+        host.as_str(),
+        "metadata.google.internal"
+            | "metadata.goog"
+            | "metadata"
+            | "instance-data"
+            | "instance-data.ec2.internal"
+            | "metadata.aws.internal"
+            | "metadata.azure.internal"
+    ) || host.ends_with(".metadata.google.internal")
+        || host.ends_with(".metadata.goog")
+    {
+        return Err(format!("Blocked cloud metadata host: {host}."));
+    }
+    if let Some(ip) = parse_legacy_ipv4(&host)
+        && is_blocked_ipv4(ip)
+    {
+        return Err(format!("Blocked restricted or cloud metadata IP: {ip}."));
+    }
+    Ok(url)
+}
+
 fn web(url: &str) -> Result<&str, String> {
-    (url.starts_with("http://") || url.starts_with("https://")).then_some(url).ok_or_else(|| format!("{url} is not an http or https address."))
+    validate_web_url(url)
 }
 
 struct Page { status: u16, secs: f64, end: String, kind: String, body: String }
 
 fn get(url: &str, secs: u32, head: bool) -> Result<Page, String> {
     const END: &str = "\u{1}vouy\u{1}";
-    let (t, fmt) = (secs.to_string(), format!("{END}%{{http_code}}\n%{{time_total}}\n%{{url_effective}}\n%{{content_type}}"));
-    let mut c = crate::engine::silent_cmd("curl");
-    c.args(["-q", "-sSL", "--compressed", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "8", "--max-time", &t, "--max-filesize", "8000000", "-A", "Mozilla/5.0 (compatible; Vouy)", "-w", &fmt]);
-    if head { c.args(["-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-r", "0-0"]); }
-    let out = c.arg("--").arg(web(url)?).stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, tail) = text.rsplit_once(END).unwrap_or(("", ""));
-    let mut t = tail.lines();
-    let status = t.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    if status == 0 {
-        let e = String::from_utf8_lossy(&out.stderr);
-        return Err(clip(e.trim().trim_start_matches("curl: "), 160));
+    let mut current = web(url)?.to_string();
+    let mut total_secs = 0.0f64;
+    let t = secs.to_string();
+    let fmt = format!("{END}%{{http_code}}\n%{{time_total}}\n%{{url_effective}}\n%{{content_type}}\n%{{redirect_url}}");
+    for hop in 0..=8 {
+        let mut c = crate::engine::silent_cmd("curl");
+        c.args(["-q", "-sS", "--compressed", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "0", "--max-time", &t, "--max-filesize", "8000000", "-A", "Mozilla/5.0 (compatible; Vouy)", "-w", &fmt]);
+        if head { c.args(["-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-r", "0-0"]); }
+        let out = c.arg("--").arg(web(&current)?).stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let (body, tail) = text.rsplit_once(END).unwrap_or(("", ""));
+        let mut lines = tail.lines();
+        let status = lines.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        if status == 0 {
+            let e = String::from_utf8_lossy(&out.stderr);
+            return Err(clip(e.trim().trim_start_matches("curl: "), 160));
+        }
+        total_secs += lines.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.);
+        let eff = lines.next().unwrap_or(&current).to_string();
+        let kind = lines.next().unwrap_or("").to_string();
+        let redirect = lines.next().unwrap_or("").trim();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) && !redirect.is_empty() {
+            if hop == 8 {
+                return Err("Too many redirects.".into());
+            }
+            current = web(redirect)?.to_string();
+            continue;
+        }
+        return Ok(Page { status, secs: total_secs, end: eff, kind, body: body.into() });
     }
-    Ok(Page { status, secs: t.next().and_then(|s| s.parse().ok()).unwrap_or(0.), end: t.next().unwrap_or(url).into(), kind: t.next().unwrap_or("").into(), body: body.into() })
+    Err("Too many redirects.".into())
+}
+
+/// Downloads one file as it is.
+fn save(url: &str, to: &std::path::Path) -> Result<(), String> {
+    let checked = web(url)?;
+    if !checked.starts_with("https://") {
+        return Err("Downloads require an https:// address.".into());
+    }
+    if let Some(dir) = to.parent() { std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
+    let ok = crate::engine::silent_cmd("curl").args(["-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "4", "--max-time", "20", "--max-filesize", "8000000", "-o"]).arg(to).arg("--").arg(checked).stdin(Stdio::null()).status().map_err(|e| format!("curl: {e}"))?;
+    if ok.success() { Ok(()) } else { let _ = std::fs::remove_file(to); Err("download failed".into()) }
 }
 
 fn get_json(url: &str) -> Result<Value, String> {
@@ -374,7 +607,8 @@ fn icloud_files(root: &Path, download: bool) -> Result<String, String> {
     let (n, dirs) = cloud_only(root, Duration::from_secs(10));
     if n == 0 { return Ok("Every file is on this Mac.".into()) }
     if !download { return Ok(format!("{n} files are only in iCloud, mostly in {}. Call again with download=true to fetch them.", dirs.join(", "))) }
-    cmd("brctl", &["download", &root.to_string_lossy()], root).ok_or("macOS did not start the download.")?;
+    let target = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    cmd("brctl", &["download", &target.to_string_lossy()], root).ok_or("macOS did not start the download.")?;
     let started = Instant::now();
     let mut left = n;
     while left > 0 && started.elapsed() < Duration::from_secs(45) {
@@ -471,14 +705,21 @@ fn run_files(root: &Path) -> Vec<String> {
             }
         }
     }
+    let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut room = 5_000usize;
     let mut out = vec![];
     for n in names {
-        let p = root.join(&n);
-        let Ok(m) = p.metadata() else { continue };
+        if n.contains('\0') { continue }
+        let rel = Path::new(&n);
+        if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) { continue }
+        let p = root.join(rel);
+        let Ok(p_canon) = std::fs::canonicalize(&p) else { continue };
+        if !p_canon.starts_with(&root_canon) { continue }
+        let Ok(m) = p_canon.metadata() else { continue };
         if !m.is_file() || only_in_icloud(&m) || m.len() > 1_800 || m.len() as usize > room { continue }
-        let Ok(t) = std::fs::read_to_string(&p) else { continue };
-        room -= t.len();
+        let Ok(t) = std::fs::read_to_string(&p_canon) else { continue };
+        if t.len() > 1_800 || t.len() > room { continue }
+        room = room.saturating_sub(t.len());
         out.push(format!("--- {n}\n{}", t.trim_end()));
     }
     out
@@ -722,7 +963,7 @@ fn link_check(target: &str, cwd: &str) -> Result<String, String> {
         let scheme = page.end.split("://").next().unwrap_or("https").to_string();
         let host = page.end.split("://").nth(1).unwrap_or("").split(['/', '?']).next().unwrap_or("").to_string();
         let origin = format!("{scheme}://{host}");
-        let path = page.end[origin.len().min(page.end.len())..].split('?').next().unwrap_or("/");
+        let path = page.end.strip_prefix(&origin).unwrap_or("/").split('?').next().unwrap_or("/");
         let dir = path.rsplit_once('/').map_or("", |d| d.0);
         let all: Vec<String> = links(&page.body).into_iter().map(|l| {
             if l.contains("://") { l } else if let Some(r) = l.strip_prefix("//") { format!("{scheme}://{r}") } else if l.starts_with('/') { format!("{origin}{l}") } else { format!("{origin}{dir}/{}", l.trim_start_matches("./")) }
@@ -731,8 +972,9 @@ fn link_check(target: &str, cwd: &str) -> Result<String, String> {
         let bad: Vec<String> = together(some, |l| match get(l, 10, true) { Ok(p) if p.status < 400 || matches!(p.status, 403 | 405 | 416 | 429 | 999) => None, Ok(p) => Some(format!("{} {l}", p.status)), Err(e) => Some(format!("failed {l}: {e}")) }).into_iter().flatten().collect();
         return Ok(format!("Checked {} of {} links. {}", some.len(), all.len(), if bad.is_empty() { "None are broken.".into() } else { format!("{} broken:\n{}", bad.len(), bad.join("\n")) }));
     }
-    let root = resolve(cwd, target);
+    let root = resolve_checked(cwd, target)?;
     if !root.is_dir() { return Err(format!("{} is not a folder.", root.display())) }
+    let root_canon = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
     let (mut n, mut pages, mut bad) = (0, 0, vec![]);
     walk(&root, false, Duration::from_secs(15), |p, _, cloud| {
         if cloud || !p.extension().is_some_and(|e| e == "html" || e == "htm") || p.components().any(|c| c.as_os_str() == "node_modules") { return }
@@ -741,8 +983,13 @@ fn link_check(target: &str, cwd: &str) -> Result<String, String> {
         for l in links(&html).into_iter().filter(|l| !l.contains("://") && !l.starts_with("//")) {
             n += 1;
             let clean = l.split('?').next().unwrap_or("").replace("%20", " ");
+            if clean.contains('\0') {
+                bad.push(format!("{} -> {l}", p.strip_prefix(&root).unwrap_or(p).display()));
+                continue;
+            }
             let to = match clean.strip_prefix('/') { Some(r) => root.join(r), None => p.parent().unwrap_or(&root).join(&clean) };
-            if !(to.is_file() || to.join("index.html").is_file() || to.with_extension("html").is_file()) {
+            let inside = |cand: &Path| std::fs::canonicalize(cand).is_ok_and(|c| c.starts_with(&root_canon) && c.is_file());
+            if !(inside(&to) || inside(&to.join("index.html")) || inside(&to.with_extension("html"))) {
                 bad.push(format!("{} -> {l}", p.strip_prefix(&root).unwrap_or(p).display()));
             }
         }
@@ -753,8 +1000,8 @@ fn link_check(target: &str, cwd: &str) -> Result<String, String> {
 }
 
 fn dns_check(domain: &str) -> Result<String, String> {
-    let d = domain.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or("").to_lowercase();
-    if d.is_empty() || !d.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c)) { return Err(format!("{domain} is not a domain.")) }
+    let d = domain.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or("").to_ascii_lowercase();
+    if d.is_empty() || d.len() > 253 || d.starts_with('-') || !d.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) { return Err(format!("{domain} is not a domain.")) }
     let rows = together(&["A", "AAAA", "CNAME", "MX", "TXT", "NS"], |t| {
         let v = get_json(&format!("https://dns.google/resolve?name={d}&type={t}"));
         let found = match v { Ok(v) => v["Answer"].as_array().into_iter().flatten().filter_map(|a| a["data"].as_str().map(|s| clip(s, 200))).collect::<Vec<_>>(), Err(e) => vec![format!("lookup failed, {e}")] };
@@ -815,7 +1062,10 @@ fn read_document(p: &Path, max: usize) -> Result<String, String> {
             crate::office_preview::DocBlock::Table(r) => r.iter().map(|r| r.join(" | ")).collect::<Vec<_>>().join("\n"),
         }).collect::<Vec<_>>().join("\n"),
         Deck(d) => d.slides.iter().map(|s| format!("Slide {}: {}\n{}", s.index, s.title, s.bullets.join("\n"))).collect::<Vec<_>>().join("\n\n"),
-        Pdf(d) => cmd("pdftotext", &["-layout", &p.to_string_lossy(), "-"], Path::new(".")).ok_or_else(|| format!("This PDF{} needs pdftotext (from poppler), which is not installed.", d.page_count.map(|n| format!(" of {n} pages")).unwrap_or_default()))?,
+        Pdf(d) => {
+            let safe_p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            cmd("pdftotext", &["-layout", &safe_p.to_string_lossy(), "-"], Path::new(".")).ok_or_else(|| format!("This PDF{} needs pdftotext (from poppler), which is not installed.", d.page_count.map(|n| format!(" of {n} pages")).unwrap_or_default()))?
+        }
     };
     let n = text.chars().count();
     if text.trim().is_empty() { return Err("The file has no readable text; it may be a scan.".into()) }
@@ -834,7 +1084,7 @@ fn csv_info(p: &Path, column: Option<&str>, equals: Option<&str>, limit: usize) 
     for (i, h) in head.iter().enumerate().take(40) {
         let vals: Vec<&str> = rows.iter().filter_map(|r| r.get(i)).map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
         let nums: Vec<f64> = vals.iter().filter_map(|v| v.replace(',', "").parse().ok()).collect();
-        let gaps = rows.len() - vals.len();
+        let gaps = rows.len().saturating_sub(vals.len());
         let what = if !vals.is_empty() && nums.len() == vals.len() {
             let (lo, hi) = nums.iter().fold((f64::MAX, f64::MIN), |(a, b), n| (a.min(*n), b.max(*n)));
             format!("number, {lo} to {hi}, mean {:.4}, sum {:.4}", nums.iter().sum::<f64>() / nums.len() as f64, nums.iter().sum::<f64>())
@@ -854,16 +1104,168 @@ fn csv_info(p: &Path, column: Option<&str>, equals: Option<&str>, limit: usize) 
     Ok(out.join("\n"))
 }
 
+/// Validates that `sql` is a single, read-only SQLite query:
+/// rejects multi-statement (`;`) stacked queries, comments hiding forbidden
+/// keywords, and any `ATTACH` / `PRAGMA` / `LOAD_EXTENSION` / mutating statements.
+fn validate_readonly_sql(sql: &str) -> Result<String, String> {
+    if sql.contains('\0') {
+        return Err("SQL query contains a NUL byte.".into());
+    }
+    let bytes = sql.as_bytes();
+    let mut i = 0usize;
+    let mut tokens: Vec<String> = Vec::new();
+    let mut seen_semicolon = false;
+    let mut trailing_semi_pos: Option<usize> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Line comment: -- ... \n
+        if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment: /* ... */
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            let mut closed = false;
+            while i + 1 < bytes.len() {
+                if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    i += 2;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                return Err("Unterminated SQL comment.".into());
+            }
+            continue;
+        }
+        if seen_semicolon {
+            return Err("Multi-statement SQL queries are not allowed.".into());
+        }
+        if b == b';' {
+            seen_semicolon = true;
+            trailing_semi_pos = Some(i);
+            i += 1;
+            continue;
+        }
+        // Single-quoted string literal (skip contents, handle '' escape)
+        if b == b'\'' {
+            i += 1;
+            let mut closed = false;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    if bytes.get(i + 1) == Some(&b'\'') {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                return Err("Unterminated SQL string literal.".into());
+            }
+            continue;
+        }
+        // Quoted identifier ("...", `...`, [...])
+        if matches!(b, b'"' | b'`' | b'[') {
+            let end_char = if b == b'[' { b']' } else { b };
+            i += 1;
+            let start = i;
+            let mut closed = false;
+            while i < bytes.len() {
+                if bytes[i] == end_char {
+                    if end_char != b']' && bytes.get(i + 1) == Some(&end_char) {
+                        i += 2;
+                        continue;
+                    }
+                    let word = String::from_utf8_lossy(&bytes[start..i]).to_ascii_lowercase();
+                    if !word.is_empty() {
+                        tokens.push(word);
+                    }
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                return Err("Unterminated SQL identifier.".into());
+            }
+            continue;
+        }
+        // Bare identifier / keyword
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            tokens.push(String::from_utf8_lossy(&bytes[start..i]).to_ascii_lowercase());
+            continue;
+        }
+        i += 1;
+    }
+
+    let Some(first) = tokens.first().map(String::as_str) else {
+        return Err("SQL query is empty.".into());
+    };
+    if !matches!(first, "select" | "with" | "explain" | "values") {
+        return Err("Only read-only SELECT queries are allowed.".into());
+    }
+    const FORBIDDEN: &[&str] = &[
+        "attach",
+        "detach",
+        "pragma",
+        "load_extension",
+        "insert",
+        "update",
+        "delete",
+        "drop",
+        "alter",
+        "create",
+        "replace",
+        "vacuum",
+        "reindex",
+        "begin",
+        "commit",
+        "rollback",
+        "savepoint",
+        "release",
+        "trigger",
+    ];
+    if let Some(bad) = tokens.iter().find(|t| FORBIDDEN.contains(&t.as_str())) {
+        return Err(format!("Only read-only queries are allowed (`{bad}` is blocked)."));
+    }
+    let clean = match trailing_semi_pos {
+        Some(pos) => sql[..pos].trim(),
+        None => sql.trim(),
+    };
+    Ok(clean.to_string())
+}
+
 fn sqlite_query(p: &Path, sql: Option<&str>) -> Result<String, String> {
-    use rusqlite::{Connection, OpenFlags, types::ValueRef};
+    use rusqlite::{Connection, OpenFlags, config::DbConfig, types::ValueRef};
     if !p.is_file() { return Err(format!("{} was not found.", p.display())) }
     let db = Connection::open_with_flags(p, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
     let _ = db.busy_timeout(Duration::from_secs(3));
+    let _ = db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
     // Read-only does not cover databases a query attaches.
-    db.pragma_update(None, "query_only", true).map_err(|e| e.to_string())?;
+    db.execute_batch("PRAGMA query_only = ON;").map_err(|e| e.to_string())?;
     let ask = |sql: &str, cap: usize| -> Result<(String, usize), String> {
-        let mut st = db.prepare(sql).map_err(|e| e.to_string())?;
-        if !st.readonly() || sql.trim_start().get(..6).is_some_and(|w| w.eq_ignore_ascii_case("attach")) { return Err("Only queries that read are allowed.".into()) }
+        let clean = validate_readonly_sql(sql)?;
+        let mut st = db.prepare(&clean).map_err(|e| e.to_string())?;
+        if !st.readonly() { return Err("Only queries that read are allowed.".into()) }
         let names = st.column_names().join(" | ");
         let cols = st.column_count();
         let mut rows = st.query([]).map_err(|e| e.to_string())?;
@@ -1050,7 +1452,7 @@ mod tests {
 
     #[test]
     fn every_menu_line_has_a_tool_behind_it() {
-        let elsewhere = ["preview_audit", "font_pair_search", "motion_preset", "generate_icon_svg", "folio", "whiteboard", "attention", "notify"];
+        let elsewhere = ["preview_audit", "design_clone", "font_pair_search", "motion_preset", "generate_icon_svg", "folio", "whiteboard", "attention", "notify"];
         for (name, ..) in MENU.iter().filter(|m| !elsewhere.contains(&m.0)) {
             let r = run(name, &json!({"path": "/vouy-not-there"}), "/vouy-not-there");
             assert!(!r.as_ref().is_err_and(|e| e.contains("There is no tool")), "{name} is not wired");
@@ -1128,6 +1530,86 @@ mod tests {
         assert!(run("contrast_check", &json!({"text": "#000", "background": "#fff"}), cwd).unwrap().contains("Lc 106"));
         assert_eq!(run("color_ramp", &json!({"color": "#3b82f6"}), cwd).unwrap().lines().count(), 11);
         assert!(run("color_ramp", &json!({"color": "blé"}), cwd).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn ssrf_and_url_injection_are_blocked() {
+        for ok in [
+            "https://example.com/path?a=1",
+            "http://localhost:3000/health",
+            "http://127.0.0.1:8080/",
+            "http://[::1]:5173/",
+        ] {
+            assert!(web(ok).is_ok(), "should allow {ok}");
+        }
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "gopher://127.0.0.1:6379/_INFO",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://169.254.170.2/v2/credentials",
+            "http://[fd00:ec2::254]/latest/meta-data/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data/",
+            "http://[fe80::1]/",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "http://metadata.google.internal./computeMetadata/v1/",
+            "http://2852039166/latest/meta-data/",
+            "http://0xa9fea9fe/latest/meta-data/",
+            "http://0251.0376.0251.0376/latest/meta-data/",
+            "http://0.0.0.0/",
+            "http://100.100.100.200/latest/meta-data/",
+            "http://user:pass@example.com/",
+            "http://example.com@169.254.169.254/",
+            "https://example.com/a\r\nX-Injected: 1",
+            "https://example.com/a b",
+            "https://example.com/\0bad",
+        ] {
+            assert!(web(bad).is_err(), "should block {bad}");
+        }
+    }
+
+    #[test]
+    fn sqlite_blocks_attach_pragma_load_extension_and_stacked_queries() {
+        let d = folder("sqlsec");
+        let cwd = d.to_str().unwrap();
+        let db = rusqlite::Connection::open(d.join("sec.db")).unwrap();
+        db.execute_batch("CREATE TABLE t(x TEXT); INSERT INTO t VALUES ('ok')").unwrap();
+        assert!(run("sqlite_query", &json!({"path": "sec.db", "sql": "SELECT x FROM t;"}), cwd).unwrap().contains("ok"));
+        for bad in [
+            "ATTACH DATABASE 'evil.db' AS e",
+            "/* comment */ ATTACH DATABASE 'evil.db' AS e",
+            "-- comment\nATTACH DATABASE 'evil.db' AS e",
+            "PRAGMA query_only = OFF",
+            "PRAGMA writable_schema = ON",
+            "SELECT load_extension('/tmp/evil.so')",
+            "SELECT x FROM t; DROP TABLE t",
+            "SELECT x FROM t; ATTACH DATABASE 'evil.db' AS e",
+            "SELECT 1; SELECT 2",
+            "DROP TABLE t",
+            "DELETE FROM t",
+            "INSERT INTO t VALUES ('bad')",
+            "UPDATE t SET x = 'bad'",
+            "WITH c AS (SELECT 1) DELETE FROM t",
+            "SELECT x FROM t\0",
+        ] {
+            assert!(run("sqlite_query", &json!({"path": "sec.db", "sql": bad}), cwd).is_err(), "should block SQL: {bad}");
+        }
+        assert_eq!(db.query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert!(!d.join("evil.db").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn path_safety_rejects_nul_and_write_escape() {
+        let d = folder("pathsec");
+        let cwd = d.to_str().unwrap();
+        assert!(resolve_checked(cwd, "bad\0path").is_err());
+        assert!(resolve(cwd, "bad\0path").as_os_str().is_empty());
+        assert!(resolve_within(cwd, "../escape.png").is_err());
+        assert!(resolve_within(cwd, "/tmp/escape.png").is_err());
+        assert!(resolve_within(cwd, "bad\0out.png").is_err());
+        assert!(resolve_within(cwd, "sub/ok.png").is_ok());
         std::fs::remove_dir_all(d).unwrap();
     }
 }

@@ -1,0 +1,11 @@
+{"name":"Story","group":"story","about":"one large paragraph whose words darken as you scroll","needs":["text"],"may":["id"],"sample":{"text":"We buy whole harvests from four farms, roast them the week they land, and stop selling a coffee when it stops tasting like itself."}}
+<style>
+.story-ink p{font:var(--weight) clamp(30px,4.9vw,84px)/1.08 var(--display);letter-spacing:var(--track);text-transform:var(--case);max-width:17em;text-wrap:wrap}
+.story-ink .ln{overflow:visible;transition:opacity 240ms linear}
+</style>
+<section class="story-ink in pad"><p class="ink">{{text}}</p></section>
+<script>
+const words = kit.words(root.querySelector('.ink'));
+if (kit.still()) return;
+return kit.scroll(root, p => { const n = kit.clamp((p - .16) / .46) * (words.length + 4); words.forEach((w, i) => { w.style.opacity = kit.clamp(n - i, .16, 1); }); });
+</script>

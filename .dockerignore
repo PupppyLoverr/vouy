@@ -1,0 +1,13 @@
+# Only what the server image needs.
+*
+!build.zig
+!build.zig.zon
+!build_cold_blobs.zig
+!build_test_env.zig
+!src
+!LICENSE
+!LICENSES
+!server
+server/target
+**/* 2.*
+**/* 3.*
