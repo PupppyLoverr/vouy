@@ -22,7 +22,7 @@ pub fn report(cx: &mut App, words: &str, from: &str) {
 }
 
 pub fn body(why: &str, note: &str, from: &str, words: Option<&str>) -> String {
-    let mut out = format!("Reason: {why}\nWhere: {from}\nApp: Vouy {}\n", super::about::VERSION);
+    let mut out = format!("Reason: {why}\nWhere: {from}\nApp: Vouy {}\n", super::about::version());
     let note = cut(note.trim(), NOTE);
     if !note.is_empty() {
         out.push_str(&format!("Note: {note}\n"));

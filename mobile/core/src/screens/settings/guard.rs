@@ -241,7 +241,7 @@ impl Screen for Security {
         let devices = info.data.as_ref().filter(|i| i.devices > 0).map(|i| i.devices.to_string()).unwrap_or_default();
         let after = g.after;
         let me: Asked<super::main::Me> = cx.get("team.me", json!({}));
-        let owner = me.data.as_ref().is_none_or(|m| m.role.is_empty());
+        let owner = me.data.as_ref().map(|m| m.role.is_empty());
         let first = kit::grp(
             &t,
             [
@@ -296,7 +296,17 @@ impl Screen for Security {
                     let server = cx.servers().into_iter().find(|s| s.id == here).map(|s| s.name).filter(|n| !n.is_empty());
                     let Some(name) = server else { return from_phone(cx) };
                     let items = vec![("phone".to_string(), "Everything on this phone".to_string()), ("server".into(), format!("My data on {name}"))];
-                    choose(cx, "Delete", items, "", move |cx, pick| if pick == "server" { from_server(cx, &here, &name, owner) } else { from_phone(cx) });
+                    choose(cx, "Delete", items, "", move |cx, pick| match (pick, owner) {
+                        ("server", Some(owner)) => from_server(cx, &here, &name, owner),
+                        ("server", None) => {
+                            let (server, name) = (here.clone(), name.clone());
+                            super::ask_at(cx, &here, "team.me", json!({}), move |app, got| match got {
+                                Ok(me) => from_server(app, &server, &name, me["role"].as_str().unwrap_or_default().is_empty()),
+                                Err(why) => app.sorry(why),
+                            });
+                        }
+                        _ => from_phone(cx),
+                    });
                 }),
             ],
         )
