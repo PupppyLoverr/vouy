@@ -364,6 +364,8 @@ impl Person {
     fn settle(&mut self, ms: u64) {
         let cmds = self.app.settle(Duration::from_millis(ms));
         self.take(cmds);
+        let cmds = self.app.event(Event::Woke);
+        self.take(cmds);
     }
 
     fn send(&mut self, e: Event) {
@@ -439,7 +441,7 @@ impl Person {
         h.finish()
     }
 
-    fn until(&mut self, most: Duration, done: impl Fn(&mut Self) -> bool) -> bool {
+    fn until(&mut self, most: Duration, mut done: impl FnMut(&mut Self) -> bool) -> bool {
         let end = Instant::now() + most;
         loop {
             self.settle(100);
@@ -1196,11 +1198,6 @@ fn j09_studio() {
     }
     p.done("studio");
 }
-#[cfg(any())]
-fn rest() {
-    p.done("studio");
-}
-
 #[test]
 fn j10_save_over_a_change() {
     let Some((_l, rig, phone, dir)) = begin("save over a change") else { return };
@@ -1308,11 +1305,6 @@ fn j11_search_and_keep_tasks_tidy() {
     p.check(!p.labels().iter().any(|l| l.contains("lighthouse")), "search no longer finds the deleted task");
     p.done("search and tidy");
 }
-#[cfg(any())]
-fn rest2() {
-    p.done("search and tidy");
-}
-
 #[test]
 fn j12_a_memory_reaches_the_next_task() {
     let Some((_l, rig, phone, dir)) = begin("a memory") else { return };
@@ -1527,7 +1519,39 @@ fn j15_the_look_is_kept() {
     q.check(q.app.top_route() == Some(Route::Home), "it opens on Home");
     q.done("the look is kept, opened again");
 }
-#[cfg(any())]
-fn rest3() {
-    p.done("the look is kept");
+#[test]
+fn j16_a_call_runs_a_task_and_says_the_answer() {
+    let Some((_l, rig, phone, dir)) = begin("a call") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("start a call");
+    p.tap("Talk");
+    p.see("I'm listening", 5);
+    p.step("say something");
+    p.said.clear();
+    p.send(Event::Heard { text: "Tell me".into(), done: false });
+    p.settle(300);
+    p.send(Event::Heard { text: "Tell me about the lighthouse".into(), done: true });
+    p.until(Duration::from_secs(4), |_| false);
+    p.show("heard");
+    let asked = p.until(Duration::from_secs(15), |_| asked_model(&rig, "Tell me about the lighthouse") >= 1);
+    p.settle(1000);
+    let turns = rig.model_log().lines().filter(|l| l.contains("Tell me about the lighthouse") && l.contains("\"shell\"")).count();
+    p.check(turns == 1, &format!("the call asks Vouy once, not {turns} times"));
+    p.check(asked, "the call asks Vouy once");
+    let mut heard = 0;
+    let spoke = p.until(Duration::from_secs(20), |p| {
+        if p.said.len() > heard {
+            heard = p.said.len();
+            p.send(Event::Spoke);
+        }
+        p.said.join(" ").contains("done: hello")
+    });
+    p.check(spoke, &format!("the whole answer is said out loud: {:?}", p.said));
+    p.check(p.words().contains("hello"), "the answer shows in the call too");
+    p.step("end the call");
+    p.tap("End the call");
+    let ended = p.until(Duration::from_secs(5), |p| !matches!(p.app.top_route(), Some(Route::Voice(_))));
+    p.check(ended, "the call ends");
+    p.check(p.app.tasks().len() == 1, "the call left one task behind");
+    p.done("a call");
 }

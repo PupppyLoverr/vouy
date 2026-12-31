@@ -140,7 +140,11 @@ fn project(app: &mut App) -> Option<String> {
     }
     let mut rows: Vec<_> = app.tasks().into_iter().filter(|r| r.server == here && !r.cwd.is_empty()).collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.updated));
-    rows.first().map(|r| r.cwd.clone())
+    if let Some(r) = rows.first() {
+        return Some(r.cwd.clone());
+    }
+    let got = app.get::<serde_json::Value>("files.projects", json!({})).data;
+    got.and_then(|v| v["projects"][0]["path"].as_str().map(str::to_string))
 }
 
 pub fn run(app: &mut App, out: Vec<Out>) {
