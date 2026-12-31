@@ -49,6 +49,7 @@ pub enum Wrap {
     Plain,
     Balance,
     Never,
+    Hug,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -297,7 +298,7 @@ impl Para {
                 }
                 self.greedy(high)
             }
-            Wrap::Pretty if rows.len() > 1 => self.pretty(rows, width),
+            Wrap::Pretty | Wrap::Hug if rows.len() > 1 => self.pretty(rows, width),
             _ => rows,
         }
     }

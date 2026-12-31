@@ -42,7 +42,7 @@ pub fn sums(files: &[FileChange]) -> (usize, u32, u32) {
 
 pub fn bubble(t: &Theme, words: &str, room: f32) -> Node {
     let most = (room - 64. - 32.).max(80.);
-    row().at_end().pl(64.).child(div().bg(t.bub).round(20.).py(10.).px(16.).child(text(words.to_string()).font(17., 25.).track(-0.17).balance().max_w(most).color(t.text).can_pick()))
+    row().at_end().pl(64.).child(div().bg(t.bub).round(20.).py(10.).px(16.).child(text(words.to_string()).font(17., 25.).track(-0.17).hug(most).color(t.text).can_pick()))
 }
 
 fn user(t: &Theme, words: &str, pictures: u32, key: Option<String>, waiting: bool, failed: bool, room: f32) -> Node {

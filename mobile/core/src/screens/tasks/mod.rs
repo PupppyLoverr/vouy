@@ -98,9 +98,8 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             app.open(Route::Task(BUTTON.into()));
         }
         "XLive" => {
-            crate::demo::moment(Some("live"));
-            ready(app, BUTTON);
-            app.open(Route::Task(BUTTON.into()));
+            ready(app, "demo/live");
+            app.open(Route::Task("demo/live".into()));
         }
         "XSteps" => {
             ready(app, BUTTON);

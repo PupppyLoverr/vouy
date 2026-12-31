@@ -105,7 +105,6 @@ fn button_live() -> Vec<Value> {
 fn release() -> Vec<Value> {
     vec![
         chunk("user_message_chunk", "are we ready for 0.4.2?"),
-        tool("r0", "read", "Read", json!({"path": "CHANGELOG.md"}), "## 0.4.1"),
         chunk("agent_message_chunk", "Nearly. The login fix isn't in the changelog yet. I can add it before we tag."),
         chunk("user_message_chunk", "yes add it. bump the version, run the tests and push if they pass"),
         edit("r1", "CHANGELOG.md", "## 0.4.1\n", "## 0.4.2\n\n- After signing in you go back to the page you were on.\n\n## 0.4.1\n"),
@@ -181,12 +180,7 @@ fn options() -> Value {
     ])
 }
 
-static MOMENT: Mutex<Option<&'static str>> = Mutex::new(None);
 static BIG: AtomicBool = AtomicBool::new(false);
-
-pub fn moment(name: Option<&'static str>) {
-    *MOMENT.lock().unwrap_or_else(|e| e.into_inner()) = name;
-}
 
 pub fn with_big_task(on: bool) {
     BIG.store(on, Ordering::Relaxed);
@@ -264,8 +258,7 @@ impl Demo {
         let Some(t) = self.tasks.iter().find(|t| t.session == session) else {
             return self.say(json!({"id": id, "error": "This task closed."}));
         };
-        let live = session == "button" && *MOMENT.lock().unwrap_or_else(|e| e.into_inner()) == Some("live");
-        let (log, from) = if live { (button_live(), 0) } else { (t.log.clone(), t.older) };
+        let (log, from) = (t.log.clone(), t.older);
         let cursor = if from > 0 { json!(from) } else { Value::Null };
         self.say(json!({"id": id, "ok": {"run": t.session, "session": t.session, "cwd": t.cwd, "title": t.title, "reset": true, "state": t.state, "options": options(),
             "commands": [{"name": "review", "description": "Look for mistakes in the changes"}, {"name": "compact", "description": "Shorten what Vouy remembers"}], "cursor": cursor, "upto": log.len()}}));
@@ -407,6 +400,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
         task("readme", "/work/notes", "Tidy the readme", "idle", 57_660, said("tidy the readme", "The readme is half as long now and starts with how to install it."), json!({"files": 1, "added": 12, "removed": 9})),
         task("settings", "/work/aurora", "Polish the settings", "idle", 70_680, said("polish the settings page", "Every row lines up now, and the page works with large text."), json!({"files": 5, "added": 64, "removed": 41})),
     ];
+    all.push(task("live", "/work/aurora", "Save button", "working", 0, button_live(), json!({"archived": true, "started": NOW - 84})));
     all[0].ask = Some(push_ask());
     all[1].ask = Some(toggle_ask());
     all[2].older = button_before().len();

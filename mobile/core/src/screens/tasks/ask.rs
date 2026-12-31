@@ -94,10 +94,8 @@ pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
         let what = if a.kind == "execute" { format!("Always allow {} in {project}", command_word(&a.detail)) } else { format!("Always allow this in {project}") };
         let (id, choice) = (a.id.clone(), c.id.clone());
         inside = inside.child(
-            div()
+            crate::ui::center()
                 .h(44.)
-                .items_center()
-                .middle()
                 .role(Role::Button)
                 .child(text(what.clone()).text_size(15.).color(t.muted).one_line())
                 .say(what)

@@ -203,7 +203,7 @@ impl Pen<'_> {
                 |known, avail| match leaf {
                     Some(Leaf::Text(para)) => {
                         let most = match style.max_size.width.expand() {
-                            taffy::style::ExpandedLengthPercentageAuto::Length(m) if para.wrap == Wrap::Balance => Some(m),
+                            taffy::style::ExpandedLengthPercentageAuto::Length(m) if para.wrap == Wrap::Hug => Some(m),
                             _ => None,
                         };
                         let width = known.width.or(match avail.width {
