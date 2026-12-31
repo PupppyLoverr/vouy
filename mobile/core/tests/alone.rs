@@ -231,3 +231,16 @@ fn a_message_with_a_photo_is_sent_even_if_the_task_is_closed() {
     assert!(!app.draft(&id).ready(), "nothing of it is left in the box");
     let _ = std::fs::remove_file(photo);
 }
+
+#[test]
+fn words_heard_before_the_mic_fails_stay_in_the_message() {
+    let _one = alone();
+    let mut app = start("XWriteNew");
+    app.draft("new").text = "Please".into();
+    press(&mut app, "Dictate");
+    app.event(Event::Heard { text: "fix the login page".into(), done: false });
+    let cmds = app.event(Event::HeardError { reason: "Vouy could not hear that.".into() });
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::Toast { bad: true, .. })), "the reason was not shown");
+    assert_eq!(app.draft("new").text, "Please fix the login page");
+    assert!(app.top_canvas().and_then(|c| c.find("Use it")).is_none(), "{}", words(&app));
+}

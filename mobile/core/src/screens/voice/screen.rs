@@ -309,6 +309,7 @@ fn words(t: &Theme, call: &Call, room: f32) -> Node {
                     Line::You(w) => kit::bubble(&t, w.clone()).pl(88.),
                     Line::Did(w) => kit::summary(&t, w.clone(), false),
                     Line::Said(w) => said(w),
+                    Line::Failed(w) => row().gap(8.).items_start().child(icon("alert", 17.).color(t.bad).mt(3.)).child(text(w.clone()).font(16., 23.).color(t.muted).flex1().can_pick()),
                 };
                 div().pt(gap).child(n)
             })

@@ -86,6 +86,7 @@ final class Deck: UIViewController {
 }
 
 @MainActor final class Stage {
+    static var sudden = false
     let window: UIWindow
     let send: (Event) -> [Cmd]
     let deck = Deck()
@@ -470,7 +471,7 @@ final class Deck: UIViewController {
     }
 
     func bringIn(_ s: Surface, over below: [Surface]) {
-        guard !still else {
+        guard !still, !(Stage.sudden && s.how == .cover) else {
             home(s)
             updateHidden()
             return

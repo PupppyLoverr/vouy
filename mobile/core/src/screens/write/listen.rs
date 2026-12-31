@@ -60,15 +60,18 @@ pub fn stop(cx: &mut Cx, key: &str, keep: bool) {
     let Some(e) = ear().take() else { return };
     cx.cmd(Cmd::Listen { on: false });
     if keep && e.key == key {
-        let words = e.last.split_whitespace().collect::<Vec<_>>().join(" ");
-        let d = cx.draft(key);
-        d.text = match (e.base.trim_end().is_empty(), words.is_empty()) {
-            (_, true) => e.base,
-            (true, _) => words,
-            _ => format!("{} {words}", e.base.trim_end()),
-        };
+        cx.draft(key).text = kept(e);
     }
     cx.dirty();
+}
+
+fn kept(e: Ear) -> String {
+    let words = e.last.split_whitespace().collect::<Vec<_>>().join(" ");
+    match (e.base.trim_end().is_empty(), words.is_empty()) {
+        (_, true) => e.base,
+        (true, _) => words,
+        _ => format!("{} {words}", e.base.trim_end()),
+    }
 }
 
 pub fn reset() {
@@ -98,18 +101,27 @@ pub fn heard(event: &Event, app: &mut App) {
         }
         Event::HeardError { reason } => {
             let why = reason.clone();
-            *e = None;
+            let gone = e.take();
             drop(e);
+            keep(app, gone);
             app.sorry(why);
         }
         Event::Allowed { need: Need::Microphone | Need::Speech, yes: false } => {
-            *e = None;
+            let gone = e.take();
             drop(e);
+            keep(app, gone);
             crate::screens::settings::no_mic(app);
         }
         _ => return,
     }
     app.dirty();
+}
+
+fn keep(app: &mut App, gone: Option<Ear>) {
+    if let Some(e) = gone {
+        let key = e.key.clone();
+        app.draft(&key).text = kept(e);
+    }
 }
 
 #[cfg(test)]

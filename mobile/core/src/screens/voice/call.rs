@@ -37,6 +37,7 @@ pub enum Line {
     You(String),
     Did(String),
     Said(String),
+    Failed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +199,23 @@ impl Call {
         }
     }
 
+    pub fn fault(&mut self, why: &str) -> Vec<Out> {
+        if self.phase == Phase::Ended {
+            return vec![];
+        }
+        self.wait = false;
+        if matches!(self.phase, Phase::Thinking | Phase::Working) {
+            self.phase = Phase::Listening;
+        }
+        if self.phase == Phase::Asking || self.waits() {
+            return vec![];
+        }
+        let words = short(why);
+        self.said.clone_from(&words);
+        self.queue.push_back((words, None));
+        self.next()
+    }
+
     pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
         if self.phase == Phase::Ended || self.skip.as_deref() == Some(key) || (self.think && !done) {
             return vec![];
@@ -341,6 +359,12 @@ impl Call {
     }
 }
 
+fn short(why: &str) -> String {
+    let first = sentences(&plain(why), 0, true).0.into_iter().next().unwrap_or_default();
+    let fits = first.split_whitespace().count() >= 3 && first.chars().count() <= 90 && !first.ends_with(':');
+    if fits { format!("That didn't work. {first}") } else { "That didn't work. The reason is on screen.".into() }
+}
+
 fn settled(was: &str, now: &str, sure: &str) -> String {
     let a: Vec<&str> = was.split_whitespace().collect();
     let b: Vec<&str> = now.split_whitespace().collect();
@@ -457,6 +481,23 @@ mod tests {
         assert_eq!(c.answer("m2", Some("Tester"), "Login works.", true), vec![Out::Speak("Half done".into())]);
         assert_eq!(c.spoke(), vec![Out::Speak("Login works.".into())]);
         assert_eq!(c.who.as_deref(), Some("Tester"));
+    }
+
+    #[test]
+    fn a_failure_is_said_once_and_it_listens_again() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("run the tests");
+        assert_eq!(c.phase, Phase::Thinking);
+        assert_eq!(c.fault("The model is busy. Try again in a minute."), vec![Out::Speak("That didn't work. The model is busy.".into())]);
+        assert_eq!(c.phase, Phase::Speaking);
+        assert!(c.spoke().is_empty());
+        assert_eq!(c.phase, Phase::Listening);
+        c.work(false, None);
+        assert_eq!(c.phase, Phase::Listening);
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("go");
+        let long = "error: failed to spawn process because the binary at /usr/local/lib/node_modules/thing/bin was not found";
+        assert_eq!(c.fault(long), vec![Out::Speak("That didn't work. The reason is on screen.".into())]);
     }
 
     #[test]
