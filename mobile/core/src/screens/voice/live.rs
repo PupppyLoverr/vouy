@@ -415,11 +415,11 @@ fn watch_task() -> Vec<Out> {
 
 fn picks(choices: &[crate::view::AskChoice]) -> (String, String) {
     let find = |kind: &str| choices.iter().find(|c| c.kind == kind);
-    let some = choices.iter().filter(|c| !c.kind.ends_with("_always"));
+    let mut some = choices.iter().filter(|c| !c.kind.ends_with("_always"));
     let yes = find("allow_once").or_else(|| choices.iter().find(|c| c.kind.starts_with("allow") && c.kind != "allow_always"));
     let no = find("reject_once").or_else(|| choices.iter().find(|c| c.kind.starts_with("reject")));
     let yes = yes.or_else(|| if no.is_none() { some.clone().next() } else { None });
-    let no = no.or_else(|| some.last());
+    let no = no.or_else(|| some.next_back());
     (yes.map(|c| c.id.clone()).unwrap_or_default(), no.map(|c| c.id.clone()).unwrap_or_default())
 }
 
