@@ -16,7 +16,7 @@ import UIKit
         try? files.createDirectory(at: dir, withIntermediateDirectories: true)
         try? files.createDirectory(at: cache, withIntermediateDirectories: true)
         vouy = try Vouy(host: bridge, dir: dir.path, cache: cache.path, device: UIDevice.current.name)
-        Bridge.register(vouy.fonts())
+        Stage.fonts(vouy.fonts())
         self.bridge = bridge
         phone = Phone(window: window, cache: cache)
         phone.send = { [unowned self] event in self.send(event) }
