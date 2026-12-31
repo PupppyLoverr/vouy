@@ -37,6 +37,15 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Vouy uses the camera to scan a server code and to take photos you add to a task.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Vouy connects to your own server when it runs on this network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Vouy uses the microphone when you talk to it or dictate a task.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
