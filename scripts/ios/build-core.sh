@@ -11,7 +11,8 @@ case "$platform" in
   *) target=aarch64-apple-ios-sim; platform=iphonesimulator ;;
 esac
 
-export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+found="$(command -v cargo || true)"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:${found:+$(dirname "$found"):}/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 clean() { env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" IPHONEOS_DEPLOYMENT_TARGET=26.0 ${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} "$@"; }
 
 stamp="$out/$platform/stamp"
@@ -20,6 +21,7 @@ if [[ -f "$stamp" && "$(cat "$stamp")" == "$sum" && -f "$out/vouy_core.swift" &&
   exit 0
 fi
 
+command -v cargo >/dev/null || { echo "error: cargo was not found. Install Rust from https://rustup.rs" >&2; exit 1; }
 clean rustup target add "$target" >/dev/null 2>&1 || true
 cd "$core"
 clean cargo build --release --lib --target "$target"
