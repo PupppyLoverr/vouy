@@ -166,7 +166,7 @@ pub fn page(cx: &Cx, left: Node, title: &str, right: Option<Node>, kids: Vec<Nod
 pub fn quiet(cx: &Cx, busy: bool, error: Option<String>, area: &'static str) -> Node {
     let t = cx.t;
     match error {
-        Some(why) if !busy => col()
+        Some(why) if !busy || why == crate::app::SLOW_WORDS => col()
             .pb(24.)
             .child(kit::failed(&t, &why))
             .child(row().px(40.).mt(18.).child(kit::bt(&t, "Try again", kit::Look::Fill).does(move |cx| cx.forget(area)))),

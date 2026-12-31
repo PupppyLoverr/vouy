@@ -71,8 +71,8 @@ pub fn oops(cx: &Cx, why: &str, area: &'static str) -> Node {
 fn quiet(cx: &Cx, busy: bool, error: Option<String>, empty: &str, area: &'static str) -> Node {
     let t = cx.t;
     match (busy, error) {
+        (busy, Some(why)) if !busy || why == crate::app::SLOW_WORDS => oops(cx, &why, area),
         (true, _) => kit::loading(&t),
-        (_, Some(why)) => oops(cx, &why, area),
         _ => kit::empty(&t, Mood::Idle, empty, "").pb(30.),
     }
 }

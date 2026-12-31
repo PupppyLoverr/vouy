@@ -24,7 +24,7 @@ use crate::ui::layout::base_font;
 use crate::ui::text::{Shaper, set_ruler};
 use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said};
 
-pub use ask::Asked;
+pub use ask::{Asked, SLOW_WORDS};
 pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep};
 pub use draft::{Attached, Draft};
 pub use panes::{Pane, Panes};
@@ -361,6 +361,15 @@ impl App {
         let key = ask::name(server, op, &args);
         let (asked, wants) = self.answers.read(&key, now());
         if wants {
+            let (queue, wait, late) = (self.queue.clone(), key.clone(), ask::SLOW + Duration::from_millis(500));
+            self.core.handle().spawn(async move {
+                tokio::time::sleep(late).await;
+                queue.post(Box::new(move |app| {
+                    if app.answers.waits_long(&wait) {
+                        app.dirty();
+                    }
+                }));
+            });
             let work = self.core.call(server, with_op(args, op));
             self.spawn(work, move |app, got| {
                 let changed = app.answers.store(&key, got, now());

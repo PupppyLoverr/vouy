@@ -53,8 +53,8 @@ impl Screen for Who {
         }
         if got.data.is_none() {
             rows.push(match (got.busy, got.error.clone()) {
+                (busy, Some(why)) if !busy || why == crate::app::SLOW_WORDS => kit::retry(&t, &why, "crew"),
                 (true, _) => kit::loading(&t).h(60.),
-                (_, Some(why)) => kit::retry(&t, &why, "crew"),
                 _ => kit::note(&t, "No teammates yet"),
             });
         }
