@@ -126,9 +126,11 @@ impl Screen for New {
                         a["cwd"] = json!(cwd);
                     }
                     cx.back();
-                    cx.post("studio.new", a, move |_: &mut Studio, cx, got| match got {
-                        Ok(v) => cx.open(super::route_for(kind, v["path"].as_str().unwrap_or(""))),
-                        Err(why) => cx.sorry(why),
+                    cx.under::<Studio>(move |_, cx| {
+                        cx.post("studio.new", a, move |_: &mut Studio, cx, got| match got {
+                            Ok(v) => cx.open(super::route_for(kind, v["path"].as_str().unwrap_or(""))),
+                            Err(why) => cx.sorry(why),
+                        })
                     });
                 })
             })

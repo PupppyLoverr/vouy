@@ -605,7 +605,7 @@ impl Screen for Model {
                 cx.dirty();
             }),
             super::tool(&t, "download", "Export", false).does({
-                let ex = super::export::<Model>(&path, None);
+                let ex = super::export(&path, None);
                 move |cx| ex(cx)
             }),
         ]);
@@ -627,7 +627,7 @@ impl Screen for Model {
                 }))));
             }
         }
-        menu.push(("download", "Export".into(), super::export::<Model>(&path, None)));
+        menu.push(("download", "Export".into(), super::export(&path, None)));
         let title = if f.name.is_empty() { super::stem(&self.path) } else { f.name.clone() };
         let sub = sizes(&f.size, if matches!(f.format.as_str(), "stl" | "") { "mm" } else { "" });
         let ask = super::ask_vouy(&self.path, &format!("On the {title} model, "));
@@ -636,7 +636,7 @@ impl Screen for Model {
             .child(stage)
             .child(fade)
             .child(super::haze(cx))
-            .child(super::bar(cx, &title, &sub, super::export::<Model>(&self.path, None), super::more(menu)))
+            .child(super::bar(cx, &title, &sub, super::export(&self.path, None), super::more(menu)))
             .child(super::bare_foot(cx, "Tell Vouy what to change", ask, Some(tools)))
     }
 }

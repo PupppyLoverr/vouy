@@ -336,7 +336,7 @@ impl Screen for NewTeam {
                 .when(i + 1 < n, |r| r.child(div().abs().left(39.).top(56.).w(2.).h(12.).round(1.).bg(t.fill2)))
                 .child(center().w(44.).shrink0().child(avatar))
                 .child(col().flex1().child(text(m.name.clone()).font(17., 23.).weight(600).one_line()).child(text(m.job.clone()).font(15., 21.).color(t.muted).one_line()))
-                .child(grip)
+                .when(n > 1, |r| r.child(grip))
                 .key(&id)
                 .swipe("Take out", "trash", t.bad, move |s: &mut NewTeam, _cx| s.plan.people.retain(|p| *p != who));
             kids.push(r);

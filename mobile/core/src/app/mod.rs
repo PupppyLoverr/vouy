@@ -551,7 +551,9 @@ impl App {
     }
 
     fn paint(&mut self, id: u32, s: &mut Surface, node: Node) {
-        let mut patch = s.canvas.draw(&node, self.room.w, self.room.h, &base_font(self.t.text), self.epoch, &mut self.shaper);
+        let mut font = base_font(self.t.text);
+        font.mono = Some(self.t.mono);
+        let mut patch = s.canvas.draw(&node, self.room.w, self.room.h, &font, self.epoch, &mut self.shaper);
         s.last = Some(node);
         patch.shapes = s.canvas.shapes(&patch, &mut self.sent);
         patch.ease = std::mem::take(&mut s.ease);
@@ -832,6 +834,10 @@ impl App {
         std::mem::take(&mut self.answers.refused)
     }
 
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
+
     pub fn asking(&self) -> Vec<String> {
         self.answers.busy()
     }
@@ -972,6 +978,11 @@ impl Cx<'_> {
 
     pub fn blur(&mut self) {
         self.cmd(Cmd::Blur);
+    }
+
+    pub fn pulled(&mut self) {
+        let surface = self.at;
+        self.cmd(Cmd::Pulled { surface });
     }
 
     pub fn web(&mut self, step: WebStep) {

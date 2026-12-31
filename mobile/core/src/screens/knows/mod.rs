@@ -39,6 +39,10 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     demo::answer(op, ask)
 }
 
+pub fn reset() {
+    demo::reset();
+}
+
 pub fn preview(name: &str, app: &mut App) -> bool {
     let route = match name {
         "XExt" => Route::Extensions,
@@ -162,7 +166,7 @@ pub fn pill<S: Screen>(
         .focus_now(false)
         .typed(typed)
         .submit(move |s: &mut S, cx| done(s, cx));
-    let mic = center().wh(44., 46.).say("Dictate").color(t.text).role(Role::Button).child(icon("mic", 23.)).go(Route::Voice(None));
+    let mic = center().wh(44., 46.).say("Talk").color(t.text).role(Role::Button).child(icon("mic", 23.)).go(Route::Voice(None));
     let bar = kit::tinted(row().h(48.).px(4.), t, kit::pill_tint(t), 10., 24.).child(left).child(field).child(mic);
     kit::foot(cx, "blue", div().child(bar).child(kit::tab_row(t, Tab::More)))
 }

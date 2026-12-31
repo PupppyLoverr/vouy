@@ -327,12 +327,15 @@ impl Screen for Devices {
             let turned = !cx.parts.get::<Picked>().turned;
             cx.back();
             let Some(s) = sim.filter(|s| s.on) else { return cx.toast("Start it first") };
-            cx.post::<Simulator>("sims.rotate", json!({"sim": s.id, "turn": if turned { "left" } else { "up" }}), move |_, cx, got| match got {
-                Ok(_) => {
-                    cx.parts.set::<Picked>(|p| p.turned = turned);
-                    cx.dirty();
-                }
-                Err(why) => cx.sorry(why),
+            let ask = json!({"sim": s.id, "turn": if turned { "left" } else { "up" }});
+            cx.under::<Simulator>(move |_, cx| {
+                cx.post::<Simulator>("sims.rotate", ask, move |_, cx, got| match got {
+                    Ok(_) => {
+                        cx.parts.set::<Picked>(|p| p.turned = turned);
+                        cx.dirty();
+                    }
+                    Err(why) => cx.sorry(why),
+                })
             });
         });
         let home = kit::menu_row(&t, "home", "Home", false).does(|cx| {

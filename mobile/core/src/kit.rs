@@ -180,7 +180,7 @@ pub fn pill(t: &Theme, p: Pill) -> Node {
     };
     let pad = if p.last.is_some() { 40. } else { 0. };
     let words = text(p.hint).font(17., 24.).color(t.soft).text_center().one_line().flex1().pl(pad).go(p.to);
-    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).go(Route::Voice(None));
+    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).does(crate::screens::write::dictate_new);
     tinted(row().h(48.).px(4.), t, pill_tint(t), 10., 24.).child(left).child(words).child(mic).kids(p.last)
 }
 

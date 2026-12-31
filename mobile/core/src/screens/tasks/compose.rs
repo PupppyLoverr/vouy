@@ -104,7 +104,7 @@ pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
         .pl(pad)
         .role(crate::ui::Role::Button)
         .tap(start::<S>);
-    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).go(Route::Voice(b.voice));
+    let mic = center().wh(44., 46.).say("Talk").color(t.text).child(icon("mic", 23.)).go(Route::Voice(b.voice));
     let stop = b.running.then(|| {
         center().size(40.).shrink0().bg(t.text).round(20.).color(t.bg).say("Stop").role(crate::ui::Role::Button).child(kit::stop_mark().bg(t.bg)).tap(|s: &mut S, cx| s.stop(cx))
     });

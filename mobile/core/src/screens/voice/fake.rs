@@ -15,6 +15,10 @@ struct Day {
 
 static DAY: Mutex<Option<Day>> = Mutex::new(None);
 
+pub fn reset() {
+    *DAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 const MIDNIGHT: i64 = NOW - NOW % 86_400;
 
 fn tide(id: &str, set: Value) -> Value {

@@ -547,7 +547,7 @@ impl Screen for Design {
                 s.pan = (0., 0.);
                 cx.dirty();
             }))),
-            ("download", "Export".into(), super::export::<Design>(&path, None)),
+            ("download", "Export".into(), super::export(&path, None)),
         ];
         let sub = if f.project.is_empty() { "Design".into() } else { format!("Design in {}", f.project) };
         div()
@@ -555,7 +555,7 @@ impl Screen for Design {
             .child(stage)
             .child(fade)
             .child(super::haze(cx))
-            .child(super::bar(cx, &title, &sub, super::export::<Design>(&self.path, None), super::more(menu)))
+            .child(super::bar(cx, &title, &sub, super::export(&self.path, None), super::more(menu)))
             .child(super::bare_foot(cx, "Tell Vouy what to change", super::ask_vouy(&self.path, &about), above))
     }
 }

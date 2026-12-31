@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::sheets::{confirm, words};
 use super::{nav, page};
-use crate::app::{Asked, Cmd, Cx, How, Screen};
+use crate::app::{Asked, Cmd, Cx, How, Route, Screen};
 use crate::kit::{self, Look};
 use crate::ui::{Node, Role, center, col, div, image, row, scroll, text};
 
@@ -81,9 +81,11 @@ impl Screen for About {
                     div()
                 };
                 let how = i.how.clone().filter(|_| i.update_ready && !i.can_update);
-                kit::line(name, sub).right(right).node(&t).does(move |cx| {
-                    if let Some(h) = &how {
-                        words(cx, "Update the server", &[h]);
+                kit::line(name, sub).right(right).node(&t).does(move |cx| match &how {
+                    Some(h) => words(cx, "Update the server", &[h]),
+                    None => {
+                        let id = cx.here();
+                        cx.open(Route::Server(id));
                     }
                 })
             }

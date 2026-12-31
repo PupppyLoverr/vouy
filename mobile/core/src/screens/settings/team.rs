@@ -231,11 +231,23 @@ impl Screen for TeamAdmin {
                 let m = m.clone();
                 one(m.id.clone(), crate::ui::hash((&m.name, &m.label, &m.role, &m.color, &m.state, admin)), move || {
                     let words = if m.label.is_empty() { role_name(&m.role).to_string() } else { m.label.clone() };
-                    let open = admin && !m.you;
-                    let right = super::cut(&t, &words, most);
+                    let open = admin || m.you;
+                    let right = if open { super::cut(&t, &words, most) } else { text(words).one_line().max_w(most) };
                     let line = kit::line(m.name.clone(), "").left(letter(&m.name, &m.color, 36., 16.)).right(right).node(&t).say(m.name.clone());
                     let m2 = m.clone();
-                    let line = if open { line.role(Role::Button).does(move |cx| member_sheet(cx, &m2)) } else { line };
+                    let line = if m.you {
+                        line.role(Role::Button).does(|cx| {
+                            if cx.under::<Profile>(|_, _| {}) {
+                                cx.back();
+                            } else {
+                                cx.open(Route::Profile);
+                            }
+                        })
+                    } else if open {
+                        line.role(Role::Button).does(move |cx| member_sheet(cx, &m2))
+                    } else {
+                        line
+                    };
                     super::lined(&t, i == 0, line)
                 })
             })

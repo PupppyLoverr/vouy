@@ -23,20 +23,25 @@ pub fn build(route: &Route) -> Box<dyn Screen> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let all = [home::demo, code::demo, knows::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, settings::demo];
-    all.iter().find_map(|d| d(op, ask)).or_else(|| home::spare(op, ask)).or_else(|| write::fallback(op, ask))
+    let all = [code::demo, knows::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, settings::demo];
+    all.iter().find_map(|d| d(op, ask))
 }
 
 pub fn preview(name: &str, app: &mut App) {
     crate::demo::on_a_desk(app.wide());
+    code::reset();
+    knows::reset();
+    voice::reset();
+    studio::reset();
+    crew::reset();
+    settings::reset();
     app.core.start_demo();
     knows::sample_pet(app);
     crate::core::play_day(Some(crate::demo::NOW), true);
+    app.open(Route::Home);
     let all =
         [home::preview, write::preview, tasks::preview, voice::preview, code::preview, studio::preview, crew::preview, knows::preview, settings::preview];
-    if !all.iter().any(|p| p(name, app)) {
-        app.open(Route::Home);
-    }
+    let _ = all.iter().any(|p| p(name, app));
 }
 
 pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
@@ -91,3 +96,4 @@ impl Screen for Soon {
         kit::page(cx, kit::list(cx, "", 160., [kit::empty(&t, Mood::Idle, &name, "Not built yet")]), [kit::top(cx, kit::back(&t), "", "", None)])
     }
 }
+

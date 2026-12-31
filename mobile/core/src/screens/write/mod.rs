@@ -33,8 +33,16 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     fake::mine(op, ask)
 }
 
-pub fn fallback(op: &str, ask: &Value) -> Answer {
-    fake::late(op, ask)
+pub fn dictate_new(cx: &mut crate::app::Cx) {
+    cx.open(Route::Write);
+    listen::start(cx, new::KEY);
+}
+
+pub fn dictate_into(cx: &mut crate::app::Cx, start: impl FnOnce(&mut crate::app::Cx)) {
+    start(cx);
+    if cx.top_route() == Some(Route::Write) {
+        listen::start(cx, new::KEY);
+    }
 }
 
 pub fn listening(key: &str) -> bool {

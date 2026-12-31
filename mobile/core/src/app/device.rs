@@ -133,7 +133,6 @@ pub enum Event {
     HeardError { reason: String },
     Spoke,
     Unlocked { yes: bool },
-    Shot,
 }
 
 #[derive(Clone, Debug, uniffi::Enum)]
@@ -144,7 +143,6 @@ pub enum Cmd {
     Bars { surface: u32, dark: bool },
     Draw { surface: u32, patch: Patch },
     ScrollTo { surface: u32, item: u64, at: f32, ease: bool },
-    Focus { surface: u32, item: u64 },
     Blur,
     Pulled { surface: u32 },
     Haptic { tap: Tap },
@@ -168,7 +166,6 @@ pub enum Cmd {
     Live { json: Option<String> },
     Widgets { json: String },
     Web { surface: u32, item: u64, step: WebStep },
-    Icon { name: Option<String> },
     Theme { dark: Option<bool> },
     Awake { on: bool },
 }

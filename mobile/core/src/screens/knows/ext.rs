@@ -355,16 +355,16 @@ impl Screen for Own {
         let t = cx.t;
         let names = vec!["Address".to_string(), "Command".to_string()];
         let kind = tabs(&t, &names, usize::from(self.by_command), false, |s: &mut Own, _cx, i| s.by_command = i == 1).mx(18.);
-        let field = |head: &str, value: &str, hint: &str, mono: bool, key: &'static str| {
-            let f = input(value.to_string(), hint.to_string()).font(if mono { 15. } else { 17. }, 25.).hint_color(t.faint).key(key);
+        let field = |head: &str, value: &str, hint: &str, mono: bool, key: &'static str, set: fn(&mut Own, &str)| {
+            let f = input(value.to_string(), hint.to_string()).font(if mono { 15. } else { 17. }, 25.).hint_color(t.faint).key(key).say(head);
             let f = if mono { f.mono().track(0.) } else { f };
-            col().pad(10., 18., 10., 18.).child(text(head.to_string()).text_size(14.).color(t.muted)).child(f)
+            col().pad(10., 18., 10., 18.).child(text(head.to_string()).text_size(14.).color(t.muted)).child(f.typed(move |s: &mut Own, _cx, w| set(s, w)))
         };
-        let name = field("Name", &self.name, "Rain data", false, "name").typed(|s: &mut Own, _cx, w| s.name = w.into());
+        let name = field("Name", &self.name, "Rain data", false, "name", |s, w| s.name = w.into());
         let second = if self.by_command {
-            field("Command", &self.command, "npx -y @scope/server", true, "command").typed(|s: &mut Own, _cx, w| s.command = w.into())
+            field("Command", &self.command, "npx -y @scope/server", true, "command", |s, w| s.command = w.into())
         } else {
-            field("Address", &self.address, "https://example.com/mcp", true, "address").typed(|s: &mut Own, _cx, w| s.address = w.into())
+            field("Address", &self.address, "https://example.com/mcp", true, "address", |s, w| s.address = w.into())
         };
         let well = if t.dark { black(0.34) } else { t.fill };
         let card = col().mx(18.).py(4.).round(16.).clip().bg(well).child(name).child(div().h(1.).mx(18.).bg(t.line)).child(second);

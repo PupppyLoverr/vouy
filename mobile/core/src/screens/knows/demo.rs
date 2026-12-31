@@ -148,6 +148,10 @@ fn first_up(s: &str) -> String {
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(fresh()));
 
+pub fn reset() {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = fresh();
+}
+
 pub fn skills_as_designed() {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     for x in s.skills.iter_mut() {

@@ -60,6 +60,10 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
+pub fn reset() {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 fn fresh() -> State {
     let mut files = BTreeMap::new();
     for (p, size, changed) in FILES {
@@ -121,6 +125,11 @@ fn text_of(path: &str, size: u64) -> String {
 
 fn hash(text: &str) -> String {
     format!("{:016x}", crate::ui::hash(text))
+}
+
+fn taken(s: &State, to: &str) -> bool {
+    let inside = format!("{to}/");
+    s.dirs.contains(to) || s.files.keys().any(|k| k == to || k.starts_with(&inside))
 }
 
 fn listing(s: &State, path: &str) -> Result<Value, String> {
@@ -346,6 +355,9 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             }
             let dir = at.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
             let to = format!("{dir}/{name}");
+            if to != at && taken(s, &to) {
+                return Some(Err("Something with that name is already there.".into()));
+            }
             let moved: Vec<String> = s.files.keys().filter(|k| **k == at || k.starts_with(&format!("{at}/"))).cloned().collect();
             if moved.is_empty() {
                 return Some(Err("This file is not there any more.".into()));
@@ -363,6 +375,9 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 return Some(Err("Pick a name without slashes.".into()));
             }
             let to = format!("{}/{name}", abs(path));
+            if taken(s, &to) {
+                return Some(Err("Something with that name is already there.".into()));
+            }
             s.dirs.insert(to.clone());
             json!({"path": to})
         }

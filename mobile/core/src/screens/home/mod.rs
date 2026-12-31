@@ -1,4 +1,3 @@
-mod demo;
 mod look;
 mod main;
 mod more;
@@ -10,14 +9,8 @@ mod words;
 #[cfg(test)]
 mod fuzz;
 
-use serde_json::Value;
-
-use super::Answer;
 use crate::app::{App, CrewStyle, Event, How, Mode, Part, Route, Screen, Wall};
 
-pub use demo::spare;
-#[allow(unused_imports)]
-pub use main::chat_wall;
 pub use states::tasks_state;
 pub use words::{open_first, wants};
 
@@ -50,10 +43,6 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::CrewLook => Box::new(look::CrewLook),
         _ => return None,
     })
-}
-
-pub fn demo(op: &str, ask: &Value) -> Answer {
-    demo::answer(op, ask)
 }
 
 fn walls(app: &mut App, wall: Wall) {

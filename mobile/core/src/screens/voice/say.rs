@@ -111,7 +111,7 @@ impl Screen for Say {
             .gap(8.)
             .px(18.)
             .child(kit::bt(&t, "Cancel", Look::Fill).grow(0.).basis(140.).does(|cx| cx.back()))
-            .child(kit::bt(&t, self.action, Look::Main).tap(|s: &mut Say, cx| s.go(cx)));
+            .child(kit::bt(&t, self.action, Look::Main).when(self.text.trim().is_empty(), |n| n.opacity(0.45)).tap(|s: &mut Say, cx| s.go(cx)));
         kit::sheet(cx, self.head, None, [boxed, pair])
     }
 }
