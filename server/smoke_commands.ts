@@ -34,6 +34,15 @@ export async function commands(a: Phone, need: Need, home: string, path: string)
   need(ship.includes("SHIP-WORDS run the tests, then commit now"), "your own command reaches the model with its words and what came after it");
   const plain = await turn("c3", "/nosuchthing here");
   need(plain.includes("/nosuchthing here") && !plain.includes("vouy-command"), "an unknown command is sent as it is");
+  const review = await turn("c4", "/review");
+  need(review.includes("Mode: /review. Review the uncommitted changes"), "/review asks the model to look for mistakes");
+  for (const [key, name] of [["c5", "/doctor"], ["c6", "/compact"]] as const) {
+    const from = a.all.length;
+    const sent = await turn(key, name);
+    const after = a.all.slice(from).filter((v) => v.run === run);
+    need(sent === "" && after.some((v) => v.turn === "end" && !v.error), `${name} is done by the engine, not sent to the model`);
+  }
+  need(JSON.stringify(a.all).includes("vouy doctor"), "/doctor answers with its checks");
   const said = a.all.filter((v) => v.run === run && JSON.stringify(v).includes("user_message_chunk")).map((v) => JSON.stringify(v));
   need(said.some((s) => s.includes("/plan tidy the readme")) && !said.some((s) => s.includes("Mode: /plan")), "the chat shows what was typed");
   const file = `${home}/.vouy/sessions/v2/${session}/log.jsonl`;
