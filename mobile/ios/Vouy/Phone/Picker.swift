@@ -117,8 +117,8 @@ import VisionKit
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "") : url.pathExtension
             let kind = UTType(filenameExtension: ext) ?? type
-            if kind.conforms(to: .image), !kind.conforms(to: .jpeg), !kind.conforms(to: .png) {
-                return then(Picker.jpeg(url, to: dir.appendingPathComponent("\(name).jpg")))
+            if kind.conforms(to: .image), !kind.conforms(to: .jpeg), !kind.conforms(to: .png), let made = Picker.jpeg(url, to: dir.appendingPathComponent("\(name).jpg")) {
+                return then(made)
             }
             let target = dir.appendingPathComponent(ext.isEmpty ? name : "\(name).\(ext)")
             then((try? FileManager.default.copyItem(at: url, to: target)) != nil ? target : nil)

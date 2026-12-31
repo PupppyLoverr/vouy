@@ -91,10 +91,10 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
         let host = space.host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
-        guard let place, let at = WebItem.split(place), at.0.lowercased() == host, Int(at.1) == space.port else {
+        guard let pin, let place, let at = WebItem.split(place), at.0.lowercased() == host, Int(at.1) == space.port else {
             return (.performDefaultHandling, nil)
         }
-        guard let pin, WebItem.matches(trust, pin) else { return (.cancelAuthenticationChallenge, nil) }
+        guard WebItem.matches(trust, pin) else { return (.cancelAuthenticationChallenge, nil) }
         return (.useCredential, URLCredential(trust: trust))
     }
 

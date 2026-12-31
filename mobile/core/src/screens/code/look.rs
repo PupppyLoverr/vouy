@@ -308,4 +308,14 @@ mod tests {
         assert_eq!(join("/work/aurora/", ""), "/work/aurora");
         assert_eq!(base("/work/aurora/"), "aurora");
     }
+
+    #[test]
+    fn a_page_gets_the_proxy_key_and_pin_it_is_given() {
+        let n = web_page("http://localhost:3000/", None, Some(("10.0.0.2:7332".into(), "k".into(), Some("abc".into()))), 0., 0., true);
+        let Inside::Leaf(Kind::Web { proxy, pass, pin, .. }) = &n.inside else { panic!() };
+        assert_eq!((proxy.as_deref(), pass.as_deref(), pin.as_deref()), (Some("10.0.0.2:7332"), Some("k"), Some("abc")));
+        let n = web_page("https://a.example/", None, None, 0., 0., true);
+        let Inside::Leaf(Kind::Web { proxy, pass, pin, .. }) = &n.inside else { panic!() };
+        assert_eq!((proxy, pass, pin), (&None, &None, &None));
+    }
 }
