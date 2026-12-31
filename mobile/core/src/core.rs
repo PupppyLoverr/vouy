@@ -253,6 +253,8 @@ struct Data {
     counts: HashMap<i64, (u64, u32, u32)>,
     #[serde(skip)]
     note: Option<String>,
+    #[serde(skip)]
+    grown: Option<(i64, crate::markdown::Grown)>,
 }
 
 pub struct Task {
@@ -730,6 +732,7 @@ impl Data {
             watched: 0,
             counts: HashMap::new(),
             note: None,
+            grown: None,
         }
     }
 
@@ -1007,7 +1010,7 @@ impl Task {
     pub fn view(&self, since: u64) -> TaskView {
         let mut guard = lock(&self.data);
         let d = &mut *guard;
-        let rows = view::rows(&d.session, since);
+        let rows = view::rows_with(&d.session, since, &mut d.grown);
         let (mut added, mut removed) = (0, 0);
         for item in &d.session.items {
             let Kind::Tool(c) = &item.kind else { continue };
@@ -1639,6 +1642,23 @@ mod tests {
             }
             each.sort_by(f64::total_cmp);
             println!("streamed update: median {:.3} ms, worst {:.3} ms (apply {:.3}, view {:.3}, screen tree {:.3}, layout {:.3} ms each)", each[100], each[199], ms(parts.0) / 200., ms(parts.1) / 200., ms(parts.3) / 200., ms(parts.2) / 200.);
+            let long = "A longer part of the answer with **bold** words and `code` in it, going on for a while.\n\n".repeat(330);
+            feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": long}}));
+            shown.take(task.view(shown.seen));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            let mut each = Vec::new();
+            let mut viewing = Duration::ZERO;
+            for n in 0..100 {
+                let began = Instant::now();
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                let v = task.view(shown.seen);
+                viewing += began.elapsed();
+                shown.take(v);
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                each.push(ms(began.elapsed()));
+            }
+            each.sort_by(f64::total_cmp);
+            println!("streamed update into a 30 KB answer: median {:.3} ms, worst {:.3} ms, view {:.3} ms", each[50], each[99], ms(viewing) / 100.);
             let (id, h, ch) = list_of(&canvas);
             let began = Instant::now();
             let mut steps = 0;

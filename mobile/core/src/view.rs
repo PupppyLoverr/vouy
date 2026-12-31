@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
-use crate::markdown::{Block, blocks};
+use crate::markdown::{Block, Grown, blocks, grow};
 use crate::session::{Call, ConfigOption, Diff, Item, Kind, Sending, Session};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -300,6 +300,10 @@ pub struct Rows {
 }
 
 pub fn rows(session: &Session, since: u64) -> Rows {
+    rows_with(session, since, &mut None)
+}
+
+pub fn rows_with(session: &Session, since: u64, grown: &mut Option<(i64, Grown)>) -> Rows {
     let (mut order, mut changed) = (Vec::new(), Vec::new());
     let (waiting, settled): (Vec<&Item>, Vec<&Item>) = session.items.iter().partition(|i| i.waits());
     let mut i = 0;
@@ -332,6 +336,13 @@ pub fn rows(session: &Session, since: u64) -> Rows {
                 }
                 let kind = match kind {
                     Kind::User { text, pictures, key, sending } => RowKind::User { text: text.clone(), pictures: *pictures, key: key.clone(), waiting: *sending == Sending::Waiting, failed: *sending == Sending::Failed },
+                    Kind::Agent { text } if session.items.last().is_some_and(|l| l.id == item.id) => {
+                        let slot = grown.get_or_insert_with(|| (item.id, Grown::default()));
+                        if slot.0 != item.id {
+                            *slot = (item.id, Grown::default());
+                        }
+                        RowKind::Answer { blocks: grow(text, &mut slot.1), text: text.clone() }
+                    }
                     Kind::Agent { text } => RowKind::Answer { blocks: blocks(text), text: text.clone() },
                     Kind::Notice { severity, title, detail } => RowKind::Notice { warning: severity != "info", title: title.clone(), detail: detail.clone() },
                     Kind::Error { text } => RowKind::Error { text: text.clone() },
