@@ -1083,7 +1083,9 @@ fn j09_studio() {
         _ => PathBuf::new(),
     };
     for (cell, words) in [("A1", "5"), ("A2", "7"), ("A3", "=SUM(A1:A2)")] {
-        p.tap(cell);
+        if cell != "A1" {
+            p.tap(cell);
+        }
         p.tap(&format!(" {cell}  Empty "));
         p.typ("Text, a number or", words);
         p.submit("Text, a number or");
