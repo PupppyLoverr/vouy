@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::app::{App, CrewStyle, Cx, Route, Screen, Theme};
 use crate::ui::{
     Color, Fill, Mood, Node, Role, Span, act, black, center, col, div, eyes, hex, icon, image, rgba, rich, row, scroll, span, space,
@@ -132,15 +134,18 @@ pub fn tab_row(t: &Theme, on: Tab) -> Node {
             Tab::Crew => icon(if picked { "crew-active" } else { "crew" }, 25.),
             Tab::More => icon(if picked { "grid-active" } else { "grid" }, 23.),
         };
+        let face = if TAB_NAMES.load(Ordering::Relaxed) {
+            col().items_center().gap(1.).child(face).child(text(label).font(11., 13.).weight(500))
+        } else {
+            face
+        };
         let bg = if t.dark { hex(0x1f1f21) } else { t.fill2 };
         center().wh(66., 42.).color(c).say(label).role(Role::Tab).picked(picked).when(picked, |n| n.bg(bg).round(21.)).child(face).go(to)
     };
-    row().middle().gap(12.).mt(11.).kids([
-        one(Tab::Home, "Home", Route::Home),
-        one(Tab::Tasks, "Tasks", Route::Tasks),
-        one(Tab::Crew, "Crew", Route::Crew),
-        one(Tab::More, "More", Route::More),
-    ])
+    let crew = TAB_CREW.load(Ordering::Relaxed) || on == Tab::Crew;
+    row().middle().gap(12.).mt(11.).child(one(Tab::Home, "Home", Route::Home)).child(one(Tab::Tasks, "Tasks", Route::Tasks)).when(crew, |n| {
+        n.child(one(Tab::Crew, "Crew", Route::Crew))
+    }).child(one(Tab::More, "More", Route::More))
 }
 
 pub fn mark(w: f32) -> Node {
@@ -729,3 +734,11 @@ pub fn site(url: &str) -> Node {
     web(url)
 }
 
+
+static TAB_NAMES: AtomicBool = AtomicBool::new(false);
+static TAB_CREW: AtomicBool = AtomicBool::new(true);
+
+pub fn tab_look(names: bool, crew: bool) {
+    TAB_NAMES.store(names, Ordering::Relaxed);
+    TAB_CREW.store(crew, Ordering::Relaxed);
+}

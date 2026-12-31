@@ -1187,6 +1187,13 @@ impl Core {
         }
     }
 
+    pub fn rename_server(&self, id: String, name: String) {
+        let Some(s) = self.inner.server(&id) else { return };
+        lock(&s.saved).name = name;
+        self.inner.save_servers();
+        self.inner.listener.servers_changed();
+    }
+
     pub fn servers(&self) -> Vec<ServerView> {
         lock(&self.inner.servers).iter().map(|s| s.view()).collect()
     }
