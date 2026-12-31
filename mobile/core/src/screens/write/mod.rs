@@ -6,6 +6,7 @@ mod pick;
 mod place;
 mod search;
 mod send;
+mod slash;
 
 use serde_json::Value;
 
@@ -22,8 +23,8 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Write => Box::new(new::Write::default()),
         Route::Who => Box::new(pick::Who { key: new::KEY.into() }),
         Route::Attach(key) => Box::new(pick::Attach { key: key.clone(), wants: false }),
-        Route::Model(key) => Box::new(pick::Model { key: key.clone() }),
-        Route::Commands(key) => Box::new(pick::Commands { key: key.clone(), mine: None }),
+        Route::Model(key) => Box::new(pick::Model { key: key.clone(), again: false }),
+        Route::Commands(key) => Box::new(pick::Commands { key: key.clone() }),
         Route::Search => Box::new(search::Search::default()),
         _ => return None,
     })

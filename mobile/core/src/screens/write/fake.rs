@@ -70,14 +70,26 @@ pub fn mine(op: &str, ask: &Value) -> Answer {
             json!({"q": q, "names": names, "texts": [], "cut": false})
         }
         "knows.commands" => json!({"items": [
-            {"name": "compact", "about": "Shorten the chat", "kind": "vouy", "takes": null},
-            {"name": "review", "about": "Look for mistakes", "kind": "vouy", "takes": "what to look at"},
-            {"name": "flock", "about": "Several models, one goal", "kind": "vouy", "takes": "the goal"},
-            {"name": "usage", "about": "Tokens and cost", "kind": "vouy", "takes": null},
-            {"name": "doctor", "about": "Check the setup", "kind": "vouy", "takes": null},
-            {"name": "permissions", "about": "What runs without asking", "kind": "vouy", "takes": null},
-            {"name": "release-notes", "about": "Plain notes from the last commits", "kind": "skill", "takes": null}
-        ]}),
+            {"name": "compact", "about": "Shorten the chat", "kind": "vouy", "takes": null, "needs": false, "task": true},
+            {"name": "review", "about": "Look for mistakes", "kind": "shortcut", "takes": "what to look at", "needs": false, "task": false},
+            {"name": "flock", "about": "Several models, one goal", "kind": "app", "takes": "goal", "needs": false, "task": false},
+            {"name": "usage", "about": "Tokens and cost", "kind": "app", "takes": null, "needs": false, "task": false},
+            {"name": "doctor", "about": "Check the setup", "kind": "vouy", "takes": "what to check", "needs": false, "task": false},
+            {"name": "permissions", "about": "What runs without asking", "kind": "app", "takes": null, "needs": false, "task": false},
+            {"name": "ship", "about": "Test, then commit", "kind": "yours", "takes": "note", "needs": false, "task": false},
+            {"name": "plan", "about": "Plan first, then do it", "kind": "shortcut", "takes": "what to do", "needs": true, "task": false},
+            {"name": "goal", "about": "Keep going until it is done", "kind": "shortcut", "takes": "goal", "needs": true, "task": false},
+            {"name": "fix", "about": "Find the cause and fix it", "kind": "shortcut", "takes": "problem", "needs": false, "task": false},
+            {"name": "test", "about": "Run the tests or write them", "kind": "shortcut", "takes": "what to test", "needs": false, "task": false},
+            {"name": "explain", "about": "Explain code in plain words", "kind": "shortcut", "takes": "file or idea", "needs": false, "task": false},
+            {"name": "commit", "about": "Commit the changes", "kind": "shortcut", "takes": "note", "needs": false, "task": false},
+            {"name": "pr", "about": "Get a pull request ready", "kind": "shortcut", "takes": "note", "needs": false, "task": false},
+            {"name": "retry", "about": "Send the last message to another model", "kind": "app", "takes": null, "needs": false, "task": true},
+            {"name": "find", "about": "Search in this task", "kind": "app", "takes": "words", "needs": false, "task": true},
+            {"name": "rename", "about": "Give the task a new name", "kind": "vouy", "takes": "new name", "needs": true, "task": true},
+            {"name": "status", "about": "How this task is set up", "kind": "vouy", "takes": null, "needs": false, "task": false},
+            {"name": "release-notes", "about": "Plain notes from the last commits", "kind": "skill", "takes": null, "needs": false, "task": false}
+        ], "cut": false}),
         _ => return None,
     }))
 }

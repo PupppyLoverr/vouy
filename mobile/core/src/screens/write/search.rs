@@ -47,10 +47,29 @@ pub struct Hits {
 
 pub const KEY: &str = "search";
 
+pub fn in_task(task: &str) -> String {
+    format!("find:{task}")
+}
+
 #[derive(Default)]
 pub struct Search {
     asked: Option<String>,
     pending: String,
+    task: Option<String>,
+    pages: u8,
+    loading: bool,
+}
+
+pub fn snippet(words: &str, q: &str) -> Option<String> {
+    let flat = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let low = flat.to_lowercase();
+    let at = low.find(&q.trim().to_lowercase()).filter(|_| low.len() == flat.len())?;
+    let mut from = at.saturating_sub(40);
+    while !flat.is_char_boundary(from) {
+        from -= 1;
+    }
+    let cut: String = flat[from..].chars().take(160).collect();
+    Some(if from > 0 { format!("…{}", cut.trim_start()) } else { cut })
 }
 
 pub fn marked(words: &str, q: &str, hit: Color) -> Vec<Span> {
@@ -118,6 +137,57 @@ fn hit_row(t: &Theme, title: Vec<Span>, sub: &str, right: Option<Node>, line: bo
 }
 
 impl Search {
+    pub fn in_task(task: &str) -> Self {
+        Self { task: Some(task.to_string()), ..Default::default() }
+    }
+
+    fn task_results(&mut self, cx: &mut Cx, task_id: &str, q: &str) -> Vec<Node> {
+        let t = cx.t;
+        let Some(task) = cx.task(task_id) else { return vec![kit::failed(&t, "This task isn't here any more.")] };
+        let v = task.view(0);
+        if v.older && !self.loading && self.pages < 20 {
+            self.loading = true;
+            self.pages += 1;
+            cx.wait(task.load_older(), |s: &mut Search, cx, got| {
+                s.loading = false;
+                if let Err(e) = got {
+                    s.pages = u8::MAX;
+                    cx.sorry(e.to_string());
+                }
+            });
+        }
+        let mut hits = Vec::new();
+        for id in &v.order {
+            let Some(r) = v.changed.iter().find(|r| r.id == *id) else { continue };
+            let (who, words) = match &r.kind {
+                crate::view::RowKind::User { text, .. } => ("You", text),
+                crate::view::RowKind::Answer { text, .. } => ("Vouy", text),
+                _ => continue,
+            };
+            if let Some(cut) = snippet(words, q) {
+                hits.push((r.id, who, cut));
+            }
+        }
+        if hits.is_empty() {
+            return vec![if self.loading { kit::loading(&t) } else { kit::empty(&t, Mood::Idle, "Nothing found", "Try other words.") }];
+        }
+        let old = hits.len().saturating_sub(200);
+        hits.drain(..old);
+        let mut kids = vec![label(&t, "Messages", true)];
+        for (i, (id, who, cut)) in hits.into_iter().enumerate().rev() {
+            let (to, q2, line) = (task_id.to_string(), q.to_string(), i > 0);
+            let rev = hash((&cut, who, q, line, t.dark));
+            kids.push(later(format!("f{id}"), rev, move || {
+                let (to, q2) = (to.clone(), q2.clone());
+                hit_row(&t, marked(&cut, &q2, t.info), who, None, line).does(move |cx| {
+                    cx.back();
+                    cx.open(Route::Steps(to.clone(), id));
+                })
+            }));
+        }
+        kids
+    }
+
     fn remember(cx: &mut Cx, q: &str) {
         let q = q.trim().to_string();
         if q.chars().count() < 2 {
@@ -238,18 +308,25 @@ impl Search {
 impl Screen for Search {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let q = cx.draft(KEY).text.clone();
+        let key = self.task.as_deref().map_or_else(|| KEY.to_string(), in_task);
+        let q = cx.draft(&key).text.clone();
         let asked = self.asked.get_or_insert_with(|| q.clone()).clone();
         if kit::ask_later(&q, &asked, &mut self.pending) {
-            let want = q.clone();
+            let (want, k) = (q.clone(), key.clone());
             cx.after(200, move |s: &mut Search, cx| {
-                if cx.draft(KEY).text == want {
+                if cx.draft(&k).text == want {
                     s.asked = Some(want);
                 }
             });
         }
         let ready = q.trim().chars().count() >= 2 && asked.trim().chars().count() >= 2;
-        let kids = if ready { Self::results(cx, &asked) } else { Self::recent(cx) };
+        let kids = match self.task.clone() {
+            Some(task) if ready => self.task_results(cx, &task, &asked),
+            Some(_) => vec![kit::empty(&t, Mood::Idle, "Search this task", "What you and Vouy wrote here.")],
+            None if ready => Self::results(cx, &asked),
+            None => Self::recent(cx),
+        };
+        let (k1, k2) = (key.clone(), key.clone());
         let bottom = if cx.keyboard > 0. { cx.keyboard + 10. } else { (cx.room.bottom - 9.).max(14.) };
         let kb = cx.keyboard.max(0.);
         let list = scroll().abs().left(0.).right(0.).top(0.).bottom(kb).key("list").child(col().pt(cx.room.top + 19.).pb(bottom - kb + 70.).kids(kids));
@@ -270,10 +347,12 @@ impl Screen for Search {
             .keys(Keys::Search, Return::Search)
             .focus_now(true)
             .key("q")
-            .typed(|_: &mut Search, cx, words| cx.draft(KEY).text = words.to_string())
-            .submit(|_: &mut Search, cx| {
-                let q = cx.draft(KEY).text.clone();
-                Search::remember(cx, &q);
+            .typed(move |_: &mut Search, cx, words| cx.draft(&k1).text = words.to_string())
+            .submit(move |s: &mut Search, cx| {
+                let q = cx.draft(&k2).text.clone();
+                if s.task.is_none() {
+                    Search::remember(cx, &q);
+                }
                 cx.blur();
             });
         let pill = kit::glass(row().flex1().h(48.).px(16.).gap(12.).color(t.text), &t, 24.).child(icon("search", 20.)).child(field);
@@ -300,6 +379,15 @@ mod tests {
         let got = marked("login.rs", "login", hex(0x7aa2ff));
         let words: Vec<&str> = got.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(words, ["login", ".rs"]);
+    }
+
+    #[test]
+    fn a_hit_shows_the_words_around_it() {
+        assert_eq!(snippet("fix the\nlogin  page", "LOGIN").as_deref(), Some("fix the login page"));
+        let long = format!("{} login here", "word ".repeat(30));
+        let got = snippet(&long, "login").unwrap();
+        assert!(got.starts_with('…') && got.contains("login here"), "{got}");
+        assert_eq!(snippet("nothing", "login"), None);
     }
 
     #[test]
