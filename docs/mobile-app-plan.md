@@ -293,6 +293,25 @@ A link works once, so make a new one for each command that pairs. `every_screen`
 
 These are goals set by this plan, not measurements.
 
+**Measured on 31 December.** Release builds of the core on a shared 4-core Linux machine, 2 servers and 2,000 tasks unless said. Times are wall clock and vary with load: each figure is a quiet run, with a loaded run in brackets where it differed. `tests/speed.rs`, `tests/weight.rs` and `long_tasks_stream_quickly` keep these with wide limits.
+
+| What | Before | After |
+| --- | --- | --- |
+| Open the core and draw Home, first frame | 9.9 ms (34 ms) | 5 ms (20 ms) |
+| Scroll the task list, per step: middle, slowest 1 in 20 | 24 ms, 35 ms | under 0.001 ms, 0.9 ms |
+| Type a 4 KB draft, per key: middle, slowest 1 in 20 | 1.0 ms, 5.2 ms | 1.1 ms, 1.3 ms (5.1 ms) |
+| Stream a 3 KB answer, per update: middle, slowest | 0.5 ms, 2.9 ms | 0.6 ms, 1.1 ms |
+| Stream a 200 KB answer, per update: middle, slowest | over 200 ms by 32 KB | 3.8 ms, 12 ms |
+| Memory after 8 rounds of opening 40 tasks each | grows 81 KB a round | grows 33 KB a round, closed tasks above 24 are let go |
+| Cold start on a 300 ms line, round trips to the first screen | 6 (from the code: tasks waited for folders), plus one per extra page of tasks | 5, about 1.4 s: TCP, TLS, websocket, hello, then folders and tasks together, plus one per extra page |
+| Bytes for that, a server with no tasks yet | not measured | 801 up, 1,723 down |
+| Socket ping | every 15 s | every 25 s |
+| Core library for Linux, stripped, gzip | 14.6 MB, 5.5 MB | same: fat LTO saved nothing |
+| Widget extension fonts | 1.4 MB | 0.8 MB, only the faces widgets draw with |
+| Icon picture on About and Face ID | 111 KB, 512 px | 26 KB, 276 px (92 pt at 3x) |
+
+The phone stops its frame clock when nothing moves, and polls nothing in the background. The iPhone app's Release build now strips symbols from the main binary (`STRIP_STYLE = all`), which the 25.7 MB binary still held. Measure the bundle again on the Mac runner.
+
 **On a real phone before release:** lock during a turn, Wi-Fi to cellular, kill and reopen, server restart, removed device, 5,000-line output, a command longer than the screen, right-to-left text, a small iPhone, iPad split view, two devices answering the same approval.
 
 ## 12. CI, release and risks

@@ -197,7 +197,7 @@ impl Home {
         let name = cx.get::<Me>("team.me", json!({})).data.map(|m| m.name.clone());
         let here = cx.here();
         let mut open: Vec<TaskRow> =
-            cx.tasks().into_iter().filter(|r| r.server == here && !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working)).collect();
+            cx.rows().iter().filter(|r| r.server == here && !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working)).cloned().collect();
         words::open_first(&mut open);
         let need: Vec<&TaskRow> = open.iter().filter(|r| r.state == TaskState::Waiting).collect();
         let hour = kit::date(cx, cx.now()).hour;

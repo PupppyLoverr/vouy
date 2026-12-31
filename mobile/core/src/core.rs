@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,12 +19,13 @@ use crate::link::{self, Address, Line, Refused};
 use crate::session::{Kind, Sending, Session};
 use crate::view::{self, AskView, FileChange, OptionView, PlanStep, Row};
 
-const PING: Duration = Duration::from_secs(15);
+const PING: Duration = Duration::from_secs(25);
 const SILENT: Duration = Duration::from_secs(50);
 const PATIENCE: Duration = Duration::from_secs(190);
 const BUSY: &str = "Too many requests at once.";
 const CACHED: usize = 100;
 const LIST_PAGES: usize = 4;
+const LIVE: usize = 24;
 const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
 const SLOW: &str = "Your server is taking too long to answer.";
@@ -288,6 +289,33 @@ struct Inner {
 pub struct Core {
     inner: Arc<Inner>,
     _rt: tokio::runtime::Runtime,
+    told: Arc<Told>,
+    rows: Mutex<(u64, Arc<[TaskRow]>)>,
+}
+
+struct Told {
+    ears: Arc<dyn CoreListener>,
+    rev: AtomicU64,
+}
+
+impl CoreListener for Told {
+    fn servers_changed(&self) {
+        self.rev.fetch_add(1, Ordering::AcqRel);
+        self.ears.servers_changed();
+    }
+
+    fn tasks_changed(&self) {
+        self.rev.fetch_add(1, Ordering::AcqRel);
+        self.ears.tasks_changed();
+    }
+
+    fn task_changed(&self, task: String) {
+        self.ears.task_changed(task);
+    }
+
+    fn news(&self, server: String, area: String) {
+        self.ears.news(server, area);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -530,16 +558,20 @@ impl Inner {
     }
 
     async fn gather(&self, server: &Arc<Server>) -> Result<(), String> {
-        let folders = server.call(json!({"op": "folders"})).await?;
+        let since = lock(&server.told).0;
+        let (folders, first) = tokio::join!(server.call(json!({"op": "folders"})), server.call(json!({"op": "list", "cursor": null})));
+        let folders = folders?;
         {
             let mut shelf = lock(&server.shelf);
             shelf.work = folders["work"].as_str().unwrap_or_default().into();
             shelf.folders = folders["folders"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
         }
-        let since = lock(&server.told).0;
-        let (mut rows, mut cursor) = (Vec::<Listed>::new(), Value::Null);
+        let (mut rows, mut cursor, mut first) = (Vec::<Listed>::new(), Value::Null, Some(first));
         for _ in 0..LIST_PAGES {
-            let page = server.call(json!({"op": "list", "cursor": cursor})).await?;
+            let page = match first.take() {
+                Some(got) => got?,
+                None => server.call(json!({"op": "list", "cursor": cursor})).await?,
+            };
             for row in page["sessions"].as_array().into_iter().flatten().filter_map(listed) {
                 if !rows.iter().any(|r| r.session == row.session) {
                     rows.push(row);
@@ -627,6 +659,12 @@ impl Inner {
         let id = format!("{}/{session}", server.id());
         let data = read::<Data>(&self.task_file(&server.id(), session)).map(Data::loaded).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
         let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
+        if tasks.len() >= LIVE {
+            let idle: Vec<String> = tasks.iter().filter(|(_, t)| t.idle()).map(|(k, _)| k.clone()).collect();
+            for k in idle.into_iter().take(tasks.len() + 1 - LIVE) {
+                tasks.remove(&k);
+            }
+        }
         tasks.insert(id, task.clone());
         task
     }
@@ -1057,6 +1095,11 @@ impl Task {
         self.id.clone()
     }
 
+    fn idle(&self) -> bool {
+        let d = lock(&self.data);
+        d.watched == 0 && !d.attached && !d.opening && d.outbox.is_empty() && d.fresh.is_none() && !d.session.running && d.sid.as_deref().is_some_and(|sid| self.id.ends_with(&format!("/{sid}")))
+    }
+
     pub fn watch(self: Arc<Self>) {
         lock(&self.data).watched += 1;
         self.attach();
@@ -1255,7 +1298,8 @@ impl Core {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vouy").build().map_err(|e| e.to_string())?;
-        let inner = Arc::new(Inner { dir, vault, listener, servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default() });
+        let told = Arc::new(Told { ears: listener, rev: AtomicU64::new(1) });
+        let inner = Arc::new(Inner { dir, vault, listener: told.clone(), servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default() });
         inner.trim();
         for saved in read::<Vec<Saved>>(&inner.dir.join("servers.json")).unwrap_or_default() {
             let shelf = read(&inner.dir.join(format!("shelf-{}.json", saved.id))).unwrap_or_default();
@@ -1263,7 +1307,7 @@ impl Core {
             lock(&inner.servers).push(server.clone());
             inner.start(server);
         }
-        Ok(Arc::new(Self { inner, _rt: rt }))
+        Ok(Arc::new(Self { inner, _rt: rt, told, rows: Mutex::new((0, Arc::from([]))) }))
     }
 
     pub fn handle(&self) -> tokio::runtime::Handle {
@@ -1297,6 +1341,7 @@ impl Core {
         play_day(Some(demo::NOW), false);
         let server = Server::new(Saved { id: demo::ID.into(), url: String::new(), name: "Office Mac mini".into(), provider: Some("claude".into()), agreed: true }, Shelf::default());
         lock(&self.inner.servers).push(server.clone());
+        self.told.rev.fetch_add(1, Ordering::AcqRel);
         self.inner.start(server);
     }
 
@@ -1384,6 +1429,19 @@ impl Core {
     }
 
     pub fn tasks(&self) -> Vec<TaskRow> {
+        self.rows().to_vec()
+    }
+
+    pub fn rows(&self) -> Arc<[TaskRow]> {
+        let rev = self.told.rev.load(Ordering::Acquire);
+        let mut kept = lock(&self.rows);
+        if kept.0 != rev {
+            *kept = (rev, self.all_tasks().into());
+        }
+        kept.1.clone()
+    }
+
+    fn all_tasks(&self) -> Vec<TaskRow> {
         let mut all: Vec<TaskRow> = Vec::new();
         for server in lock(&self.inner.servers).iter() {
             let id = server.id();
@@ -1621,6 +1679,28 @@ mod tests {
         core.inner.save_shelf(&server);
         let left: Vec<_> = walk(&dir).into_iter().filter(|f| std::fs::read_to_string(f).unwrap_or_default().contains("private words") || f.to_string_lossy().contains("shelf-far")).collect();
         assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn closed_tasks_do_not_pile_up() {
+        let dir = std::env::temp_dir().join(format!("vouy-pile-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        let server = Server::new(saved, Shelf::default());
+        lock(&core.inner.servers).push(server.clone());
+        for n in 0..200 {
+            lock(&server.shelf).rows.push(listed(&json!({"session": format!("s{n}"), "cwd": "/w"})).unwrap());
+        }
+        let kept = core.open_task("far/s0".into()).unwrap();
+        kept.clone().watch();
+        for n in 1..200 {
+            core.open_task(format!("far/s{n}")).unwrap();
+        }
+        let live = lock(&core.inner.tasks).len();
+        assert!(live <= LIVE, "{live} tasks kept");
+        assert!(lock(&core.inner.tasks).contains_key("far/s0"), "the open task stays");
+        kept.unwatch();
         let _ = std::fs::remove_dir_all(dir);
     }
 

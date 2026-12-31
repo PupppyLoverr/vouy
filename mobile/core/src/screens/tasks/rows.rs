@@ -4,9 +4,11 @@ use super::chat::Chat;
 use super::md;
 use crate::app::{Route, Theme};
 use crate::kit;
+use crate::markdown::Block;
 use crate::ui::{Inside, Node, Role, center, col, div, icon, row, scroll, text};
 use crate::view::{DiffLine, FileChange, Row, RowKind, StepIcon, StepView};
-use crate::markdown::Block;
+
+pub const PART: usize = 24;
 
 pub fn step_icon(i: StepIcon) -> &'static str {
     match i {
@@ -193,14 +195,17 @@ pub fn grow(mut n: Node, k: f32) -> Node {
     n
 }
 
-pub const PART: usize = 30;
+pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
+    let n = shown(t, r, look);
+    if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
+}
 
 pub fn parts(blocks: &[Block]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
     for i in 1..blocks.len() {
-        let inside_list = matches!(blocks[i], Block::Item { .. }) && matches!(blocks[i - 1], Block::Item { .. });
-        if i - from >= PART && !inside_list {
+        let joined = matches!(blocks[i], Block::Item { .. }) && matches!(blocks[i - 1], Block::Item { .. });
+        if i - from >= PART && !joined {
             out.push((from, i));
             from = i;
         }
@@ -209,14 +214,12 @@ pub fn parts(blocks: &[Block]) -> Vec<(usize, usize)> {
     out
 }
 
-pub fn answer_part(t: &Theme, blocks: &[Block], look: &Look, after: bool) -> Node {
-    let n = md::answer(t, blocks).when(after, |n| n.mt(-4.));
-    if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
-}
-
-pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
-    let n = shown(t, r, look);
-    if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
+pub fn part(t: &Theme, r: &Row, look: &Look, (from, to): (usize, usize)) -> Node {
+    let RowKind::Answer { blocks, .. } = &r.kind else { return draw(t, r, look) };
+    let k = f32::from(look.scale) / 100.;
+    let n = md::answer(t, blocks.get(from..to).unwrap_or_default());
+    let n = if look.scale == 100 || look.scale == 0 { n } else { grow(n, k) };
+    if from == 0 { n } else { div().child(n.mt(-4.)) }
 }
 
 fn shown(t: &Theme, r: &Row, look: &Look) -> Node {

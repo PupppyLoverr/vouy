@@ -27,7 +27,8 @@ pub struct Outside {
 
 pub fn start(app: &mut App) {
     app.outside.on = true;
-    front(app, true);
+    app.outside.front = true;
+    app.soon(300, |app| look(app, true));
 }
 
 pub fn front(app: &mut App, on: bool) {
@@ -53,7 +54,7 @@ fn look(app: &mut App, now: bool) {
         return;
     }
     app.outside.looked = Some(Instant::now());
-    let mut rows: Vec<TaskRow> = app.tasks().into_iter().filter(|r| !r.more.archived).collect();
+    let mut rows: Vec<TaskRow> = app.rows().iter().filter(|r| !r.more.archived).cloned().collect();
     home::open_first(&mut rows);
     let alerts = if app.demo() || app.servers().is_empty() { None } else { settings::alerts_now(app) };
     let alerts = alerts.unwrap_or_default();

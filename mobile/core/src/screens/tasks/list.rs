@@ -227,7 +227,7 @@ impl Screen for Tasks {
         let t = cx.t;
         let show = self.show;
         let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) =
-            cx.tasks().into_iter().filter(|r| show.keeps(r)).partition(|r| !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working));
+            cx.rows().iter().filter(|r| show.keeps(r)).cloned().partition(|r| !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working));
         open.sort_by_key(|r| (r.state != TaskState::Waiting, r.more.started));
         if open.iter().any(|r| r.state == TaskState::Working) {
             cx.again(1000);

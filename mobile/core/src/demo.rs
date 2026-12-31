@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -268,6 +268,12 @@ fn made() -> Vec<Value> {
     ]
 }
 
+static LONG: AtomicUsize = AtomicUsize::new(0);
+
+pub fn with_long_answer(bytes: usize) {
+    LONG.store(bytes, Ordering::Relaxed);
+}
+
 pub fn on_a_desk(on: bool) {
     DESK.store(on, Ordering::Relaxed);
 }
@@ -429,9 +435,13 @@ async fn speak(demo: &Arc<Mutex<Demo>>, session: &str, text: &str) {
 }
 
 async fn speak_at(demo: &Arc<Mutex<Demo>>, session: &str, text: &str, ms: u64) {
+    speak_in(demo, session, text, 9, ms).await;
+}
+
+async fn speak_in(demo: &Arc<Mutex<Demo>>, session: &str, text: &str, step: usize, ms: u64) {
     let mut from = 0;
     while from < text.len() {
-        let mut to = (from + 9).min(text.len());
+        let mut to = (from + step).min(text.len());
         while !text.is_char_boundary(to) {
             to += 1;
         }
@@ -444,8 +454,20 @@ async fn speak_at(demo: &Arc<Mutex<Demo>>, session: &str, text: &str, ms: u64) {
 async fn turn(demo: Arc<Mutex<Demo>>, session: String) {
     let with = |f: &mut dyn FnMut(&mut Demo)| f(&mut demo.lock().unwrap_or_else(|e| e.into_inner()));
     if session == "big" {
-        let long = "Here is a longer answer that streams in small pieces, the way a real one does. ".repeat(40);
-        speak_at(&demo, &session, &long, 4).await;
+        let bytes = LONG.load(Ordering::Relaxed);
+        if bytes > 0 {
+            let mut long = String::new();
+            for i in 0.. {
+                if long.len() >= bytes {
+                    break;
+                }
+                long.push_str(&format!("Part {i} of a long answer, with **bold words** and `code` in it, the way a real one reads.\n\n- one point\n- another point\n\n```rust\nfn part_{i}() -> u32 {{\n    {i}\n}}\n```\n\n"));
+            }
+            speak_in(&demo, &session, &long, 2000, 4).await;
+        } else {
+            let long = "Here is a longer answer that streams in small pieces, the way a real one does. ".repeat(40);
+            speak_at(&demo, &session, &long, 4).await;
+        }
         with(&mut |d| {
             d.say(json!({"run": session, "turn": "end", "stopReason": "end_turn"}));
             d.set(&session, "idle");

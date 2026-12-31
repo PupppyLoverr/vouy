@@ -25,10 +25,8 @@ impl Host for Quiet {
 
 const BIG: &str = "demo/big";
 
-#[test]
-fn a_long_task_streams_quickly() {
-    crate::demo::with_big_task(true);
-    let data = std::env::temp_dir().join(format!("vouy-speed-{}", std::process::id()));
+fn stream(bytes: usize, tag: &str, least: usize) -> (usize, Duration, Duration) {
+    let data = std::env::temp_dir().join(format!("vouy-speed-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &data.join("cache").display().to_string(), "Test").expect("app");
     let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
@@ -41,15 +39,16 @@ fn a_long_task_streams_quickly() {
     app.settle(Duration::from_secs(3));
     let rows = task.view(0).order.len();
     assert!(rows >= 2000, "only {rows} rows");
+    crate::demo::with_long_answer(bytes);
     task.clone().send("big".into(), vec![]);
     let mut took = Vec::new();
     let mut seen = task.view(u64::MAX).rev;
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         std::thread::sleep(Duration::from_millis(2));
         let rev = task.view(u64::MAX).rev;
         if rev == seen {
-            if took.len() > 40 && task.view(u64::MAX).state == crate::core::TaskState::Idle {
+            if took.len() > least && task.view(u64::MAX).state == crate::core::TaskState::Idle {
                 break;
             }
             continue;
@@ -59,12 +58,22 @@ fn a_long_task_streams_quickly() {
         app.event(Event::Woke);
         took.push(began.elapsed());
     }
+    crate::demo::with_long_answer(0);
     let _ = std::fs::remove_dir_all(&data);
-    crate::demo::with_big_task(false);
-    assert!(took.len() > 20, "only {} updates", took.len());
+    assert!(took.len() > least, "only {} updates", took.len());
     took.sort();
-    let middle = took[took.len() / 2];
-    eprintln!("{} updates, middle {:?}, slowest {:?}", took.len(), middle, took[took.len() - 1]);
-    assert!(middle < Duration::from_millis(4), "a streamed update took {middle:?}");
+    (took.len(), took[took.len() / 2], took[took.len() - 1])
 }
 
+#[test]
+fn long_tasks_stream_quickly() {
+    crate::demo::with_big_task(true);
+    let (n, middle, slowest) = stream(0, "short", 20);
+    eprintln!("{n} updates, middle {middle:?}, slowest {slowest:?}");
+    assert!(middle < Duration::from_millis(4), "a streamed update took {middle:?}");
+    let (n, middle, slowest) = stream(200_000, "long", if cfg!(debug_assertions) { 8 } else { 20 });
+    eprintln!("200 KB answer: {n} updates, middle {middle:?}, slowest {slowest:?}");
+    let most = if cfg!(debug_assertions) { 120 } else { 8 };
+    assert!(middle < Duration::from_millis(most), "a streamed update of a long answer took {middle:?}");
+    crate::demo::with_big_task(false);
+}

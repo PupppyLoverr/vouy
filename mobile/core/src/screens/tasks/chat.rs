@@ -314,6 +314,12 @@ impl Chat {
         self.order[..=end].to_vec()
     }
 
+    fn answer_menu(&self, cx: &mut Cx, id: i64) {
+        if let Some(RowKind::Answer { text, .. }) = self.rows.get(&id).map(|(r, _)| &r.kind) {
+            reply_menu(cx, text);
+        }
+    }
+
     fn list(&self, cx: &mut Cx, v: &TaskView, cwd: &str, pad: f32) -> Node {
         let t = cx.t;
         let order = self.shown();
@@ -342,31 +348,18 @@ impl Chat {
                 kids.push(one(("row", id), h, move || super::media::draw(&t, id, &path, sound, &kept, playing, &cwd)));
                 continue;
             }
-            let h = hash((rev, &look, t.dark));
             match &r.kind {
-                RowKind::Answer { blocks, text, .. } if blocks.len() > rows::PART * 2 => {
-                    for (part, (a, b)) in rows::parts(blocks).into_iter().enumerate() {
-                        let piece: Arc<[crate::markdown::Block]> = blocks[a..b].into();
-                        let (look, said) = (look.clone(), text.clone());
-                        kids.push(one(("row", *id, part), hash((h, part)), move || {
-                            let said = said.clone();
-                            rows::answer_part(&t, &piece, &look, part > 0).hold(move |_: &mut Chat, cx| reply_menu(cx, &said))
-                        }));
+                RowKind::Answer { blocks, .. } if blocks.len() > rows::PART => {
+                    for (k, at) in rows::parts(blocks).into_iter().enumerate() {
+                        let h = hash((&blocks[at.0..at.1], &look, t.dark, k == 0));
+                        let (id, r, look) = (*id, r.clone(), look.clone());
+                        kids.push(one(("row", id, k), h, move || rows::part(&t, &r, &look, at).hold(move |c: &mut Chat, cx| c.answer_menu(cx, id))));
                     }
                 }
                 _ => {
-                    let r = r.clone();
-                    let said = match &r.kind {
-                        RowKind::Answer { text, .. } => Some(text.clone()),
-                        _ => None,
-                    };
-                    kids.push(one(("row", *id), h, move || {
-                        let n = rows::draw(&t, &r, &look);
-                        match said.clone() {
-                            Some(w) => n.hold(move |_: &mut Chat, cx| reply_menu(cx, &w)),
-                            None => n,
-                        }
-                    }));
+                    let h = hash((rev, &look, t.dark));
+                    let (id, r, answer) = (*id, r.clone(), matches!(r.kind, RowKind::Answer { .. }));
+                    kids.push(one(("row", id), h, move || rows::draw(&t, &r, &look).when(answer, |n| n.hold(move |c: &mut Chat, cx| c.answer_menu(cx, id)))));
                 }
             }
             let Some(&i) = ends.get(id) else { continue };

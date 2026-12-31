@@ -353,11 +353,18 @@ impl App {
         self.core.tasks()
     }
 
+    pub fn rows(&self) -> Arc<[TaskRow]> {
+        self.core.rows()
+    }
+
     pub fn task(&self, id: &str) -> Option<Arc<Task>> {
         self.core.open_task(id.into()).ok()
     }
 
     pub fn draft(&mut self, key: &str) -> &mut Draft {
+        if self.drafts.len() > 64 && !self.drafts.contains_key(key) {
+            self.drafts.retain(|_, d| *d != Draft::default());
+        }
         self.drafts.entry(key.into()).or_default()
     }
 

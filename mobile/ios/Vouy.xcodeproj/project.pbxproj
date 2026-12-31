@@ -64,6 +64,9 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Geist-Light.ttf,
+				InstrumentSerif-Regular.ttf,
+				Lobster-Regular.ttf,
+				Syne.ttf,
 			);
 			target = A80000000000000000000002 /* VouyWidgets */;
 		};
@@ -71,6 +74,9 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Geist-Light.ttf,
+				InstrumentSerif-Regular.ttf,
+				Lobster-Regular.ttf,
+				Syne.ttf,
 			);
 			target = A80000000000000000000003 /* Shots */;
 		};
@@ -519,6 +525,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/Vouy.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Vouy.plist;
@@ -531,6 +538,8 @@
 				OTHER_LDFLAGS = "-lvouy_mobile";
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile;
 				PRODUCT_NAME = Vouy;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
