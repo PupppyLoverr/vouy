@@ -63,20 +63,25 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
 }
 
 async fn busy(at: &Live) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for (row, _, _, _) in at.hub.peek(&at.who) {
-        let (Some(run), Some(cwd)) = (row["run"].as_str(), row["cwd"].as_str()) else { continue };
+    let asks = at.hub.peek(&at.who).into_iter().filter_map(|(row, _, _, _)| {
+        let (run, cwd) = (row["run"].as_str()?.to_string(), row["cwd"].as_str()?.to_string());
         let project = cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string();
-        let ask = at.hub.call(run, &at.who, "_vouy/subagent", json!({"action": "list"}));
-        let Ok(Ok(got)) = tokio::time::timeout(Duration::from_secs(2), ask).await else { continue };
-        for a in got["agents"].as_array().into_iter().flatten() {
-            let working = matches!(a["state"].as_str(), Some("working" | "awaiting_approval" | "awaiting_answer"));
-            if let (true, Some(name)) = (working, a["name"].as_str().filter(|n| !n.is_empty())) {
-                out.push((name.to_string(), project.clone()));
-            }
-        }
-    }
-    out
+        Some(async move {
+            let ask = at.hub.call(&run, &at.who, "_vouy/subagent", json!({"action": "list"}));
+            let got = match tokio::time::timeout(Duration::from_secs(2), ask).await {
+                Ok(Ok(got)) => got,
+                _ => return vec![],
+            };
+            got["agents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|a| matches!(a["state"].as_str(), Some("working" | "awaiting_approval" | "awaiting_answer")))
+                .filter_map(|a| a["name"].as_str().filter(|n| !n.is_empty()).map(|n| (n.to_string(), project.clone())))
+                .collect::<Vec<_>>()
+        })
+    });
+    futures_util::future::join_all(asks).await.into_iter().flatten().collect()
 }
 
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
