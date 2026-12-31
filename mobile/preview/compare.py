@@ -1,15 +1,16 @@
 import os, sys
+from concurrent.futures import ProcessPoolExecutor
 from PIL import Image, ImageChops, ImageDraw
 
 out, designs, *names = sys.argv[1:]
-worst = 0
-for full in names:
+
+
+def check(full):
     name = full.split('+')[0].split('@')[0]
     mine = Image.open(f'{out}/{full}.png').convert('RGB')
     want = f'{designs}/x-{name}.png'
     if not os.path.exists(want):
-        print(f'{full}: no design picture')
-        continue
+        return None, f'{full}: no design picture'
     design = Image.open(want).convert('RGB')
     if design.size != mine.size:
         print(f'{full}: size {mine.size}, design {design.size}')
@@ -34,5 +35,10 @@ for full in names:
         board.paste(im, (i * (w + 20), 40))
     ImageDraw.Draw(board).text((10, 10), f'{full}: design | app | differences ({share:.2f}%)', fill=(255, 255, 255), font_size=22)
     board.save(f'{out}/{full}-compare.png')
-    worst = max(worst, share)
-    print(f'{full}: {share:.2f}% differs; rows (y in points): {", ".join(rows[:14]) or "none"}')
+    return share, f'{full}: {share:.2f}% differs; rows (y in points): {", ".join(rows[:14]) or "none"}'
+
+
+if __name__ == '__main__':
+    with ProcessPoolExecutor(4) as pool:
+        for share, line in pool.map(check, names):
+            print(line)

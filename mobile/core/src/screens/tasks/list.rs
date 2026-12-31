@@ -184,6 +184,9 @@ impl Tasks {
 
 impl Screen for Tasks {
     fn view(&mut self, cx: &mut Cx) -> Node {
+        if let Some(page) = super::super::home::tasks_state(cx) {
+            return page;
+        }
         let t = cx.t;
         let show = self.show;
         let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) =

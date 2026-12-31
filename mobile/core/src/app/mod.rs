@@ -73,7 +73,10 @@ struct Ears(Arc<Queue>);
 
 impl CoreListener for Ears {
     fn servers_changed(&self) {
-        self.0.post(Box::new(App::dirty));
+        self.0.post(Box::new(|app| {
+            app.answers.retry_failed();
+            app.dirty();
+        }));
     }
 
     fn tasks_changed(&self) {
@@ -296,6 +299,12 @@ impl App {
         self.dirty();
     }
 
+    pub fn remove_server(&mut self, id: &str) {
+        self.core.remove_server(id.into());
+        self.answers.drop_server(id);
+        self.dirty();
+    }
+
     pub fn tasks(&self) -> Vec<TaskRow> {
         self.core.tasks()
     }
@@ -355,7 +364,7 @@ impl App {
         });
     }
 
-    fn at_top(&self) -> Option<u32> {
+    pub fn at_top(&self) -> Option<u32> {
         self.stack.last().copied()
     }
 
@@ -561,6 +570,13 @@ impl App {
             Event::Gone { surface } => self.drop_one(surface),
             Event::Url { url } => crate::screens::url(&url, self),
             Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
+            event @ (Event::Heard { .. } | Event::HeardError { .. }) => {
+                crate::screens::heard(&event, self);
+                if let Some(id) = self.at_top() {
+                    self.with(id, |s, cx| s.event(cx, &event));
+                }
+                self.dirty();
+            }
             event @ (Event::Token { .. } | Event::Allowed { .. } | Event::Unlocked { .. }) => {
                 crate::screens::heard(&event, self);
                 self.each(&event);
@@ -675,6 +691,10 @@ impl App {
             .filter_map(|id| self.surfaces.get(id))
             .map(|s| body(&s.canvas.list(), &Place { assets, offset: &|item| s.canvas.offset(item) }))
             .collect()
+    }
+
+    pub fn depth(&self) -> usize {
+        self.stack.len()
     }
 
     pub fn top_canvas(&self) -> Option<&Canvas> {

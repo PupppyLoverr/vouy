@@ -208,6 +208,12 @@ pub struct Later {
 }
 
 #[derive(Clone)]
+pub struct Stack {
+    pub gap: f32,
+    pub rows: Arc<Vec<(u64, Later)>>,
+}
+
+#[derive(Clone)]
 pub struct ScrollSpec {
     pub axis: Axis,
     pub to: Option<f32>,
@@ -228,6 +234,7 @@ pub enum Inside {
     Input(Box<InputSpec>),
     Scroll(ScrollSpec),
     Later(Later),
+    Stack(Stack),
 }
 
 #[derive(Clone)]
@@ -439,6 +446,18 @@ pub fn later(key: impl std::hash::Hash, rev: u64, make: impl Fn() -> Node + Send
     let mut n = blank(Display::Block);
     n.inside = Inside::Later(Later { rev, make: Arc::new(make) });
     n.key(key)
+}
+
+pub struct Row(u64, Later);
+
+pub fn one(key: impl std::hash::Hash, rev: u64, make: impl Fn() -> Node + Send + Sync + 'static) -> Row {
+    Row(hash(key), Later { rev, make: Arc::new(make) })
+}
+
+pub fn stack(gap: f32, rows: impl IntoIterator<Item = Row>) -> Node {
+    let mut n = blank(Display::Block);
+    n.inside = Inside::Stack(Stack { gap, rows: Arc::new(rows.into_iter().map(|r| (r.0, r.1)).collect()) });
+    n
 }
 
 pub fn hash(of: impl std::hash::Hash) -> u64 {

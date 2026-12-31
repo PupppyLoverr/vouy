@@ -1,0 +1,197 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use vouy_mobile::app::{App, Cmd, Did, Event, Host, Mode, Room, Route};
+use vouy_mobile::ui::act;
+
+struct Quiet;
+
+impl Host for Quiet {
+    fn wake(&self) {}
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size
+    }
+
+    fn key_get(&self, _: String) -> Option<String> {
+        None
+    }
+
+    fn key_set(&self, _: String, _: String) -> bool {
+        true
+    }
+
+    fn key_remove(&self, _: String) {}
+}
+
+fn start(name: &str, w: f32, h: f32) -> App {
+    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-{name}-{w}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w, h, top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: w > 700., zone: 0, screen: Some("XHome".into()) });
+    app.settle(Duration::from_millis(500));
+    app
+}
+
+fn routes() -> Vec<Route> {
+    let task = || "demo/button".to_string();
+    let aurora = || "/work/aurora".to_string();
+    vec![
+        Route::Welcome,
+        Route::Scan,
+        Route::Home,
+        Route::Tasks,
+        Route::Crew,
+        Route::More,
+        Route::Side,
+        Route::Write,
+        Route::Who,
+        Route::Attach("new".into()),
+        Route::Model("new".into()),
+        Route::Commands("new".into()),
+        Route::Task(task()),
+        Route::Task("demo/release".into()),
+        Route::Task("demo/pricing".into()),
+        Route::Task("demo/rain".into()),
+        Route::TaskMenu(task()),
+        Route::Plan(task()),
+        Route::SideChat(task()),
+        Route::Search,
+        Route::Needs,
+        Route::History,
+        Route::Pages,
+        Route::Voice(None),
+        Route::VoicePick,
+        Route::Tides,
+        Route::Tide(None),
+        Route::Flock(None),
+        Route::Projects,
+        Route::Project(aurora()),
+        Route::Worktrees(aurora()),
+        Route::Changes(aurora()),
+        Route::Commit(aurora()),
+        Route::Undo(aurora()),
+        Route::Files(aurora(), String::new()),
+        Route::File(aurora(), "src/ui/card.rs".into()),
+        Route::Browser(None),
+        Route::Sim,
+        Route::Studio,
+        Route::Chat("crew:scout".into()),
+        Route::Everyone,
+        Route::Mate("crew:scout".into()),
+        Route::NewMate,
+        Route::NewTeam,
+        Route::Extensions,
+        Route::Skills,
+        Route::Helpers,
+        Route::Hooks,
+        Route::Connectors,
+        Route::Memory,
+        Route::Usage,
+        Route::Pet,
+        Route::Archive,
+        Route::Runtime,
+        Route::Import,
+        Route::Settings,
+        Route::CrewLook,
+        Route::Backdrop,
+        Route::Adjust,
+        Route::Colour,
+        Route::Photo,
+        Route::General,
+        Route::Texts,
+        Route::Alerts,
+        Route::Servers,
+        Route::Server("demo".into()),
+        Route::Providers,
+        Route::Own(None),
+        Route::Security,
+        Route::About,
+        Route::Profile,
+        Route::TeamAdmin,
+    ]
+}
+
+fn words(app: &App) -> String {
+    app.top_canvas().map(|c| c.words()).unwrap_or_default()
+}
+
+fn walk(w: f32, h: f32, light: bool) {
+    let mut app = start(if light { "light" } else { "dark" }, w, h);
+    if light {
+        app.set_style(|s| s.mode = Mode::Light);
+    }
+    let mut unbuilt = Vec::new();
+    for route in routes() {
+        app.open(route.clone());
+        app.settle(Duration::from_millis(400));
+        if words(&app).contains("Not built yet") {
+            unbuilt.push(format!("{route:?}"));
+        }
+        assert!(app.top_canvas().is_some_and(|c| !c.list().is_empty()), "{route:?} draws nothing at {w}");
+        app.open(Route::Home);
+    }
+    if std::env::var_os("VOUY_ALL_BUILT").is_some() {
+        assert!(unbuilt.is_empty(), "not built: {unbuilt:?}");
+    }
+}
+
+#[test]
+fn every_screen_opens_on_a_small_phone() {
+    walk(320., 568., false);
+}
+
+#[test]
+fn every_screen_opens_in_light() {
+    walk(430., 932., true);
+}
+
+#[test]
+fn every_screen_opens_on_a_tablet() {
+    walk(1194., 834., false);
+}
+
+#[test]
+fn everything_can_be_pressed() {
+    let mut app = start("press", 390., 844.);
+    let mut silent = Vec::new();
+    let end = Instant::now() + Duration::from_secs(50);
+    for route in routes() {
+        app.open(route.clone());
+        app.settle(Duration::from_millis(300));
+        let all: Vec<(u64, String)> = app
+            .top_canvas()
+            .into_iter()
+            .flat_map(|c| c.list())
+            .filter(|i| i.acts & act::TAP != 0 && i.acts & act::SCRIM == 0)
+            .map(|i| (i.id, i.label.clone()))
+            .collect();
+        let mut seen = HashSet::new();
+        for (item, label) in all {
+            if Instant::now() > end || !seen.insert(item) {
+                continue;
+            }
+            app.open(Route::Home);
+            app.open(route.clone());
+            app.settle(Duration::from_millis(80));
+            let Some(surface) = app.at_top() else { continue };
+            if !app.top_canvas().is_some_and(|c| c.list().iter().any(|i| i.id == item)) {
+                continue;
+            }
+            let before = words(&app);
+            let mut cmds = app.event(Event::Did { surface, item, what: Did::Tap });
+            cmds.extend(app.settle(Duration::from_millis(80)));
+            let moved = cmds.iter().any(|c| !matches!(c, Cmd::Haptic { .. }));
+            if !moved && before == words(&app) {
+                silent.push(format!("{route:?}: {label}"));
+            }
+        }
+        app.open(Route::Home);
+    }
+    if std::env::var_os("VOUY_ALL_BUILT").is_some() {
+        assert!(silent.is_empty(), "these do nothing: {silent:#?}");
+    }
+}

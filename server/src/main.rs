@@ -151,6 +151,7 @@ enum Incoming {
         raw_head: Vec<u8>,
     },
     Http(HttpRequest),
+    Connect(String, HashMap<String, String>, Vec<u8>),
     BadRequest(u16, &'static str),
 }
 
@@ -347,6 +348,7 @@ async fn serve(config: Config) -> Result<(), String> {
         hub: Arc::new(Hub::new()),
     });
     tokio::spawn(server.hub.clone().sweep(server.clone()));
+    tokio::spawn(phone::tides_tick(server.clone()));
     let free = Arc::new(tokio::sync::Semaphore::new(CONNECTIONS));
     let mut stop = std::pin::pin!(stopped());
     loop {
@@ -401,6 +403,7 @@ async fn dispatch_connection<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Serv
             let resp = handle_http(server, req).await;
             let _ = write_http_response(&mut stream, resp, origin.as_deref(), &public_url).await;
         }
+        Incoming::Connect(target, headers, rest) => phone::tunnel(server, stream, &target, &headers, rest).await,
         Incoming::BadRequest(status, msg) => {
             let resp = HttpResponse::json(status, json!({"ok": false, "error": msg}));
             let _ = write_http_response(&mut stream, resp, None, "").await;
@@ -487,6 +490,10 @@ async fn read_incoming<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Incoming,
         } else {
             headers.insert(key, val);
         }
+    }
+
+    if method == "CONNECT" {
+        return Ok(Incoming::Connect(path, headers, buf[head_end + 4..].to_vec()));
     }
 
     let is_ws = headers
@@ -1216,6 +1223,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
         return;
     }
 
+    let _here = matches!(action, "hub" | "engine").then(|| phone::here(&server, &identity, action));
     let answer = match action {
         "folders" => Ok(folders(&server.config.work)),
         "new_folder" => new_folder(&server.config, word("name")).await,
@@ -1567,6 +1575,8 @@ async fn main() {
         }),
         ["health"] => TcpStream::connect(format!("127.0.0.1:{}", config.port())).await.map(drop).map_err(|e| e.to_string()),
         ["phone", op] => { phone::child(op); Ok(()) }
+        ["provider-key", name] => phone::provider_key(name),
+        ["copilot-token"] => phone::copilot_token(),
         ["mkdir", path] => std::fs::create_dir(path).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "There is a project with this name already.".into() } else { e.to_string() }),
         _ => { println!("{HELP}"); Ok(()) }
     };

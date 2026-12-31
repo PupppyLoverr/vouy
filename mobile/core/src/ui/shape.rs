@@ -81,7 +81,7 @@ pub fn color(t: &str) -> Option<Color> {
         return Some(match h.len() {
             3 => {
                 let (r, g, b) = (n >> 8 & 15, n >> 4 & 15, n & 15);
-                hex((r * 17) << 16 | (g * 17) << 8 | b * 17)
+                hex((r * 17) << 16 | (g * 17) << 8 | (b * 17))
             }
             6 => hex(n),
             8 => Color(n),
@@ -227,7 +227,7 @@ fn walk(node: roxmltree::Node, was: &State, blends: &HashMap<String, Color>, out
         }
         "polyline" | "polygon" => node.attribute("points").map(|t| {
             let mut p = BezPath::new();
-            for (i, xy) in numbers(t).chunks_exact(2).enumerate() {
+            for (i, xy) in numbers(t).as_chunks::<2>().0.iter().enumerate() {
                 if i == 0 {
                     p.move_to((xy[0], xy[1]));
                 } else {
@@ -321,6 +321,8 @@ mod tests {
     fn every_icon_reads() {
         for (name, source) in ICONS {
             assert!(!read(source).strokes.is_empty(), "{name} has no paths");
+            let blank = ["M0 0h24v24H0z", "M0 0h24v24H0V0z"].iter().any(|d| source.contains(&format!("mask=\"url(#m)\" d=\"{d}\"")));
+            assert!(!blank, "{name} is a square behind a mask: turn it into plain paths in mobile/core/icons");
         }
     }
 
