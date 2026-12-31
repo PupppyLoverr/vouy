@@ -39,6 +39,7 @@ struct Engine {
     to: Mutex<Option<mpsc::UnboundedSender<String>>>,
     waiting: Waiting,
     next: AtomicU64,
+    pid: Option<u32>,
 }
 
 impl Engine {
@@ -50,6 +51,7 @@ impl Engine {
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.arg("acp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("The engine didn't start: {e}"))?;
+        let pid = child.id();
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let mut lines = BufReader::new(child.stdout.take().ok_or("no stdout")?).split(b'\n');
         let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -96,7 +98,7 @@ impl Engine {
             }
             let _ = timeout(Duration::from_secs(5), reader).await;
         });
-        Ok(Self { to: Mutex::new(Some(to)), waiting, next: AtomicU64::new(1) })
+        Ok(Self { to: Mutex::new(Some(to)), waiting, next: AtomicU64::new(1), pid })
     }
 
     fn write(&self, line: String) -> Result<(), String> {
@@ -325,6 +327,7 @@ impl Run {
         }
         i.failed = got.is_err();
         i.quiet_since = Instant::now();
+        crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &got);
         self.say(match got {
             Ok(v) => json!({"run": self.id, "turn": "end", "stopReason": v["stopReason"]}),
             Err(e) => json!({"run": self.id, "turn": "end", "error": e}),
@@ -335,10 +338,12 @@ impl Run {
     fn answer(&self, ask: &str, option: &str, name: &str) -> Result<Value, String> {
         let mut i = lock(&self.inner);
         let Some(open) = i.asks.get(ask) else { return Ok(json!({"gone": true})) };
-        if !open.msg["options"].as_array().into_iter().flatten().any(|o| o["optionId"] == option) {
+        let typed = option.starts_with("__text__:") && open.msg["toolCall"]["_meta"]["vouy"]["question"] == true;
+        if !typed && !open.msg["options"].as_array().into_iter().flatten().any(|o| o["optionId"] == option) {
             return Err("That is not one of the choices.".into());
         }
         self.engine.write(json!({"jsonrpc": "2.0", "id": open.engine_id, "result": {"outcome": {"outcome": "selected", "optionId": option}}}).to_string())?;
+        crate::phone::sessions::answered(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &open.msg, option, name);
         i.asks.remove(ask);
         self.say(json!({"run": self.id, "ask": ask, "open": false, "by": name}));
         self.row(&i);
@@ -395,6 +400,20 @@ impl Hub {
 
     pub fn tell(&self, who: &WsIdentity, news: Value) {
         let _ = self.news.send((owner(who), news.to_string().into()));
+    }
+
+    pub fn peek(&self, who: &WsIdentity) -> Vec<(Value, Vec<(String, Value)>, Option<Value>, Option<u32>)> {
+        lock(&self.runs).values().filter(|r| r.owner == owner(who)).map(|r| {
+            let i = lock(&r.inner);
+            let plan = i.log.iter().rev().find(|l| l.1.contains("\"sessionUpdate\":\"plan\"")).and_then(|l| serde_json::from_str(&l.1).ok());
+            (i.row(&r.id), i.asks.iter().map(|(n, a)| (n.clone(), a.msg.clone())).collect(), plan, r.engine.pid)
+        }).collect()
+    }
+
+    pub async fn call(&self, run: &str, who: &WsIdentity, method: &str, mut params: Value) -> Result<Value, String> {
+        let r = self.get(run, &owner(who))?;
+        params["sessionId"] = json!(lock(&r.inner).session);
+        r.engine.call(method, params).await
     }
 
     fn get(&self, id: &str, owner: &str) -> Result<Arc<Run>, String> {
@@ -505,6 +524,7 @@ impl Hub {
             if i.session.is_empty() || i.over {
                 return Err("The engine stopped.".into());
             }
+            crate::phone::sessions::opened(&server.config.data, &i.session, &run.owner);
         }
         lock(&self.runs).insert(id, run.clone());
         Ok(run)
@@ -565,6 +585,7 @@ impl Hub {
         if cursor.is_none() {
             rows.splice(0..0, live.into_values().filter(|r| r["title"].is_string()));
         }
+        crate::phone::sessions::dress(server, &owner(who), &mut rows);
         Ok(json!({"sessions": rows, "next": got["nextCursor"]}))
     }
 

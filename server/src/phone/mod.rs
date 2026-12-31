@@ -18,6 +18,7 @@ mod knows;
 mod machine;
 mod prefs;
 mod push;
+pub mod sessions;
 mod sims;
 mod sites;
 mod studio;
@@ -25,6 +26,8 @@ mod team;
 mod texts;
 mod tides;
 mod usage;
+
+pub use sites::tunnel;
 
 pub type Answer = Result<Value, String>;
 
@@ -43,7 +46,7 @@ pub struct Live {
 
 type Area = fn(&Place, &str, &Value) -> Answer;
 
-const AREAS: [(&str, Area); 11] = [
+const AREAS: [(&str, Area); 12] = [
     ("accounts", accounts::answer),
     ("crew", crew::answer),
     ("files", files::answer),
@@ -51,6 +54,7 @@ const AREAS: [(&str, Area); 11] = [
     ("imports", imports::answer),
     ("knows", knows::answer),
     ("prefs", prefs::answer),
+    ("sessions", sessions::answer),
     ("studio", studio::answer),
     ("texts", texts::answer),
     ("tides", tides::answer),
@@ -70,6 +74,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
         "sims" => sims::live(at, verb, ask).await,
         "sites" => sites::live(at, verb, ask).await,
         "team" => team::live(at, verb, ask).await,
+        "sessions" => sessions::live(at, verb, ask).await,
         "crew" if crew::LIVE.contains(&verb) => crew::live(at, verb, ask).await,
         "tides" if tides::LIVE.contains(&verb) => tides::live(at, verb, ask).await,
         _ if AREAS.iter().any(|(n, _)| *n == area) => helper(at, op, ask).await,
