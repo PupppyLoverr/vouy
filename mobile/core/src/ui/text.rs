@@ -337,7 +337,8 @@ impl Para {
 
     fn settle(&self, rows: Vec<Row>, width: f32) -> Vec<Row> {
         let count = rows.len();
-        if count < 2 || rows[count - 1].wide >= width / 3. {
+        let alone = |r: &Row| self.chunks.iter().filter(|c| c.steps.start >= r.steps.start && c.steps.end <= r.steps.end).count() == 1;
+        if count < 2 || rows[count - 1].wide >= width / 3. || !alone(&rows[count - 1]) {
             return rows;
         }
         let from = count.saturating_sub(4);
@@ -361,11 +362,11 @@ impl Para {
                         break;
                     }
                     let last = i == n;
-                    let slack = (width - wide) / width;
-                    let mut cost = if last { 0. } else { slack * slack * 100. };
-                    if last && wide < width / 3. {
-                        cost += 50. * (1. - wide / (width / 3.)) + 20.;
+                    if last && i - j < 2 {
+                        continue;
                     }
+                    let slack = (width - wide) / width;
+                    let cost = if last { 0. } else { slack * slack };
                     let total = best[l - 1][j].0 + cost;
                     if total < best[l][i].0 {
                         best[l][i] = (total, j);
@@ -502,6 +503,18 @@ impl Para {
     }
 }
 
+pub fn piece_at(runs: &[Run], inks: &[Ink], x: f32, y: f32) -> Option<usize> {
+    let far = |r: &Run| {
+        let size = inks.get(usize::from(r.ink)).map_or(16., |i| i.size);
+        let (top, bottom) = (r.y - size * UP - 4., r.y + size * DOWN + 4.);
+        let dy = (top - y).max(y - bottom).max(0.);
+        let dx = (r.x - x).max(x - r.x - r.w).max(0.);
+        dy * 4. + dx
+    };
+    let best = runs.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    (far(best) <= 22.).then_some(usize::from(best.ink))
+}
+
 pub fn baseline(size: f32, line: f32) -> f32 {
     let (up, down) = ((size * UP).round(), (size * DOWN).round());
     up + ((line - up - down) / 2.).floor()
@@ -520,6 +533,33 @@ mod tests {
         let mut s = Shaper::default();
         let p = s.para(vec![Piece { text: text.into(), ink: ink(17.), back: None }], 26., Align::Left, wrap, most);
         (p, s)
+    }
+
+    #[test]
+    fn a_tap_finds_its_piece() {
+        let mut s = Shaper::default();
+        let pieces = ["See ", "one", " and ", "two", " here."].iter().map(|t| Piece { text: (*t).into(), ink: ink(17.), back: None }).collect();
+        let p = s.para(pieces, 26., Align::Left, Wrap::Pretty, 99);
+        let set = p.place(400., &mut s);
+        let two = set.runs.iter().find(|r| r.ink == 3).map(|r| r.x + r.w / 2.).unwrap_or(0.);
+        let one = set.runs.iter().find(|r| r.ink == 1).map(|r| r.x + 2.).unwrap_or(0.);
+        assert_eq!(piece_at(&set.runs, &p.inks(), two, 13.), Some(3));
+        assert_eq!(piece_at(&set.runs, &p.inks(), one, 13.), Some(1));
+        assert_eq!(piece_at(&set.runs, &p.inks(), two, 200.), None);
+    }
+
+    #[test]
+    fn pretty_moves_one_word_to_a_lone_last_word() {
+        let lines = |text: &str, width: f32| {
+            let (p, mut s) = para(text, Wrap::Pretty, 99);
+            p.place(width, &mut s).runs.iter().map(|r| r.text.split_whitespace().count()).collect::<Vec<_>>()
+        };
+        let (p, _) = para("Tasks that run on a schedule, even when your", Wrap::Plain, 99);
+        let w = p.widest + 4.;
+        let (plain, mut s) = para("Tasks that run on a schedule, even when your phone", Wrap::Plain, 99);
+        assert_eq!(plain.place(w, &mut s).runs.len(), 2);
+        assert_eq!(lines("Tasks that run on a schedule, even when your phone", w), vec![8, 2]);
+        assert_eq!(lines("Tasks that run on a schedule, even when your phone is off.", w), vec![9, 3]);
     }
 
     #[test]

@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use crate::app::{Cmd, Theme};
 use crate::markdown::{Block, Span as Piece, TableRow};
-use crate::ui::{Node, Role, Span, col, div, icon, image, rich, row, scroll, span, text};
+use crate::ui::{Node, On, Role, Span, col, div, icon, image, rich, row, scroll, span, text};
 
 pub fn spans(t: &Theme, pieces: &[Piece]) -> Vec<Span> {
     pieces
@@ -37,12 +39,27 @@ fn links(pieces: &[Piece]) -> Vec<String> {
     out
 }
 
+fn tapped(urls: &[Option<String>], first: &str, n: f32) -> Option<String> {
+    if n < 1. {
+        return Some(first.to_string());
+    }
+    urls.get(n as usize - 1).cloned().flatten()
+}
+
 fn para(t: &Theme, pieces: &[Piece], size: f32, line: f32) -> Node {
     let n = rich(spans(t, pieces)).font(size, line).can_pick();
     match links(pieces).first() {
-        Some(url) => {
-            let url = url.clone();
-            n.role(Role::Link).does(move |cx| cx.cmd(Cmd::Visit { url: url.clone() }))
+        Some(first) => {
+            let first = first.clone();
+            let urls: Vec<Option<String>> = pieces.iter().filter(|p| !p.text.is_empty()).map(|p| p.link.clone()).collect();
+            n.role(Role::Link).act(
+                On::Tap,
+                Arc::new(move |_, cx, said| {
+                    if let Some(url) = tapped(&urls, &first, said.n) {
+                        cx.cmd(Cmd::Visit { url });
+                    }
+                }),
+            )
         }
         None => n,
     }
@@ -154,6 +171,15 @@ mod tests {
         let b = blocks("See [a](https://a.x) and [again](https://a.x) or [b](https://b.x)");
         let Block::Text { spans: pieces, .. } = &b[0] else { panic!() };
         assert_eq!(links(pieces), vec!["https://a.x".to_string(), "https://b.x".to_string()]);
+    }
+
+    #[test]
+    fn the_tapped_link_opens() {
+        let urls = vec![None, Some("https://a.x".to_string()), None, Some("https://b.x".to_string())];
+        assert_eq!(tapped(&urls, "https://a.x", 4.), Some("https://b.x".to_string()));
+        assert_eq!(tapped(&urls, "https://a.x", 2.), Some("https://a.x".to_string()));
+        assert_eq!(tapped(&urls, "https://a.x", 1.), None);
+        assert_eq!(tapped(&urls, "https://a.x", 0.), Some("https://a.x".to_string()));
     }
 
     #[test]

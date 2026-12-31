@@ -460,7 +460,8 @@ pub fn sheet(cx: &App, head: &str, top: Option<f32>, inside: impl IntoIterator<I
     } else {
         text(head).font(20., 27.).weight(600).track(-0.015 * 20.).pad(20., 18., 12., 18.).role(Role::Header)
     };
-    let panel = thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).clip().pb(22.), t, 34.)
+    let side = sheet_side(cx);
+    let panel = thick(col().abs().left(side).right(side).bottom(8. + cx.keyboard).clip().pb(22.), t, 34.)
         .key("panel")
         .flag(act::PANEL)
         .maybe(top, |n, y| n.top(y))
@@ -756,4 +757,50 @@ static TAB_CREW: AtomicBool = AtomicBool::new(true);
 pub fn tab_look(names: bool, crew: bool) {
     TAB_NAMES.store(names, Ordering::Relaxed);
     TAB_CREW.store(crew, Ordering::Relaxed);
+}
+
+pub fn sheet_side(cx: &App) -> f32 {
+    ((cx.room.w - 600.) / 2.).max(8.)
+}
+
+pub fn keep(cx: &mut App, key: &str, text: Option<&str>) {
+    let key = format!("kept:{key}");
+    match text {
+        Some(words) => cx.draft(&key).text = words.to_string(),
+        None => {
+            cx.drafts.remove(&key);
+        }
+    }
+}
+
+pub fn kept(cx: &mut App, key: &str) -> Option<String> {
+    cx.drafts.remove(&format!("kept:{key}")).map(|d| d.text)
+}
+
+pub fn ask_later(q: &str, asked: &str, pending: &mut String) -> bool {
+    if q == asked {
+        *pending = q.to_string();
+        return false;
+    }
+    if q == pending {
+        return false;
+    }
+    *pending = q.to_string();
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ask_later;
+
+    #[test]
+    fn a_search_typed_again_still_asks() {
+        let mut pending = String::new();
+        assert!(ask_later("a", "", &mut pending));
+        assert!(!ask_later("a", "", &mut pending));
+        assert!(!ask_later("", "", &mut pending));
+        assert!(ask_later("a", "", &mut pending));
+        assert!(ask_later("ab", "", &mut pending));
+        assert!(!ask_later("ab", "ab", &mut pending));
+    }
 }

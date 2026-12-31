@@ -147,6 +147,7 @@ pub struct App {
     pub room: Room,
     pub keyboard: f32,
     pub still: bool,
+    phone_still: bool,
     pub tablet: bool,
     pub pane: bool,
     catch: Option<Vec<Route>>,
@@ -154,6 +155,7 @@ pub struct App {
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
     pub cache: PathBuf,
+    pub data: PathBuf,
     pub device: String,
     answers: ask::Answers,
     queue: Arc<Queue>,
@@ -203,6 +205,7 @@ impl App {
             room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() },
             keyboard: 0.,
             still: false,
+            phone_still: false,
             tablet: false,
             pane: false,
             catch: None,
@@ -210,6 +213,7 @@ impl App {
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
             cache: cache.into(),
+            data: dir.into(),
             device: device.into(),
             answers: ask::Answers::default(),
             queue,
@@ -252,6 +256,7 @@ impl App {
 
     fn restyle(&mut self) {
         let style = self.style();
+        self.still = self.phone_still || style.less_motion;
         self.t = theme::theme(&style, self.system_dark);
         self.epoch += 1;
         self.dirty();
@@ -577,7 +582,7 @@ impl App {
         self.work();
         match event {
             Event::Start { room, dark, still, tablet, zone, screen } => {
-                (self.room, self.system_dark, self.still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
+                (self.room, self.system_dark, self.phone_still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
                 self.restyle();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
@@ -605,7 +610,10 @@ impl App {
                 self.system_dark = on;
                 self.restyle();
             }
-            Event::Still { on } => self.still = on,
+            Event::Still { on } => {
+                self.phone_still = on;
+                self.restyle();
+            }
             Event::Zone { seconds } => {
                 self.zone = seconds;
                 self.dirty();
@@ -670,6 +678,11 @@ impl App {
         let mut said = Said::default();
         let on = match what {
             Did::Tap => On::Tap,
+            Did::TapAt { x, y } => {
+                (said.drag.x, said.drag.y) = (x, y);
+                said.n = self.surfaces.get(&surface).and_then(|s| s.canvas.piece_at(item, x, y)).map_or(0., |i| i as f32 + 1.);
+                On::Tap
+            }
             Did::Hold => On::Hold,
             Did::Swipe { n } => On::Swipe(n),
             Did::Drag { drag } => {
@@ -816,7 +829,7 @@ impl Cx<'_> {
     }
 
     pub fn ease(&mut self, ease: Ease) {
-        let ease = if self.app.still || self.app.parts.get::<Style>().less_motion { Ease::None } else { ease };
+        let ease = if self.app.still { Ease::None } else { ease };
         self.app.surfaces.values_mut().for_each(|s| s.ease = ease);
         self.app.dirty();
     }

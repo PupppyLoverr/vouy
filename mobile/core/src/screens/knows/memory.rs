@@ -90,7 +90,10 @@ fn memo_row(t: &Theme, id: i64, words: &str, sub: &str, on: bool, last: bool, ar
         cx.save("knows.memory_set", json!({"memory": id, "on": on}));
     });
     let (text, a) = (words.to_string(), args.clone());
-    item(t, None, words, sub, Some(switch), 24., last).role(Role::Button).say(words.to_string()).does(move |cx| cx.present(Edit { id, text: text.clone(), args: a.clone() }, How::Sheet))
+    item(t, None, words, sub, Some(switch), 24., last).role(Role::Button).say(words.to_string()).does(move |cx| {
+        let e = Edit::new(cx, id, &text, a.clone());
+        cx.present(e, How::Sheet);
+    })
 }
 
 impl Screen for Memory {
@@ -175,10 +178,23 @@ impl Screen for Memory {
 struct Edit {
     id: i64,
     text: String,
+    was: String,
     args: Value,
 }
 
+impl Edit {
+    fn new(cx: &mut crate::app::App, id: i64, text: &str, args: Value) -> Self {
+        let mine = kit::kept(cx, &format!("memory:{id}")).unwrap_or_else(|| text.to_string());
+        Self { id, text: mine, was: text.to_string(), args }
+    }
+}
+
 impl Screen for Edit {
+    fn close(&mut self, cx: &mut Cx) {
+        let key = format!("memory:{}", self.id);
+        kit::keep(cx, &key, (self.text != self.was).then_some(self.text.as_str()));
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let field = input(self.text.clone(), "What Vouy should remember")
@@ -219,6 +235,7 @@ impl Screen for Edit {
                 }
             });
             cx.save("knows.memory_edit", json!({"memory": id, "text": words}));
+            s.was = s.text.clone();
             cx.back();
         });
         kit::sheet(cx, "Memory", None, [div().px(18.).child(field), row().gap(8.).px(18.).pt(18.).child(forget).child(save)])

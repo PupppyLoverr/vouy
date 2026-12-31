@@ -47,7 +47,11 @@ pub struct Hits {
 
 pub const KEY: &str = "search";
 
-pub struct Search;
+#[derive(Default)]
+pub struct Search {
+    asked: Option<String>,
+    pending: String,
+}
 
 pub fn marked(words: &str, q: &str, hit: Color) -> Vec<Span> {
     let q = q.trim();
@@ -235,8 +239,17 @@ impl Screen for Search {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let q = cx.draft(KEY).text.clone();
-        let ready = q.trim().chars().count() >= 2;
-        let kids = if ready { Self::results(cx, &q) } else { Self::recent(cx) };
+        let asked = self.asked.get_or_insert_with(|| q.clone()).clone();
+        if kit::ask_later(&q, &asked, &mut self.pending) {
+            let want = q.clone();
+            cx.after(200, move |s: &mut Search, cx| {
+                if cx.draft(KEY).text == want {
+                    s.asked = Some(want);
+                }
+            });
+        }
+        let ready = q.trim().chars().count() >= 2 && asked.trim().chars().count() >= 2;
+        let kids = if ready { Self::results(cx, &asked) } else { Self::recent(cx) };
         let bottom = if cx.keyboard > 0. { cx.keyboard + 10. } else { (cx.room.bottom - 9.).max(14.) };
         let kb = cx.keyboard.max(0.);
         let list = scroll().abs().left(0.).right(0.).top(0.).bottom(kb).key("list").child(col().pt(cx.room.top + 19.).pb(bottom - kb + 70.).kids(kids));

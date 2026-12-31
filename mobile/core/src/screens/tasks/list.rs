@@ -73,23 +73,46 @@ fn sub(r: &TaskRow) -> String {
     rest.map_or_else(|| place.to_string(), |rest| format!("{place}, {rest}"))
 }
 
-fn set(cx: &mut Cx, ids: Vec<String>, op: &'static str, on: bool, done: &'static str) {
-    let n = ids.len();
+pub fn by_server(ids: &[String]) -> Vec<(String, Vec<String>)> {
+    let mut by: Vec<(String, Vec<String>)> = Vec::new();
     for id in ids {
-        let s = session(cx, &id);
-        let server = server_of(&id).to_string();
-        let last = id.clone();
-        cx.post_at(&server, op, json!({"session": s, "on": on}), move |_: &mut Tasks, cx, got| match got {
-            Ok(_) => {
+        let server = server_of(id).to_string();
+        match by.iter_mut().find(|(s, _)| *s == server) {
+            Some((_, all)) => all.push(id.clone()),
+            None => by.push((server, vec![id.clone()])),
+        }
+    }
+    by
+}
+
+fn set(cx: &mut Cx, ids: Vec<String>, op: &'static str, on: bool, done: &'static str) {
+    let groups = by_server(&ids);
+    let tally = std::sync::Arc::new(std::sync::Mutex::new((groups.len(), 0usize)));
+    for (server, ids) in groups {
+        let sessions: Vec<String> = ids.iter().map(|id| session(cx, id)).collect();
+        let tally = tally.clone();
+        cx.post_at(&server, op, json!({"sessions": sessions, "on": on}), move |_: &mut Tasks, cx, got| {
+            let (left, moved) = {
+                let mut g = tally.lock().unwrap_or_else(|e| e.into_inner());
+                g.0 = g.0.saturating_sub(1);
+                if got.is_ok() {
+                    g.1 += ids.len();
+                }
+                *g
+            };
+            match got {
+                Ok(_) if op == "sessions.archive" && on => ids.iter().for_each(|id| super::menu::closed(cx, id)),
+                Ok(_) => {}
+                Err(why) => cx.sorry(why),
+            }
+            if left == 0 {
                 super::refresh(cx);
-                if op == "sessions.archive" && on {
-                    super::menu::closed(cx, &last);
+                if moved > 0 {
+                    cx.toast(if moved == 1 { done.to_string() } else { format!("{done} {moved}") });
                 }
             }
-            Err(why) => cx.sorry(why),
         });
     }
-    cx.toast(if n == 1 { done.to_string() } else { format!("{done} {n}") });
 }
 
 impl Tasks {
@@ -281,6 +304,15 @@ mod tests {
         assert!(Show::Open.keeps(&working) && !Show::Open.keeps(&done));
         assert!(Show::Done.keeps(&done) && !Show::Done.keeps(&working));
         assert!(Show::Archived.keeps(&old) && !Show::Archived.keeps(&done));
+    }
+
+    #[test]
+    fn picked_tasks_go_to_their_own_servers() {
+        let ids = vec!["a/1".to_string(), "b/2".to_string(), "a/3".to_string()];
+        let by = by_server(&ids);
+        assert_eq!(by.len(), 2);
+        assert_eq!(by[0].1, vec!["a/1".to_string(), "a/3".to_string()]);
+        assert_eq!(by[1].0, server_of("b/2"));
     }
 
     #[test]

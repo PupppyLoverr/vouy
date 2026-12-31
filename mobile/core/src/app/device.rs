@@ -87,6 +87,7 @@ pub struct Picked {
 #[derive(Clone, Debug, uniffi::Enum)]
 pub enum Did {
     Tap,
+    TapAt { x: f32, y: f32 },
     Hold,
     Swipe { n: u8 },
     Drag { drag: Drag },

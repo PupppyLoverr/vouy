@@ -628,6 +628,13 @@ impl Canvas {
         out
     }
 
+    pub fn piece_at(&self, id: u64, x: f32, y: f32) -> Option<usize> {
+        match &self.items.get(&id)?.kind {
+            Kind::Text { runs, inks, .. } => super::text::piece_at(runs, inks, x, y),
+            _ => None,
+        }
+    }
+
     pub fn act(&self, id: u64, on: On) -> Option<Act> {
         self.acts.get(&id)?.iter().find(|(o, _)| *o == on).map(|(_, a)| a.clone())
     }
