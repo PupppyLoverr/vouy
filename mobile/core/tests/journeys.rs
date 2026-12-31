@@ -1317,3 +1317,103 @@ fn j12_a_memory_reaches_the_next_task() {
     p.check(sys.lines().last().is_some_and(|l| l.contains("kestrel-seven")), "the memory is in what the model is told");
     p.done("a memory");
 }
+
+fn org_setup(rig: &Rig) {
+    let body = r#"{"hosting_mode":"reverse-proxy","org_name":"Harbour Team","admin_email":"sam@harbour.test","admin_name":"Sam"}"#;
+    let out = Command::new("curl")
+        .args(["-sk", "-X", "POST", "-H", "content-type: application/json", "--data", body, &format!("https://127.0.0.1:{}/api/setup", rig.port)])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    assert!(out.contains("token"), "the team was not set up: {out}");
+}
+
+fn signed_in(rig: &Rig, email: &str) -> String {
+    let script = r#"
+import base64, hashlib, hmac, json, os, sys, time
+org = os.path.join(sys.argv[1], "org")
+cfg = json.load(open(os.path.join(org, "org.json")))
+key = base64.urlsafe_b64decode(open(os.path.join(org, "hmac.key")).read().strip() + "==")
+m = next(m for m in cfg["members"] if m["email"] == sys.argv[2])
+now = int(time.time())
+body = json.dumps({"sub": m["id"], "email": m["email"], "role": m["role"], "iat": now, "exp": now + 3600, "jti": os.urandom(6).hex()})
+enc = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+head = "vs1." + enc(body.encode())
+print(head + "." + enc(hmac.new(key, head.encode(), hashlib.sha256).digest()))
+"#;
+    let out = Command::new("python3").args(["-c", script, &rig.top.join("data").to_string_lossy(), email]).output().expect("python");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[test]
+fn j13_a_teammate_joins_sees_only_theirs_and_leaves() {
+    let Some((_l, rig, phone, dir)) = begin("a teammate") else { return };
+    rig.first_link();
+    org_setup(&rig);
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("the owner has a task");
+    start_task(&mut p, "Count the boats in the bay");
+    p.see("done: hello", 15);
+    p.step("invite a teammate");
+    p.home();
+    p.tap("More");
+    p.tap("Settings");
+    p.tap("Your profile");
+    p.show("profile");
+    p.tap("Harbour Team");
+    p.show("team");
+    p.tap("Invite someone");
+    p.typ("Email", "noor@harbour.test");
+    p.typ("Name, if you like", "Noor");
+    p.tap("Invite");
+    p.see("Noor", 5);
+    p.check(p.toasts.iter().any(|t| t == "Invited noor@harbour.test"), "it says who was invited");
+    p.show("invited");
+    p.step("the teammate pairs");
+    let pin = rig.first_link().split("pin=").nth(1).unwrap_or_default().split(['&', '#']).next().unwrap_or_default().to_string();
+    let token = signed_in(&rig, "noor@harbour.test");
+    let phone2 = Arc::new(Phone::default());
+    let mut q = Person::named(&rig.top.join("phone2"), &phone2, "Noor's iPhone");
+    q.pair(&format!("vouy://127.0.0.1:{}?pin={pin}#token={token}", rig.net.port));
+    q.show("noor home");
+    q.tap("Tasks");
+    q.show("noor tasks");
+    q.home();
+    q.tap("More");
+    q.tap("Memory");
+    q.see("Only for admins", 5);
+    q.check(q.find("Try again").is_none() && q.find("Add a memory").is_none(), "a teammate is not offered what they can't do");
+    q.swipe_away();
+    q.tap("Usage");
+    q.see("Only for admins", 5);
+    q.swipe_away();
+    q.step("the teammate works");
+    start_task(&mut q, "Paint the harbour sign");
+    q.see("done: hello", 15);
+    p.tap("Tasks");
+    p.until(Duration::from_secs(3), |_| false);
+    p.check(p.app.tasks().len() == 1 && !p.words().contains("harbour sign"), "the owner does not see the teammate's task");
+    q.check(q.app.tasks().len() == 1, "the teammate sees only their own task");
+    p.step("the teammate leaves");
+    q.home();
+    q.tap("More");
+    q.tap("Settings");
+    q.tap("Servers, 1");
+    q.tap("Office Mac mini");
+    q.tap("Remove");
+    q.see("Remove Office Mac mini?", 3);
+    q.tap("Remove");
+    q.show("removed");
+    q.check(!q.words().contains("This server was removed"), "leaving does not end on an empty page");
+    let gone = q.until(Duration::from_secs(5), |q| q.app.servers().is_empty() && q.app.tasks().is_empty());
+    q.check(gone, "after leaving, nothing of the server stays on the phone");
+    p.step("the owner sees who is on the team");
+    p.home();
+    p.tap("More");
+    p.tap("Settings");
+    p.tap("Your profile");
+    p.tap("Harbour Team");
+    p.see("Noor", 5);
+    p.done("a teammate");
+    q.done("a teammate, Noor");
+}

@@ -39,7 +39,10 @@ pub fn counts(cx: &mut Cx) -> [String; 9] {
             if parts.is_empty() { String::new() } else { format!("{done} of {} done", parts.len()) }
         })
         .unwrap_or_default();
-    let memory = ask(cx, "knows.memory", json!({"place": "everywhere"})).map(|v| list(&v, "items").len().to_string()).unwrap_or_default();
+    let admin = ask(cx, "team.me", json!({})).is_some_and(|v| v.get("role").and_then(Value::as_str) != Some("member"));
+    let memory = admin
+        .then(|| ask(cx, "knows.memory", json!({"place": "everywhere"})))
+        .flatten().map(|v| list(&v, "items").len().to_string()).unwrap_or_default();
     let tools = ask(cx, "knows.connectors", json!({}))
         .map(|v| {
             let n = list(&v, "items").iter().filter(|c| c.get("state").and_then(Value::as_str) == Some("ready")).count();
@@ -47,7 +50,9 @@ pub fn counts(cx: &mut Cx) -> [String; 9] {
         })
         .unwrap_or_default();
     let zone = cx.zone() / 60;
-    let usage = ask(cx, "usage.get", json!({"range": "7d", "tz": zone}))
+    let usage = admin
+        .then(|| ask(cx, "usage.get", json!({"range": "7d", "tz": zone})))
+        .flatten()
         .and_then(|v| v.get("tokens").and_then(Value::as_u64))
         .filter(|n| *n > 0)
         .map(|n| format!("{} this week", words::tokens(n)))
