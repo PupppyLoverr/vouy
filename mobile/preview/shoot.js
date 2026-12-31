@@ -20,7 +20,7 @@ const run = async () => {
     }
     await context.close()
   }
-  await Promise.all(Array.from({ length: Math.min(3, names.length) }, work))
+  await Promise.all(Array.from({ length: Math.min(4, names.length) }, work))
   await browser.close()
 }
 run()
