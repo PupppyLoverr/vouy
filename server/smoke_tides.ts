@@ -81,6 +81,8 @@ need((await call("tides.edit", { tide: "tide-1", prompt: "Check the open pull re
 const runNow = await call("tides.run", { tide: "tide-1" });
 need(runNow.run?.state === "running", "run now starts it");
 need((await call("tides.run", { tide: "tide-1" })).error === "This Tide is running now.", "it can't run twice at once");
+const busy = await find((v) => v.list?.from === "tide" && v.list.state === "working" && v.list.title === "Morning check", "the running Tide in the task list");
+need((await call("open", { session: busy.list.session, cwd: path })).error, "a task a Tide is running can't be opened a second time");
 await find((v) => v.news === "tides" && v.done?.tide === "tide-1", "run now finished");
 list = await call("tides.list");
 need(list.runs.filter((r: any) => r.tide === desk.id).length >= 1 && list.runs[0].state !== "running", "the history is newest first");
