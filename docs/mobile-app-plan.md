@@ -313,11 +313,13 @@ These are goals set by this plan, not measurements.
 
 Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`), these are not on the phone yet:
 
+The desktop's prompt shortcuts (`/plan`, `/goal`, `/fix`, `/test`, `/commit`, `/pr` and the rest), your own commands from `~/.vouy/commands.json`, `/retry` and `/find` are on the phone now. The Commands sheet keeps the six rows of the design first and lists the rest under them; the server puts the same words in front of the message as the desktop (`server/src/phone/commands.rs`), and the chat shows what was typed. See `knows.commands` in `docs/phone-api.md`.
+
 | Missing | Why it is not built here |
 | --- | --- |
 | A terminal in the project folder | Large: needs a new server op that keeps a shell open and streams it, and a screen for it |
-| The desktop's prompt shortcuts (`/plan`, `/goal`, `/fix`, `/test`, `/commit`, `/pr` and the rest) and your own commands from `~/.vouy/commands.json` | The phone's Commands sheet lists only the engine's commands and skills (`knows.commands`). The desktop turns these into words in front of the message itself; the phone would need the same words from the server and a way to send them |
-| Send the last message to another model (`/retry`), search inside one task (`/find`), go to a message, what you did today | Each needs its own place in the task screen or the inbox; none is on the designs |
+| What you did today (`/today`) | The desktop shows it in its own panel; the phone has no sheet in the same look, and no design for one |
+| Go to a message (the desktop's list of messages) | No design for it. `/find` covers searching inside one task |
 | Report this reply | Needed for the stores (sections 14 and 15) |
 | Choose light or dark inside the app | The app follows the phone. No design has the switch |
 

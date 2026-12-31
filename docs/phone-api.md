@@ -1518,17 +1518,43 @@ Ask: `{"name": "rain-data"}`. Answer: `{}`. Removes it and its sign-in.
 Ask: `{}`.
 ```json
 {"items": [
-  {"name": "compact", "about": "Shorten the chat", "kind": "vouy", "takes": null},
-  {"name": "doctor", "about": "Check the setup", "kind": "vouy", "takes": "what to check"},
-  {"name": "release-notes", "about": "Plain notes from the last commits", "kind": "skill", "takes": null}
-]}
+  {"name": "compact", "about": "Shorten the chat", "kind": "vouy", "takes": null, "needs": false, "task": true},
+  {"name": "review", "about": "Look for mistakes", "kind": "shortcut", "takes": "what to look at", "needs": false, "task": false},
+  {"name": "flock", "about": "Several models, one goal", "kind": "app", "takes": "goal", "needs": false, "task": false},
+  {"name": "ship", "about": "Test, then commit", "kind": "yours", "takes": "note", "needs": false, "task": false},
+  {"name": "release-notes", "about": "Plain notes from the last commits", "kind": "skill", "takes": null, "needs": false, "task": false}
+], "cut": false}
 ```
-Send one as the text `/name` (plus words after it) in a task's prompt. `kind`:
-`vouy` (the engine's own: compact, rename, usage, doctor, permissions, status,
-model, effort, skills, mcp, hook, settings, fast, provider, models, sessions,
-workspace, version, help) or `skill` (a skill that is on). There is no `/review`:
-the engine has none, so the phone shows only what this list gives. A task
-that is open also lists its commands in its own updates; those win.
+The order is fixed: first `compact`, `review`, `flock`, `usage`, `doctor`, `permissions` (the six of
+XCommands, with these words), then your own commands, the desktop's prompt shortcuts in the desktop's
+order (`plan`, `goal`, `forge`, `sites`, `subagents`, `fix`, `test`, `explain`, `commit`, `pr`,
+`changelog`, `standup`, `docs`, `design`, `secure`, `speed`, `clean`, `tide`, `attention`), `retry`
+and `find`, the engine's commands, and the skills that are on. A name is listed once; when two share
+it, the one that comes first on the desktop wins: your own, then a shortcut, then the engine's, then a
+skill. Commands that only make sense on a computer (shortcut keys, themes, the pet window, a terminal,
+screenshots) are not listed.
+- `kind`: `vouy` (the engine answers it, sent as typed), `shortcut` (the desktop's prompt shortcuts),
+  `yours` (from `~/.vouy/commands.json`, only those that start with `/`), `app` (the phone does it
+  itself: `flock` opens Flock, `usage` opens Usage, `permissions` opens How Vouy works, `retry` opens
+  the Model sheet and sends the last message again to the model picked, `find` opens Search limited to
+  this task) or `skill`.
+- `takes`: the words that may follow the name, or null. `needs`: true when those words are required.
+  `task`: true when it only works in an open task.
+- Your own commands are the server owner's: they are listed, and their words used, only for the
+  person who signed in with the server's own key. An organization member never gets them, as the
+  desktop reads them only on its owner's own computer.
+
+Send one as the text `/name` plus any words after it, in a task's prompt, as typed. The server puts
+the desktop's words in front of the message before the engine gets it, each as its own text block
+wrapped in `<vouy-command>...</vouy-command>`, exactly as the desktop app does (the words live in
+`server/src/phone/commands.rs`; a test checks them against `app/src/commands.rs`). Arguments after
+the name work, and `{args}` in your own command is replaced by them. One command at the start counts;
+`$skill` and `$server` words anywhere add their own words, and `$ls`, `$status`, `$diff`, `$log`,
+`$cat`, `$git`, `$run` and your own `$` commands run through the shell tool, as on the desktop. An
+unknown `/name` is sent as it is. The chat shows what was typed, also after opening the task again
+and on the desktop, which both drop the `<vouy-command>` blocks. A task that is open also lists its
+own commands in its updates; the phone adds those it does not have yet under the list.
+`/today` (what was done today) is not on the phone: no sheet the app has shows it in the same look.
 
 #### knows.helpers: where a helper is busy
 Every row of `knows.helpers` also has `working`: the project of one of your open tasks where
