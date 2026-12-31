@@ -36,6 +36,10 @@ pub fn preview(name: &str, app: &mut App) {
     }
 }
 
+pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
+    studio::wide(route, app)
+}
+
 pub fn url(url: &str, app: &mut App) {
     home::url(url, app);
 }
