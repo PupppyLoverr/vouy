@@ -71,7 +71,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     flows().retain(|f| f.born.elapsed() < LIFE);
     let flow = ask["flow"].as_str().unwrap_or_default();
     match verb {
-        "signin" => start(at, ask["id"].as_str().unwrap_or_default()).await,
+        "signin" => start(at, ask["account"].as_str().unwrap_or_default()).await,
         "signin_finish" => finish(at, flow, ask["address"].as_str().unwrap_or_default()).await,
         "signin_state" => state(at, flow),
         "signin_cancel" => {
@@ -191,7 +191,7 @@ async fn finish(at: &Live, flow: &str, address: &str) -> Answer {
             let body = json!({"code": code, "code_verifier": verifier, "code_challenge_method": "S256"}).to_string();
             let got = tokio::task::spawn_blocking(move || curl_json("https://openrouter.ai/api/v1/auth/keys", &["Content-Type: application/json".into()], Some(&body), 30)).await.map_err(|e| e.to_string())??;
             let key = got.1["key"].as_str().filter(|k| !k.is_empty()).ok_or("OpenRouter did not give a key. Start again.")?.to_string();
-            let saved = helper(at, "accounts.save_signin", &json!({"id": "openrouter", "key": key, "_machine": super::accounts::machine()})).await?;
+            let saved = helper(at, "accounts.save_signin", &json!({"account": "openrouter", "key": key, "_machine": super::accounts::machine()})).await?;
             at.tell("accounts");
             Ok(saved)
         }
@@ -239,7 +239,7 @@ async fn device(at: &Live) -> Answer {
     tokio::spawn(async move {
         let end = poll(&code, every).await.and_then(|k| k);
         let done = match end {
-            Ok(key) => helper(&live, "accounts.save_signin", &json!({"id": "copilot", "key": key, "_machine": super::accounts::machine()})).await.map(|v| v["account"].clone()),
+            Ok(key) => helper(&live, "accounts.save_signin", &json!({"account": "copilot", "key": key, "_machine": super::accounts::machine()})).await.map(|v| v["account"].clone()),
             Err(e) => Err(e),
         };
         *state.lock().unwrap_or_else(|e| e.into_inner()) = match done {

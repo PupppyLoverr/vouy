@@ -84,7 +84,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         admin: ask["_admin"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
         machine: ask["_machine"].as_str().unwrap_or("this server").to_string(),
     };
-    let id = ask["id"].as_str().unwrap_or_default();
+    let id = ask["account"].as_str().unwrap_or_default();
     match verb {
         "list" => list(home, &ctx),
         "row" => row_of(home, &ctx, id),
@@ -521,7 +521,7 @@ fn own_probe(home: &Path, ask: &Value) -> Answer {
     let protocol = kind_protocol(ask["kind"].as_str().unwrap_or_default())?;
     let url = clean_url(ask["url"].as_str().unwrap_or_default(), protocol)?;
     let typed = ask["key"].as_str().unwrap_or_default().trim().to_string();
-    let key = if typed.is_empty() { ask["id"].as_str().and_then(|id| store::key(home, id)) } else { Some(typed) };
+    let key = if typed.is_empty() { ask["account"].as_str().and_then(|id| store::key(home, id)) } else { Some(typed) };
     Ok(json!({"models": fetch_models(&url, protocol, key.as_deref(), 8)?}))
 }
 
@@ -539,7 +539,7 @@ fn own_save(home: &Path, ctx: &Ctx, ask: &Value) -> Answer {
     let protocol = kind_protocol(ask["kind"].as_str().unwrap_or_default())?;
     let url = clean_url(ask["url"].as_str().unwrap_or_default(), protocol)?;
     let mut s = store::settings(home)?;
-    let given = ask["id"].as_str().unwrap_or_default();
+    let given = ask["account"].as_str().unwrap_or_default();
     let id = if given.is_empty() { slug(&name) } else { given.to_string() };
     if id.is_empty() {
         return Err("Start the name with a letter.".into());
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn own_accounts_save_their_models_and_name() {
         let h = home("own");
-        let ask = json!({"id": "", "name": "Office models", "url": "https://models.office.test/v1/", "key": "sk-office-key-4f2a", "kind": "openai",
+        let ask = json!({"account": "", "name": "Office models", "url": "https://models.office.test/v1/", "key": "sk-office-key-4f2a", "kind": "openai",
             "models": [{"id": "llama-4-70b", "on": true}, {"id": "qwen-3-coder", "on": true}, {"id": "old", "on": false}]});
         let r = own_save(&h, &ctx(), &ask).unwrap();
         assert_eq!(r["account"]["id"], "office-models");

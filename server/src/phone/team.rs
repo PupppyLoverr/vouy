@@ -53,12 +53,12 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             json!({"member": member(at, &m), "left": left(at), "b": broadcast(at, b)})
         }
         "member" => {
-            let id = ask["id"].as_str().unwrap_or_default();
+            let id = ask["member"].as_str().unwrap_or_default();
             let (m, b) = at.server.org.update_member(id, ask["on"].as_bool(), ask["role"].as_str(), None).map_err(|e| plain(&e.message))?;
             json!({"member": member(at, &m), "b": broadcast(at, b)})
         }
         "remove" => {
-            let (_, b) = at.server.org.delete_member(ask["id"].as_str().unwrap_or_default()).map_err(|e| plain(&e.message))?;
+            let (_, b) = at.server.org.delete_member(ask["member"].as_str().unwrap_or_default()).map_err(|e| plain(&e.message))?;
             json!({"left": left(at), "b": broadcast(at, b)})
         }
         "features" => {

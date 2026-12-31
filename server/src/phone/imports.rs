@@ -103,12 +103,6 @@ fn crc32c(bytes: &[u8]) -> u32 {
     !crc
 }
 
-fn event(v: &Value) -> String {
-    let body = v.to_string();
-    let open = &body[..body.len() - 1];
-    format!("{open},\"crc\":\"{:08x}\"}}\n", crc32c(open.as_bytes()))
-}
-
 pub fn session_id(tool: Tool, key: &str) -> String {
     let mut h = Sha256::new();
     h.update(tool.id().as_bytes());
@@ -506,6 +500,11 @@ fn progress(home: &Path) -> Value {
     json!({"running": true, "tool": p["tool"], "done": p["done"].as_u64().unwrap_or(0), "total": p["total"].as_u64().unwrap_or(0)})
 }
 
+fn line(head: &str, rest: &str) -> String {
+    let body = format!("{{\"v\":1,{head}{rest}");
+    format!("{body},\"crc\":\"{:08x}\"}}\n", crc32c(body.as_bytes()))
+}
+
 pub fn write(home: &Path, c: &Chat, workspace: &str) -> Result<String, String> {
     let id = session_id(c.tool, &c.key);
     let dir = root(home).join(&id);
@@ -513,36 +512,40 @@ pub fn write(home: &Path, c: &Chat, workspace: &str) -> Result<String, String> {
     std::fs::OpenOptions::new().create(true).append(true).open(dir.join("lock")).map_err(|e| e.to_string())?;
     let ts = c.updated;
     let mut seq = 0u64;
-    let mut next = || {
-        seq += 1;
-        seq
-    };
     let mut out = String::new();
-    out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "session_created", "id": id, "workspace": workspace, "role": "root", "host": "app"})));
-    let prefs = json!({"model": "vouy-import-default", "effort": "auto", "fast_mode": false});
-    let rules = json!({"schema_version": 2, "next_generation": 1, "rules": []});
-    for (key, value) in [("prefs", prefs), ("permissions", rules), ("language", json!("und"))] {
-        out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "set", "key": key, "value": value})));
-    }
+    let mut add = |rest: String| {
+        seq += 1;
+        out.push_str(&line(&format!("\"seq\":{seq},\"ts\":{ts},"), &rest));
+    };
+    add(format!("\"kind\":\"session_created\",\"id\":{},\"workspace\":{},\"role\":\"root\",\"host\":\"app\"", json!(id), json!(workspace)));
+    add(r#""kind":"set","key":"prefs","value":{"model":"vouy-import-default","effort":"auto","fast_mode":false}"#.into());
+    add(r#""kind":"set","key":"permissions","value":{"schema_version":2,"next_generation":1,"rules":[]}"#.into());
+    add(r#""kind":"set","key":"language","value":"und""#.into());
     for (i, t) in c.turns.iter().enumerate() {
         let turn = i + 1;
-        out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "turn_started", "turn": turn})));
-        out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "item", "turn": turn, "type": "user", "data": {"text": t.user, "images": [], "work_id": null}})));
+        add(format!("\"kind\":\"turn_started\",\"turn\":{turn}"));
+        add(format!("\"kind\":\"item\",\"turn\":{turn},\"type\":\"user\",\"data\":{{\"text\":{},\"images\":[],\"work_id\":null}}", json!(t.user)));
         if !t.assistant.trim().is_empty() {
-            out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "item", "turn": turn, "type": "assistant", "data": {"text": t.assistant, "standalone_response": false}})));
+            add(format!("\"kind\":\"item\",\"turn\":{turn},\"type\":\"assistant\",\"data\":{{\"text\":{},\"standalone_response\":false}}", json!(t.assistant)));
         }
-        out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "item", "turn": turn, "type": "turn_end", "data": {"files": []}})));
-        out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "turn_committed", "turn": turn})));
+        add(format!("\"kind\":\"item\",\"turn\":{turn},\"type\":\"turn_end\",\"data\":{{\"files\":[]}}"));
+        add(format!("\"kind\":\"turn_committed\",\"turn\":{turn}"));
     }
-    out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "set", "key": "title", "value": c.title})));
-    out.push_str(&event(&json!({"v": 1, "seq": next(), "ts": ts, "kind": "closed"})));
+    add(format!("\"kind\":\"set\",\"key\":\"title\",\"value\":{}", json!(c.title)));
+    add("\"kind\":\"closed\"".into());
     let pending = dir.join("import.pending");
     std::fs::write(&pending, out).map_err(|e| e.to_string())?;
     std::fs::rename(pending, dir.join("log.jsonl")).map_err(|e| e.to_string())?;
-    let line = event(&json!({"op": "put", "id": id, "role": "root", "host": "app", "title": c.title, "workspace": workspace, "origin": workspace, "created": ts, "updated": ts, "turns": c.turns.len(), "opened": [0, 0, 0, 0, 0]}));
-    let mut index = std::fs::OpenOptions::new().create(true).append(true).read(true).open(root(home).join("index.jsonl")).map_err(|e| e.to_string())?;
-    let ends_clean = std::fs::read(root(home).join("index.jsonl")).map(|b| b.last().is_none_or(|l| *l == b'\n')).unwrap_or(true);
-    index.write_all(format!("{}{line}", if ends_clean { "" } else { "\n" }).as_bytes()).map_err(|e| e.to_string())?;
+    let entry = format!("\"op\":\"put\",\"id\":{},\"role\":\"root\",\"host\":\"app\",\"title\":{},\"workspace\":{ws},\"origin\":{ws},\"created\":{ts},\"updated\":{ts},\"turns\":{},\"opened\":[0,0,0,0,0]", json!(id), json!(c.title), c.turns.len(), ws = json!(workspace));
+    let body = format!("{{{entry}");
+    let index_line = format!("{body},\"crc\":\"{:08x}\"}}\n", crc32c(body.as_bytes()));
+    let path = root(home).join("index.jsonl");
+    let guard = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(root(home).join("index.lock")).map_err(|e| e.to_string())?;
+    guard.lock().map_err(|e| e.to_string())?;
+    let ends_clean = std::fs::read(&path).map(|b| b.last().is_none_or(|l| *l == b'\n')).unwrap_or(true);
+    let mut index = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| e.to_string())?;
+    index.write_all(format!("{}{index_line}", if ends_clean { "" } else { "\n" }).as_bytes()).map_err(|e| e.to_string())?;
+    drop(guard);
     Ok(id)
 }
 
