@@ -312,7 +312,16 @@ impl Screen for Sheet {
             .when(self.listening.is_none(), |n| n.color(t.muted))
             .child(icon("mic", 19.))
             .tap(|s: &mut Sheet, cx| s.listen(cx));
-        let boxed = div().mx(18.).mb(14.).pad(13., 40., 13., 16.).min_h(76.).round(14.).bg(crate::ui::black(0.34)).child(words).child(mic);
+        let on = self.listening.is_some();
+        let boxed = div()
+            .mx(18.)
+            .mb(14.)
+            .pad(13., if on { 40. } else { 16. }, 13., 16.)
+            .min_h(76.)
+            .round(14.)
+            .bg(crate::ui::black(0.34))
+            .child(words)
+            .when(on, |n| n.child(mic));
         let mut kids = vec![boxed];
         if self.repeat != "every" {
             kids.push(wheel(&t, self.hour, self.minute));

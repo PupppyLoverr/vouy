@@ -30,7 +30,7 @@ impl Screen for Pick {
                     .role(Role::Button)
                     .picked(on)
                     .child(text(name).weight(500).w(84.).shrink0())
-                    .child(text(about).text_size(16.).color(t.muted).one_line().flex1())
+                    .child(text(about).text_size(16.).track(0.).color(t.muted).one_line().flex1())
                     .when(on, |n| n.child(icon("check", 21.).color(t.info).mr(-3.)))
                     .does(move |cx| {
                         cx.parts.set::<Voice>(|v| v.voice = name.into());
@@ -53,7 +53,7 @@ impl Screen for Pick {
                     .role(Role::Tab)
                     .picked(on)
                     .when(on, |n| n.bg(white(0.18)))
-                    .child(text(*s).font(15., 20.).weight(500).color(if on { t.text } else { t.muted }))
+                    .child(text(*s).font(15., 20.).weight(500).track(0.).color(if on { t.text } else { t.muted }))
                     .does(move |cx| cx.parts.set::<Voice>(|v| v.speed = i))
             })
             .collect();

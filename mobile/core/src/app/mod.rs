@@ -365,7 +365,7 @@ impl App {
     }
 
     pub fn soon(&mut self, ms: u64, then: impl FnOnce(&mut Self) + Send + 'static) {
-        self.spawn(tokio::time::sleep(Duration::from_millis(ms)), move |app, ()| then(app));
+        self.spawn(async move { tokio::time::sleep(Duration::from_millis(ms)).await }, move |app, ()| then(app));
     }
 
     pub fn at_top(&self) -> Option<u32> {

@@ -177,8 +177,8 @@ impl FlockScreen {
         };
         let mut kids = vec![
             col()
-                .pad(12., 24., 14., 24.)
-                .font(17., 23.)
+                .pad(12., 24., 17., 24.)
+                .font(16., 23.)
                 .child(text(f.goal.clone()).color(t.text))
                 .child(text(line2).color(t.muted)),
         ];
@@ -214,7 +214,7 @@ impl FlockScreen {
             kids.push(text(f.merge.why.clone()).font(15., 21.).color(t.muted).px(24.).pt(14.));
         }
         if !f.board.is_empty() {
-            kids.push(label(&t, "Board").mt(12.).h(34.));
+            kids.push(label(&t, "Board").mt(7.).h(34.));
             let now = cx.now();
             let m = f.board.len();
             for (i, b) in f.board.iter().enumerate() {

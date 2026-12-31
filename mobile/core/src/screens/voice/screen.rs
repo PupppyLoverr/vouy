@@ -44,7 +44,7 @@ impl Screen for Voice {
             None => (Call::new(To::Vouy(None), cx.now()).0, "Vouy".into()),
         };
         let picking = matches!(cx.top_route(), Some(Route::VoicePick));
-        let mut kids = vec![backdrop(&call)];
+        let mut kids = if picking { vec![] } else { vec![backdrop(&call)] };
         if picking {
             kids.push(row().abs().left(0.).right(0.).top(cx.room.top + 160.).middle().child(face(cx, &call)));
         } else if call.words {
@@ -132,9 +132,6 @@ pub fn talking(w: f32) -> Node {
 }
 
 fn tail(words: &str, most: usize) -> String {
-    if words.chars().count() <= most {
-        return words.to_string();
-    }
     let (parts, _) = super::speech::sentences(words, 0, true);
     let mut kept: Vec<String> = Vec::new();
     let mut n = 0;
@@ -145,11 +142,15 @@ fn tail(words: &str, most: usize) -> String {
         }
         kept.insert(0, p);
     }
-    kept.join(" ")
+    kept.join("\n")
 }
 
-fn big(words: impl Into<crate::ui::Span>) -> Node {
-    text(words).font(21., 30.).weight(500).track(-0.294).balance().text_center()
+fn big(words: impl Into<String>) -> Node {
+    let words = words.into();
+    if !words.contains('\n') {
+        return text(words).font(21., 30.).weight(500).track(-0.294).balance().text_center();
+    }
+    col().items_center().kids(words.lines().map(|l| text(l.to_string()).font(21., 30.).weight(500).track(-0.294).balance().text_center()))
 }
 
 fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
@@ -199,7 +200,7 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
                 Some(text("Say what you need"))
             }
             Phase::Asking => {
-                words = words.child(big(call.said.clone()));
+                words = words.child(big(tail(&call.said, 150)));
                 call.ask.as_ref().map(|a| text(a.note.clone()))
             }
             Phase::Working => {
@@ -236,10 +237,10 @@ fn words(t: &Theme, call: &Call, room: f32) -> Node {
     let mut kids = Vec::new();
     for l in &call.log {
         kids.push(match l {
-            Line::You(w) => kit::bubble(t, w.clone()),
+            Line::You(w) => kit::bubble(t, w.clone()).pl(88.),
             Line::Did(w) => kit::summary(t, w.clone(), false),
             Line::Said(w) if w.is_empty() => continue,
-            Line::Said(w) => text(w.clone()).font(17., 26.).can_pick(),
+            Line::Said(w) => text(w.clone()).font(17., 26.).pr(60.).can_pick(),
         });
     }
     if kids.is_empty() {
