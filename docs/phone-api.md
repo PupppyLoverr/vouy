@@ -63,7 +63,7 @@ A task whose first turn failed keeps its first words as its `title` (the engine 
 When the hub starts the engine for a person's task it offers these tools from the server
 (`server/src/phone/tools*.rs`). They have the same names, arguments, words and refusals as the desktop app's.
 The engine calls them with `libvouy/tool_call`; the server runs each one as the engine's user, in a short-lived
-`vouy-server phone tool.<name>` child, inside the task's folder, with a time limit, and stops it with the task.
+`vouy-server phone tool.<name>` child, inside the task's folder, with a time limit, and stops it, and anything it started, with the task.
 
 | tool | offered | asks first | what it does on the server |
 |---|---|---|---|
@@ -2191,6 +2191,7 @@ Plaintext JSON, ready to show:
 - `server`: the phone's own id for the server this came from, as the phone gave it in `push.register` (null if it gave none). Every message has it, also with "Hide details" on, so a tapped notification opens the right server.
 
 - `kind`: `ask`, `done`, `failed`, `tide`.
+- `body` for a phone task's tool says what the tool will do, like the approval card: "Make this picture: a red fox?", "Write this document: notes/plan.md?".
 - `cut`: true when the command was shortened. Then show no Allow button, only Open (plan section 7).
 - With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` (whatever the kind) and has no task fields,
   and the `ASK` category is left out, so the notification has no Allow buttons (it opens the app instead).
