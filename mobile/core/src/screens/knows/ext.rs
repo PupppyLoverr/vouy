@@ -50,33 +50,51 @@ impl Ext {
             }];
         }
         let mut out = Vec::new();
+        let look = hash(format!("{t:?}"));
         let n = mine.len();
-        for (i, c) in mine.into_iter().enumerate() {
-            let name = c.name.clone();
-            let face = icon_box(&t, kit::brand(if c.icon.is_empty() { &c.name } else { &c.icon }, 23.).color(t.text));
-            let title = if c.title.is_empty() { &c.name } else { &c.title };
-            let about = match (&c.error, c.about.is_empty()) {
-                (Some(e), _) if c.state == "failed" => e.clone(),
-                (_, true) => c.address.clone().unwrap_or_default(),
-                _ => c.about.clone(),
-            };
-            out.push(item(&t, Some(face), title, &about, Some(status(cx, c)), 82., i + 1 == n).key(("c", &c.name)).role(Role::Button).say(title.clone()).does(move |cx| {
-                cx.present(Detail { name: name.clone() }, How::Sheet)
-            }));
-        }
+        let rows: Vec<_> = mine
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let c = c.clone();
+                let rev = hash((format!("{c:?}"), i + 1 == n, look));
+                one(("c", c.name.clone()), rev, move || {
+                    let name = c.name.clone();
+                    let face = icon_box(&t, kit::brand(if c.icon.is_empty() { &c.name } else { &c.icon }, 23.).color(t.text));
+                    let title = if c.title.is_empty() { &c.name } else { &c.title };
+                    let about = match (&c.error, c.about.is_empty()) {
+                        (Some(e), _) if c.state == "failed" => e.clone(),
+                        (_, true) => c.address.clone().unwrap_or_default(),
+                        _ => c.about.clone(),
+                    };
+                    item(&t, Some(face), title, &about, Some(status(&t, &c)), 82., i + 1 == n).role(Role::Button).say(title.clone()).does(move |cx| {
+                        cx.present(Detail { name: name.clone() }, How::Sheet)
+                    })
+                })
+            })
+            .collect();
+        out.push(stack(0., rows));
         if !popular.is_empty() {
             out.push(label(&t, "Popular", 20.));
             let n = popular.len();
-            for (i, p) in popular.into_iter().enumerate() {
-                let (id, title) = (p.id.clone(), p.title.clone());
-                let face = icon_box(&t, kit::brand(&p.icon, 23.).color(t.text));
-                let right = if p.can {
-                    small(&t, "Connect").say(format!("Connect {}", p.title)).does(move |cx| connect(cx, "knows.connect", json!({"connector": id}), &title))
-                } else {
-                    kit::tag(&t, "Not yet", None)
-                };
-                out.push(item(&t, Some(face), &p.title, &p.about, Some(right), 82., i + 1 == n).key(("p", &p.id)));
-            }
+            let rows: Vec<_> = popular
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let rev = hash((format!("{p:?}"), i + 1 == n, look));
+                    one(("p", p.id.clone()), rev, move || {
+                        let (id, title) = (p.id.clone(), p.title.clone());
+                        let face = icon_box(&t, kit::brand(&p.icon, 23.).color(t.text));
+                        let right = if p.can {
+                            small(&t, "Connect").say(format!("Connect {}", p.title)).does(move |cx| connect(cx, "knows.connect", json!({"connector": id}), &title))
+                        } else {
+                            kit::tag(&t, "Not yet", None)
+                        };
+                        item(&t, Some(face), &p.title, &p.about, Some(right), 82., i + 1 == n)
+                    })
+                })
+                .collect();
+            out.push(stack(0., rows));
         }
         out
     }
@@ -248,18 +266,17 @@ pub fn helper_icon(name: &str) -> &'static str {
     }
 }
 
-fn status(cx: &Cx, c: &Connector) -> Node {
-    let t = cx.t;
+fn status(t: &Theme, c: &Connector) -> Node {
     match c.state.as_str() {
         "ready" => icon("check", 20.).color(t.good).mr(-3.).say("Connected"),
         "needs_login" => {
             let (name, title) = (c.name.clone(), c.title.clone());
-            small(&t, "Sign in").does(move |cx| connect(cx, "knows.login", json!({"name": name}), &title))
+            small(t, "Sign in").does(move |cx| connect(cx, "knows.login", json!({"name": name}), &title))
         }
-        "waiting" => kit::tag(&t, "Waits for you", Some(t.wait)),
-        "failed" => kit::tag(&t, "Failed", Some(t.bad)),
-        "off" => kit::tag(&t, "Off", None),
-        _ => kit::tag(&t, "Set up", None),
+        "waiting" => kit::tag(t, "Waits for you", Some(t.wait)),
+        "failed" => kit::tag(t, "Failed", Some(t.bad)),
+        "off" => kit::tag(t, "Off", None),
+        _ => kit::tag(t, "Set up", None),
     }
 }
 

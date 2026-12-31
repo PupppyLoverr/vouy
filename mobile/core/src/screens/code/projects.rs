@@ -62,7 +62,7 @@ pub fn mood(state: TaskState) -> Mood {
 }
 
 pub fn of_project(r: &TaskRow, path: &str, name: &str) -> bool {
-    let inside = r.cwd == path || r.cwd.starts_with(&format!("{}/", path.trim_end_matches('/')));
+    let inside = r.cwd == path || r.cwd.strip_prefix(path.trim_end_matches('/')).is_some_and(|rest| rest.starts_with('/'));
     !r.more.archived && r.more.from.as_deref() != Some("tide") && (inside || (!name.is_empty() && r.project == name && r.cwd.contains("/.vouy/worktrees/")))
 }
 

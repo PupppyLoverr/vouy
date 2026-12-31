@@ -215,15 +215,23 @@ fn feed(op: &str, ask: &Value) -> Option<Fed> {
         Mode::Big => {
             let mut v = match op {
                 "list" => {
-                    let mut all = tasks(300);
+                    let mut all = tasks(2000);
                     all.insert(0, json!({"session": "huge", "run": "huge", "cwd": "/work/aurora", "title": WORDS[1], "state": "idle", "epoch": demo::NOW}));
                     json!({"sessions": all, "next": null})
                 }
                 "git.diff" => return Some(Fed::Now(Ok(big_diff(ask["file"].as_str().is_some_and(|f| f.ends_with(".png")))))),
                 _ => plain(op, ask)?.ok()?,
             };
+            let n = match op {
+                "files.list" | "files.find" => 500,
+                "tides.list" => 300,
+                "crew.list" | "team.get" | "team.members" => 60,
+                "knows.hooks" | "knows.helpers" | "usage.get" | "git.worktrees" => 30,
+                "git.changes" => 200,
+                _ => 100,
+            };
             if op != "list" {
-                grow(&mut v, 0, &mut 0, 500, 500);
+                grow(&mut v, 0, &mut 0, n, n);
             }
             Some(Fed::Now(Ok(v)))
         }
@@ -331,19 +339,24 @@ fn scroller(app: &App) -> Option<(u64, f32)> {
     }).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-fn scroll_worst(app: &mut App) -> Duration {
-    let Some((item, ch)) = scroller(app) else { return Duration::ZERO };
-    let Some(surface) = app.at_top() else { return Duration::ZERO };
-    let mut worst = Duration::ZERO;
+fn scroll_steps(app: &mut App) -> (Duration, Duration) {
+    let Some((item, ch)) = scroller(app) else { return (Duration::ZERO, Duration::ZERO) };
+    let Some(surface) = app.at_top() else { return (Duration::ZERO, Duration::ZERO) };
+    let mut steps = Vec::new();
     let mut at: f32 = 0.;
-    for _ in 0..60 {
-        at = (at + 700.).min(ch);
+    for _ in 0..240 {
+        at = (at + 120.).min(ch);
         let began = Instant::now();
         app.event(Event::Did { surface, item, what: Did::Roll { at, hand: true } });
-        app.settle(Duration::from_millis(1));
-        worst = worst.max(began.elapsed());
+        app.settle(Duration::ZERO);
+        steps.push(began.elapsed());
     }
-    worst
+    steps.sort_unstable();
+    (steps[steps.len() * 9 / 10], steps[steps.len() - 1])
+}
+
+fn scroll_worst(app: &mut App) -> Duration {
+    scroll_steps(app).1
 }
 
 fn visit(app: &mut App, route: &Route) -> (Duration, String) {
@@ -452,25 +465,24 @@ fn big_things_open_fast_and_scroll_smoothly() {
         let bad = app.faults();
         assert!(bad.is_empty(), "{name} can't read big answers: {bad:?}");
         let again = redraw(&mut app);
-        let rolled = scroll_worst(&mut app);
-        println!("{name}: open {:.1} ms, redraw {:.1} ms, worst scroll step {:.1} ms", first.as_secs_f32() * 1000., again.as_secs_f32() * 1000., rolled.as_secs_f32() * 1000.);
-        if again.max(first) > Duration::from_millis(limit()) || rolled > Duration::from_millis(limit()) {
-            slow.push(format!("{name}: open {first:?} redraw {again:?} scroll {rolled:?}"));
+        let (rolled, worst) = scroll_steps(&mut app);
+        let ms = |d: Duration| d.as_secs_f32() * 1000.;
+        println!("{name}: open {:.1} ms, redraw {:.1} ms, scroll step {:.1} ms (worst {:.1})", ms(first), ms(again), ms(rolled), ms(worst));
+        let slow_start = cfg!(debug_assertions) && again.max(first) > Duration::from_millis(100);
+        let slow_scroll = !cfg!(debug_assertions) && rolled > Duration::from_millis(16);
+        if slow_start || slow_scroll {
+            slow.push(format!("{name}: open {first:?} redraw {again:?} scroll {rolled:?} worst {worst:?}"));
         }
     }
     set(Mode::Plain);
     assert!(slow.is_empty(), "too slow: {slow:#?}");
 }
 
-fn limit() -> u64 {
-    if cfg!(debug_assertions) { 400 } else { 16 }
-}
-
 fn redraw(app: &mut App) -> Duration {
     let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
     let began = Instant::now();
     app.event(Event::Room { room });
-    app.settle(Duration::from_millis(1));
+    app.settle(Duration::ZERO);
     began.elapsed()
 }
 

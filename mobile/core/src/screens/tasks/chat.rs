@@ -326,8 +326,19 @@ impl Chat {
                 scale,
             };
             let h = hash((rev, &look, t.dark));
-            let r = r.clone();
-            kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
+            match &r.kind {
+                RowKind::Answer { blocks, .. } if blocks.len() > rows::PART * 2 => {
+                    for (part, (a, b)) in rows::parts(blocks).into_iter().enumerate() {
+                        let piece: Arc<[crate::markdown::Block]> = blocks[a..b].into();
+                        let look = look.clone();
+                        kids.push(one(("row", *id, part), hash((h, part)), move || rows::answer_part(&t, &piece, &look, part > 0)));
+                    }
+                }
+                _ => {
+                    let r = r.clone();
+                    kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
+                }
+            }
             let Some(&i) = ends.get(id) else { continue };
             let last = i + 1 == turns.len();
             if last && busy {

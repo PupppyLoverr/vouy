@@ -147,17 +147,17 @@ fn line(t: &Theme, now: i64, r: TaskRow, main: bool, last: bool, picked: Option<
 }
 
 impl Tasks {
-    fn row(&self, cx: &Cx, r: TaskRow, main: bool, last: bool) -> Row {
+    fn row(&self, cx: &Cx, look: u64, r: TaskRow, main: bool, last: bool) -> Row {
         let t = cx.t;
         let picked = self.picked.as_ref().map(|p| p.contains(&r.id));
         let now = if r.state == TaskState::Working && picked.is_none() { cx.now() } else { 0 };
-        let rev = hash((format!("{r:?}"), main, last, picked, now, format!("{t:?}")));
+        let rev = hash((format!("{r:?}"), main, last, picked, now, look));
         one(r.id.clone(), rev, move || line(&t, now, r.clone(), main, last, picked))
     }
 
-    fn head(cx: &Cx, words: String) -> Row {
+    fn head(cx: &Cx, look: u64, words: String) -> Row {
         let t = cx.t;
-        one(("head", words.clone()), hash((&words, format!("{t:?}"))), move || kit::gh(&t, words.clone(), None))
+        one(("head", words.clone()), hash((&words, look)), move || kit::gh(&t, words.clone(), None))
     }
 
     fn flip(&mut self, id: &str) {
@@ -231,16 +231,17 @@ impl Screen for Tasks {
             cx.again(1000);
         }
         let mut kids = Vec::new();
+        let look = hash(format!("{t:?}"));
         let n = open.len();
-        kids.extend(open.into_iter().enumerate().map(|(i, r)| self.row(cx, r, i == 0, i + 1 == n)));
+        kids.extend(open.into_iter().enumerate().map(|(i, r)| self.row(cx, look, r, i == 0, i + 1 == n)));
         let (pinned, mut rest): (Vec<TaskRow>, Vec<TaskRow>) = {
             rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
             rest.into_iter().partition(|r| r.more.pinned)
         };
         if !pinned.is_empty() {
-            kids.push(Self::head(cx, "Pinned".into()));
+            kids.push(Self::head(cx, look, "Pinned".into()));
             let n = pinned.len();
-            kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, r, false, i + 1 == n)));
+            kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, look, r, false, i + 1 == n)));
         }
         let mut day = i64::MIN;
         rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
@@ -248,9 +249,9 @@ impl Screen for Tasks {
         for (i, r) in rest.into_iter().enumerate() {
             if days[i] != day {
                 day = days[i];
-                kids.push(Self::head(cx, kit::day_name(cx, r.updated.unwrap_or(0))));
+                kids.push(Self::head(cx, look, kit::day_name(cx, r.updated.unwrap_or(0))));
             }
-            kids.push(self.row(cx, r, false, days.get(i + 1) != Some(&day)));
+            kids.push(self.row(cx, look, r, false, days.get(i + 1) != Some(&day)));
         }
         let body = if kids.is_empty() {
             let (title, words) = match show {
