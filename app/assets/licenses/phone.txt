@@ -1,0 +1,29 @@
+What ships in the Vouy phone app, and under which licence
+
+The app
+  Vouy's own code in mobile/. mobile/core/Cargo.toml names AGPL-3.0-only; the rest of the repository is
+  AGPL-3.0-or-later (LICENSE, LICENSES/NOTICE.txt). The owner still has to settle the licence for the
+  App Store build. See docs/app-store.md.
+
+Rust crates built into the app
+  phone-crates.txt, made by mobile/licenses.ts --write. It lists every crate with its licence and the
+  licence texts the crates ship. The uniffi crates are under MPL-2.0 (MPL-2.0.txt).
+
+Fonts
+  Geist and Geist Mono (Regular, Medium, SemiBold, Bold; Mono Regular and Medium): SIL Open Font
+  License 1.1, geist-OFL.txt. Built into the core and, for the widgets, copied into the widget bundle.
+
+Icons (every svg in app/assets/icons and mobile/core/icons is built into the core)
+  app/assets/icons             Tabler Icons, MIT, tabler-icons-MIT.txt
+                               Hugeicons free icons, MIT, hugeicons-MIT.txt
+  app/assets/icons/providers   Lobe Icons, MIT, lobehub-icons-MIT.txt
+  app/assets/icons/brands      Simple Icons, CC0 1.0, simple-icons-CC0.txt
+  app/assets/icons/langs       Simple Icons, CC0 1.0, simple-icons-CC0.txt
+  app/assets/icons/files       Material Icon Theme, MIT, material-icon-theme-MIT.txt
+  mobile/core/icons            drawn for Vouy
+  Brand and provider marks belong to their owners. Showing them claims no endorsement.
+
+Pictures (mobile/assets/pictures, mobile/core/src/screens/code/sim.jpg)
+  crew-*, hat-*, wave-*, icon   Vouy's own artwork, from the desktop app's characters and icon
+  wall-*, demo-*, sim.jpg       where these came from is not written down. The owner must confirm
+                                they are Vouy's own or free to ship before release.
