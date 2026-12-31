@@ -944,7 +944,7 @@ pub async fn serve_phone<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Server>,
                 }
             },
             row = news.recv() => match row {
-                Ok((of, row)) if of == mine => if ws.send(Message::text(&*row)).await.is_err() { break },
+                Ok((of, row)) if of == mine => if !matches!(timeout(SILENT, ws.send(Message::text(&*row))).await, Ok(Ok(()))) { break },
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => break,
@@ -960,7 +960,7 @@ pub async fn serve_phone<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Server>,
                     cut = true;
                     break;
                 }
-                if heard.elapsed() >= SILENT || ws.send(Message::Ping(Bytes::new())).await.is_err() {
+                if heard.elapsed() >= SILENT || !matches!(timeout(SILENT, ws.send(Message::Ping(Bytes::new()))).await, Ok(Ok(()))) {
                     break;
                 }
             }

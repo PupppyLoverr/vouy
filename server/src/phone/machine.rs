@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use super::knows::{admin, now, only_admin};
+use super::knows::{now, only_admin};
 use super::{Answer, Live, unknown};
 use crate::org::OrgBroadcast;
 use crate::{Server, WsIdentity};
@@ -84,7 +84,7 @@ fn since(file: &Path) -> Option<u64> {
 
 fn devices(at: &Live) -> Vec<Value> {
     let me = key(&at.who);
-    let boss = admin(&at.who);
+    let boss = at.admin();
     let online = lock(&ONLINE);
     let mut out = Vec::new();
     if boss {
@@ -212,7 +212,7 @@ async fn info(at: &Live) -> Answer {
         "version": version, "server": env!("CARGO_PKG_VERSION"), "engine": if engine.is_empty() { Value::Null } else { json!(engine) },
         "latest": newest, "update_ready": newest.as_deref().is_some_and(|l| newer(l, &engine)),
         "can_update": can, "how": if can { Value::Null } else { json!(how(path.as_deref())) },
-        "devices": devices, "online": online, "admin": admin(&at.who), "now": now(),
+        "devices": devices, "online": online, "admin": at.admin(), "now": now(),
     }))
 }
 
@@ -256,8 +256,8 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "info" => info(at).await,
         "devices" => Ok(json!({"items": devices(at)})),
         "ping" => Ok(json!({"at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)})),
-        "remove" if admin(&at.who) => remove(at, ask["device"].as_str().unwrap_or_default()),
-        "update" if admin(&at.who) => update(at).await,
+        "remove" if at.admin() => remove(at, ask["device"].as_str().unwrap_or_default()),
+        "update" if at.admin() => update(at).await,
         "remove" | "update" => Err(only_admin()),
         _ => Err(unknown()),
     }

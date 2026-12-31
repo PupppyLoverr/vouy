@@ -45,6 +45,17 @@ pub fn reset() {
     *state() = fresh();
 }
 
+pub fn before_asking(id: &str) {
+    let mut st = state();
+    if let Some(c) = st.chats.iter_mut().find(|c| c.0 == id) {
+        c.1.pop();
+    }
+    if let Some(m) = st.mates.iter_mut().find(|m| m.id == id) {
+        m.state = "idle".into();
+        m.doing = None;
+    }
+}
+
 fn mate(k: &str, name: &str, job: &str, rules: &str, access: &str, colour: &str, head: &str) -> Mate {
     Mate {
         id: format!("crew:{k}"),
@@ -290,7 +301,7 @@ impl State {
 
     fn list(&self) -> Value {
         let ev = self.chats.iter().find(|c| c.0 == "everyone");
-        let last = ev.and_then(|c| c.1.last()).map(|m| json!({"text": m.text, "from": m.from, "name": m.name, "at": m.at}));
+        let last = ev.and_then(|c| c.1.last()).map(|m| json!({"text": m.text.split(',').next(), "from": m.from, "name": m.name, "at": m.at}));
         let running = self.tasks.iter().filter(|t| t.state == "running").count();
         json!({
             "mates": self.mates,

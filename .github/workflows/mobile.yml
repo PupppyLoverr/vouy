@@ -90,19 +90,27 @@ jobs:
         run: |
           mkdir -p shots
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
+          xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance dark || true
+          xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
           start="$(date +"%Y-%m-%d %H:%M:%S")"
+          export TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')"
+          export TEST_RUNNER_SHOTS="$PWD/shots"
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            -resultBundlePath shots.xcresult \
-            TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')" \
-            TEST_RUNNER_SHOTS="$PWD/shots" | tail -40 || true
+            -resultBundlePath shots.xcresult > test.log 2>&1 && ran=0 || ran=$?
+          tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
-          grep -o "first frame [0-9]* ms" start.log > out-start.txt || echo "no first frame line" > out-start.txt
+          for what in "scene" "core ready" "start handled" "first frame"; do
+            grep -oE "$what [0-9]+ ms" start.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w " over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no " w " line"}'
+          done > out-start.txt
+          grep -oE "room [0-9. ]+" start.log | sort | uniq -c >> out-start.txt || true
           cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
-          ls shots | wc -l
+          echo "$(ls shots | wc -l) pictures, tests ended with $ran"
+          if grep "font missing" start.log; then exit 1; fi
+          exit "$ran"
       - name: Print screenshots
         if: always()
         run: |
@@ -111,20 +119,12 @@ jobs:
           for f in shots/*.png; do
             [ -f "$f" ] || continue
             name="$(basename "$f" .png)"
-            sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
-            base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"
+            case "$name" in
+              W-*) base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOTPNG $name /"; echo ;;
+              *) sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
+                 base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"; echo ;;
+            esac
           done
-      - name: Size on a device
-        if: always()
-        run: |
-          xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | { grep -E "error: |\*\* " || true; }
-          app=build/Build/Products/Release-iphoneos/Vouy.app
-          if [ -d "$app" ]; then
-            scripts/ios/size.sh "$app" | sed 's/^/device /' | tee -a out-size.txt
-            ditto -c -k --keepParent "$app" device.zip && echo "device zipped: $(( $(stat -f %z device.zip) / 1024 )) KB" | tee -a out-size.txt
-          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -135,5 +135,39 @@ jobs:
             out-start.txt
             start.log
             build.log
+            test.log
           if-no-files-found: warn
           retention-days: 7
+
+  device:
+    runs-on: macos-26
+    needs: ios
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: core-device-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: core-device-
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | { grep -E "error: |\*\* " || true; }
+      - name: Size
+        run: |
+          app=build/Build/Products/Release-iphoneos/Vouy.app
+          scripts/ios/size.sh "$app"
+          ditto -c -k --keepParent "$app" device.zip
+          echo "zipped: $(( $(stat -f %z device.zip) / 1024 )) KB"

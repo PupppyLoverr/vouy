@@ -1,11 +1,12 @@
 mod ask;
 mod device;
 mod draft;
+mod panes;
 mod part;
 mod route;
 mod theme;
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said};
 pub use ask::Asked;
 pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep};
 pub use draft::{Attached, Draft};
+pub use panes::{Pane, Panes};
 pub use part::{Part, Parts};
 pub use route::Route;
 pub use theme::{CrewStyle, DARK, LIGHT, Mode, Style, Theme, Wall};
@@ -44,6 +46,10 @@ pub trait Screen: Any + Send {
 
     fn swipes(&self) -> bool {
         true
+    }
+
+    fn part(&mut self, _ty: TypeId) -> Option<&mut dyn Screen> {
+        None
     }
 }
 
@@ -142,6 +148,8 @@ pub struct App {
     pub keyboard: f32,
     pub still: bool,
     pub tablet: bool,
+    pub pane: bool,
+    catch: Option<Vec<Route>>,
     zone: i32,
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
@@ -195,6 +203,8 @@ impl App {
             keyboard: 0.,
             still: false,
             tablet: false,
+            pane: false,
+            catch: None,
             zone: 0,
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
@@ -348,11 +358,15 @@ impl App {
 
     pub fn forget(&mut self, area: &str) {
         let server = self.here();
-        self.answers.forget(&server, area);
+        self.forget_at(&server, area);
+    }
+
+    pub fn forget_at(&mut self, server: &str, area: &str) {
+        self.answers.forget(server, area);
         self.dirty();
     }
 
-    fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
+    pub fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
         let queue = self.queue.clone();
         self.waiting += 1;
         self.core.handle().spawn(async move {
@@ -364,6 +378,18 @@ impl App {
         });
     }
 
+    pub fn secret(&self, name: &str) -> Option<String> {
+        self.queue.host.key_get(name.into())
+    }
+
+    pub fn keep_secret(&self, name: &str, value: &str) -> bool {
+        self.queue.host.key_set(name.into(), value.into())
+    }
+
+    pub fn soon(&mut self, ms: u64, then: impl FnOnce(&mut Self) + Send + 'static) {
+        self.spawn(async move { tokio::time::sleep(Duration::from_millis(ms)).await }, move |app, ()| then(app));
+    }
+
     pub fn at_top(&self) -> Option<u32> {
         self.stack.last().copied()
     }
@@ -373,7 +399,31 @@ impl App {
         self.stack[from..].to_vec()
     }
 
+    pub fn wide(&self) -> bool {
+        self.room.w >= 900.
+    }
+
+    fn rewide(&mut self) {
+        let ids: Vec<u32> = self.surfaces.iter().filter(|(_, s)| matches!(s.route, Some(Route::Tasks | Route::Task(_)))).map(|(id, _)| *id).collect();
+        for id in ids {
+            let Some(route) = self.surfaces.get(&id).and_then(|s| s.route.clone()) else { continue };
+            let screen = self.build(&route);
+            if let Some(s) = self.surfaces.get_mut(&id) {
+                s.screen = screen;
+                s.last = None;
+                s.dirty = true;
+            }
+        }
+    }
+
+    fn build(&mut self, route: &Route) -> Box<dyn Screen> {
+        crate::screens::wide(route, self).unwrap_or_else(|| route.build())
+    }
+
     pub fn open(&mut self, route: Route) {
+        if let Some(caught) = self.catch.as_mut() {
+            return caught.push(route);
+        }
         let how = route.how();
         if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route)) {
             return;
@@ -381,7 +431,7 @@ impl App {
         if how == How::Root {
             return self.root(route);
         }
-        let screen = route.build();
+        let screen = self.build(&route);
         self.put(Some(route), how, screen);
     }
 
@@ -413,7 +463,7 @@ impl App {
         old.into_iter().rev().for_each(|id| self.close_one(id));
         let found = self.roots.iter().copied().find(|id| self.surfaces.get(id).is_some_and(|s| s.route.as_ref() == Some(&route)));
         let id = found.unwrap_or_else(|| {
-            let screen = route.build();
+            let screen = self.build(&route);
             let id = self.put(Some(route), How::Root, screen);
             self.roots.push(id);
             id
@@ -529,12 +579,22 @@ impl App {
                 self.restyle();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
-                    None if self.core.servers().is_empty() => self.open(Route::Welcome),
-                    None => self.open(Route::Home),
+                    None => {
+                        if self.core.servers().is_empty() {
+                            self.open(Route::Welcome);
+                        } else {
+                            self.open(Route::Home);
+                        }
+                        crate::screens::heard(&Event::Start { room, dark, still, tablet, zone, screen: None }, self);
+                    }
                 }
             }
             Event::Room { room } => {
+                let was = self.wide();
                 self.room = room;
+                if was != self.wide() {
+                    self.rewide();
+                }
                 self.epoch += 1;
                 self.dirty();
             }
@@ -555,9 +615,11 @@ impl App {
             Event::Woke => {}
             Event::Front => {
                 self.core.on_foreground();
+                crate::screens::heard(&Event::Front, self);
                 self.each(&Event::Front);
             }
             Event::Back => {
+                crate::screens::heard(&Event::Back, self);
                 self.each(&Event::Back);
                 self.core.on_background();
             }
@@ -570,7 +632,7 @@ impl App {
             Event::Gone { surface } => self.drop_one(surface),
             Event::Url { url } => crate::screens::url(&url, self),
             Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
-            event @ (Event::Heard { .. } | Event::HeardError { .. }) => {
+            event @ (Event::Heard { .. } | Event::HeardError { .. } | Event::Spoke) => {
                 crate::screens::heard(&event, self);
                 if let Some(id) = self.at_top() {
                     self.with(id, |s, cx| s.event(cx, &event));
@@ -588,6 +650,7 @@ impl App {
                 self.dirty();
             }
         }
+        crate::screens::tick(self);
         self.flush()
     }
 
@@ -631,6 +694,7 @@ impl App {
                 if s.canvas.rolled(item, at, hand) && !s.dirty {
                     self.redraw(surface);
                 }
+                said.on = self.surfaces.get(&surface).is_none_or(|s| s.canvas.at_end(item));
                 On::Scrolled
             }
             Did::Top => On::Top,
@@ -700,11 +764,25 @@ impl App {
         self.surfaces.get(&self.at_top()?).map(|s| &s.canvas)
     }
 
+    pub fn top_dark(&self) -> bool {
+        self.at_top().and_then(|id| self.surfaces.get(&id)).map_or(self.t.dark, |s| s.screen.dark(self))
+    }
+
     pub fn press(&mut self, words: &str) -> bool {
         let Some(id) = self.at_top() else { return false };
         let Some(item) = self.surfaces.get(&id).and_then(|s| s.canvas.find(words)) else { return false };
         let on = self.surfaces.get(&id).is_some_and(|s| s.canvas.act(item, On::Tap).is_some());
         self.did(id, item, if on { Did::Tap } else { Did::Toggle { on: true } });
+        self.dirty();
+        self.flush();
+        true
+    }
+
+    pub fn from_web(&mut self, what: Did) -> bool {
+        let Some(id) = self.at_top() else { return false };
+        let found = self.surfaces.get(&id).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
+        let Some(item) = found else { return false };
+        self.did(id, item.id, what);
         self.dirty();
         self.flush();
         true
@@ -779,8 +857,7 @@ impl Cx<'_> {
         let at = self.at;
         self.app.spawn(work, move |app, got| {
             app.with(at, |s, cx| {
-                let any: &mut dyn Any = s;
-                if let Some(s) = any.downcast_mut::<S>() {
+                if let Some(s) = panes::pick::<S>(s) {
                     then(s, cx, got);
                 }
             });
@@ -789,7 +866,7 @@ impl Cx<'_> {
     }
 
     pub fn after<S: Screen>(&mut self, ms: u64, then: impl FnOnce(&mut S, &mut Cx) + Send + 'static) {
-        self.wait(tokio::time::sleep(Duration::from_millis(ms)), move |s: &mut S, cx, ()| then(s, cx));
+        self.wait(async move { tokio::time::sleep(Duration::from_millis(ms)).await }, move |s: &mut S, cx, ()| then(s, cx));
     }
 
     pub fn again(&mut self, ms: u64) {
@@ -809,17 +886,17 @@ impl Cx<'_> {
     }
 
     pub fn under<S: Screen>(&mut self, f: impl FnOnce(&mut S, &mut Cx)) -> bool {
-        let found = self.stack.iter().rev().copied().find(|id| {
-            self.surfaces.get(id).is_some_and(|s| {
-                let any: &dyn Any = &*s.screen;
-                any.is::<S>()
-            })
-        });
+        let mut found = None;
+        for id in self.stack.clone().into_iter().rev() {
+            if self.app.surfaces.get_mut(&id).is_some_and(|s| panes::pick::<S>(&mut *s.screen).is_some()) {
+                found = Some(id);
+                break;
+            }
+        }
         let Some(id) = found else { return false };
         self.app
             .with(id, |s, cx| {
-                let any: &mut dyn Any = s;
-                if let Some(s) = any.downcast_mut::<S>() {
+                if let Some(s) = panes::pick::<S>(s) {
                     f(s, cx);
                 }
             })
@@ -833,6 +910,14 @@ impl Cx<'_> {
 
     pub fn blur(&mut self) {
         self.cmd(Cmd::Blur);
+    }
+
+    pub fn web(&mut self, step: WebStep) {
+        let surface = self.at;
+        let found = self.surfaces.get(&surface).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
+        if let Some(item) = found {
+            self.cmd(Cmd::Web { surface, item: item.id, step });
+        }
     }
 }
 

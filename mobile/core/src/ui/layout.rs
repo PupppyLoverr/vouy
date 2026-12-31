@@ -204,10 +204,14 @@ impl Pen<'_> {
                 |_, _| 0.,
                 |known, avail| match leaf {
                     Some(Leaf::Text(para)) => {
+                        let most = match style.max_size.width.expand() {
+                            taffy::style::ExpandedLengthPercentageAuto::Length(m) if para.wrap == Wrap::Hug => Some(m),
+                            _ => None,
+                        };
                         let width = known.width.or(match avail.width {
-                            AvailableSpace::Definite(w) => Some(w),
+                            AvailableSpace::Definite(w) => Some(most.map_or(w, |m| m.min(w))),
                             AvailableSpace::MinContent => Some(para.longest),
-                            AvailableSpace::MaxContent => None,
+                            AvailableSpace::MaxContent => most,
                         });
                         first = Some(para.baseline());
                         let (w, h) = para.size(width);

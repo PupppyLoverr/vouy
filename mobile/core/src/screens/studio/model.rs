@@ -1,0 +1,657 @@
+use std::sync::Arc;
+
+use base64::Engine;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::{Do, act, args};
+use crate::app::{Asked, Cx, Screen, Theme};
+use crate::ui::{Color, Drag, Node, Paint, Phase, Shape, Stroke, div, drawing, hex, model, white};
+
+type V3 = [f32; 3];
+
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit(a: V3) -> V3 {
+    let l = dot(a, a).sqrt();
+    if l < 1e-9 { [0., 0., 0.] } else { [a[0] / l, a[1] / l, a[2] / l] }
+}
+
+pub fn cube(p: &mut Vec<f32>, i: &mut Vec<u32>, a: V3, b: V3) {
+    let at = (p.len() / 3) as u32;
+    for k in 0..8 {
+        p.extend([if k & 1 == 0 { a[0] } else { b[0] }, if k & 2 == 0 { a[1] } else { b[1] }, if k & 4 == 0 { a[2] } else { b[2] }]);
+    }
+    let faces = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+    for f in faces {
+        i.extend([at + f[0], at + f[1], at + f[2], at + f[0], at + f[2], at + f[3]]);
+    }
+}
+
+pub fn stl(name: &str, p: &[f32], idx: &[u32]) -> Vec<u8> {
+    let mut out = vec![0u8; 80];
+    let head = format!("{name} from Vouy");
+    for (k, b) in head.bytes().take(80).enumerate() {
+        out[k] = b;
+    }
+    let n = idx.len() / 3;
+    out.extend((n as u32).to_le_bytes());
+    for t in idx.chunks(3) {
+        let v = |k: u32| -> V3 {
+            let k = k as usize * 3;
+            [p.get(k).copied().unwrap_or(0.), p.get(k + 1).copied().unwrap_or(0.), p.get(k + 2).copied().unwrap_or(0.)]
+        };
+        let (a, b, c) = (v(t[0]), v(t[1]), v(t.get(2).copied().unwrap_or(t[0])));
+        let nrm = unit(cross(sub(b, a), sub(c, a)));
+        for x in nrm.iter().chain(a.iter()).chain(b.iter()).chain(c.iter()) {
+            out.extend(x.to_le_bytes());
+        }
+        out.extend([0, 0]);
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Cam {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub zoom: f32,
+    pub light: usize,
+    pub inside: bool,
+}
+
+impl Default for Cam {
+    fn default() -> Self {
+        Self { yaw: 45., pitch: 35.26, zoom: 1.18, light: 0, inside: false }
+    }
+}
+
+impl Cam {
+    fn basis(&self) -> (V3, V3, V3) {
+        let (y, p) = (self.yaw.to_radians(), self.pitch.to_radians());
+        let f = [p.cos() * y.sin(), p.sin(), p.cos() * y.cos()];
+        let r = unit(cross([0., 1., 0.], f));
+        let u = cross(f, r);
+        (f, r, u)
+    }
+}
+
+const LIGHTS: [V3; 3] = [[-0.2, 1., 0.5], [0.6, 0.8, -0.2], [-0.7, 0.4, 0.6]];
+
+pub fn shade(b: f32, t: &Theme) -> Color {
+    let (lo, mid, hi) = if t.dark { (hex(0xa8652a), hex(0xd9944a), hex(0xffe3b8)) } else { (hex(0x9c5a22), hex(0xd08a40), hex(0xffd8a0)) };
+    if b < 0.45 {
+        lo.mix(mid, ((b + 0.2) / 0.65).clamp(0., 1.))
+    } else {
+        mid.mix(hi, ((b - 0.45) / 0.45).clamp(0., 1.))
+    }
+}
+
+pub struct Mesh<'a> {
+    pub p: &'a [f32],
+    pub i: &'a [u32],
+}
+
+pub fn parts(m: &Mesh) -> Vec<usize> {
+    let n = m.p.len() / 3;
+    let mut up: Vec<usize> = (0..n).collect();
+    fn root(up: &mut [usize], mut k: usize) -> usize {
+        while up[k] != k {
+            up[k] = up[up[k]];
+            k = up[k];
+        }
+        k
+    }
+    let mut same: std::collections::HashMap<[i64; 3], usize> = std::collections::HashMap::new();
+    for k in 0..n {
+        let key = [0, 1, 2].map(|a| (m.p[k * 3 + a] * 1000.).round() as i64);
+        let first = *same.entry(key).or_insert(k);
+        let (x, y) = (root(&mut up, k), root(&mut up, first));
+        up[x] = y;
+    }
+    for t in m.i.chunks(3) {
+        if t.len() < 3 || t.iter().any(|x| *x as usize >= n) {
+            continue;
+        }
+        for e in [t[1], t[2]] {
+            let (x, y) = (root(&mut up, t[0] as usize), root(&mut up, e as usize));
+            up[x] = y;
+        }
+    }
+    let mut names: Vec<usize> = Vec::new();
+    m.i.chunks(3)
+        .map(|t| {
+            let r = t.first().filter(|x| (**x as usize) < n).map_or(0, |x| root(&mut up, *x as usize));
+            names.iter().position(|v| *v == r).unwrap_or_else(|| {
+                names.push(r);
+                names.len() - 1
+            })
+        })
+        .collect()
+}
+
+struct Flat {
+    depth: f32,
+    xy: [f32; 6],
+    at: [V3; 3],
+    nrm: V3,
+    lit: f32,
+    deep: bool,
+    part: usize,
+}
+
+fn side(a: [f32; 2], b: [f32; 2], p: [f32; 2]) -> f32 {
+    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+}
+
+fn overlap(a: &[f32; 6], b: &[f32; 6]) -> bool {
+    let pa = [[a[0], a[1]], [a[2], a[3]], [a[4], a[5]]];
+    let pb = [[b[0], b[1]], [b[2], b[3]], [b[4], b[5]]];
+    let lo = |p: &[[f32; 2]; 3], k: usize| p.iter().map(|v| v[k]).fold(f32::MAX, f32::min);
+    let hi = |p: &[[f32; 2]; 3], k: usize| p.iter().map(|v| v[k]).fold(f32::MIN, f32::max);
+    if lo(&pa, 0) >= hi(&pb, 0) || lo(&pb, 0) >= hi(&pa, 0) || lo(&pa, 1) >= hi(&pb, 1) || lo(&pb, 1) >= hi(&pa, 1) {
+        return false;
+    }
+    for (p, q) in [(&pa, &pb), (&pb, &pa)] {
+        let turn = side(p[0], p[1], p[2]).signum();
+        for k in 0..3 {
+            let (e0, e1) = (p[k], p[(k + 1) % 3]);
+            if q.iter().all(|v| side(e0, e1, *v) * turn <= 0.05) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn behind(a: &Flat, b: &Flat, f: V3) -> Option<bool> {
+    let toward = |t: &Flat, o: &Flat| -> [f32; 3] {
+        let s = if dot(t.nrm, f) >= 0. { 1. } else { -1. };
+        o.at.map(|v| dot(t.nrm, sub(v, t.at[0])) * s)
+    };
+    let eps = 1e-3;
+    let (da, db) = (toward(b, a), toward(a, b));
+    if da.iter().all(|d| d.abs() < eps) && db.iter().all(|d| d.abs() < eps) {
+        return None;
+    }
+    if da.iter().all(|d| *d <= eps) || db.iter().all(|d| *d >= -eps) {
+        return Some(true);
+    }
+    if da.iter().all(|d| *d >= -eps) || db.iter().all(|d| *d <= eps) {
+        return Some(false);
+    }
+    None
+}
+
+fn paint_order(tris: &[Flat], f: V3) -> Vec<usize> {
+    let n = tris.len();
+    let mut by_depth: Vec<usize> = (0..n).collect();
+    by_depth.sort_by(|a, b| tris[*a].depth.partial_cmp(&tris[*b].depth).unwrap_or(std::cmp::Ordering::Equal));
+    if n > 700 {
+        return by_depth;
+    }
+    let mut after: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut wait = vec![0usize; n];
+    for a in 0..n {
+        for b in a + 1..n {
+            if !overlap(&tris[a].xy, &tris[b].xy) {
+                continue;
+            }
+            match behind(&tris[a], &tris[b], f) {
+                Some(true) => {
+                    after[a].push(b);
+                    wait[b] += 1;
+                }
+                Some(false) => {
+                    after[b].push(a);
+                    wait[a] += 1;
+                }
+                None => {}
+            }
+        }
+    }
+    let rank: Vec<usize> = {
+        let mut r = vec![0; n];
+        by_depth.iter().enumerate().for_each(|(k, t)| r[*t] = k);
+        r
+    };
+    let mut ready: std::collections::BinaryHeap<std::cmp::Reverse<(usize, usize)>> = (0..n).filter(|t| wait[*t] == 0).map(|t| std::cmp::Reverse((rank[t], t))).collect();
+    let mut done = vec![false; n];
+    let mut out = Vec::with_capacity(n);
+    while out.len() < n {
+        let next = match ready.pop() {
+            Some(std::cmp::Reverse((_, t))) if !done[t] => t,
+            Some(_) => continue,
+            None => match by_depth.iter().copied().find(|t| !done[*t]) {
+                Some(t) => t,
+                None => break,
+            },
+        };
+        done[next] = true;
+        out.push(next);
+        for &b in &after[next] {
+            wait[b] = wait[b].saturating_sub(1);
+            if wait[b] == 0 && !done[b] {
+                ready.push(std::cmp::Reverse((rank[b], b)));
+            }
+        }
+    }
+    out
+}
+
+fn hit(o: V3, d: V3, t: [V3; 3]) -> Option<f32> {
+    let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(d, e2);
+    let det = dot(e1, p);
+    if det.abs() < 1e-7 {
+        return None;
+    }
+    let s = sub(o, t[0]);
+    let u = dot(s, p) / det;
+    let q = cross(s, e1);
+    let v = dot(d, q) / det;
+    let at = dot(e2, q) / det;
+    (u >= 0. && v >= 0. && u + v <= 1. && at > 1e-4).then_some(at)
+}
+
+pub fn hollows(m: &Mesh) -> Vec<bool> {
+    let n = m.p.len() / 3;
+    let tris: Vec<[V3; 3]> = m.i.chunks(3).filter(|t| t.len() == 3 && t.iter().all(|x| (*x as usize) < n)).map(|t| [t[0], t[1], t[2]].map(|k| [m.p[k as usize * 3], m.p[k as usize * 3 + 1], m.p[k as usize * 3 + 2]])).collect();
+    if tris.len() != m.i.len() / 3 || tris.len() > 2000 {
+        return Vec::new();
+    }
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in tris.iter().flatten() {
+        for a in 0..3 {
+            lo[a] = lo[a].min(v[a]);
+            hi[a] = hi[a].max(v[a]);
+        }
+    }
+    let reach = dot(sub(hi, lo), sub(hi, lo)).sqrt() * 0.08;
+    tris.iter()
+        .enumerate()
+        .map(|(k, t)| {
+            let nrm = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+            let mid = [0, 1, 2].map(|a| (t[0][a] + t[1][a] + t[2][a]) / 3.);
+            [mid, t[0], t[1], t[2]].iter().all(|v| {
+                let o = [0, 1, 2].map(|a| v[a] + (mid[a] - v[a]) * 0.1 + nrm[a] * 0.01);
+                tris.iter().enumerate().any(|(j, other)| j != k && hit(o, nrm, *other).is_some_and(|d| d < reach))
+            })
+        })
+        .collect()
+}
+
+#[derive(Default)]
+pub struct Marks {
+    pub parts: Vec<usize>,
+    pub deep: Vec<bool>,
+}
+
+pub fn render(t: &Theme, m: &Mesh, cam: &Cam, w: f32, h: f32, pick: Option<usize>, marks: &Marks) -> Vec<Stroke> {
+    let n = m.p.len() / 3;
+    if n == 0 {
+        return Vec::new();
+    }
+    let pt = |k: usize| -> V3 { [m.p[k * 3], m.p[k * 3 + 1], m.p[k * 3 + 2]] };
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for k in 0..n {
+        let v = pt(k);
+        for a in 0..3 {
+            lo[a] = lo[a].min(v[a]);
+            hi[a] = hi[a].max(v[a]);
+        }
+    }
+    let mid = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., (lo[2] + hi[2]) / 2.];
+    let radius = (dot(sub(hi, lo), sub(hi, lo))).sqrt() / 2.;
+    let (f, r, u) = cam.basis();
+    let scale = (w.min(h) * 0.5 / radius.max(1e-3)) * cam.zoom;
+    let light = unit(LIGHTS[cam.light % LIGHTS.len()]);
+    let mut tris: Vec<Flat> = Vec::new();
+    for (k, t3) in m.i.chunks(3).enumerate() {
+        if t3.len() < 3 || t3.iter().any(|x| *x as usize >= n) {
+            continue;
+        }
+        let at = [pt(t3[0] as usize), pt(t3[1] as usize), pt(t3[2] as usize)];
+        let nrm = unit(cross(sub(at[1], at[0]), sub(at[2], at[0])));
+        if dot(nrm, f) <= 0. && !cam.inside {
+            continue;
+        }
+        let mut xy = [0.; 6];
+        let mut depth = 0.;
+        for (j, v) in at.iter().enumerate() {
+            let d = sub(*v, mid);
+            xy[j * 2] = w / 2. + dot(d, r) * scale;
+            xy[j * 2 + 1] = h / 2. - dot(d, u) * scale;
+            depth += dot(d, f);
+        }
+        let deep = marks.deep.get(k).copied().unwrap_or(false);
+        tris.push(Flat { depth, xy, at, nrm, lit: dot(nrm, light), deep, part: marks.parts.get(k).copied().unwrap_or(0) });
+    }
+    let alpha = if cam.inside { 0.5 } else { 1. };
+    paint_order(&tris, f)
+        .into_iter()
+        .map(|k| {
+            let x = &tris[k];
+            let mut color = shade(x.lit, t);
+            if x.deep {
+                color = shade(-0.2, t).mix(hex(0x1e1008), 0.7 - 0.3 * x.lit.clamp(0., 1.));
+            }
+            if pick == Some(x.part) {
+                color = color.mix(t.info, 0.55);
+            }
+            Stroke {
+                points: vec![0., x.xy[0], x.xy[1], 1., x.xy[2], x.xy[3], 1., x.xy[4], x.xy[5], 3.],
+                fill: Paint::Fixed { color: color.alpha(alpha) },
+                line: Paint::Fixed { color: color.alpha(alpha) },
+                width: if cam.inside { 0. } else { 0.6 },
+                round: true,
+                even_odd: false,
+                opacity: 1.,
+                dash: Vec::new(),
+            }
+        })
+        .collect()
+}
+
+fn grid_lines(w: f32, h: f32, cam: &Cam, ink: Color) -> Stroke {
+    let (_, r, u) = cam.basis();
+    let mut pts = Vec::new();
+    let (cx, cy) = (w / 2., h * 0.62);
+    let s = 26.;
+    let to = |x: f32, z: f32| {
+        let v = [x * s, 0., z * s];
+        (cx + dot(v, r), cy - dot(v, u))
+    };
+    for k in -12..=12 {
+        let k = k as f32;
+        for (a, b) in [(to(k, -12.), to(k, 12.)), (to(-12., k), to(12., k))] {
+            pts.extend([0., a.0, a.1, 1., b.0, b.1]);
+        }
+    }
+    Stroke { points: pts, fill: Paint::None, line: Paint::Fixed { color: ink }, width: 1., round: false, even_odd: false, opacity: 1., dash: Vec::new() }
+}
+
+pub fn preview(p: &Value, w: f32, h: f32) -> Node {
+    let size: Vec<f32> = p["size"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(1.) as f32).collect()).unwrap_or_default();
+    let (sx, sy, sz) = match size.as_slice() {
+        [x, y, z] => (*x, *y, *z),
+        _ => (1., 1., 1.),
+    };
+    let (mut pos, mut idx) = (Vec::new(), Vec::new());
+    cube(&mut pos, &mut idx, [0., 0., 0.], [sx, sy, sz]);
+    let t = crate::app::DARK;
+    let cam = Cam { zoom: 0.92, ..Default::default() };
+    let s = render(&t, &Mesh { p: &pos, i: &idx }, &cam, w, h, None, &Marks::default());
+    div().inset(0.).gradient(180., &[(0., hex(0x2a2c31)), (1., hex(0x1a1b1e))]).child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: s }).inset(0.))
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Mesh3 {
+    pub positions: Vec<f32>,
+    pub indices: Vec<u32>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct ModelFile {
+    pub path: String,
+    pub name: String,
+    pub format: String,
+    pub triangles: usize,
+    pub size: Vec<f32>,
+    pub mesh: Option<Mesh3>,
+    pub file: Option<String>,
+    pub note: Option<String>,
+}
+
+pub fn sizes(size: &[f32], unit: &str) -> String {
+    let mut s: Vec<f32> = size.to_vec();
+    s.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let words: Vec<String> = s.iter().map(|v| if v.fract().abs() < 0.05 { format!("{}", v.round()) } else { format!("{v:.1}") }).collect();
+    match (words.is_empty(), unit.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => words.join(" × "),
+        (false, false) => format!("{} {unit}", words.join(" × ")),
+    }
+}
+
+type Drawn = (usize, Cam, [u32; 2], Option<usize>, bool, Arc<Vec<Stroke>>);
+
+const TURNS: [(f32, f32); 4] = [(45., 35.26), (-45., 35.26), (0., 10.), (45., 80.)];
+
+pub struct Model {
+    path: String,
+    cam: Cam,
+    from: Cam,
+    turn: usize,
+    part: Option<usize>,
+    saved: Option<(usize, String)>,
+    seen: usize,
+    marks: Marks,
+    count: usize,
+    drawn: Option<Drawn>,
+}
+
+impl Model {
+    pub fn new(path: &str) -> Self {
+        Self { path: path.into(), cam: Cam::default(), from: Cam::default(), turn: 0, part: None, saved: None, seen: 0, marks: Marks::default(), count: 0, drawn: None }
+    }
+
+    fn strokes(&mut self, t: &Theme, f: &Arc<ModelFile>, m: &Mesh3, w: f32, h: f32) -> Arc<Vec<Stroke>> {
+        let at = Arc::as_ptr(f) as usize;
+        let mesh = Mesh { p: &m.positions, i: &m.indices };
+        if at != self.seen {
+            let parts = parts(&mesh);
+            self.count = parts.iter().copied().max().map_or(0, |x| x + 1);
+            self.marks = Marks { parts, deep: hollows(&mesh) };
+            self.seen = at;
+            self.part = self.part.filter(|p| *p < self.count);
+        }
+        let key = (at, self.cam, [w.to_bits(), h.to_bits()], self.part, t.dark);
+        if let Some(d) = &self.drawn
+            && (d.0, d.1, d.2, d.3, d.4) == key
+        {
+            return d.5.clone();
+        }
+        let s = Arc::new(render(t, &mesh, &self.cam, w, h, self.part, &self.marks));
+        self.drawn = Some((key.0, key.1, key.2, key.3, key.4, s.clone()));
+        s
+    }
+
+    fn data(cx: &mut Cx, path: &str) -> Asked<ModelFile> {
+        cx.get("studio.read", args(path))
+    }
+
+    fn drag(&mut self, cx: &mut Cx, d: Drag) {
+        match d.phase {
+            Phase::Start => self.from = self.cam,
+            Phase::Move => {
+                self.cam.yaw = self.from.yaw - d.dx * 0.5;
+                self.cam.pitch = (self.from.pitch + d.dy * 0.4).clamp(-85., 85.);
+            }
+            _ => {}
+        }
+        cx.dirty();
+    }
+
+    fn pinch(&mut self, cx: &mut Cx, d: Drag) {
+        match d.phase {
+            Phase::Start => self.from = self.cam,
+            Phase::Move => self.cam.zoom = (self.from.zoom * d.zoom).clamp(0.3, 5.),
+            _ => {}
+        }
+        cx.dirty();
+    }
+
+    fn turn(&mut self, cx: &mut Cx) {
+        self.turn = (self.turn + 1) % TURNS.len();
+        (self.cam.yaw, self.cam.pitch) = TURNS[self.turn];
+        cx.dirty();
+    }
+
+    fn fit(&mut self, cx: &mut Cx) {
+        let (light, inside) = (self.cam.light, self.cam.inside);
+        self.cam = Cam { light, inside, ..Default::default() };
+        self.turn = 0;
+        cx.dirty();
+    }
+
+    fn native(&mut self, cx: &mut Cx, f: &Arc<ModelFile>) -> Option<String> {
+        let seen = Arc::as_ptr(f) as usize;
+        if let Some((at, p)) = &self.saved
+            && *at == seen
+        {
+            return Some(p.clone());
+        }
+        let data = base64::engine::general_purpose::STANDARD.decode(f.file.as_deref()?).ok()?;
+        let dir = cx.cache.join("models");
+        std::fs::create_dir_all(&dir).ok()?;
+        let name = super::file_name(&f.path);
+        let at = dir.join(if name.is_empty() { format!("model.{}", f.format) } else { name });
+        std::fs::write(&at, data).ok()?;
+        let p = at.to_string_lossy().to_string();
+        self.saved = Some((seen, p.clone()));
+        Some(p)
+    }
+}
+
+
+impl Screen for Model {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let got = Self::data(cx, &self.path);
+        let Some(f) = got.data.clone() else {
+            return super::waiting(cx, &super::stem(&self.path), got.error, act(|cx| cx.forget("studio")));
+        };
+        let (w, h) = (cx.room.w, cx.room.h);
+        let stage_h = h * 0.62;
+        let top = cx.room.top + 57.;
+        let back = if t.dark {
+            div().inset(0.).glow(w / 2., 380., 420., 460., &[(0., hex(0x41444c)), (0.58, hex(0x26282d)), (1., hex(0x1a1b1e))])
+        } else {
+            div().inset(0.).glow(w / 2., 380., 420., 460., &[(0., hex(0xffffff)), (0.58, hex(0xeef0f3)), (1., hex(0xe4e6ea))])
+        };
+        let mut stage = div().inset(0.).key("stage").child(back.key("back"));
+        let mut count = 0;
+        if let Some(m) = f.mesh.as_ref().filter(|m| m.indices.len() / 3 <= 20_000 && !m.positions.is_empty()) {
+            let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
+            let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
+            let s = self.strokes(&t, &f, m, w, stage_h);
+            count = self.count;
+            stage = stage
+                .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: vec![grid] }).inset(0.).key("grid"))
+                .child(shadow)
+                .child(drawing(Shape { id: 0, x: 0., y: 0., w, h: stage_h, strokes: (*s).clone() }).abs().left(0.).top(top).wh(w, stage_h).key("mesh"));
+        } else if let Some(p) = self.native(cx, &f) {
+            stage = stage.child(model(p, false, t.dark).abs().left(0.).top(top).wh(w, stage_h).key("native"));
+        } else {
+            let words = f.note.clone().unwrap_or_else(|| "This model is too big to show here. Export it to open it in another app.".into());
+            stage = stage.child(crate::kit::empty(&t, crate::ui::Mood::Idle, "Can't show this model", &words).abs().left(0.).right(0.).top(top + 120.));
+        }
+        stage = stage.drag(|s: &mut Model, cx, d| s.drag(cx, d)).pinch(|s: &mut Model, cx, d| s.pinch(cx, d));
+        let fade = div().abs().left(0.).right(0.).top(h - 244.).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (116. / 244., t.bg), (1., t.bg)]).key("fade");
+        let path = self.path.clone();
+        let tools = super::tools(&t, [
+            super::tool(&t, "cube", "Turn", false).tap(|s: &mut Model, cx| s.turn(cx)),
+            super::tool(&t, "expand", "Fit", false).tap(|s: &mut Model, cx| s.fit(cx)),
+            super::tool(&t, "eye", "See inside", self.cam.inside).tap(|s: &mut Model, cx| {
+                s.cam.inside = !s.cam.inside;
+                cx.dirty();
+            }),
+            super::tool(&t, "download", "Export", false).does({
+                let ex = super::export::<Model>(&path, None);
+                move |cx| ex(cx)
+            }),
+        ]);
+        let mut menu: Vec<(&'static str, String, Do)> = vec![(
+            "sun",
+            "Move the light".into(),
+            act(|cx| _ = cx.under::<Model>(|s, cx| {
+                s.cam.light += 1;
+                cx.dirty();
+            })),
+        )];
+        if (2..=8).contains(&count) {
+            for i in 0..count {
+                let words = if self.part == Some(i) { format!("Hide part {}", i + 1) } else { format!("Show part {}", i + 1) };
+                menu.push(("layers", words, act(move |cx| _ = cx.under::<Model>(move |s, cx| {
+                    s.part = if s.part == Some(i) { None } else { Some(i) };
+                    cx.dirty();
+                }))));
+            }
+        }
+        menu.push(("download", "Export".into(), super::export::<Model>(&path, None)));
+        let title = if f.name.is_empty() { super::stem(&self.path) } else { f.name.clone() };
+        let sub = sizes(&f.size, if matches!(f.format.as_str(), "stl" | "") { "mm" } else { "" });
+        let ask = super::ask_vouy(&self.path, &format!("On the {title} model, "));
+        div()
+            .bg(t.bg)
+            .child(stage)
+            .child(fade)
+            .child(super::haze(cx))
+            .child(super::bar(cx, &title, &sub, super::export::<Model>(&self.path, None), super::more(menu)))
+            .child(super::bare_foot(cx, "Tell Vouy what to change", ask, Some(tools)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bracket_has_two_parts_and_draws() {
+        let (p, i) = super::super::demo::bracket();
+        let m = Mesh { p: &p, i: &i };
+        let marks = Marks { parts: parts(&m), deep: hollows(&m) };
+        assert_eq!(marks.parts.len(), i.len() / 3);
+        assert_eq!(marks.parts.iter().max(), Some(&1));
+        assert!(marks.deep.iter().filter(|d| **d).count() >= 32);
+        let s = render(&crate::app::DARK, &m, &Cam::default(), 300., 300., Some(1), &marks);
+        assert!(!s.is_empty() && s.len() < i.len() / 3);
+    }
+
+    #[test]
+    fn planes_beat_centres() {
+        let flat = |at: [V3; 3]| {
+            let nrm = unit(cross(sub(at[1], at[0]), sub(at[2], at[0])));
+            let nrm = if nrm[1] < 0. { [-nrm[0], -nrm[1], -nrm[2]] } else { nrm };
+            Flat { depth: at.iter().map(|v| v[1]).sum(), xy: [at[0][0], at[0][2], at[1][0], at[1][2], at[2][0], at[2][2]], at, nrm, lit: 0., deep: false, part: 0 }
+        };
+        let big = flat([[0., 10., 0.], [100., -10., 0.], [0., 10., 100.]]);
+        let small = flat([[60., 0., 1.], [62., 0., 1.], [60., 0., 3.]]);
+        assert!(small.depth < big.depth);
+        assert_eq!(paint_order(&[small, big], [0., 1., 0.]), vec![1, 0]);
+    }
+
+    #[test]
+    fn cube_faces_point_out() {
+        let (mut p, mut i) = (Vec::new(), Vec::new());
+        cube(&mut p, &mut i, [0., 0., 0.], [2., 2., 2.]);
+        for t in i.chunks(3) {
+            let v = |k: u32| [p[k as usize * 3], p[k as usize * 3 + 1], p[k as usize * 3 + 2]];
+            let (a, b, c) = (v(t[0]), v(t[1]), v(t[2]));
+            let mid = [(a[0] + b[0] + c[0]) / 3. - 1., (a[1] + b[1] + c[1]) / 3. - 1., (a[2] + b[2] + c[2]) / 3. - 1.];
+            assert!(dot(cross(sub(b, a), sub(c, a)), mid) > 0.);
+        }
+    }
+
+    #[test]
+    fn stl_size_and_words() {
+        let (p, i) = super::super::demo::bracket();
+        let out = stl("Shelf bracket", &p, &i);
+        assert_eq!(out.len(), 84 + 50 * (i.len() / 3));
+        assert_eq!(sizes(&[80., 120., 30.], "mm"), "120 × 80 × 30 mm");
+        assert_eq!(sizes(&[2., 1.5], ""), "2 × 1.5");
+    }
+}

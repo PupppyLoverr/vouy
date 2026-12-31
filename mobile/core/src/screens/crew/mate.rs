@@ -54,7 +54,7 @@ impl Talks for MatePage {
         cx.open(Route::Chat(self.id.clone()));
     }
 
-    fn sent(&mut self, _cx: &mut Cx, _text: String) {}
+    fn sent(&mut self, _cx: &mut Cx, _text: String, _model: Option<String>) {}
 
     fn more(&mut self, cx: &mut Cx) {
         cx.present(NewTeam::new(Plan::with(&self.id)), How::Sheet);
@@ -132,7 +132,7 @@ impl Screen for MatePage {
         });
         let hint = mate.as_ref().map_or("Message".to_string(), |m| format!("Message {}", m.name));
         let wave = look::wave_of(mate.as_ref());
-        let bar = say::bar::<MatePage>(cx, &Say::default(), Bar { hint: &hint, wave, stop: false, mates: &[] });
+        let bar = say::bar::<MatePage>(cx, &Say::default(), Bar { key: &self.id, hint: &hint, wave, stop: false });
         let top = kit::top(cx, kit::back(&t), "", "", edit_button);
         kit::page(cx, list, [top, bar])
     }

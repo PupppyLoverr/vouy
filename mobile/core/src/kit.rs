@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::app::{App, CrewStyle, Cx, Route, Screen, Theme};
 use crate::ui::{
     Color, Fill, Mood, Node, Role, Span, act, black, center, col, div, eyes, hex, icon, image, rgba, rich, row, scroll, span, space,
@@ -21,8 +23,12 @@ pub fn tinted(n: Node, t: &Theme, tint: Color, blur: f32, r: f32) -> Node {
     n.fill(Fill::Glass { tint, blur, rim: true, light: !t.dark }).round(r)
 }
 
+fn glyph(name: &str, size: f32) -> Node {
+    if name == "back" { icon("chevron-right", size).turn(180.) } else { icon(name, size) }
+}
+
 pub fn circ(t: &Theme, name: &str, label: &str) -> Node {
-    let face = if name == "back" { icon("chevron-right", 25.).turn(180.) } else { icon(name, if name == "menu" { 23. } else { 22. }) };
+    let face = glyph(name, if name == "back" { 25. } else if name == "menu" { 23. } else { 22. });
     glass(center().size(44.).shrink0().color(t.text).say(label).role(Role::Button), t, 22.).child(face)
 }
 
@@ -58,6 +64,10 @@ pub fn top(cx: &App, left: Node, title: &str, sub: &str, right: Option<Node>) ->
     row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(left).child(words).kids(right)
 }
 
+pub fn edge(cx: &App) -> f32 {
+    if cx.pane { 24. } else { EDGE }
+}
+
 pub fn hi(words: impl Into<String>, size: f32) -> Node {
     text(words.into()).font(size, (size * 1.06).round()).weight(600).track(-0.022 * size).balance().role(Role::Header)
 }
@@ -76,7 +86,7 @@ pub fn top_fade(cx: &App) -> Node {
         .top(0.)
         .h(h)
         .child(strip(div()).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]))
-        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.92)), (0.52, t.bg.alpha(0.72)), (1., t.bg.alpha(0.))]))
+        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.96)), (0.72, t.bg.alpha(0.9)), (1., t.bg.alpha(0.))]))
 }
 
 pub fn wave(cx: &App, name: &str) -> Node {
@@ -132,15 +142,18 @@ pub fn tab_row(t: &Theme, on: Tab) -> Node {
             Tab::Crew => icon(if picked { "crew-active" } else { "crew" }, 25.),
             Tab::More => icon(if picked { "grid-active" } else { "grid" }, 23.),
         };
+        let face = if TAB_NAMES.load(Ordering::Relaxed) {
+            col().items_center().gap(1.).child(face).child(text(label).font(11., 13.).weight(500))
+        } else {
+            face
+        };
         let bg = if t.dark { hex(0x1f1f21) } else { t.fill2 };
         center().wh(66., 42.).color(c).say(label).role(Role::Tab).picked(picked).when(picked, |n| n.bg(bg).round(21.)).child(face).go(to)
     };
-    row().middle().gap(12.).mt(11.).kids([
-        one(Tab::Home, "Home", Route::Home),
-        one(Tab::Tasks, "Tasks", Route::Tasks),
-        one(Tab::Crew, "Crew", Route::Crew),
-        one(Tab::More, "More", Route::More),
-    ])
+    let crew = TAB_CREW.load(Ordering::Relaxed) || on == Tab::Crew;
+    row().middle().gap(12.).mt(11.).child(one(Tab::Home, "Home", Route::Home)).child(one(Tab::Tasks, "Tasks", Route::Tasks)).when(crew, |n| {
+        n.child(one(Tab::Crew, "Crew", Route::Crew))
+    }).child(one(Tab::More, "More", Route::More))
 }
 
 pub fn mark(w: f32) -> Node {
@@ -178,13 +191,15 @@ pub fn stop_mark() -> Node {
 pub fn dock(cx: &App, on: Tab, hint: &str) -> Node {
     let t = &cx.t;
     let p = Pill { hint, search: false, last: None, to: Route::Write, key: "new" };
-    foot(cx, "blue", div().child(pill(t, p)).child(tab_row(t, on)))
+    let top = crate::screens::call_bar(cx).unwrap_or_else(|| pill(t, p));
+    foot(cx, "blue", div().child(top).child(tab_row(t, on)))
 }
 
 pub fn dock_search(cx: &App, on: Tab, hint: &str) -> Node {
     let t = &cx.t;
     let p = Pill { hint, search: true, last: None, to: Route::Search, key: "new" };
-    foot(cx, "blue", div().child(pill(t, p)).child(tab_row(t, on)))
+    let top = crate::screens::call_bar(cx).unwrap_or_else(|| pill(t, p));
+    foot(cx, "blue", div().child(top).child(tab_row(t, on)))
 }
 
 pub fn tabs_only(cx: &App, on: Tab) -> Node {
@@ -266,11 +281,12 @@ impl Line {
     }
 
     pub fn node(self, t: &Theme) -> Node {
-        let words = col().flex1().child(text(self.title).font(17., 24.).weight(self.weight).color(t.text).one_line());
+        let words = col().flex1().child(text(self.title).font(17., 24.).weight(self.weight).one_line());
         let words = if self.sub.is_empty() { words } else { words.child(text(self.sub).font(15., 21.).color(t.muted).one_line()) };
         row()
             .min_h(self.high)
             .px(self.pad)
+            .color(t.text)
             .kids(self.left.map(|l| l.mr(16.)))
             .child(words)
             .kids(self.right.map(|r| row().ml(12.).shrink0().text_size(15.).color(t.muted).child(r)))
@@ -465,7 +481,7 @@ pub fn menu_row(t: &Theme, name: &str, words: &str, bad: bool) -> Node {
         .text_size(17.)
         .color(if bad { t.bad } else { t.text })
         .role(Role::Button)
-        .child(icon(name, 20.))
+        .child(glyph(name, 20.))
         .child(text(words).one_line().flex1())
 }
 
@@ -733,3 +749,11 @@ pub fn site(url: &str) -> Node {
     web(url)
 }
 
+
+static TAB_NAMES: AtomicBool = AtomicBool::new(false);
+static TAB_CREW: AtomicBool = AtomicBool::new(true);
+
+pub fn tab_look(names: bool, crew: bool) {
+    TAB_NAMES.store(names, Ordering::Relaxed);
+    TAB_CREW.store(crew, Ordering::Relaxed);
+}

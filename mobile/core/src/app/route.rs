@@ -35,6 +35,7 @@ pub enum Route {
     Project(String),
     Worktrees(String),
     Changes(String),
+    Review(String),
     Commit(String),
     Undo(String),
     Files(String, String),
@@ -93,9 +94,12 @@ impl Route {
             | Self::Model(_)
             | Self::Commands(_)
             | Self::VoicePick
+            | Self::Tide(_)
             | Self::Commit(_)
             | Self::NewMate
-            | Self::NewTeam => How::Sheet,
+            | Self::NewTeam
+            | Self::Plan(_)
+            | Self::SideChat(_) => How::Sheet,
             Self::TaskMenu(_) => How::Menu,
             Self::Voice(_) | Self::Write | Self::Scan => How::Cover,
             _ => How::Push,

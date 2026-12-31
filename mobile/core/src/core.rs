@@ -1012,6 +1012,18 @@ impl Task {
         }
     }
 
+    pub fn run_id(&self) -> Option<String> {
+        self.run().ok()
+    }
+
+    pub fn session_id(&self) -> Option<String> {
+        lock(&self.data).sid.clone()
+    }
+
+    pub fn cwd(&self) -> String {
+        lock(&self.data).cwd.clone()
+    }
+
     pub fn changes(&self) -> Vec<FileChange> {
         view::changes(&lock(&self.data).session)
     }
@@ -1116,6 +1128,12 @@ impl Task {
 }
 
 impl Core {
+    pub fn proxy(&self, server: &str) -> Option<(String, String)> {
+        let saved = lock(&self.inner.server(server)?.saved).clone();
+        let to = Address::read(&saved.url).ok()?;
+        Some((to.place(), self.inner.vault.get(saved.id)?))
+    }
+
     pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
@@ -1207,6 +1225,13 @@ impl Core {
             self.inner.save_servers();
             self.inner.listener.servers_changed();
         }
+    }
+
+    pub fn rename_server(&self, id: String, name: String) {
+        let Some(s) = self.inner.server(&id) else { return };
+        lock(&s.saved).name = name;
+        self.inner.save_servers();
+        self.inner.listener.servers_changed();
     }
 
     pub fn servers(&self) -> Vec<ServerView> {

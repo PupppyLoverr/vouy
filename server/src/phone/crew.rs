@@ -173,6 +173,7 @@ async fn answer_chat(at: Live, sent: Value) {
     let key = (owner.clone(), with.clone());
     let message = sent["message"]["id"].as_str().unwrap_or_default().to_string();
     let cwd = text(&sent, "cwd");
+    let wanted = text(&sent, "model");
     let jobs = sent["jobs"].as_array().cloned().unwrap_or_default();
     let round = busy(|b| {
         let chat = b.chats.entry(key.clone()).or_default();
@@ -196,7 +197,7 @@ async fn answer_chat(at: Live, sent: Value) {
         let mut reply = json!({"with": with, "mate": mate, "reply_to": message});
         match kit::child(&at, "crew.prompt", &ask).await {
             Err(e) => reply["error"] = json!(e),
-            Ok(p) => match kit::start(&at, &cwd, p["model"].as_str().unwrap_or_default(), &format!("{} in the crew chat", text(&j, "name")), &text(&p, "prompt"), "crew").await {
+            Ok(p) => match kit::start(&at, &cwd, if wanted.is_empty() { p["model"].as_str().unwrap_or_default() } else { &wanted }, &format!("{} in the crew chat", text(&j, "name")), &text(&p, "prompt"), "crew").await {
                 Err(e) => reply["error"] = json!(e),
                 Ok(mut job) => {
                     let run = job.run.clone();
@@ -375,7 +376,9 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         }
         "send" | "pick" => {
             let sent = if verb == "send" { kit::child(at, "crew.post", &ask).await? } else { kit::child(at, "crew.pick", &ask).await? };
-            tokio::spawn(answer_chat(clone_live(at), sent.clone()));
+            let mut job = sent.clone();
+            job["model"] = ask["model"].clone();
+            tokio::spawn(answer_chat(clone_live(at), job));
             Ok(json!({"message": sent["message"], "answering": sent["answering"]}))
         }
         "stop" => {

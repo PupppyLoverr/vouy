@@ -13,6 +13,7 @@ use super::Answer;
 use crate::app::{App, Attached, Event, Route, Screen};
 
 pub use compose::{Ask, composer, low};
+pub use listen::start as dictate;
 pub use send::{Ready, plain, prepare};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
@@ -33,6 +34,14 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
 
 pub fn fallback(op: &str, ask: &Value) -> Answer {
     fake::late(op, ask)
+}
+
+pub fn listening(key: &str) -> bool {
+    listen::state(key).is_some()
+}
+
+pub fn picked_model(d: &crate::app::Draft) -> Option<String> {
+    compose::pick(d, "model").and_then(|m| m.split_once('/')).map(|(_, m)| m.to_string()).filter(|m| !m.is_empty())
 }
 
 pub fn heard(event: &Event, app: &mut App) {
@@ -92,14 +101,6 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         "XCommands" => {
             typing(app, key, "/");
             app.open(Route::Write);
-        }
-        "XTalkWrite" => {
-            typing(app, "crew:scout", "did anyone ask for it back?");
-            app.open(Route::Chat("crew:scout".into()));
-        }
-        "XMention" => {
-            typing(app, "everyone", "ok, bring it back then @");
-            app.open(Route::Everyone);
         }
         "XSearch" => {
             typing(app, search::KEY, "login");

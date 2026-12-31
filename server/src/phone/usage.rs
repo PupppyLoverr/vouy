@@ -3,14 +3,14 @@ use std::io::BufRead;
 
 use serde_json::{Value, json};
 
-use super::knows::{admin, now, vouy};
+use super::knows::{now, vouy};
 use super::{Answer, Live, Place, helper, unknown};
 
 const DAY: i64 = 86_400;
 const MOST_DAYS: usize = 500;
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
-    if !admin(&at.who) {
+    if !at.admin() {
         return Err("Only an admin can see what this server used.".into());
     }
     helper(at, &format!("usage.{verb}"), ask).await

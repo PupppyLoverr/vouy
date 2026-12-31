@@ -24,9 +24,27 @@ fn swatch(t: &Theme, color: Color, size: f32, on: bool, label: &str) -> Node {
     if on { base.bg(white(1.)).child(div().abs().inset(2.).round(size / 2.).bg(t.fill)).child(div().abs().inset(4.).round(size / 2.).bg(color)) } else { base.bg(color) }
 }
 
+fn wheel() -> String {
+    const STOPS: [[f32; 3]; 6] = [[255., 102., 102.], [255., 221., 102.], [102., 221., 136.], [102., 204., 255.], [170., 119., 255.], [255., 102., 102.]];
+    const STEPS: usize = 60;
+    let spot = |i: f32| {
+        let a = i / STEPS as f32 * std::f32::consts::TAU;
+        format!("{:.3} {:.3}", 18. + 20. * a.sin(), 18. - 20. * a.cos())
+    };
+    let parts: String = (0..STEPS)
+        .map(|i| {
+            let at = (i as f32 + 0.5) / STEPS as f32 * 5.;
+            let (n, f) = (at as usize, at.fract());
+            let [r, g, b] = [0, 1, 2].map(|c| (STOPS[n][c] + (STOPS[n + 1][c] - STOPS[n][c]) * f).round() as u8);
+            let end = if i + 1 == STEPS { STEPS as f32 } else { i as f32 + 1.6 };
+            format!("<path fill=\"#{r:02x}{g:02x}{b:02x}\" d=\"M18 18L{}L{}Z\"/>", spot(i as f32), spot(end))
+        })
+        .collect();
+    format!("<svg viewBox=\"0 0 36 36\">{parts}</svg>")
+}
+
 fn own(size: f32, on: bool) -> Node {
-    let svg = r##"<svg viewBox="0 0 36 36"><path fill="#ff5c5c" d="M18 18L18 0A18 18 0 0 1 33.6 9Z"/><path fill="#ffb84d" d="M18 18L33.6 9A18 18 0 0 1 33.6 27Z"/><path fill="#5bd08a" d="M18 18L33.6 27A18 18 0 0 1 18 36Z"/><path fill="#4db8ff" d="M18 18L18 36A18 18 0 0 1 2.4 27Z"/><path fill="#7a6bff" d="M18 18L2.4 27A18 18 0 0 1 2.4 9Z"/><path fill="#ff6bd0" d="M18 18L2.4 9A18 18 0 0 1 18 0Z"/></svg>"##;
-    let id = crate::ui::shape::made("swatch-own", || svg.into());
+    let id = crate::ui::shape::made("swatch-own", wheel);
     div().size(size).shrink0().round(size / 2.).clip().role(Role::Button).say("Pick your own").picked(on).child(crate::ui::picture(id, size, size))
 }
 

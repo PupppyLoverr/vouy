@@ -22,11 +22,12 @@ pub fn build(route: &Route) -> Box<dyn Screen> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let all = [home::demo, write::demo, tasks::demo, voice::demo, code::demo, studio::demo, crew::demo, knows::demo, settings::demo];
+    let all = [home::demo, code::demo, knows::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, settings::demo];
     all.iter().find_map(|d| d(op, ask)).or_else(|| home::spare(op, ask)).or_else(|| write::fallback(op, ask))
 }
 
 pub fn preview(name: &str, app: &mut App) {
+    crate::demo::on_a_desk(app.wide());
     app.core.start_demo();
     crate::core::play_day(Some(crate::demo::NOW), true);
     let all =
@@ -36,15 +37,31 @@ pub fn preview(name: &str, app: &mut App) {
     }
 }
 
+pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
+    studio::wide(route, app)
+}
+
 pub fn url(url: &str, app: &mut App) {
     home::url(url, app);
 }
 
-pub fn note(_id: &str, _action: &str, _text: &str, _app: &mut App) {}
+pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
+    settings::note(id, action, text, app);
+}
 
 pub fn heard(event: &Event, app: &mut App) {
     home::heard(event, app);
     write::heard(event, app);
+    settings::heard(event, app);
+    voice::heard(event, app);
+}
+
+pub fn tick(app: &mut App) {
+    voice::tick(app);
+}
+
+pub fn call_bar(app: &App) -> Option<Node> {
+    voice::bar(app)
 }
 
 struct Soon(Route);

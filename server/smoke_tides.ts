@@ -50,6 +50,10 @@ need((await call("tides.set", { tide: every.tide.id, on: false })).tide.on === f
 const heard = await call("tides.ask", { text: "every weekday at 9 tell me what changed in aurora", project: "aurora" });
 need(heard.heard === "Weekdays at 9:00" && heard.tide.prompt === "Tell me what changed in aurora", "plain words become a Tide");
 need((await call("tides.delete", { tide: heard.tide.id })).error === undefined, "a Tide is deleted");
+const many = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => call("tides.new", { prompt: `Same time ${n}`, repeat: "weekdays", at: "09:00" })));
+const kept6 = (await call("tides.list")).tides.filter((t: any) => t.prompt?.startsWith("Same time"));
+need(new Set(many.map((m: any) => m.tide?.id)).size === 6 && kept6.length === 6, `six Tides made at once are all kept (${kept6.length})`);
+for (const m of many) await call("tides.delete", { tide: m.tide.id });
 
 const add = Bun.spawnSync([engine!, "tides", "add", "Say hello", "--name", "Desk tide", "--every", "30s", "--folder", path], { env: { ...process.env, HOME: home } });
 need(add.exitCode === 0, "the desktop's own command adds a Tide to the same file");
@@ -77,6 +81,8 @@ need((await call("tides.edit", { tide: "tide-1", prompt: "Check the open pull re
 const runNow = await call("tides.run", { tide: "tide-1" });
 need(runNow.run?.state === "running", "run now starts it");
 need((await call("tides.run", { tide: "tide-1" })).error === "This Tide is running now.", "it can't run twice at once");
+const busy = await find((v) => v.list?.from === "tide" && v.list.state === "working" && v.list.title === "Morning check", "the running Tide in the task list");
+need((await call("open", { session: busy.list.session, cwd: path })).error, "a task a Tide is running can't be opened a second time");
 await find((v) => v.news === "tides" && v.done?.tide === "tide-1", "run now finished");
 list = await call("tides.list");
 need(list.runs.filter((r: any) => r.tide === desk.id).length >= 1 && list.runs[0].state !== "running", "the history is newest first");

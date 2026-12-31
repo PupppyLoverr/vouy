@@ -7,7 +7,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use super::{Answer, Live, Place, helper, unknown};
-use crate::WsIdentity;
 
 #[path = "knows_hooks.rs"]
 mod hooks;
@@ -23,22 +22,15 @@ pub const ROWS: usize = 500;
 
 const READS: &[&str] = &["memory", "skills", "skill", "helpers", "helper", "rules", "rule", "hooks", "hook_script", "connectors", "connector_test", "commands"];
 
-pub fn admin(who: &WsIdentity) -> bool {
-    match who {
-        WsIdentity::GateKey(_) => true,
-        WsIdentity::OrgUser(u) => u.role == "admin",
-    }
-}
-
 pub fn only_admin() -> String {
     "Only an admin can change this.".into()
 }
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
-    if verb.starts_with("memory") && !admin(&at.who) {
+    if verb.starts_with("memory") && !at.admin() {
         return Err("Only an admin can see what Vouy remembers on this server.".into());
     }
-    if !READS.contains(&verb) && !admin(&at.who) {
+    if !READS.contains(&verb) && !at.admin() {
         return Err(only_admin());
     }
     let done = match verb {
