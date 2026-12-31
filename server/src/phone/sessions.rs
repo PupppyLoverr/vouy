@@ -71,6 +71,18 @@ pub fn ended(owner: &str, session: &str, cwd: &str, title: Option<&str>, got: &R
     });
 }
 
+pub fn placeholder(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty() || ["untitled", "untitled session", "untitled task", "new task", "new chat"].iter().any(|p| t.eq_ignore_ascii_case(p))
+}
+
+pub fn why_failed(server: &Server, session: &str, got: &Value) -> Option<String> {
+    if matches!(got["stopReason"].as_str(), Some("end_turn" | "cancelled") | None) {
+        return None;
+    }
+    store::turn_of(&home(server), session).why
+}
+
 fn turn_cached(home: &Path, id: &str) -> store::Turn {
     let Some(path) = store::log_path(home, id) else { return store::Turn::default() };
     let Ok(meta) = std::fs::metadata(&path) else { return store::Turn::default() };
@@ -106,6 +118,9 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
     for r in rows.iter_mut() {
         let id = r["session"].as_str().unwrap_or_default().to_string();
         let t = turn_cached(&home, &id);
+        if r["title"].as_str().is_none_or(placeholder) {
+            r["title"] = store::first_prompt(&home, &id).map_or(Value::Null, Value::String);
+        }
         r["project"] = json!(store::project(r["cwd"].as_str().unwrap_or_default()));
         r["pinned"] = json!(pinned.contains(&id));
         r["archived"] = json!(archived.contains(&id));

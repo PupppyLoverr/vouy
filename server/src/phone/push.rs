@@ -287,7 +287,7 @@ fn payload(d: &Value, note: &Note, hush: bool) -> Result<Value, String> {
     let kind = if note.kind == "tide_failed" { "tide" } else { note.kind };
     let at = now();
     let mut plain = if a["hide"] == true {
-        json!({"kind": kind, "title": "Vouy needs you", "body": "", "at": at})
+        json!({"kind": kind, "title": fallback(kind), "body": "", "at": at})
     } else {
         let mut p = json!({"kind": kind, "title": note.title, "body": note.body, "at": at});
         for (k, v) in note.task.as_object().into_iter().flatten() {
@@ -457,13 +457,12 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
         return;
     }
     let end = matches!(state, "idle" | "failed");
-    let doing = row["doing"].as_str().filter(|_| !end).map(|d| d.chars().take(SHORT).collect::<String>());
-    let (title, state, since) = (row["title"].clone(), state.to_string(), row["started"].as_u64().unwrap_or_else(now));
+    let (row, state) = (row.clone(), state.to_string());
     let server = server.clone();
     tokio::task::spawn_blocking(move || {
         for (id, d, token) in targets {
             let Ok(key) = phone_key(d["key"].as_str().unwrap_or_default()) else { continue };
-            let plain = json!({"title": title, "state": state, "since": since, "doing": doing, "server": d["server"]});
+            let plain = live_plain(&d, &row, &state);
             let Ok(sealed) = seal(&key, plain.to_string().as_bytes()) else { continue };
             let mut aps = json!({"timestamp": now(), "event": if end { "end" } else { "update" }, "content-state": sealed});
             if end {
@@ -480,6 +479,16 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
             }
         }
     });
+}
+
+fn live_plain(d: &Value, row: &Value, state: &str) -> Value {
+    let end = matches!(state, "idle" | "failed");
+    let since = row["started"].as_u64().unwrap_or_else(now);
+    if merged(&d["alerts"])["hide"] == true {
+        return json!({"title": Value::Null, "state": state, "since": since, "doing": Value::Null, "server": d["server"]});
+    }
+    let doing = row["doing"].as_str().filter(|_| !end).map(|t| t.chars().take(SHORT).collect::<String>());
+    json!({"title": row["title"], "state": state, "since": since, "doing": doing, "server": d["server"]})
 }
 
 const STEP_GAP: Duration = Duration::from_secs(15);
@@ -587,8 +596,26 @@ mod tests {
         assert_eq!(payload(&shown, &note, false).unwrap()["aps"]["category"], "ASK");
         let plain: Value = serde_json::from_slice(&super::super::push_seal::open(phone, &public, &p).unwrap()).unwrap();
         assert_eq!(plain["title"], "Vouy needs you");
-        assert!(plain["ask"].is_null());
+        assert!(plain["ask"].is_null() && plain["session"].is_null() && plain["project"].is_null());
+        let done = Note { kind: "done", title: "Release 0.4.2 is done".into(), body: "Finished in aurora.".into(), task: json!({"project": "aurora", "cwd": "/w/aurora"}) };
+        let p = payload(&d, &done, false).unwrap();
+        assert!(!p.to_string().contains("aurora") && !p.to_string().contains("Release"));
+        assert_eq!(p["aps"]["alert"]["body"], "A task is done");
         assert_eq!(plain["server"], "office");
+    }
+
+    #[test]
+    fn hidden_details_stay_off_the_lock_screen() {
+        let row = json!({"title": "Release 0.4.2", "doing": "Editing card.rs", "started": 100, "cwd": "/w/aurora"});
+        let shown = live_plain(&json!({"alerts": {}, "server": "office"}), &row, "working");
+        assert_eq!(shown["title"], "Release 0.4.2");
+        assert_eq!(shown["doing"], "Editing card.rs");
+        let hid = live_plain(&json!({"alerts": {"hide": true}, "server": "office"}), &row, "working");
+        assert!(hid["title"].is_null() && hid["doing"].is_null());
+        assert!(!hid.to_string().contains("Release") && !hid.to_string().contains("aurora") && !hid.to_string().contains("card"));
+        assert_eq!(hid["state"], "working");
+        assert_eq!(hid["since"], 100);
+        assert!(live_plain(&json!({"alerts": {}}), &row, "idle")["doing"].is_null());
     }
 
     #[test]

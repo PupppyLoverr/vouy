@@ -233,7 +233,7 @@ impl Run {
                 let u = &v["params"]["update"];
                 let was = (i.title.clone(), i.doing.clone());
                 match u["sessionUpdate"].as_str().unwrap_or_default() {
-                    "session_info_update" => if let Some(t) = u["title"].as_str().filter(|t| !t.is_empty()) {
+                    "session_info_update" => if let Some(t) = u["title"].as_str().filter(|t| !crate::phone::sessions::placeholder(t)) {
                         i.title = Some(t.to_string());
                     },
                     "config_option_update" => i.options = u["configOptions"].clone(),
@@ -335,6 +335,7 @@ impl Run {
             let rx = run.engine.ask("session/prompt", params);
             drop(turn);
             let got = match rx { Ok(rx) => rx.await.unwrap_or_else(|_| Err("The engine stopped.".into())), Err(e) => Err(e) };
+            let got = got.and_then(|v| run.server.upgrade().and_then(|s| crate::phone::sessions::why_failed(&s, &session, &v)).map_or(Ok(v), Err));
             run.turn_over(n, got);
         });
         Ok(answer)
