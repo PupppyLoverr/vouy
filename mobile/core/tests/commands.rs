@@ -62,6 +62,10 @@ fn said(app: &App, key: &str) -> Vec<String> {
     v.order.iter().filter_map(|id| v.changed.iter().find(|r| r.id == *id)).filter_map(|r| if let RowKind::User { text, .. } = &r.kind { Some(text.clone()) } else { None }).collect()
 }
 
+fn model_now(app: &App, key: &str) -> String {
+    app.task(key).and_then(|t| t.view(0).options.into_iter().find(|o| o.category == "model")).map(|o| o.current).unwrap_or_default()
+}
+
 fn task_key(app: &App) -> String {
     app.task(TASK).map(|_| TASK.to_string()).unwrap_or_else(|| panic!("no demo task {TASK}"))
 }
@@ -117,6 +121,9 @@ fn usage_opens_its_screen_from_the_list_and_when_sent() {
     press(&mut app, "Send");
     assert_eq!(app.top_route(), Some(Route::Runtime));
     assert!(app.draft("new").text.is_empty());
+    let mut app = start("XCommands");
+    press(&mut app, "/flock");
+    assert_eq!(app.top_route(), Some(Route::Flock(None)));
 }
 
 #[test]
@@ -128,13 +135,15 @@ fn retry_sends_the_last_message_again_to_the_model_picked() {
     app.settle(Duration::from_millis(1500));
     let before = said(&app, &key);
     let last = before.last().cloned().expect("the demo task has a message");
+    let was = model_now(&app, &key);
+    assert!(!was.is_empty(), "the demo task has a model");
     press(&mut app, "Tell Vouy more");
     typing(&mut app, &key, "/retry");
     press(&mut app, "Send");
     assert!(words(&app).contains("Model"), "the Model sheet opens\n{}", words(&app));
     let models = words(&app);
-    let other = ["GPT-5.5", "Gemini 3 Pro", "Sonnet 5", "GPT-5.4"].into_iter().find(|m| models.contains(m)).unwrap_or_else(|| panic!("no other model in\n{models}"));
-    press(&mut app, other);
+    assert!(models.contains("Gemini 3 Pro"), "{models}");
+    press(&mut app, "Gemini 3 Pro");
     for _ in 0..30 {
         if said(&app, &key).len() > before.len() {
             break;
@@ -144,6 +153,8 @@ fn retry_sends_the_last_message_again_to_the_model_picked() {
     let now = said(&app, &key);
     assert_eq!(now.len(), before.len() + 1, "{now:?}");
     assert_eq!(now.last(), Some(&last));
+    assert_ne!(was, "gemini-3-pro");
+    assert_eq!(model_now(&app, &key), "gemini-3-pro", "the task now uses the model picked");
     assert!(app.draft(&key).picks.iter().any(|(k, v)| k == "model" && !v.is_empty()));
 }
 

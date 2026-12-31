@@ -234,12 +234,13 @@ impl Model {
         let models = cx.get::<Models>("accounts.models", json!({})).data;
         let v = task.view(0);
         let Some(said) = super::slash::last_said(&v.changed, &v.order) else { return cx.back() };
-        let model = super::send::picks(&v.options, &d, models.as_deref()).into_iter().find(|p| v.options.iter().any(|o| o.id == p.option && o.category == "model"));
-        let Some(p) = model else {
+        let Some(o) = v.options.iter().find(|o| o.category == "model") else { return cx.sorry("This task can't change its model.") };
+        let Some(value) = super::send::model_value(o, &d, models.as_deref()) else { return cx.sorry("This task can't use that model.") };
+        if value == o.current {
             task.send(said, vec![]);
             return cx.back();
-        };
-        cx.wait(task.clone().set_option(p.option, p.value), move |_: &mut Model, cx, got| match got {
+        }
+        cx.wait(task.clone().set_option(o.id.clone(), value), move |_: &mut Model, cx, got| match got {
             Ok(()) => {
                 task.clone().send(said.clone(), vec![]);
                 cx.back();
