@@ -630,9 +630,13 @@ fn clean_copies(store: &Store, cwd: &Path, id: &str, side: &Value) {
     }
     let _ = git(cwd, &["worktree", "prune"]);
     let dir = store.copies(id);
-    if dir.starts_with(store.root.join(".vouy/flock")) {
+    if plain_id(id) && dir.starts_with(store.root.join(".vouy/flock")) {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 fn delete(store: &Store, id: &str) -> Result<Value, String> {
@@ -725,6 +729,14 @@ pub fn work(root: &Path, work_dir: &Path, verb: &str, ask: &Value) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_plain_ids_name_a_folder_to_remove() {
+        assert!(plain_id("1767200460-ab12"));
+        for bad in ["", "..", "../..", "a/b", ".", "a\\b", "x y"] {
+            assert!(!plain_id(bad), "{bad}");
+        }
+    }
 
     fn sh(dir: &Path, args: &[&str]) {
         git(dir, args).unwrap();

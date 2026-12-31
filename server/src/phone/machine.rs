@@ -13,7 +13,7 @@ use crate::{Server, WsIdentity};
 
 #[path = "machine_programs.rs"]
 mod programs;
-pub use programs::said;
+pub use programs::{clean, said};
 
 const CDN: &str = "https://vo.uy/agents/files";
 
