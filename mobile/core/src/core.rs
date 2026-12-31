@@ -1094,6 +1094,12 @@ impl Task {
 }
 
 impl Core {
+    pub fn proxy(&self, server: &str) -> Option<(String, String)> {
+        let saved = lock(&self.inner.server(server)?.saved).clone();
+        let to = Address::read(&saved.url).ok()?;
+        Some((to.place(), self.inner.vault.get(saved.id)?))
+    }
+
     pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
