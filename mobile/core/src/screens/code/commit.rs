@@ -184,6 +184,7 @@ impl Screen for Commit {
             .mb(2.)
             .text_size(15.)
             .weight(500)
+            .track(0.)
             .color(t.info)
             .child(if self.writing { center().size(17.).child(kit::spin(&t)) } else { icon("retry", 17.) })
             .child(text("Write it again"))

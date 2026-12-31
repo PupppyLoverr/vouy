@@ -743,11 +743,25 @@ impl App {
         self.surfaces.get(&self.at_top()?).map(|s| &s.canvas)
     }
 
+    pub fn top_dark(&self) -> bool {
+        self.at_top().and_then(|id| self.surfaces.get(&id)).map_or(self.t.dark, |s| s.screen.dark(self))
+    }
+
     pub fn press(&mut self, words: &str) -> bool {
         let Some(id) = self.at_top() else { return false };
         let Some(item) = self.surfaces.get(&id).and_then(|s| s.canvas.find(words)) else { return false };
         let on = self.surfaces.get(&id).is_some_and(|s| s.canvas.act(item, On::Tap).is_some());
         self.did(id, item, if on { Did::Tap } else { Did::Toggle { on: true } });
+        self.dirty();
+        self.flush();
+        true
+    }
+
+    pub fn from_web(&mut self, what: Did) -> bool {
+        let Some(id) = self.at_top() else { return false };
+        let found = self.surfaces.get(&id).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
+        let Some(item) = found else { return false };
+        self.did(id, item.id, what);
         self.dirty();
         self.flush();
         true

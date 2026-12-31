@@ -43,7 +43,6 @@ pub struct Browser {
     console: Vec<Said2>,
     picking: bool,
     rev: u32,
-    seeded: bool,
 }
 
 pub enum Heard {
@@ -83,10 +82,17 @@ pub fn full_url(typed: &str) -> String {
     format!("https://{w}")
 }
 
+pub fn is_local(url: &str) -> bool {
+    let host = short_url(url);
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|h| host == *h || host.starts_with(&format!("{h}:")) || host.starts_with(&format!("{h}/")))
+}
+
 pub fn short_url(url: &str) -> String {
     let w = url.split_once("://").map_or(url, |(_, r)| r);
     w.trim_end_matches('/').to_string()
 }
+
+pub const DEMO_ERRORS: [&str; 2] = ["Uncaught TypeError: notes.map is not a function", "Failed to load /api/notes: 500"];
 
 fn demo_html() -> String {
     static PAGE: OnceLock<String> = OnceLock::new();
@@ -101,9 +107,12 @@ fn demo_html() -> String {
             h1{{margin:0;font-size:40px;line-height:43px;font-weight:600;letter-spacing:-.035em}}\
             p{{margin:15px 0 0;font-size:17px;line-height:25px;letter-spacing:-.024em;color:#56524b}}\
             a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:21px;border-radius:25px;letter-spacing:-.016em;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
-            .pic{{flex:1;margin-top:35px;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -292px/390px 844px no-repeat}}\
+            .pic{{flex:1;margin-top:35px;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -74.87vw/100vw auto no-repeat}}\
             </style></head><body><header><b>Aurora</b><span>Menu</span></header><main><h1>Notes that stay out of your way</h1>\
-            <p>Write it down now, find it again later.</p><a href=\"#\">Start writing</a></main><div class=pic></div></body></html>"
+            <p>Write it down now, find it again later.</p><a href=\"#\">Start writing</a></main><div class=pic></div>\
+            <script>console.error({:?});console.error({:?})</script></body></html>",
+            DEMO_ERRORS[0],
+            DEMO_ERRORS[1]
         )
     })
     .clone()
@@ -122,7 +131,6 @@ impl Browser {
             console: Vec::new(),
             picking: false,
             rev: 0,
-            seeded: false,
         }
     }
 
@@ -230,17 +238,11 @@ impl Screen for Browser {
         let here = cx.here();
         let demo = cx.demo();
         let url = self.first(cx);
-        if demo && !self.seeded && url.as_deref().is_some_and(|u| u.contains("localhost:3000")) {
-            self.seeded = true;
-            for text in ["Uncaught TypeError: notes.map is not a function", "Failed to load /api/notes: 500"] {
-                self.console.push(Said2 { level: "error".into(), text: text.into() });
-            }
-        }
         let top_h = cx.room.top + 56.;
         let page = match &url {
             Some(u) => {
                 let html = (demo && u.contains("localhost:3000")).then(demo_html);
-                let proxy = cx.core.proxy(&here);
+                let proxy = if is_local(u) { cx.core.proxy(&here) } else { None };
                 let mut w = look::web_page(u, html, proxy, top_h, 150., false);
                 if let crate::ui::Inside::Leaf(crate::ui::Kind::Web { rev, .. }) = &mut w.inside {
                     *rev = self.rev;
@@ -367,7 +369,7 @@ impl Screen for Menu {
             })
         };
         let mut rows = vec![
-            step("back", "Back", WebStep::Back, self.back),
+            step("chevron-left", "Back", WebStep::Back, self.back),
             step("chevron-right", "Forward", WebStep::Forward, self.forward),
             step("retry", "Reload", WebStep::Reload, true),
             step("camera", "Screenshot to a task", WebStep::Snapshot, true),
@@ -406,6 +408,9 @@ mod tests {
         assert_eq!(full_url("3000"), "http://localhost:3000/");
         assert_eq!(full_url("example.com"), "https://example.com");
         assert_eq!(short_url("http://localhost:3000/"), "localhost:3000");
+        assert!(is_local("http://localhost:3000/"));
+        assert!(is_local("http://[::1]:8080/a"));
+        assert!(!is_local("https://localhost.example.com/"));
     }
 
     #[test]

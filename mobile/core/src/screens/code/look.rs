@@ -54,11 +54,11 @@ pub fn remote(name: &str, path: &str, size: u64) -> Attached {
 
 pub fn button(t: &Theme, words: impl Into<String>, main: bool) -> Node {
     let (bg, ink) = if main { (t.text, t.bg) } else { (t.fill2, t.text) };
-    center().flex1().h(44.).px(8.).bg(bg).round(14.).role(Role::Button).child(text(words.into()).text_size(16.).weight(500).color(ink).one_line())
+    center().flex1().h(44.).px(4.).bg(bg).round(14.).role(Role::Button).child(text(words.into()).text_size(16.).weight(500).color(ink).one_line())
 }
 
 pub fn capsule(t: &Theme, words: impl Into<String>) -> Node {
-    kit::glass(center().h(36.).px(15.).shrink0().role(Role::Button), t, 18.).child(text(words.into()).text_size(15.).weight(500).color(t.text).nowrap())
+    kit::glass(center().h(36.).px(15.).shrink0().role(Role::Button), t, 18.).child(text(words.into()).text_size(15.).weight(500).track(0.).color(t.text).nowrap())
 }
 
 pub fn eyes(t: &Theme, mood: Mood) -> Node {
