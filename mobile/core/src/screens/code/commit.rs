@@ -158,6 +158,7 @@ impl Commit {
         shell
             .child(title)
             .when(!self.body.trim().is_empty(), |n| n.child(text(self.body.clone()).font(15., 21.).color(t.muted).mt(6.)))
+            .say("Edit the message")
             .tap(|s: &mut Self, _| s.editing = true)
     }
 }

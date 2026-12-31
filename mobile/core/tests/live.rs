@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vouy_mobile::app::{App, Cmd, Event, Room, Route};
+use vouy_mobile::app::{App, Cmd, Did, Event, Room, Route};
+use vouy_mobile::core::{Connection, TaskState};
 use vouy_mobile::ui::Kind;
 
 const LATER: [&str; 12] = [
@@ -145,6 +146,8 @@ fn prepare(work: &Path) {
         ],
     );
     git(&a, &["init", "-q"]);
+    git(&a, &["config", "user.name", "Noor"]);
+    git(&a, &["config", "user.email", "noor@example.com"]);
     git(&a, &["add", "-A"]);
     git(&a, &["commit", "-q", "-m", "First version"]);
     put(a.join("src/ui/card.rs"), "pub fn card() -> u32 {\n    2\n}\n");
@@ -244,18 +247,119 @@ fn open_app(dir: &Path, phone: &Arc<Phone>) -> App {
 
 struct Watch {
     seen: Vec<String>,
+    good: Vec<String>,
+    faults: Vec<String>,
 }
 
 impl Watch {
     fn new() -> Self {
-        Self { seen: Vec::new() }
+        Self { seen: Vec::new(), good: Vec::new(), faults: Vec::new() }
     }
 
     fn take(&mut self, cmds: Vec<Cmd>) {
         for c in cmds {
-            if let Cmd::Toast { text, bad: true } = c {
-                self.seen.push(format!("toast: {text}"));
+            match c {
+                Cmd::Toast { text, bad: true } => self.seen.push(format!("toast: {text}")),
+                Cmd::Toast { text, bad: false } => self.good.push(text),
+                _ => {}
             }
+        }
+    }
+
+    fn check(&mut self, app: &mut App, ok: bool, what: &str) -> bool {
+        if !ok {
+            self.faults.push(format!("{what}, on {:?}:\n{}", app.top_route(), screen_words(app)));
+        }
+        for r in app.refused() {
+            if !later(&r) && !r.ends_with("Not connected to your server.") {
+                self.faults.push(format!("{what}: refused {r}"));
+            }
+        }
+        for f in app.faults() {
+            self.faults.push(format!("{what}: can't read {f}"));
+        }
+        for s in self.seen.drain(..) {
+            self.faults.push(format!("{what}: {s}"));
+        }
+        ok
+    }
+
+    fn see(&mut self, app: &mut App, words: &str, secs: u64) -> bool {
+        let ok = self.wait(app, Duration::from_secs(secs), |a| screen_words(a).contains(words));
+        self.check(app, ok, &format!("expected to see {words:?}"))
+    }
+
+    fn tap(&mut self, app: &mut App, words: &str) -> bool {
+        let ok = app.press(words);
+        let cmds = app.settle(Duration::from_millis(300));
+        self.take(cmds);
+        self.check(app, ok, &format!("nothing to press called {words:?}"))
+    }
+
+    fn typ(&mut self, app: &mut App, hint: &str, words: &str) -> bool {
+        let field = |app: &App| {
+            let surface = app.at_top()?;
+            let c = app.top_canvas()?;
+            c.list().iter().find(|i| matches!(&i.kind, Kind::Input { hint: h, .. } if h.contains(hint)) || (matches!(i.kind, Kind::Input { .. }) && i.label.contains(hint))).map(|i| (surface, i.id))
+        };
+        let mut found = field(app);
+        if found.is_none() && app.press(hint) {
+            let cmds = app.settle(Duration::from_millis(150));
+            self.take(cmds);
+            found = field(app);
+        }
+        if let Some((surface, item)) = found {
+            let cmds = app.event(Event::Did { surface, item, what: Did::Text { text: words.into() } });
+            self.take(cmds);
+            let cmds = app.settle(Duration::from_millis(100));
+            self.take(cmds);
+        }
+        self.check(app, found.is_some(), &format!("no field {hint:?} to type in"))
+    }
+
+    fn flip(&mut self, app: &mut App, label: &str) -> bool {
+        let found = app.at_top().and_then(|surface| {
+            let all = app.top_canvas()?.list();
+            let by: HashMap<u64, u64> = all.iter().map(|i| (i.id, i.parent)).collect();
+            let up = |mut id: u64| {
+                let mut out = vec![id];
+                while let Some(p) = by.get(&id).copied().filter(|p| *p != id && out.len() < 12) {
+                    out.push(p);
+                    id = p;
+                }
+                out
+            };
+            if let Some((id, on)) = all.iter().find_map(|i| match i.kind {
+                Kind::Toggle { on, .. } if !i.label.is_empty() && i.label.contains(label) => Some((i.id, on)),
+                _ => None,
+            }) {
+                return Some((surface, id, on));
+            }
+            let words = all.iter().find(|i| matches!(&i.kind, Kind::Text { runs, .. } if runs.iter().map(|r| r.text.as_str()).collect::<String>().contains(label)))?;
+            let near = up(words.id);
+            all.iter()
+                .filter_map(|i| match i.kind {
+                    Kind::Toggle { on, .. } => up(i.id).iter().position(|a| near.contains(a)).map(|d| (d, i.id, on)),
+                    _ => None,
+                })
+                .min()
+                .map(|(_, id, on)| (surface, id, on))
+        });
+        if let Some((surface, item, on)) = found {
+            let cmds = app.event(Event::Did { surface, item, what: Did::Toggle { on: !on } });
+            self.take(cmds);
+            let cmds = app.settle(Duration::from_millis(200));
+            self.take(cmds);
+        }
+        self.check(app, found.is_some(), &format!("no switch for {label:?}"))
+    }
+
+    fn dismiss(&mut self, app: &mut App) {
+        if let Some(surface) = app.at_top() {
+            let cmds = app.event(Event::Gone { surface });
+            self.take(cmds);
+            let cmds = app.settle(Duration::from_millis(100));
+            self.take(cmds);
         }
     }
 
@@ -282,7 +386,8 @@ impl Watch {
 }
 
 fn screen_words(app: &App) -> String {
-    app.top_canvas().map(|c| c.words()).unwrap_or_default()
+    let typed: Vec<String> = app.top_canvas().into_iter().flat_map(|c| c.list()).filter_map(|i| if let Kind::Input { text, .. } = &i.kind { Some(text.clone()) } else { None }).collect();
+    format!("{}{}", app.top_canvas().map(|c| c.words()).unwrap_or_default(), typed.join("\n"))
 }
 
 fn spinning(app: &App) -> bool {
@@ -325,8 +430,6 @@ fn routes(server: &str, aurora: &str, tasks: &HashMap<&str, String>, extra: &Ext
         Route::Needs,
         Route::History,
         Route::Pages,
-        Route::Voice(None),
-        Route::VoicePick,
         Route::Tides,
         Route::Tide(None),
         Route::Flock(None),
@@ -382,6 +485,7 @@ fn routes(server: &str, aurora: &str, tasks: &HashMap<&str, String>, extra: &Ext
         Route::Profile,
         Route::TeamAdmin,
     ]);
+    all.extend([Route::VoicePick, Route::Voice(None)]);
     all.extend(extra.board.iter().map(|b| Route::Board(b.clone())));
     all.extend(extra.page.iter().map(|b| Route::Page(b.clone())));
     all.extend(extra.team.iter().map(|b| Route::Team(b.clone())));
@@ -491,6 +595,10 @@ fn every_screen_works_against_a_real_server() {
         if words.contains("Not built yet") || words.contains("can't read") || unknown {
             faults.push(format!("{route:?} shows an error:\n{words}"));
         }
+        let live = matches!(route, Route::Task(id) | Route::Steps(id, _) if *id == ids["asks"] || *id == ids["running"]);
+        if spinning(&app) && !live {
+            faults.push(format!("{route:?} still shows a spinner:\n{words}"));
+        }
         if app.top_canvas().is_none_or(|c| c.list().is_empty()) {
             faults.push(format!("{route:?} draws nothing"));
         }
@@ -499,8 +607,226 @@ fn every_screen_works_against_a_real_server() {
     if all_routes_named() != named.len() + 1 {
         faults.push(format!("not every kind of route was walked, only {named:?}"));
     }
+    let walked = started.elapsed();
+    app.open(Route::Tides);
+    w.wait(&mut app, Duration::from_secs(2), |a| screen_words(a).contains("Tides"));
+    if app.press("End the call") {
+        w.take(app.settle(Duration::from_millis(200)));
+    }
+    let app = drive(app, &mut w, &mut rig, &phone, &dir, &ids);
+    faults.append(&mut w.faults);
+    eprintln!("walked in {walked:?}, drove the main paths in {:?}", started.elapsed() - walked);
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
     drop(app);
     rig.kill_server();
     let _ = std::io::stderr().flush();
+}
+
+fn drive(mut app: App, w: &mut Watch, rig: &mut Rig, phone: &Arc<Phone>, dir: &Path, ids: &HashMap<&str, String>) -> App {
+    let server = app.here();
+    let aurora = rig.aurora();
+
+    app.open(Route::Write);
+    w.typ(&mut app, "Tell Vouy", "Say hello from the phone");
+    if w.tap(&mut app, "Model") {
+        w.see(&mut app, "Fast mode", 5);
+        w.tap(&mut app, "Fake 1");
+        if screen_words(&app).contains("Effort") {
+            w.tap(&mut app, "High");
+        }
+        w.flip(&mut app, "Fast mode");
+        let fast = app.draft("new").picks.iter().any(|(k, v)| k == "fast" && v == "true");
+        w.check(&mut app, fast, "fast mode is picked for the new task");
+        if app.top_route() == Some(Route::Model("new".into())) {
+            w.dismiss(&mut app);
+        }
+    }
+    w.tap(&mut app, "Send");
+    let opened = w.wait(&mut app, Duration::from_secs(10), |a| matches!(a.top_route(), Some(Route::Task(_))));
+    w.check(&mut app, opened, "sending a new task opens it");
+    w.see(&mut app, "Say hello from the phone", 5);
+    w.see(&mut app, "done: hello", 30);
+    let new = match app.top_route() {
+        Some(Route::Task(id)) => id,
+        _ => String::new(),
+    };
+
+    app.open(Route::Home);
+    app.open(Route::Task(ids["asks"].clone()));
+    w.see(&mut app, "Keep the yearly toggle?", 10);
+    w.tap(&mut app, "Keep it");
+    w.tap(&mut app, "Send");
+    let asked = ids["asks"].clone();
+    let answered = w.wait(&mut app, Duration::from_secs(20), |a| a.task(&asked).is_some_and(|t| t.view(0).asks.is_empty() && t.view(0).state != TaskState::Working));
+    w.check(&mut app, answered, "an answered question lets the task go on");
+
+    app.open(Route::Home);
+    let running = ids["running"].clone();
+    app.open(Route::Task(running.clone()));
+    w.wait(&mut app, Duration::from_secs(5), |a| a.task(&running).is_some_and(|t| t.view(0).state == TaskState::Working));
+    w.tap(&mut app, "Stop");
+    let stopped = w.wait(&mut app, Duration::from_secs(15), |a| a.task(&running).is_some_and(|t| t.view(0).state != TaskState::Working));
+    w.check(&mut app, stopped, "stop ends the turn");
+    w.typ(&mut app, "Tell Vouy more", "Thanks, all good");
+    w.tap(&mut app, "Send");
+    w.see(&mut app, "Thanks, all good", 5);
+    let replied = w.wait(&mut app, Duration::from_secs(30), |a| screen_words(a).matches("done: hello").count() >= 1 && a.task(&running).is_some_and(|t| t.view(0).state == TaskState::Idle));
+    w.check(&mut app, replied, "a reply gets an answer");
+
+    let target = app.task(&new).and_then(|t| t.session_id()).map_or_else(|| ids["done"].clone(), |s| format!("{server}/{s}"));
+    app.open(Route::TaskMenu(target.clone()));
+    w.tap(&mut app, "Rename");
+    w.typ(&mut app, "Task name", "Phone hello");
+    w.tap(&mut app, "Save");
+    app.core.handle().block_on(app.core.refresh());
+    let renamed = w.wait(&mut app, Duration::from_secs(10), |a| a.tasks().iter().any(|r| r.id == target && r.title == "Phone hello"));
+    w.check(&mut app, renamed, "rename changes the title in the list");
+
+    app.open(Route::Search);
+    w.typ(&mut app, "Search", "Phone hello");
+    w.see(&mut app, "Phone hello", 10);
+    w.typ(&mut app, "Search", "card");
+    if w.see(&mut app, "aurora/src/ui", 10) {
+        w.tap(&mut app, "card");
+        let shown = w.wait(&mut app, Duration::from_secs(5), |a| matches!(a.top_route(), Some(Route::File(..))) && screen_words(a).contains("fn"));
+        w.check(&mut app, shown, "a file found in search opens with its text");
+    }
+
+    app.open(Route::Home);
+    app.open(Route::Task(target.clone()));
+    app.open(Route::TaskMenu(target.clone()));
+    w.tap(&mut app, "Archive");
+    let archived = w.wait(&mut app, Duration::from_secs(10), |a| a.tasks().iter().any(|r| r.id == target && r.more.archived));
+    w.check(&mut app, archived, "archive marks the task");
+    app.open(Route::Tasks);
+    w.wait(&mut app, Duration::from_secs(2), |a| a.asking().is_empty());
+    let hidden = !screen_words(&app).contains("Phone hello");
+    w.check(&mut app, hidden, "an archived task leaves the task list");
+    app.open(Route::Archive);
+    w.see(&mut app, "Phone hello", 10);
+    w.tap(&mut app, "Restore");
+    app.core.handle().block_on(app.core.refresh());
+    let back = w.wait(&mut app, Duration::from_secs(10), |a| a.tasks().iter().any(|r| r.id == target && !r.more.archived));
+    w.check(&mut app, back, "restore brings the task back");
+    app.open(Route::TaskMenu(target.clone()));
+    w.tap(&mut app, "Delete");
+    w.see(&mut app, "Delete this task?", 5);
+    w.tap(&mut app, "Delete");
+    app.core.handle().block_on(app.core.refresh());
+    let gone = w.wait(&mut app, Duration::from_secs(10), |a| !a.tasks().iter().any(|r| r.id == target));
+    w.check(&mut app, gone, "delete removes the task");
+
+    app.open(Route::Home);
+    app.open(Route::File(aurora.clone(), "notes.txt".into()));
+    w.see(&mut app, "Buy milk", 10);
+    w.tap(&mut app, "Edit");
+    w.typ(&mut app, "", "Buy milk\nAnd bread\n");
+    w.tap(&mut app, "Save");
+    let saved = w.wait(&mut app, Duration::from_secs(10), |_| fs::read_to_string(format!("{aurora}/notes.txt")).is_ok_and(|t| t.contains("And bread")));
+    w.check(&mut app, saved, "a saved file is written on the server");
+    w.see(&mut app, "And bread", 5);
+    app.open(Route::Changes(aurora.clone()));
+    w.see(&mut app, "notes.txt", 10);
+    app.open(Route::Commit(aurora.clone()));
+    w.wait(&mut app, Duration::from_secs(15), |a| !screen_words(a).contains("Writing a message"));
+    w.tap(&mut app, "Edit the message");
+    w.typ(&mut app, "Title", "Add bread to the list");
+    w.tap(&mut app, "Commit");
+    let committed = w.wait(&mut app, Duration::from_secs(15), |_| git_log(&aurora).contains("Add bread to the list"));
+    w.check(&mut app, committed, "commit makes a git commit");
+    app.open(Route::Undo(ids["done"].clone()));
+    if w.see(&mut app, "Go back", 10) {
+        w.tap(&mut app, "Go back");
+        w.tap(&mut app, "Go back");
+        if screen_words(&app).contains("Replace them") {
+            w.tap(&mut app, "Replace them");
+        }
+        let undone = w.wait(&mut app, Duration::from_secs(10), |_| !Path::new(&format!("{aurora}/notes/decided.md")).exists());
+        w.check(&mut app, undone, "undo puts the files back");
+    }
+
+    app.open(Route::Home);
+    app.open(Route::Chat("crew:scout".into()));
+    w.typ(&mut app, "Message Scout", "Hi Scout, any news?");
+    w.tap(&mut app, "Send");
+    w.see(&mut app, "Hi Scout, any news?", 10);
+    w.see(&mut app, "done:", 30);
+    app.open(Route::Home);
+    app.open(Route::Everyone);
+    w.typ(&mut app, "Message everyone", "Standup in five");
+    w.tap(&mut app, "Send");
+    w.see(&mut app, "Standup in five", 10);
+
+    app.open(Route::Home);
+    app.open(Route::Tides);
+    w.tap(&mut app, "Add");
+    w.typ(&mut app, "Check the open pull requests", "Check the open pull requests");
+    w.tap(&mut app, "Create Tide");
+    app.open(Route::Home);
+    app.open(Route::Tides);
+    w.see(&mut app, "pull requests", 10);
+
+    app.open(Route::Home);
+    app.open(Route::Flock(None));
+    w.tap(&mut app, "Give the Flock a goal");
+    w.typ(&mut app, "Give the Flock a goal", "Make the card spring");
+    w.tap(&mut app, "Start");
+    w.see(&mut app, "Make the card spring", 15);
+
+    app.open(Route::Home);
+    app.open(Route::Colour);
+    w.flip(&mut app, "Less motion");
+    let less = app.style().less_motion;
+    w.check(&mut app, less, "less motion turns on");
+    app.open(Route::Home);
+    app.open(Route::Runtime);
+    w.see(&mut app, "Keep going", 10);
+    let before = toggle(&app, "Keep going");
+    w.flip(&mut app, "Keep going");
+    let flipped = w.wait(&mut app, Duration::from_secs(5), |a| toggle(a, "Keep going") != before);
+    let said = w.good.join(", ");
+    w.check(&mut app, flipped, &format!("a server setting flips from {before:?} (toasts: {said})"));
+    w.wait(&mut app, Duration::from_secs(5), |a| a.asking().is_empty());
+
+    drop(app);
+    let mut app = open_app(dir, phone);
+    let less = app.style().less_motion;
+    w.check(&mut app, less, "less motion is kept after the app starts again");
+    let online = w.wait(&mut app, Duration::from_secs(15), |a| a.servers().iter().any(|s| s.line == Connection::Online));
+    w.check(&mut app, online, "the app connects again after it starts");
+    app.open(Route::Runtime);
+    w.see(&mut app, "Keep going", 10);
+    let kept = toggle(&app, "Keep going") != before;
+    w.check(&mut app, kept, "the server setting is kept");
+
+    app.open(Route::Home);
+    app.open(Route::Write);
+    w.typ(&mut app, "Tell Vouy", "Half a thought about");
+    let typed = app.draft("new").text.clone();
+    w.check(&mut app, typed == "Half a thought about", &format!("the draft holds what was typed, not {typed:?}"));
+    rig.kill_server();
+    let offline = w.wait(&mut app, Duration::from_secs(15), |a| a.servers().iter().all(|s| s.line != Connection::Online));
+    w.check(&mut app, offline, "the app sees the server go away");
+    app.open(Route::Home);
+    w.wait(&mut app, Duration::from_secs(2), |_| false);
+    let away = screen_words(&app);
+    w.check(&mut app, away.contains("Reconnecting"), "home says it is reconnecting");
+    rig.start();
+    let again = w.wait(&mut app, Duration::from_secs(30), |a| a.servers().iter().any(|s| s.line == Connection::Online));
+    w.check(&mut app, again, &format!("the app comes back when the server does (it showed {away:?})"));
+    app.open(Route::Write);
+    w.see(&mut app, "Half a thought about", 5);
+    let _ = server;
+    app
+}
+
+fn toggle(app: &App, label: &str) -> Option<bool> {
+    app.top_canvas()?.list().iter().find_map(|i| match i.kind {
+        Kind::Toggle { on, .. } if i.label.contains(label) => Some(on),
+        _ => None,
+    })
+}
+
+fn git_log(dir: &str) -> String {
+    Command::new("git").args(["log", "--oneline", "-5"]).current_dir(dir).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }

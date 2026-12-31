@@ -708,7 +708,8 @@ impl App {
                 On::Link
             }
         };
-        let Some(act) = self.surfaces.get(&surface).and_then(|s| s.canvas.act(item, on)) else { return };
+        let found = self.surfaces.get(&surface).and_then(|s| if on == On::Toggle { s.canvas.act_up(item, on) } else { s.canvas.act(item, on) });
+        let Some(act) = found else { return };
         self.run(surface, &act, &said);
     }
 

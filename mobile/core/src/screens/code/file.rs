@@ -104,6 +104,7 @@ impl File {
                 Ok(v) => {
                     s.hash = v["hash"].as_str().map(String::from);
                     s.editing = false;
+                    cx.forget("git");
                     cx.blur();
                     cx.toast("Saved");
                 }

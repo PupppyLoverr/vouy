@@ -632,6 +632,16 @@ impl Canvas {
         self.acts.get(&id)?.iter().find(|(o, _)| *o == on).map(|(_, a)| a.clone())
     }
 
+    pub fn act_up(&self, mut id: u64, on: On) -> Option<Act> {
+        for _ in 0..8 {
+            if let Some(a) = self.act(id, on) {
+                return Some(a);
+            }
+            id = self.items.get(&id)?.parent;
+        }
+        None
+    }
+
     pub fn rolled(&mut self, id: u64, at: f32, by_hand: bool) -> bool {
         let Some(roll) = self.rolls.get_mut(&id) else { return false };
         let far = (roll.at - at).abs() > AHEAD / 3.;

@@ -91,7 +91,13 @@ fn task_row(t: &Theme, id: &str, title: &str, sub: &str, (picking, on, last): (b
         let restore = center().size(44.).mr(-12.).color(t.muted).say("Restore").role(Role::Button).child(icon("archive-restore", 19.)).does(move |cx| {
             let ids = vec![back.clone()];
             cx.guess("sessions.archived", &a2, |v| drop_from(v, &ids));
-            cx.save("sessions.archive", json!({"session": back, "on": false}));
+            cx.post("sessions.archive", json!({"session": back, "on": false}), |_: &mut Archive, cx, got| {
+                if let Err(why) = got {
+                    cx.sorry(why);
+                }
+                let core = cx.core.clone();
+                cx.app.spawn(async move { core.refresh().await }, |app, ()| app.dirty());
+            });
             cx.toast("Back in Tasks");
         });
         item(t, None, title, sub, Some(restore), 24., last).go(to)
