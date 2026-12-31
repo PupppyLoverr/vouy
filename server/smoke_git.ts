@@ -1,0 +1,122 @@
+const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
+const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
+const need = (ok: unknown, why: string) => { if (!ok) fail(why); console.log("ok", why); };
+const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+setTimeout(() => fail("took over two minutes"), 120_000);
+
+const open = async (hello: object) => {
+  const ws = new WebSocket(`wss://${link.host}/`, { tls: { rejectUnauthorized: false } } as any);
+  const all: any[] = [];
+  ws.onmessage = (m) => { all.push(JSON.parse(String(m.data))); };
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("no connection")); });
+  ws.send(JSON.stringify(hello));
+  const find = async (ok: (v: any) => unknown, what: string) => {
+    for (let i = 0; i < 2400; i++) { const v = all.find(ok); if (v) return v; await nap(25); }
+    return fail(`never came: ${what}`);
+  };
+  let id = 0;
+  const call = async (op: string, more: object = {}) => {
+    const mine = ++id;
+    const t = Date.now();
+    ws.send(JSON.stringify({ id: mine, op, ...more }));
+    const v = await find((v) => v.id === mine, op);
+    console.log(`   ${op} ${Date.now() - t} ms`);
+    return v.error ? { error: v.error } : v.ok;
+  };
+  return { all, find, call };
+};
+const pair = await open({ do: "pair", code: link.searchParams.get("code"), name: "smoke-git" });
+const { key } = await pair.find((v) => v.key || v.error, "a key");
+need(key, "paired");
+const phone = await open({ do: "hub", key, v: 1 });
+await phone.find((v) => "ok" in v, "hello");
+const call = phone.call;
+
+const name = `aurora-${Date.now()}`;
+const { path } = await call("new_folder", { name });
+const sh = (args: string[], cwd = path) => { const r = Bun.spawnSync(args, { cwd }); if (r.exitCode !== 0) fail(`${args.join(" ")}: ${r.stderr}`); return String(r.stdout); };
+const login = "fn after_login(req: &Req) {\n    let to = \"/\";\n    redirect(to)\n}\n";
+await Bun.write(`${path}/src/auth/login.rs`, login);
+await Bun.write(`${path}/src/auth/mod.rs`, "mod login;\n");
+await Bun.write(`${path}/tests/login_redirect.rs`, "#[test]\nfn old() {}\nfn gone() {}\n");
+sh(["git", "init", "-q", "-b", "main"]);
+sh(["git", "config", "user.name", "Sam"]);
+sh(["git", "config", "user.email", "sam@example.com"]);
+sh(["git", "add", "-A"]);
+sh(["git", "commit", "-qm", "Start aurora"]);
+const remote = `/tmp/b1run/remote-${Date.now()}.git`;
+sh(["git", "init", "-q", "--bare", remote], "/tmp");
+sh(["git", "remote", "add", "origin", remote]);
+
+await Bun.write(`${path}/src/auth/login.rs`, login.replace("    let to = \"/\";\n", "    let to = req.next()\n        .filter(|p| is_local(p))\n        .unwrap_or(\"/\");\n"));
+await Bun.write(`${path}/src/auth/mod.rs`, "mod login;\nmod next;\n");
+await Bun.write(`${path}/tests/login_redirect.rs`, "#[test]\nfn goes_back() {}\n#[test]\nfn stays_local() {}\n");
+const changes = await call("git.changes", { path: name });
+need(changes.files.length === 3 && changes.adds === 7 && changes.dels === 3 && changes.branch === "main" && changes.remote, "changes show files with counts");
+const rows = (await call("git.diff", { path: name, file: "src/auth/login.rs" })).rows;
+need(rows.find((r: any) => r.kind === "del" && r.old === 2) && rows.find((r: any) => r.kind === "add" && r.new === 4 && r.text.includes("unwrap_or")), "a diff comes as numbered rows");
+need((await call("git.diff", { path: name, file: "../etc/passwd" })).error, "a file outside is refused");
+const msg = await call("git.message", { path: name });
+need(msg.title && ["model", "changes"].includes(msg.by), `a commit message is suggested (${msg.by}: ${msg.title})`);
+
+need((await call("git.branch", { path: name, name: "fix-login" })).current === "fix-login", "a new branch is made");
+need((await call("git.branch", { path: name, name: "-x" })).error, "a name starting with a dash is refused");
+const branches = await call("git.branches", { path: name });
+need(branches.branches.length === 2 && branches.branches.find((b: any) => b.current).name === "fix-login", "branches are listed");
+const one = await call("git.commit", { path: name, title: "Send people back after login", body: "Links to other sites are ignored.", files: ["src/auth/login.rs", "src/auth/mod.rs"] });
+need(one.files === 2 && one.branch === "fix-login", "chosen files are committed");
+need((await call("git.changes", { path: name })).files.length === 1, "the other file is still changed");
+need((await call("git.commit", { path: name, title: "Add two tests" })).files === 1, "the rest is committed");
+need((await call("git.commit", { path: name, title: "Again" })).error, "an empty commit is refused");
+const pushed = await call("git.push", { path: name });
+need(pushed.pushed === 3 && pushed.remote === "origin", "a branch is pushed");
+need(sh(["git", "ls-remote", remote]).includes("refs/heads/fix-login"), "the remote has the branch");
+const pr = await call("git.pr", { path: name, title: "Fix the login redirect", body: "Adds two tests." });
+need(pr.url || /GitHub|gh auth|pull request/.test(pr.error ?? ""), `a pull request answers plainly (${pr.url ?? pr.error})`);
+need((await call("git.switch", { path: name, name: "main" })).current === "main", "a branch is switched");
+
+const wt = await call("git.worktree_add", { path: name, title: "Card spring" });
+need(wt.branch?.startsWith("vouy/card-spring-") && wt.base === "main", "a worktree is made");
+await Bun.write(`${wt.path}/src/ui/card.rs`, "spring\n");
+const trees = await call("git.worktrees", { path: name });
+need(trees.worktrees[0].name === "card-spring" && trees.worktrees[0].changed === 1 && trees.main.branch === "main", "worktrees are listed with their state");
+need((await call("git.changes", { path: wt.path })).files.length === 1, "a worktree has its own changes");
+need((await call("files.read", { path: `${wt.path}/src/ui/card.rs` })).text === "spring\n", "a worktree's files can be read");
+need((await call("git.worktree_merge", { path: wt.path, title: "Card spring" })).merged === 1, "a worktree is merged into main");
+need(await Bun.file(`${path}/src/ui/card.rs`).exists(), "its file is in the project now");
+need((await call("git.worktree_remove", { path: wt.path })).removed, "a worktree is removed");
+need((await call("git.worktree_remove", { path })).error, "the project folder is not removed");
+
+const say = (text: string) => [{ type: "text", text }];
+const { run, session } = await call("new", { cwd: path });
+need(session, "a task starts");
+const turn = async (k: string, text: string) => {
+  phone.all.length = 0;
+  await call("prompt", { run, key: k, prompt: say(text) });
+  const ask = await phone.find((v) => (v.ask && v.open) || v.turn === "end", "an approval or the end");
+  if (ask.ask) await call("answer", { run, ask: ask.ask, option: ask.msg.options.find((o: any) => o.kind === "allow_once").optionId });
+  await phone.find((v) => v.turn === "end", "the end of the turn");
+  await nap(800);
+};
+await turn("u1", "Save button RUN:echo saved > save.txt:END");
+need(await Bun.file(`${path}/save.txt`).exists(), "the task changed a file");
+await turn("u2", "Do the cards too RUN:echo card > card.txt && echo more >> save.txt:END");
+const undo = await call("git.undo", { session });
+need(undo.turns?.length === 2 && undo.turns[0].title.startsWith("Do the cards too") && undo.turns[0].count === 2 && undo.now.files === 2, "the task's turns are listed newest first");
+need(undo.turns[1].files[0] === "save.txt" && undo.turns[0].at >= undo.turns[1].at, "each turn has its files and time");
+const back = await call("git.undo_back", { session, ord: undo.turns[1].ord });
+need(back.done && back.turns === 1, "go back undoes the later turn");
+need(!(await Bun.file(`${path}/card.txt`).exists()) && (await Bun.file(`${path}/save.txt`).text()) === "saved\n", "the files are as they were after the first turn");
+need((await call("git.undo", { session })).turns[0].undone, "the turn shows as undone");
+await Bun.write(`${path}/save.txt`, "mine\n");
+const asked = await call("git.undo_back", { session, ord: -1 });
+need(asked.ask?.changed?.[0] === "save.txt", "a file changed since is asked about");
+need((await call("git.undo_back", { session, ord: -1, mode: "replace" })).done && !(await Bun.file(`${path}/save.txt`).exists()), "undo every change");
+need((await call("git.undo_redo", { session })).done && (await Bun.file(`${path}/card.txt`).exists()), "the changes come back");
+need((await call("git.undo_back", { session, ord: 0, mode: "replace" })).done, "go back once more");
+await turn("u3", "what changed");
+const log = await Bun.file("/tmp/b1run/model.log").text();
+need(log.includes("The user changed files with Undo or Redo") && log.includes("card.txt"), "the model hears about the undo");
+need((await call("git.mark_begin", { session, cwd: path })).error, "phones can't take checkpoints themselves");
+console.log("All good");
+process.exit(0);

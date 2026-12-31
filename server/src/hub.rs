@@ -165,6 +165,8 @@ struct Run {
     inner: Mutex<Inner>,
     out: broadcast::Sender<Arc<str>>,
     news: broadcast::Sender<(String, Arc<str>)>,
+    server: Weak<Server>,
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Inner {
@@ -252,6 +254,9 @@ impl Run {
         i.over = true;
         i.asks.clear();
         i.failed = !i.prompts.is_empty();
+        if !i.prompts.is_empty() {
+            self.mark_end(&i);
+        }
         i.prompts.clear();
         self.say(json!({"run": self.id, "over": true, "error": words}));
         self.row(&i);
@@ -276,7 +281,6 @@ impl Run {
         if steer {
             params["_meta"] = json!({"vouy": {"steer": true}});
         }
-        let rx = self.engine.ask("session/prompt", params)?;
         let n = i.next;
         let words: String = blocks.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n");
         let pictures = blocks.as_array().into_iter().flatten().filter(|b| b["type"] == "image").count();
@@ -301,9 +305,18 @@ impl Run {
         }
         self.row(&i);
         drop(i);
-        let run = self.clone();
+        let (run, held, said, cwd) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words, lock(&self.inner).cwd.clone());
         tokio::spawn(async move {
-            let got = rx.await.unwrap_or_else(|_| Err("The engine stopped.".into()));
+            let turn = match held { Some(g) => g, None => run.gate.clone().lock_owned().await };
+            if let Some(server) = run.server.upgrade().filter(|_| !steer)
+                && let Some(note) = crate::phone::mark_begin(&server, &session, &cwd, &said).await
+                && let Some(blocks) = params["prompt"].as_array_mut()
+            {
+                blocks.insert(0, json!({"type": "text", "text": note}));
+            }
+            let rx = run.engine.ask("session/prompt", params);
+            drop(turn);
+            let got = match rx { Ok(rx) => rx.await.unwrap_or_else(|_| Err("The engine stopped.".into())), Err(e) => Err(e) };
             run.turn_over(n, got);
         });
         Ok(answer)
@@ -325,11 +338,21 @@ impl Run {
         }
         i.failed = got.is_err();
         i.quiet_since = Instant::now();
+        self.mark_end(&i);
         self.say(match got {
             Ok(v) => json!({"run": self.id, "turn": "end", "stopReason": v["stopReason"]}),
             Err(e) => json!({"run": self.id, "turn": "end", "error": e}),
         });
         self.row(&i);
+    }
+
+    fn mark_end(&self, i: &Inner) {
+        let (Some(server), held) = (self.server.upgrade(), self.gate.clone().try_lock_owned().ok()) else { return };
+        let (gate, session) = (self.gate.clone(), i.session.clone());
+        tokio::spawn(async move {
+            let _turn = match held { Some(g) => g, None => gate.lock_owned().await };
+            crate::phone::mark_end(server, session).await;
+        });
     }
 
     fn answer(&self, ask: &str, option: &str, name: &str) -> Result<Value, String> {
@@ -395,6 +418,26 @@ impl Hub {
 
     pub fn tell(&self, who: &WsIdentity, news: Value) {
         let _ = self.news.send((owner(who), news.to_string().into()));
+    }
+
+    pub fn working_in(&self, cwd: &str, except: &str) -> bool {
+        let here = std::path::Path::new(cwd);
+        lock(&self.runs).values().any(|r| {
+            let i = lock(&r.inner);
+            let there = std::path::Path::new(&i.cwd);
+            i.session != except && !i.prompts.is_empty() && (here.starts_with(there) || there.starts_with(here))
+        })
+    }
+
+    pub fn blocks(&self, session: &str, who: &WsIdentity) -> Option<String> {
+        let runs = lock(&self.runs);
+        let run = runs.values().find(|r| lock(&r.inner).session == session)?;
+        if run.owner != owner(who) {
+            return Some("Someone else is working on this task.".into());
+        }
+        let cwd = lock(&run.inner).cwd.clone();
+        drop(runs);
+        self.working_in(&cwd, "").then(|| "A task is working in this folder. Try again when it finishes.".into())
     }
 
     fn get(&self, id: &str, owner: &str) -> Result<Arc<Run>, String> {
@@ -473,6 +516,8 @@ impl Hub {
             }),
             out: broadcast::channel(4096).0,
             news: self.news.clone(),
+            server: Arc::downgrade(server),
+            gate: Arc::default(),
         });
         let _ = slot.set(Arc::downgrade(&run));
         for v in std::mem::take(&mut *lock(&early)) {
