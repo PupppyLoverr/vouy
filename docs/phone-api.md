@@ -1567,8 +1567,10 @@ Answer: the `pet.get` answer, changed. Your phones hear `{"news": "pet"}`.
 The desktop app keeps one connection to each server it is connected to, with the same
 key it uses for projects there: `{"do": "pet", "key": "..."}`. The server answers
 `{"ok": true, "computer": true}` (`null` when it was never set: then the desktop tells it
-its own state), and then sends `{"computer": false}` each time the switch changes. When
-the person turns pets on or off on the desktop, it sends `{"computer": true}`. Each
+its own state), and then sends `{"computer": false}` each time the switch changes, except
+for the changes that link sent itself. When the person turns pets on or off on the desktop,
+it sends `{"computer": true}`. The server closes the link when the key is revoked or the
+organization turns the desktop app off. Each
 change, and each desktop that comes or goes, sends `{"news": "pet"}` to that person's
 phones. In an organization with the desktop app turned off, the answer is
 `{"error": "Desktop App access is disabled by your organization admin."}`.

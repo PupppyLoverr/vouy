@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use futures_util::{SinkExt, StreamExt};
@@ -19,7 +20,8 @@ const SILENT: Duration = Duration::from_secs(70);
 
 static SAVE: Mutex<()> = Mutex::new(());
 static HERE: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(Mutex::default);
-static NEWS: LazyLock<broadcast::Sender<(String, bool)>> = LazyLock::new(|| broadcast::channel(64).0);
+static NEWS: LazyLock<broadcast::Sender<(String, bool, u64)>> = LazyLock::new(|| broadcast::channel(64).0);
+static LINE: AtomicU64 = AtomicU64::new(1);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -55,10 +57,10 @@ fn save(data: &Path, me: &str, on: bool) -> Result<bool, String> {
     Ok(true)
 }
 
-fn change(data: &Path, me: &str, on: bool) -> Result<bool, String> {
+fn change(data: &Path, me: &str, on: bool, from: u64) -> Result<bool, String> {
     let changed = save(data, me, on)?;
     if changed {
-        let _ = NEWS.send((me.to_string(), on));
+        let _ = NEWS.send((me.to_string(), on, from));
     }
     Ok(changed)
 }
@@ -78,7 +80,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "get" => {}
         "set" => {
             let on = ask["computer"].as_bool().ok_or("Say on or off.")?;
-            if change(data, &me, on)? {
+            if change(data, &me, on, 0)? {
                 at.tell("pet");
             }
         }
@@ -128,7 +130,12 @@ pub async fn link<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Server>, ws: &m
     let _ = ws.close(None).await;
 }
 
-async fn follow<S: AsyncRead + AsyncWrite + Unpin>(server: &Server, ws: &mut WebSocketStream<S>, who: &WsIdentity, me: &str, data: &Path, news: &mut broadcast::Receiver<(String, bool)>) {
+fn allowed(server: &Server, who: &WsIdentity) -> bool {
+    who.still_valid(server) && (matches!(who, WsIdentity::GateKey(_)) || server.org.snapshot().features.allow_desktop_app)
+}
+
+async fn follow<S: AsyncRead + AsyncWrite + Unpin>(server: &Server, ws: &mut WebSocketStream<S>, who: &WsIdentity, me: &str, data: &Path, news: &mut broadcast::Receiver<(String, bool, u64)>) {
+    let line = LINE.fetch_add(1, Ordering::Relaxed);
     let mut heard = Instant::now();
     let mut ping = tokio::time::interval_at(Instant::now() + PING, PING);
     loop {
@@ -138,7 +145,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(server: &Server, ws: &mut Web
                     heard = Instant::now();
                     let v: Value = serde_json::from_str(&t).unwrap_or_default();
                     if let Some(on) = v["computer"].as_bool()
-                        && change(data, me, on).unwrap_or(false)
+                        && change(data, me, on, line).unwrap_or(false)
                     {
                         server.hub.tell(who, json!({"news": "pet"}));
                     }
@@ -148,7 +155,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(server: &Server, ws: &mut Web
             },
             got = news.recv() => {
                 let on = match got {
-                    Ok((o, on)) if o == me => Some(on),
+                    Ok((o, on, from)) if o == me && from != line => Some(on),
                     Ok(_) => None,
                     Err(broadcast::error::RecvError::Lagged(_)) => shown(data, me),
                     Err(broadcast::error::RecvError::Closed) => return,
@@ -160,7 +167,7 @@ async fn follow<S: AsyncRead + AsyncWrite + Unpin>(server: &Server, ws: &mut Web
                 }
             },
             _ = ping.tick() => {
-                if heard.elapsed() > SILENT || !who.still_valid(server) || ws.send(Message::Ping(Bytes::new())).await.is_err() {
+                if heard.elapsed() > SILENT || !allowed(server, who) || ws.send(Message::Ping(Bytes::new())).await.is_err() {
                     return;
                 }
             }
@@ -179,12 +186,12 @@ mod tests {
         std::fs::write(path(&data), "not json").unwrap();
         assert_eq!(shown(&data, "owner"), None);
         let mut news = NEWS.subscribe();
-        assert!(change(&data, "owner", true).unwrap());
-        assert!(!change(&data, "owner", true).unwrap());
-        assert!(change(&data, "member:sam", false).unwrap());
+        assert!(change(&data, "owner", true, 0).unwrap());
+        assert!(!change(&data, "owner", true, 3).unwrap());
+        assert!(change(&data, "member:sam", false, 7).unwrap());
         assert_eq!((shown(&data, "owner"), shown(&data, "member:sam"), shown(&data, "member:ann")), (Some(true), Some(false), None));
-        assert_eq!(news.try_recv().unwrap(), ("owner".to_string(), true));
-        assert_eq!(news.try_recv().unwrap(), ("member:sam".to_string(), false));
+        assert_eq!(news.try_recv().unwrap(), ("owner".to_string(), true, 0));
+        assert_eq!(news.try_recv().unwrap(), ("member:sam".to_string(), false, 7));
         assert!(news.try_recv().is_err());
         assert_eq!(state(&data, "member:ann"), json!({"computer": false, "computers": 0}));
         let (a, b) = (Here::new("owner"), Here::new("owner"));
