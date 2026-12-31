@@ -6,10 +6,17 @@ here=$PWD
 server=${VOUY_SERVER:-$here/target/debug/vouy-server}
 every="files git hub crew flock tides accounts imports usage prefs knows machine team texts push sessions studio sites sims"
 top=$(mktemp -d)
-trap 'rm -rf "$top"' EXIT
+for block in $(seq 10 31 | shuf); do
+  mine=${TMPDIR:-/tmp}/vouy-smoke-$block
+  mkdir "$mine" 2> /dev/null && break
+  mine=
+done
+[ -n "$mine" ] || { echo "Every block of ports is taken. Remove old ${TMPDIR:-/tmp}/vouy-smoke folders."; exit 1; }
+trap 'rm -rf "$top"; rmdir "$mine"' EXIT
+base=$((block * 1000))
 
 one() {
-  local name=$1 n=$2 r=$top/$1 port=$((7500 + $2)) model=$((7600 + $2)) pids=() code
+  local name=$1 n=$2 r=$top/$1 port=$((base + $2)) model=$((base + 100 + $2)) pids=() code
   mkdir -p "$r/data/home/.vouy" "$r/work"
   [[ $name =~ ^(tides|flock|knows)$ ]] || mkdir -p "$r/work/aurora" "$r/work/site"
   case $name in
@@ -22,14 +29,14 @@ one() {
       touch "$r/model.log"
       export VOUY_DATA=$r/data VOUY_WORK=$r/work VOUY_LISTEN=127.0.0.1:$port VOUY_HOST=127.0.0.1 VOUY_NO_WIZARD=1 VOUY_NAME="Office Mac mini"
       export VOUY_PROVIDER_URL=http://127.0.0.1:$model/v1 VOUY_PROVIDER_KEY=test VOUY_MODEL=fake-1
-      export TELEGRAM_PORT=$((7800 + n)) RELAY_PORT=$((7900 + n))
+      export TELEGRAM_PORT=$((base + 300 + n)) RELAY_PORT=$((base + 400 + n))
       export VOUY_TELEGRAM_API=http://127.0.0.1:$TELEGRAM_PORT VOUY_PUSH_RELAY=http://127.0.0.1:$RELAY_PORT
       [ "$(id -u)" = 0 ] && export VOUY_USER=0
       if [ "$name" = machine ]; then
         mkdir -p "$r/cdn"
         echo 99.0.0 > "$r/cdn/latest.txt"
-        python3 -m http.server $((8000 + n)) --bind 127.0.0.1 --directory "$r/cdn" > /dev/null 2>&1 & pids+=($!)
-        export VOUY_TEST_UPGRADE_BASE_URL=http://127.0.0.1:$((8000 + n))
+        python3 -m http.server $((base + 500 + n)) --bind 127.0.0.1 --directory "$r/cdn" > /dev/null 2>&1 & pids+=($!)
+        export VOUY_TEST_UPGRADE_BASE_URL=http://127.0.0.1:$((base + 500 + n))
       fi
       cp "$(command -v "$VOUY_ENGINE")" "$r/vouy"
       export VOUY_ENGINE=$r/vouy
@@ -53,8 +60,8 @@ f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(45)' "$r/data/
         machine) args+=("$(invite)") ;;
         hub) args+=("$server" remove smoke-hub) ;;
         knows)
-          python3 smoke_oauth.py $((7700 + n)) > /dev/null 2>&1 & pids+=($!)
-          args+=("$home" "$r/work" "$here/smoke_mcp.py" "http://127.0.0.1:$((7700 + n))/mcp")
+          python3 smoke_oauth.py $((base + 200 + n)) > /dev/null 2>&1 & pids+=($!)
+          args+=("$home" "$r/work" "$here/smoke_mcp.py" "http://127.0.0.1:$((base + 200 + n))/mcp")
           ;;
       esac
       bun "smoke_$name.ts" "${args[@]}" > "$r/out" 2>&1
