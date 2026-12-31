@@ -11,7 +11,7 @@ trap 'rm -rf "$top"' EXIT
 one() {
   local name=$1 n=$2 r=$top/$1 port=$((7500 + $2)) model=$((7600 + $2)) pids=() code
   mkdir -p "$r/data/home/.vouy" "$r/work"
-  [[ $name =~ ^(tides|flock)$ ]] || mkdir -p "$r/work/aurora" "$r/work/site"
+  [[ $name =~ ^(tides|flock|knows)$ ]] || mkdir -p "$r/work/aurora" "$r/work/site"
   case $name in
     sessions|studio|sites|sims)
       PORT=$port MODEL_PORT=$model VOUY_ENGINE=$VOUY_ENGINE bun "smoke_$name.ts" > "$r/out" 2>&1
