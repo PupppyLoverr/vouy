@@ -267,7 +267,7 @@ fn one(item: &Item, kids: &HashMap<u64, Vec<Arc<Item>>>, place: &Place, out: &mu
         }
         Kind::Web { html, .. } => {
             if let Some(h) = html {
-                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(h));
+                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(h).replacen("&lt;head>", "&lt;head><vouy-fonts>", 1));
             }
         }
         Kind::Camera { .. } => css.push_str("background-color:#0b0b0c;"),
@@ -333,5 +333,22 @@ pub fn page(layers: &[String], w: f32, h: f32, fonts: &str) -> String {
     ]
     .concat();
     let layers: String = layers.iter().map(|l| format!("<div style=\"position:absolute;inset:0\">{l}</div>")).collect();
+    let layers = layers.replace("<vouy-fonts>", &esc(&format!("<style>{css}</style>")));
     format!("<!doctype html><meta charset=\"utf-8\"><style>{css}body{{margin:0;background:#000;font:400 16px/24px Geist;letter-spacing:-.16px}}*{{-webkit-font-smoothing:auto}}</style><div data-size=\"{w}x{h}\" style=\"position:relative;width:{w}px;height:{h}px;overflow:hidden\">{layers}</div>")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_pages_get_the_fonts_and_text_stays_text() {
+        let typed = esc("<vouy-fonts> in a message");
+        let web = esc("<!doctype html><html><head><title>x</title></head><body>hi</body></html>").replacen("&lt;head>", "&lt;head><vouy-fonts>", 1);
+        let out = page(&[typed.clone(), format!("<iframe srcdoc=\"{web}\"></iframe>")], 390., 844., "/f");
+        assert!(out.contains(&typed));
+        assert!(!out.contains("<vouy-fonts>"));
+        assert!(out.contains("&lt;head>&lt;style>@font-face{font-family:'Geist'"));
+        assert!(!out.contains('\u{1}'));
+    }
 }

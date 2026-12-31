@@ -239,3 +239,31 @@ fn a_picked_photo_is_kept_and_gives_a_colour() {
     assert!(wall.photo.as_deref().is_some_and(|p| p.starts_with(&app.data.join("walls").display().to_string())), "{:?}", wall.photo);
     assert!(wall.tint.is_some());
 }
+
+fn field(app: &App) -> Option<u64> {
+    app.top_canvas()?.list().into_iter().find(|i| matches!(i.kind, vouy_mobile::ui::Kind::Input { .. })).map(|i| i.id)
+}
+
+fn veiled(app: &App) -> bool {
+    app.top_canvas().is_some_and(|c| c.list().iter().any(|i| i.label == "Hide the keyboard"))
+}
+
+#[test]
+fn the_mention_list_keeps_the_same_text_field() {
+    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-mention", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XMention".into()) });
+    app.settle(Duration::from_millis(500));
+    let open = field(&app).expect("the chat has a text field");
+    assert!(veiled(&app), "the list hides the chat");
+    for (said, shown) in [("bring it back", false), ("bring it back @", true), ("bring it back @sc", true), ("", false)] {
+        let surface = app.at_top().expect("a screen is open");
+        app.event(Event::Did { surface, item: open, what: Did::Text { text: said.into() } });
+        app.settle(Duration::from_millis(200));
+        assert_eq!(veiled(&app), shown, "veil after {said:?}");
+        assert_eq!(field(&app), Some(open), "the text field must stay the same after {said:?}");
+    }
+}

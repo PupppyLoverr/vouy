@@ -513,13 +513,15 @@ impl Screen for Design {
         let sel = self.sel;
         let above = (f.format != "html").then(|| {
             let names2 = names.clone();
+            let pics = cx.room.w >= 360.;
+            let pic = |name: &'static str| if pics { name } else { "" };
             row()
                 .gap(8.)
-                .child(super::chip(&t, "palette", "Colours").tap(|s: &mut Design, cx| match s.sel {
+                .child(super::chip(&t, pic("palette"), "Colours").tap(|s: &mut Design, cx| match s.sel {
                     Some(layer) => cx.present(Colours { layer }, How::Sheet),
                     None => cx.toast("Tap a part first"),
                 }))
-                .child(super::chip(&t, "st-text", "Type").tap(|s: &mut Design, cx| {
+                .child(super::chip(&t, pic("st-text"), "Type").tap(|s: &mut Design, cx| {
                     let layer = s.sel.or_else(|| s.pic.layers.iter().position(|l| matches!(l.part, Part::Words { .. })));
                     let Some(layer) = layer else { return cx.toast("There are no words in this design") };
                     match s.words_in(layer) {
@@ -527,7 +529,7 @@ impl Screen for Design {
                         None => cx.toast("Tap some words first"),
                     }
                 }))
-                .child(super::chip(&t, "layers", "Parts").does(move |cx| cx.present(Parts { names: names2.clone() }, How::Sheet)))
+                .child(super::chip(&t, pic("layers"), "Parts").does(move |cx| cx.present(Parts { names: names2.clone() }, How::Sheet)))
         });
         let title = if f.name.is_empty() { super::stem(&self.path) } else { f.name.clone() };
         let part = sel.and_then(|i| names.get(i).cloned());

@@ -50,6 +50,9 @@ fn main() {
         if std::env::var("LOOK_LIGHT").is_ok() {
             app.set_style(|s| s.mode = vouy_mobile::app::Mode::Light);
         }
+        if let Some(k) = std::env::var("LOOK_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+            app.set_style(|s| s.scale = k);
+        }
         let began = Instant::now();
         app.event(Event::Start { room, dark: true, still: true, tablet: !phone, zone: 0, screen: Some(name.into()) });
         let first = began.elapsed();

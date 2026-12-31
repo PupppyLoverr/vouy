@@ -434,6 +434,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
     let d = cx.draft(key).clone();
     let listening = listen::state(key);
     let shown = if listening.is_some() { None } else { popup(cx, key, ask.crew, &ask.commands) };
+    let veil = shown.is_some().then(|| div().abs().left(0.).right(0.).bottom(0.).top(cx.room.top + 44.).bg(t.bg).key("veil").say("Hide the keyboard").flag(act::QUIET).does(|cx| cx.blur()));
     let top = shown.or(ask.above);
     let files_h = if d.files.is_empty() { 0. } else { 76. };
     let above_h = if top.is_some() { 58. } else { 0. };
@@ -504,7 +505,8 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
     };
     let panel = kit::thick(col().p(8.), &t, 28.).key("composer").child(inside);
     let side = side_room(cx);
-    div().abs().left(side).right(side).bottom(low(cx)).key("compose").kids(top).child(panel)
+    let compose = div().abs().left(side).right(side).bottom(low(cx)).key("compose").kids(top).child(panel);
+    div().inset(0.).key("veiled").kids(veil).child(compose)
 }
 
 #[cfg(test)]

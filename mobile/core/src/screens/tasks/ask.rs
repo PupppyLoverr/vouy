@@ -138,6 +138,7 @@ pub fn question(cx: &Cx, a: &AskView, s: &Asking) -> Node {
         let on = picked == Some(i) && !s.typing;
         let words = col()
             .flex1()
+            .track(0.)
             .child(text(o.label.clone()).font(17., 23.).weight(500).color(t.text))
             .when(!o.detail.is_empty(), |w| w.child(text(o.detail.clone()).font(15., 20.).color(t.muted)));
         group = group.child(
@@ -145,7 +146,8 @@ pub fn question(cx: &Cx, a: &AskView, s: &Asking) -> Node {
                 .gap(14.)
                 .min_h(60.)
                 .px(16.)
-                .py(6.)
+                .pt(6.)
+                .pb(7.)
                 .edge(0., 0., 1., 0., t.line)
                 .role(Role::Button)
                 .picked(on)
@@ -174,7 +176,7 @@ pub fn question(cx: &Cx, a: &AskView, s: &Asking) -> Node {
             .px(16.)
             .role(Role::Button)
             .say("Something else")
-            .child(text(label).font(17., 23.).weight(500).color(t.muted).flex1().one_line())
+            .child(text(label).font(17., 23.).weight(500).track(0.).color(t.muted).flex1().one_line())
             .child(icon("edit", 20.).color(t.muted))
             .tap(|c: &mut Chat, cx| c.start_other(cx))
     };

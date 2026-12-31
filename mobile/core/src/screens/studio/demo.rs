@@ -376,8 +376,8 @@ pub fn bracket() -> (Vec<f32>, Vec<u32>) {
             tri(&mut p, &mut i, v, [0., 0., n]);
         }
     }
-    let plate = [(15., 100., 4.2), (15., 78., 4.2)];
-    let base = [(70., 15., 4.6)];
+    let plate = [(15., 104., 4.2), (15., 85., 4.2)];
+    let base = [(71., 15., 4.6)];
     face(&mut p, &mut i, [0., -1., 0.], &|u, v| [u, 0., v], (0., 80.), (0., 30.), &base);
     face(&mut p, &mut i, [1., 0., 0.], &|u, v| [80., v, u], (0., 30.), (0., 12.), &[]);
     face(&mut p, &mut i, [0., 1., 0.], &|u, v| [u, 12., v], (12., 80.), (0., 30.), &base);
@@ -430,7 +430,10 @@ fn preview(f: &File) -> Value {
         }
         Body::Design(layers) => json!({"svg": svg(layers)}),
         Body::Html => json!({"svg": null}),
-        Body::Model => json!({"triangles": bracket().1.len() / 3, "size": [80, 120, 30]}),
+        Body::Model => {
+            let (positions, indices) = bracket();
+            json!({"triangles": indices.len() / 3, "size": [80, 120, 30], "mesh": {"positions": positions, "indices": indices}})
+        }
     }
 }
 

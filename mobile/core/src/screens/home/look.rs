@@ -500,8 +500,9 @@ impl Screen for CrewLook {
                 .child(row().between().mt(16.).kids(heads))
                 .does(move |cx| style_set(cx, |s| s.crew = pick))
         };
-        let chars: Vec<Node> = CREW.iter().map(|id| character(cx, id, 46.)).collect();
-        let flats: Vec<Node> = CREW.iter().map(|id| kit::flat_head(id, 46.)).collect();
+        let size = ((cx.room.w.min(600.) - 68. - 20.) / 6.).clamp(30., 46.).floor();
+        let chars: Vec<Node> = CREW.iter().map(|id| character(cx, id, size)).collect();
+        let flats: Vec<Node> = CREW.iter().map(|id| kit::flat_head(id, size)).collect();
         let cards = col()
             .mt(8.)
             .px(16.)
