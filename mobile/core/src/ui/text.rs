@@ -502,6 +502,18 @@ impl Para {
     }
 }
 
+pub fn piece_at(runs: &[Run], inks: &[Ink], x: f32, y: f32) -> Option<usize> {
+    let far = |r: &Run| {
+        let size = inks.get(usize::from(r.ink)).map_or(16., |i| i.size);
+        let (top, bottom) = (r.y - size * UP - 4., r.y + size * DOWN + 4.);
+        let dy = (top - y).max(y - bottom).max(0.);
+        let dx = (r.x - x).max(x - r.x - r.w).max(0.);
+        dy * 4. + dx
+    };
+    let best = runs.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    (far(best) <= 22.).then_some(usize::from(best.ink))
+}
+
 pub fn baseline(size: f32, line: f32) -> f32 {
     let (up, down) = ((size * UP).round(), (size * DOWN).round());
     up + ((line - up - down) / 2.).floor()
@@ -520,6 +532,19 @@ mod tests {
         let mut s = Shaper::default();
         let p = s.para(vec![Piece { text: text.into(), ink: ink(17.), back: None }], 26., Align::Left, wrap, most);
         (p, s)
+    }
+
+    #[test]
+    fn a_tap_finds_its_piece() {
+        let mut s = Shaper::default();
+        let pieces = ["See ", "one", " and ", "two", " here."].iter().map(|t| Piece { text: (*t).into(), ink: ink(17.), back: None }).collect();
+        let p = s.para(pieces, 26., Align::Left, Wrap::Pretty, 99);
+        let set = p.place(400., &mut s);
+        let two = set.runs.iter().find(|r| r.ink == 3).map(|r| r.x + r.w / 2.).unwrap_or(0.);
+        let one = set.runs.iter().find(|r| r.ink == 1).map(|r| r.x + 2.).unwrap_or(0.);
+        assert_eq!(piece_at(&set.runs, &p.inks(), two, 13.), Some(3));
+        assert_eq!(piece_at(&set.runs, &p.inks(), one, 13.), Some(1));
+        assert_eq!(piece_at(&set.runs, &p.inks(), two, 200.), None);
     }
 
     #[test]

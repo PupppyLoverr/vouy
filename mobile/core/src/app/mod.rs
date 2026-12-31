@@ -656,6 +656,11 @@ impl App {
         let mut said = Said::default();
         let on = match what {
             Did::Tap => On::Tap,
+            Did::TapAt { x, y } => {
+                (said.drag.x, said.drag.y) = (x, y);
+                said.n = self.surfaces.get(&surface).and_then(|s| s.canvas.piece_at(item, x, y)).map_or(0., |i| i as f32 + 1.);
+                On::Tap
+            }
             Did::Hold => On::Hold,
             Did::Swipe { n } => On::Swipe(n),
             Did::Drag { drag } => {
