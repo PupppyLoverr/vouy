@@ -209,7 +209,7 @@ Times are unix seconds. Sizes are bytes. Lists stop at 500 rows and then say `"c
 
 Screens: XProjects, XProject (header), XFiles, XFile, XSearch (files part).
 
-After `files.write`, `files.rename`, `files.mkdir` and `files.upload`, every phone of that person gets
+After `files.write`, `files.rename`, `files.mkdir`, the last part of `files.upload`, `git.undo`, `git.undo_back` and `git.undo_redo`, every phone of that person gets
 `{"news":"files","folder":"aurora"}` and `{"news":"git","folder":"aurora"}` (`folder`: the project). Many changes in a row
 give one of each about every 1.5 seconds, not one per change. `git.commit`, `git.push`, `git.switch`, `git.branch` and the
 worktree ops send `{"news":"git","folder":...}` the same way.

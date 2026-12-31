@@ -323,7 +323,8 @@ impl Run {
         }
         self.row(&i);
         drop(i);
-        let (run, held, said, cwd) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words, lock(&self.inner).cwd.clone());
+        let (run, held, said) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words);
+        let (cwd, began) = { let i = lock(&self.inner); (i.cwd.clone(), i.began) };
         tokio::spawn(async move {
             let turn = match held { Some(g) => g, None => run.gate.clone().lock_owned().await };
             if let Some(server) = run.server.upgrade().filter(|_| !steer)
@@ -336,7 +337,7 @@ impl Run {
             drop(turn);
             let got = match rx { Ok(rx) => rx.await.unwrap_or_else(|_| Err("The engine stopped.".into())), Err(e) => Err(e) };
             let got = match (got, run.server.upgrade()) {
-                (Ok(v), Some(s)) => crate::phone::sessions::why_failed(s, session.clone(), v).await,
+                (Ok(v), Some(s)) => crate::phone::sessions::why_failed(s, session.clone(), began, v).await,
                 (got, _) => got,
             };
             run.turn_over(n, got);
@@ -684,6 +685,9 @@ impl Hub {
         let (session, title) = (text(ask, "session"), text(ask, "title").trim().to_string());
         if title.is_empty() || title.contains(['\n', '\r']) {
             return Err("Give the task a name on one line.".into());
+        }
+        if title.chars().count() > 200 {
+            return Err("Keep the name under 200 letters.".into());
         }
         let _one = self.opening.lock().await;
         if !crate::phone::sessions::may_open(&server.config.data, &session, &owner(who)) {

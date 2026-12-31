@@ -76,11 +76,24 @@ pub fn placeholder(title: &str) -> bool {
     t.is_empty() || ["untitled", "untitled session", "untitled task", "new task", "new chat"].iter().any(|p| t.eq_ignore_ascii_case(p))
 }
 
-pub async fn why_failed(server: Arc<Server>, session: String, got: Value) -> Result<Value, String> {
+pub fn why_of(turn: &store::Turn, began: Option<u64>) -> Option<Option<String>> {
+    turn.started.filter(|s| began.is_none_or(|b| *s >= b)).map(|_| turn.why.clone())
+}
+
+pub async fn why_failed(server: Arc<Server>, session: String, began: Option<u64>, got: Value) -> Result<Value, String> {
     if got["stopReason"] == "cancelled" {
         return Ok(got);
     }
-    let why = tokio::task::spawn_blocking(move || store::turn_of(&home(&server), &session).why).await.ok().flatten();
+    let why = tokio::task::spawn_blocking(move || {
+        let home = home(&server);
+        why_of(&store::turn_of(&home, &session), began).unwrap_or_else(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            why_of(&store::turn_of(&home, &session), began).flatten()
+        })
+    })
+    .await
+    .ok()
+    .flatten();
     why.map_or(Ok(got), Err)
 }
 
@@ -100,6 +113,22 @@ pub fn rows(server: &Server, owner: &str, ids: &[String], live: &[Value]) -> Vec
         .collect();
     dress(server, owner, &mut rows);
     rows
+}
+
+static FIRST: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn first_cached(home: &Path, id: &str) -> Option<String> {
+    let cache = FIRST.get_or_init(Mutex::default);
+    if let Some(t) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
+        return Some(t.clone());
+    }
+    let t = store::first_prompt(home, id)?;
+    let mut all = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() > 4_000 {
+        all.clear();
+    }
+    all.insert(id.to_string(), t.clone());
+    Some(t)
 }
 
 fn turn_cached(home: &Path, id: &str) -> store::Turn {
@@ -138,7 +167,7 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
         let id = r["session"].as_str().unwrap_or_default().to_string();
         let t = turn_cached(&home, &id);
         if r["title"].as_str().is_none_or(placeholder) {
-            r["title"] = store::first_prompt(&home, &id).map_or(Value::Null, Value::String);
+            r["title"] = first_cached(&home, &id).map_or(Value::Null, Value::String);
         }
         r["project"] = json!(store::project(r["cwd"].as_str().unwrap_or_default()));
         r["pinned"] = json!(pinned.contains(&id));
@@ -236,7 +265,8 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                 at.tell("sessions");
             }
             if matches!(verb, "archive" | "pin") {
-                let ids: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(ask["session"].as_str()).map(str::to_string).collect();
+                let owners = &ask["_owners"];
+                let ids: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(ask["session"].as_str()).filter(|id| inbox::owner_of(owners, id) == owner).map(str::to_string).collect();
                 let live: Vec<Value> = peek.into_iter().map(|p| p.0).collect();
                 for r in rows(&at.server, &owner, &ids, &live) {
                     at.hub.tell(&at.who, json!({"list": r}));
@@ -483,6 +513,17 @@ async fn plan(at: &Live, ask: &Value) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_turn_is_read_from_its_own_lines() {
+        let failed = store::Turn { started: Some(100), why: Some("Invalid request".into()), ..Default::default() };
+        assert_eq!(why_of(&failed, Some(100)), Some(Some("Invalid request".into())));
+        assert_eq!(why_of(&failed, Some(101)), None);
+        assert_eq!(why_of(&failed, None), Some(Some("Invalid request".into())));
+        let fine = store::Turn { started: Some(200), ..Default::default() };
+        assert_eq!(why_of(&fine, Some(150)), Some(None));
+        assert_eq!(why_of(&store::Turn::default(), Some(150)), None);
+    }
 
     #[test]
     fn programs_read_like_what_was_typed() {

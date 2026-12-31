@@ -12,7 +12,7 @@ static WAITING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 pub fn areas(op: &str) -> &'static [&'static str] {
     match op {
-        "files.write" | "files.rename" | "files.mkdir" | "files.upload" => &["files", "git"],
+        "files.write" | "files.rename" | "files.mkdir" | "files.upload" | "git.undo" | "git.undo_back" | "git.undo_redo" => &["files", "git"],
         "git.commit" | "git.switch" | "git.branch" | "git.push" | "git.worktree_add" | "git.worktree_merge" | "git.worktree_remove" => &["git"],
         _ => &[],
     }
@@ -35,13 +35,21 @@ fn done(key: &str) {
     }
 }
 
-pub fn changed(at: &Live, op: &str, ask: &Value) {
+pub fn place(op: &str, ask: &Value, got: &Value) -> Option<String> {
+    if op == "files.upload" && got["done"] != true {
+        return None;
+    }
+    ["path", "cwd"].iter().find_map(|k| ask[*k].as_str().filter(|p| !p.is_empty())).map(str::to_string)
+}
+
+pub fn changed(at: &Live, op: &str, ask: &Value, got: &Value) {
     let areas = areas(op);
     if areas.is_empty() {
         return;
     }
+    let Some(path) = place(op, ask, got) else { return };
     let work = at.server.config.work.to_string_lossy().into_owned();
-    let folder = folder(&work, ask["path"].as_str().unwrap_or_default());
+    let folder = folder(&work, &path);
     for area in areas {
         let key = format!("{}\n{area}\n{folder}", at.me());
         if !first(&key) {
@@ -67,6 +75,12 @@ mod tests {
         assert_eq!(folder("/w", "./site"), "site");
         assert_eq!(areas("files.write"), ["files", "git"]);
         assert!(areas("files.read").is_empty() && areas("git.changes").is_empty());
+        assert_eq!(areas("git.undo_back"), ["files", "git"]);
+        let part = json!({"cwd": "/w/aurora", "done": false});
+        assert_eq!(place("files.upload", &part, &json!({"done": false})), None);
+        assert_eq!(place("files.upload", &part, &json!({"done": true})).as_deref(), Some("/w/aurora"));
+        assert_eq!(place("files.write", &json!({"path": "aurora/a.md"}), &json!({})).as_deref(), Some("aurora/a.md"));
+        assert_eq!(place("git.undo", &json!({"cwd": "/w/site"}), &json!({})).as_deref(), Some("/w/site"));
     }
 
     #[test]

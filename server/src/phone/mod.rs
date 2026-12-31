@@ -89,7 +89,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     }
     let got = route(at, area, verb, op, ask).await;
     if got.is_ok() {
-        news::changed(at, op, ask);
+        news::changed(at, op, ask, got.as_ref().unwrap_or(&Value::Null));
     }
     got
 }
