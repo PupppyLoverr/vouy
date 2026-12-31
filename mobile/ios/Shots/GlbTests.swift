@@ -22,11 +22,14 @@ final class GlbTests: XCTestCase {
         XCTAssertEqual(shape.elements.first?.primitiveCount, 12)
         let normals = try XCTUnwrap(shape.sources(for: .normal).first)
         XCTAssertEqual(normals.vectorCount, 36)
-        let lengths = normals.data.withUnsafeBytes { raw in
-            let v = Array(raw.bindMemory(to: Float.self))
-            return stride(from: 0, to: v.count, by: 3).map { (v[$0] * v[$0] + v[$0 + 1] * v[$0 + 1] + v[$0 + 2] * v[$0 + 2]).squareRoot() }
+        let v: [Float] = normals.data.withUnsafeBytes { raw in Array(raw.bindMemory(to: Float.self)) }
+        for i in stride(from: 0, to: v.count - 2, by: 3) {
+            let x: Float = v[i] * v[i]
+            let y: Float = v[i + 1] * v[i + 1]
+            let z: Float = v[i + 2] * v[i + 2]
+            let long: Float = (x + y + z).squareRoot()
+            XCTAssertEqual(long, 1, accuracy: 0.001)
         }
-        XCTAssertTrue(lengths.allSatisfy { abs($0 - 1) < 0.001 })
         var red: CGFloat = 0
         (shape.firstMaterial?.diffuse.contents as? UIColor)?.getRed(&red, green: nil, blue: nil, alpha: nil)
         XCTAssertEqual(red, 0.784, accuracy: 0.01)
