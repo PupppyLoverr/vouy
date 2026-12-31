@@ -4,7 +4,7 @@ use super::chat::Chat;
 use super::md;
 use crate::app::{Route, Theme};
 use crate::kit;
-use crate::ui::{Node, Role, center, col, div, icon, row, scroll, text};
+use crate::ui::{Inside, Node, Role, center, col, div, icon, row, scroll, text};
 use crate::view::{DiffLine, FileChange, Row, RowKind, StepIcon, StepView};
 
 pub fn step_icon(i: StepIcon) -> &'static str {
@@ -26,6 +26,7 @@ pub struct Look {
     pub details: Vec<String>,
     pub cwd: String,
     pub room: u16,
+    pub scale: u16,
 }
 
 pub fn sums(files: &[FileChange]) -> (usize, u32, u32) {
@@ -175,7 +176,25 @@ fn error(t: &Theme, words: &str) -> Node {
         .child(text(words.to_string()).font(15., 22.).color(t.text).flex1().can_pick())
 }
 
+pub fn grow(mut n: Node, k: f32) -> Node {
+    n.font.size = n.font.size.map(|s| s * k);
+    n.font.line = n.font.line.map(|l| (l * k).round());
+    if let Inside::Text { spans, .. } = &mut n.inside {
+        for s in spans {
+            s.font.size = s.font.size.map(|v| v * k);
+            s.font.line = s.font.line.map(|l| (l * k).round());
+        }
+    }
+    n.kids = std::mem::take(&mut n.kids).into_iter().map(|c| grow(c, k)).collect();
+    n
+}
+
 pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
+    let n = shown(t, r, look);
+    if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
+}
+
+fn shown(t: &Theme, r: &Row, look: &Look) -> Node {
     match &r.kind {
         RowKind::User { text: words, pictures, key, waiting, failed } => user(t, words, *pictures, key.clone(), *waiting, *failed, f32::from(look.room)),
         RowKind::Answer { blocks, .. } => md::answer(t, blocks),

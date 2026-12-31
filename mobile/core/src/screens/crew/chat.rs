@@ -266,7 +266,7 @@ impl ChatScreen {
             let tools = kit::clus(
                 &t,
                 [
-                    kit::part("wave", "Call everyone").go(Route::Voice(Some("everyone".into()))),
+                    kit::part("wave", "Call everyone").go(super::call("everyone")),
                     kit::part("todo", "Crew tasks").does(|cx| cx.present(TasksSheet, How::Sheet)),
                 ],
             );
@@ -276,7 +276,7 @@ impl ChatScreen {
         let id = self.with.clone();
         let tools = kit::clus(
             &t,
-            [kit::part("wave", "Talk").go(Route::Voice(Some(id.clone()))), kit::part("more", "More").go(Route::Mate(id.clone()))],
+            [kit::part("wave", "Talk").go(super::call(&id)), kit::part("more", "More").go(Route::Mate(id.clone()))],
         );
         let bar = kit::top(cx, kit::back(&t), "", "", Some(tools));
         let Some(m) = mate else { return vec![bar] };
@@ -371,7 +371,7 @@ impl Screen for Extras {
             }));
         } else {
             let id = self.with.clone();
-            rows.push(line("wave", "Call").does(move |cx| cx.swap(Route::Voice(Some(id.clone())))));
+            rows.push(line("wave", "Call").does(move |cx| cx.swap(super::call(&id))));
             let id = self.with.clone();
             rows.push(line("info", "About this teammate").does(move |cx| cx.swap(Route::Mate(id.clone()))));
         }

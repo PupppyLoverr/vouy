@@ -7,6 +7,8 @@ use super::rows::{self, Look};
 use crate::app::{Cmd, Cx, Draft, Event, Route, Screen};
 use crate::core::{TaskState, TaskView};
 use crate::kit::{self, Tab};
+use crate::screens::settings::Phone;
+use crate::screens::voice::{RATES, VoiceSet};
 use crate::ui::{Node, On, Row as StackRow, act, col, div, hash, icon, one, rgba, scroll, stack, text};
 use crate::view::{Row, RowKind};
 
@@ -42,6 +44,7 @@ pub struct Chat {
     writing: Writing,
     watched: bool,
     keep: usize,
+    heard: Option<i64>,
 }
 
 impl Chat {
@@ -62,6 +65,7 @@ impl Chat {
             writing: Writing::default(),
             watched: false,
             keep: KEEP,
+            heard: None,
         }
     }
 
@@ -132,7 +136,23 @@ impl Chat {
         }
         let id = self.rows.values().find(|(r, _)| matches!(&r.kind, RowKind::Answer { text, .. } if text == words)).map(|(r, _)| r.id);
         self.speaking = id.or(Some(0));
-        cx.cmd(Cmd::Speak { text: words.to_string(), voice: String::new(), rate: 1. });
+        let set = cx.parts.get::<VoiceSet>().clone();
+        cx.cmd(Cmd::Speak { text: words.to_string(), voice: set.voice.to_lowercase(), rate: RATES[set.speed.min(2)] });
+    }
+
+    fn aloud(&mut self, cx: &mut Cx, v: &TaskView) {
+        if self.upto.is_some() || v.opening || v.state != TaskState::Idle {
+            return;
+        }
+        let last = self.order.iter().rev().find_map(|id| match self.rows.get(id).map(|(r, _)| &r.kind) {
+            Some(RowKind::Answer { text, .. }) => Some((*id, text.clone())),
+            _ => None,
+        });
+        let (id, words) = last.unwrap_or((0, String::new()));
+        let Some(was) = self.heard.replace(id) else { return };
+        if was != id && !words.is_empty() && self.speaking.is_none() && cx.parts.get::<Phone>().aloud {
+            self.speak(cx, &words);
+        }
     }
 
     pub fn older(&mut self, cx: &mut Cx) {
@@ -273,13 +293,15 @@ impl Chat {
         self.order[..=end].to_vec()
     }
 
-    fn list(&self, cx: &Cx, v: &TaskView, cwd: &str, pad: f32) -> Node {
+    fn list(&self, cx: &mut Cx, v: &TaskView, cwd: &str, pad: f32) -> Node {
         let t = cx.t;
         let order = self.shown();
         let turns = self.turns(&order);
         let ends: HashMap<i64, usize> = turns.iter().enumerate().map(|(i, turn)| (turn.end, i)).collect();
         let busy = matches!(v.state, TaskState::Working | TaskState::Waiting) && self.upto.is_none();
         let room = (cx.room.w.min(800.) - 40.).max(0.) as u16;
+        let every = self.upto.is_none() && cx.parts.get::<Phone>().steps == "all";
+        let scale = (cx.parts.get::<crate::app::Style>().scale * 100.).round().clamp(50., 200.) as u16;
         let mut kids: Vec<StackRow> = Vec::with_capacity(order.len() + turns.len() + 2);
         if v.older && self.loading && self.upto.is_none() {
             kids.push(one("older", u64::from(t.dark), move || rows::older(&t)));
@@ -287,10 +309,11 @@ impl Chat {
         for id in &order {
             let Some((r, rev)) = self.rows.get(id) else { continue };
             let look = Look {
-                open: self.open.contains(id),
+                open: self.open.contains(id) != every,
                 details: if self.details.is_empty() { vec![] } else { step_ids(r).into_iter().filter(|s| self.details.contains(s)).collect() },
                 cwd: cwd.to_string(),
                 room,
+                scale,
             };
             let h = hash((rev, &look, t.dark));
             let r = r.clone();
@@ -427,6 +450,7 @@ impl Screen for Chat {
             self.watched = true;
         }
         let Some(v) = self.pull(cx) else { return Self::gone(cx) };
+        self.aloud(cx, &v);
         let key = self.id.clone();
         self.writing.settle(cx, &key);
         let t = cx.t;

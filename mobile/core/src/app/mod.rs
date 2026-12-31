@@ -147,6 +147,7 @@ pub struct App {
     pub room: Room,
     pub keyboard: f32,
     pub still: bool,
+    phone_still: bool,
     pub tablet: bool,
     pub pane: bool,
     catch: Option<Vec<Route>>,
@@ -202,6 +203,7 @@ impl App {
             room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() },
             keyboard: 0.,
             still: false,
+            phone_still: false,
             tablet: false,
             pane: false,
             catch: None,
@@ -250,6 +252,7 @@ impl App {
 
     fn restyle(&mut self) {
         let style = self.style();
+        self.still = self.phone_still || style.less_motion;
         self.t = theme::theme(&style, self.system_dark);
         self.epoch += 1;
         self.dirty();
@@ -562,7 +565,7 @@ impl App {
         self.work();
         match event {
             Event::Start { room, dark, still, tablet, zone, screen } => {
-                (self.room, self.system_dark, self.still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
+                (self.room, self.system_dark, self.phone_still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
                 self.restyle();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
@@ -585,7 +588,10 @@ impl App {
                 self.system_dark = on;
                 self.restyle();
             }
-            Event::Still { on } => self.still = on,
+            Event::Still { on } => {
+                self.phone_still = on;
+                self.restyle();
+            }
             Event::Zone { seconds } => {
                 self.zone = seconds;
                 self.dirty();
@@ -794,7 +800,7 @@ impl Cx<'_> {
     }
 
     pub fn ease(&mut self, ease: Ease) {
-        let ease = if self.app.still || self.app.parts.get::<Style>().less_motion { Ease::None } else { ease };
+        let ease = if self.app.still { Ease::None } else { ease };
         self.app.surfaces.values_mut().for_each(|s| s.ease = ease);
         self.app.dirty();
     }

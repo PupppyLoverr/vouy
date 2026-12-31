@@ -98,11 +98,14 @@ impl Screen for CrewList {
         let mut kids = vec![kit::title("Crew").px(24.).pb(8.)];
         match (&got.data, &got.error) {
             (Some(crew), _) => {
-                                let mates = order(&crew.mates);
+                let mates = order(&crew.mates);
                 let ev = &crew.everyone;
                 let right = when_col(cx, ev.last.as_ref().map(|l| l.at), ev.unread);
                 let avatar = trio(cx, crew);
-                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref(), &crew.mates), right, mates.is_empty()).key("everyone").go(Route::Everyone));
+                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref(), &crew.mates), right, mates.is_empty())
+                    .key("everyone")
+                    .go(Route::Everyone)
+                    .swipe("Call", "wave", t.info, |_: &mut CrewList, cx| cx.open(super::call("everyone"))));
                 let n = mates.len();
                 for (i, m) in mates.iter().enumerate() {
                     let right = if m.busy() {
@@ -111,7 +114,8 @@ impl Screen for CrewList {
                         when_col(cx, m.last.as_ref().map(|l| l.at), m.unread)
                     };
                     let avatar = face(cx, m, 50., m.busy());
-                    kids.push(row_of(cx, avatar, &m.name, &preview_words(m), right, i + 1 == n).key(&m.id).go(Route::Chat(m.id.clone())));
+                    let id = m.id.clone();
+                    kids.push(row_of(cx, avatar, &m.name, &preview_words(m), right, i + 1 == n).key(&m.id).go(Route::Chat(m.id.clone())).swipe("Call", "wave", t.info, move |_: &mut CrewList, cx| cx.open(super::call(&id))));
                 }
                 if mates.is_empty() {
                     kids.push(kit::empty(&t, Mood::Idle, "No teammates yet", "Make one with the plus button."));

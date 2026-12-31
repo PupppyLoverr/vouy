@@ -75,7 +75,7 @@ pub fn grain(wall: &Wall) -> Option<Node> {
 
 fn letters(cx: &mut App) -> Node {
     let t = cx.t;
-    let drift = if cx.still || cx.style().less_motion { 0. } else { (cx.now() % 600) as f32 / 600. };
+    let drift = if cx.still { 0. } else { (cx.now() % 600) as f32 / 600. };
     let rows = ["vouy", "ouyv", "uyvo", "yvou"];
     let mut layer = div().inset(0.).clip().opacity(if t.dark { 0.05 } else { 0.06 }).key("letters");
     for (i, w) in rows.iter().enumerate() {

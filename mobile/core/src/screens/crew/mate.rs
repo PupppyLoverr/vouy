@@ -90,7 +90,7 @@ impl Screen for MatePage {
                         .gap(8.)
                         .px(16.)
                         .pb(12.)
-                        .child(button(&t, "wave", "Call").go(Route::Voice(Some(id.clone()))))
+                        .child(button(&t, "wave", "Call").go(super::call(&id)))
                         .child(button(&t, "todo", "Give a task").does(move |cx| cx.present(NewTeam::new(Plan::with(&task)), How::Sheet))),
                 );
                 let model = m.model.clone().unwrap_or_else(|| "Same as the task".into());

@@ -28,6 +28,11 @@ pub fn take_type_next() -> bool {
     TYPE_NEXT.swap(false, Ordering::Relaxed)
 }
 
+pub fn call(id: &str) -> Route {
+    let bare = id.trim_start_matches("crew:");
+    Route::Voice(Some(if bare == "everyone" { bare.to_string() } else { format!("crew:{bare}") }))
+}
+
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
         Route::Crew => Box::new(list::CrewList::default()),
