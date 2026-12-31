@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::data::{Card, Crew, Leg, Mate, Relay};
 use super::look::{self, face};
@@ -79,11 +79,12 @@ impl Talks for TeamPage {
         &mut self.say
     }
 
-    fn sent(&mut self, cx: &mut Cx, words: String, _model: Option<String>) {
-        cx.post("crew.task_tell", json!({"task": self.id, "text": words}), |_: &mut TeamPage, cx, got| match got {
-            Ok(_) => cx.toast("Told the crew"),
-            Err(why) => cx.sorry(why),
-        });
+    fn ask(&self) -> Option<(&'static str, Value)> {
+        Some(("crew.task_tell", json!({"task": self.id})))
+    }
+
+    fn sent(&mut self, cx: &mut Cx, _got: Value) {
+        cx.toast("Told the crew");
     }
 
     fn more(&mut self, cx: &mut Cx) {

@@ -404,11 +404,12 @@ impl Board {
         if let Some(v) = self.view {
             return v;
         }
-        let (bx, by, bw) = match f.area.as_slice() {
-            [x, y, w, _] => (*x, *y, w.max(1.)),
-            _ => (0., 0., cx.room.w),
+        let (bx, by, bw, bh) = match f.area.as_slice() {
+            [x, y, w, h] => (*x, *y, w.max(1.), h.max(1.)),
+            _ => (0., 0., cx.room.w, 1.),
         };
-        let z = (((cx.room.w - 36.) / bw * 20.).round() / 20.).min((cx.room.w - 8.) / bw).clamp(0.1, 1.);
+        let tall = if cx.room.w < 700. { f32::MAX } else { (cx.room.h - cx.room.top - 285.) / bh };
+        let z = (((cx.room.w - 36.) / bw * 20.).round() / 20.).min((cx.room.w - 8.) / bw).min(tall).clamp(0.1, 1.);
         let v = View { z, x: 19. - bx * z, y: cx.room.top + 75. - by * z };
         self.view = Some(v);
         v

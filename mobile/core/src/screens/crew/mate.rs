@@ -54,8 +54,6 @@ impl Talks for MatePage {
         cx.open(Route::Chat(self.id.clone()));
     }
 
-    fn sent(&mut self, _cx: &mut Cx, _text: String, _model: Option<String>) {}
-
     fn more(&mut self, cx: &mut Cx) {
         cx.present(NewTeam::new(Plan::with(&self.id)), How::Sheet);
     }

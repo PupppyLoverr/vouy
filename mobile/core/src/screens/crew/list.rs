@@ -84,8 +84,6 @@ impl Talks for CrewList {
         cx.open(Route::Everyone);
     }
 
-    fn sent(&mut self, _cx: &mut Cx, _text: String, _model: Option<String>) {}
-
     fn more(&mut self, cx: &mut Cx) {
         cx.open(Route::NewTeam);
     }

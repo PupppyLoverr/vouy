@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use vouy_mobile::app::{App, Cmd, Did, Event, Host, Room, Route};
+use vouy_mobile::app::{App, Cmd, Did, Event, Host, Picked, Room, Route};
 use vouy_mobile::ui::{Drag, Kind, Phase, act};
 
 static ONE: Mutex<()> = Mutex::new(());
@@ -166,4 +166,43 @@ fn the_filter_opens_its_menu_without_a_connection() {
     assert!(words(&app).contains("Working and waiting"), "{}", words(&app));
     press(&mut app, "Working and waiting");
     assert!(!words(&app).contains("Yesterday"), "{}", words(&app));
+}
+
+#[test]
+fn a_task_starts_even_if_the_page_is_closed_while_it_is_sent() {
+    let _one = alone();
+    let mut app = start("XHome");
+    app.open(Route::Write);
+    app.event(Event::Room { room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() } });
+    let photo = std::env::temp_dir().join(format!("vouy-leaving-big-{}.jpg", std::process::id()));
+    std::fs::write(&photo, vec![7u8; 6 << 20]).expect("a photo");
+    let d = app.draft("new");
+    d.text = "Water the plants every day".into();
+    d.attach(&[Picked { path: photo.display().to_string(), name: "Plants.jpg".into(), mime: "image/jpeg".into(), size: 6 << 20 }]);
+    app.event(Event::Room { room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() } });
+    let find = |app: &App, name: &str| app.top_canvas().and_then(|c| c.find(name)).unwrap_or_else(|| panic!("no {name} in\n{}", words(app)));
+    let (send, close, top) = (find(&app, "Send"), find(&app, "Close"), app.at_top().expect("the page"));
+    app.event(Event::Did { surface: top, item: send, what: Did::Tap });
+    let mut cmds = app.event(Event::Did { surface: top, item: close, what: Did::Tap });
+    cmds.extend(app.settle(Duration::from_secs(5)));
+    assert_eq!(app.top_route(), Some(Route::Home));
+    let said: Vec<&String> = cmds.iter().filter_map(|c| if let Cmd::Toast { text, .. } = c { Some(text) } else { None }).collect();
+    assert_eq!(said, ["Started. It's in Tasks."]);
+    assert!(!app.draft("new").ready(), "nothing of it is left in the box");
+    let _ = std::fs::remove_file(photo);
+}
+
+#[test]
+fn a_photo_from_the_camera_button_is_on_the_new_task() {
+    let _one = alone();
+    let mut app = start("XHome");
+    app.event(Event::Url { url: "vouy://camera".into() });
+    let photo = std::env::temp_dir().join(format!("vouy-leaving-{}.jpg", std::process::id()));
+    std::fs::write(&photo, b"x").expect("a photo");
+    app.event(Event::Files { files: vec![Picked { path: photo.display().to_string(), name: "Photo.jpg".into(), mime: "image/jpeg".into(), size: 1 }] });
+    app.settle(Duration::from_secs(3));
+    assert_eq!(app.top_route(), Some(Route::Write));
+    assert_eq!(app.draft("new").files.len(), 1);
+    assert!(app.top_canvas().and_then(|c| c.find("Remove")).is_some(), "the photo shows in the box");
+    app.draft("new").files.clear();
 }

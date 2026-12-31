@@ -194,8 +194,9 @@ pub fn export(path: &str, how: Option<&'static str>) -> Do {
 pub fn ask_vouy(path: &str, words: &str) -> Do {
     let (dir, words) = (folder(path), words.to_string());
     act(move |cx| {
+        let server = cx.here();
         let d = cx.draft("new");
-        d.cwd = Some(dir.clone());
+        d.work_in(&server, &dir);
         if d.text.trim().is_empty() {
             d.text = words.clone();
         }

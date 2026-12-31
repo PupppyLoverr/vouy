@@ -490,6 +490,18 @@ impl Person {
         self.check(true, &format!("pressing {words:?}"))
     }
 
+    fn tap_refused(&mut self, words: &str, why: &str) -> bool {
+        let Some((surface, item, _)) = self.find(words) else {
+            return self.check(false, &format!("nothing to press called {words:?}"));
+        };
+        self.check(true, &format!("before pressing {words:?}"));
+        self.send(Event::Did { surface, item, what: Did::Tap });
+        let said = self.until(Duration::from_secs(5), |p| p.sorry.iter().any(|s| s.contains(why)));
+        self.sorry.retain(|s| !s.contains(why));
+        self.cmds.clear();
+        self.check(said, &format!("pressing {words:?} says {why:?}"))
+    }
+
     fn hold(&mut self, words: &str) -> bool {
         let Some((surface, item, _)) = self.find(words) else {
             return self.check(false, &format!("nothing to hold called {words:?}"));
@@ -983,6 +995,20 @@ fn j07_the_crew() {
     p.see("Standup in five", 10);
     p.until(Duration::from_secs(8), |_| false);
     p.show("everyone");
+    p.step("a message without a connection comes back");
+    rig.net.down();
+    let away = p.until(Duration::from_secs(20), |p| offline(p));
+    p.check(away, "the phone sees the network go");
+    p.typ("Message everyone", "Lunch is at one");
+    p.tap_refused("Send", "Not connected");
+    let back = p.until(Duration::from_secs(5), |p| p.app.draft("everyone").text == "Lunch is at one");
+    p.check(back, "the words are in the box again");
+    rig.net.back();
+    p.online(30);
+    p.tap("Send");
+    p.see("Lunch is at one", 10);
+    let sent = p.until(Duration::from_secs(5), |p| p.app.draft("everyone").text.is_empty());
+    p.check(sent, "and go out when the line is back");
     p.swipe_away();
     p.step("make a new teammate");
     p.tap("New teammate");
@@ -1434,6 +1460,7 @@ fn j14_a_second_server_comes_and_goes() {
     p.step("a task on the office server");
     start_task(&mut p, "Check the office printer");
     p.see("done: hello", 15);
+    let office_id = p.app.servers()[0].id.clone();
     p.step("add a second server");
     p.home();
     p.tap("More");
@@ -1451,6 +1478,9 @@ fn j14_a_second_server_comes_and_goes() {
     start_task(&mut p, "Water the plants at home");
     p.see("aurora on Home", 10);
     p.see("done: hello", 15);
+    let theirs = home.aurora().display().to_string();
+    let cwds: Vec<String> = p.app.tasks().iter().filter(|t| t.server != office_id).map(|t| t.cwd.clone()).collect();
+    p.check(cwds == [theirs.clone()], &format!("a task at home works in a folder at home: {cwds:?}, not {theirs}"));
     p.home();
     p.tap("Tasks");
     let both = p.until(Duration::from_secs(10), |p| {
@@ -1458,6 +1488,46 @@ fn j14_a_second_server_comes_and_goes() {
         servers.len() == 2
     });
     p.check(both, "tasks from both servers show");
+    p.step("a task's pages stay on its server");
+    let id_of = |p: &Person, name: &str| p.app.servers().iter().find(|s| s.name.starts_with(name)).map(|s| s.id.clone()).unwrap_or_default();
+    let (office, away) = (id_of(&p, "Office"), id_of(&p, "Home"));
+    fs::write(home.aurora().join("only-at-home.txt"), "hi\n").unwrap();
+    fs::write(rig.aurora().join("only-at-the-office.txt"), "hi\n").unwrap();
+    for (picked, server, there, not) in [(&office, &away, "only-at-home.txt", "only-at-the-office.txt"), (&away, &office, "only-at-the-office.txt", "only-at-home.txt")] {
+        p.app.go_to_server(picked);
+        p.home();
+        p.tap("Tasks");
+        let task = p.app.tasks().into_iter().find(|t| t.server == *server).map(|t| t.id).unwrap_or_default();
+        let rows: Vec<String> = p.labels().into_iter().filter(|l| l.starts_with("Done, done: hello, aurora")).collect();
+        p.check(rows.len() == 2 && rows[0] != rows[1], &format!("the two rows can be told apart: {rows:?}"));
+        let mine = if *server == away { "on Home" } else { "on Office" };
+        let row = rows.iter().find(|l| l.contains(mine)).or_else(|| rows.iter().find(|l| !l.contains(" on "))).cloned().unwrap_or_default();
+        p.tap(&row);
+        p.check(p.app.top_route() == Some(Route::Task(task)), "the task opens");
+        p.tap("More");
+        p.tap("Files");
+        p.see(there, 10);
+        p.check(!p.words().contains(not), "Files shows the task's own server");
+        p.swipe_away();
+        p.tap("More");
+        p.tap("Worktrees");
+        p.see("No worktrees yet", 10);
+        p.swipe_away();
+        p.tap("More");
+        p.tap("Undo changes");
+        p.see("Before this task", 10);
+        p.swipe_away();
+    }
+    p.step("a project's page stays on its server");
+    p.home();
+    p.tap("More");
+    p.tap("Projects");
+    p.see("aurora", 10);
+    p.app.go_to_server(&office);
+    let rows: Vec<String> = p.labels();
+    p.check(rows.iter().filter(|r| r.contains("aurora")).count() >= 2, &format!("both servers list aurora: {rows:?}"));
+    p.home();
+    p.tap("Tasks");
     p.step("remove the second server");
     let gone_id = p.app.servers().iter().find(|s| s.name == "Home iMac").map(|s| s.id.clone()).unwrap_or_default();
     p.home();

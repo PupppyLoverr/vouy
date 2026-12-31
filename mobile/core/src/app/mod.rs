@@ -122,7 +122,7 @@ impl KeyVault for Keys {
 #[serde(default)]
 pub struct Here {
     pub server: Option<String>,
-    pub cwd: Option<String>,
+    pub folders: HashMap<String, String>,
     pub welcomed: bool,
 }
 
@@ -357,17 +357,24 @@ impl App {
     }
 
     pub fn folder(&mut self) -> Option<String> {
-        let same = self.here() == self.chosen();
-        self.parts.get::<Here>().cwd.clone().filter(|_| same)
+        let here = self.here();
+        self.parts.get::<Here>().folders.get(&here).cloned()
     }
 
     pub fn keep_folder(&mut self, server: &str, cwd: &str) {
-        if self.chosen() == server {
-            self.parts.set::<Here>(|h| h.cwd = Some(cwd.into()));
-        }
+        self.parts.set::<Here>(|h| {
+            h.folders.insert(server.into(), cwd.into());
+        });
     }
 
     pub fn go_to_server(&mut self, id: &str) {
+        if self.chosen() != id {
+            let d = self.draft("new");
+            if !d.ready() {
+                d.server = None;
+                d.cwd = None;
+            }
+        }
         self.parts.set::<Here>(|h| h.server = Some(id.into()));
         self.dirty();
     }
@@ -377,10 +384,11 @@ impl App {
         self.answers.drop_server(id);
         let mine = format!("{id}/");
         self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
-        if self.parts.get::<Here>().server.as_deref() == Some(id) {
+        let here = self.parts.get::<Here>();
+        if here.server.as_deref() == Some(id) || here.folders.contains_key(id) {
             self.parts.set::<Here>(|h| {
-                h.server = None;
-                h.cwd = None;
+                h.server.take_if(|s| s == id);
+                h.folders.remove(id);
             });
         }
         crate::screens::dropped(id, self);
@@ -1278,7 +1286,8 @@ mod tests {
         app.draft("home/s1").text = "stays".into();
         app.parts.set::<Here>(|h| {
             h.server = Some("office".into());
-            h.cwd = Some("/work/aurora".into());
+            h.folders.insert("office".into(), "/work/aurora".into());
+            h.folders.insert("home".into(), "/work/garden".into());
         });
         crate::screens::agreed(&mut app, "office", vec!["OpenAI".into()]);
         crate::screens::agreed(&mut app, "home", vec!["Anthropic".into()]);
@@ -1293,7 +1302,8 @@ mod tests {
         left.sort();
         assert_eq!(left, vec!["home/s1"]);
         let here = app.parts.get::<Here>();
-        assert_eq!((here.server.as_deref(), here.cwd.as_deref()), (None, None), "the phone does not stay on a removed server");
+        assert_eq!((here.server.as_deref(), here.folders.get("office")), (None, None), "the phone does not stay on a removed server");
+        assert_eq!(here.folders.get("home").map(String::as_str), Some("/work/garden"), "the other server keeps its folder");
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }

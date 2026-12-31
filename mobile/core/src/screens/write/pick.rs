@@ -104,12 +104,7 @@ impl Screen for Attach {
                 return;
             }
             self.wants = false;
-            let list = &mut cx.draft(&self.key).files;
-            for f in files {
-                if !list.iter().any(|a| a.path.display().to_string() == f.path) {
-                    list.push(crate::app::Attached { name: f.name.clone(), mime: f.mime.clone(), path: f.path.clone().into(), size: f.size });
-                }
-            }
+            cx.draft(&self.key).attach(files);
             if !files.is_empty() {
                 cx.back();
                 compose::added(cx, &self.key);
@@ -169,10 +164,7 @@ impl Screen for Add {
         }
         if let Event::Files { files } = event {
             self.wants = false;
-            let list = &mut cx.draft(&self.key).files;
-            for f in files {
-                list.push(crate::app::Attached { name: f.name.clone(), mime: f.mime.clone(), path: f.path.clone().into(), size: f.size });
-            }
+            cx.draft(&self.key).attach(files);
             if !files.is_empty() {
                 cx.close_over();
                 compose::added(cx, &self.key);

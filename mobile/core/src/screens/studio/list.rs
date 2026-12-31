@@ -126,8 +126,7 @@ struct Projects {
 }
 
 fn place(cx: &mut Cx) -> String {
-    let here = cx.parts.get::<crate::app::Here>().cwd.clone().unwrap_or_default();
-    if !here.is_empty() {
+    if let Some(here) = cx.folder() {
         return here;
     }
     cx.get::<Projects>("files.projects", json!({})).data.and_then(|p| p.projects.first().map(|f| f.path.clone())).unwrap_or_default()

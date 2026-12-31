@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::compose::{self, Ask, Models, chip};
 use super::{listen, place, send};
-use crate::app::{Cx, Draft, How, Route, Screen};
+use crate::app::{Cx, Draft, Event, How, Route, Screen};
 use crate::kit;
 use crate::ui::{Node, col, div, icon, row, text};
 
@@ -112,10 +112,11 @@ impl Write {
                     .when(i + 1 < n, |r| r.child(kit::hair(&t, 35., 0.)))
                     .does(move |cx| {
                         let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
+                        let server = cx.here();
                         let d = cx.draft(KEY);
                         d.text = prompt.clone();
                         if !work.is_empty() && !project.is_empty() {
-                            d.cwd = Some(format!("{work}/{project}"));
+                            d.work_in(&server, &format!("{work}/{project}"));
                         }
                     })
             })
@@ -169,12 +170,15 @@ impl Write {
                 let files = send::upload(&up, &phone).await?;
                 up.core.call(&up.server, json!({"op": "crew.send", "to": to, "text": text, "files": files})).await.map(|_| to)
             };
-            return cx.wait(work, move |s: &mut Write, cx, got| {
-                s.sending = false;
+            return cx.finish(work, move |s: Option<&mut Write>, cx, got| {
+                let open = s.map(|s| s.sending = false).is_some();
                 match got {
                     Ok(to) => {
-                        cx.draft(KEY).files.clear();
                         cx.forget("crew");
+                        if !open {
+                            return cx.toast("Sent");
+                        }
+                        cx.draft(KEY).files.clear();
                         cx.swap(Route::Chat(to));
                     }
                     Err(why) => {
@@ -199,8 +203,8 @@ impl Write {
         self.sending = true;
         cx.draft(KEY).files = d.files.clone();
         let up = send::Up { core: cx.core.clone(), server: server.clone(), cwd: cwd.clone(), all: false };
-        cx.wait(send::prepare(d.clone(), Some(up)), move |s: &mut Write, cx, got| {
-            s.sending = false;
+        cx.finish(send::prepare(d.clone(), Some(up)), move |s: Option<&mut Write>, cx, got| {
+            let open = s.map(|s| s.sending = false).is_some();
             let ready = match got {
                 Ok(r) => r,
                 Err(why) => {
@@ -210,6 +214,9 @@ impl Write {
             };
             match cx.core.new_task(server.clone(), cwd.clone(), ready.text, ready.pictures, picks) {
                 Ok(task) => {
+                    if !open {
+                        return cx.toast("Started. It's in Tasks.");
+                    }
                     let keep = cx.draft(KEY).clone();
                     *cx.draft(KEY) = Draft { picks: keep.picks, server: keep.server, cwd: keep.cwd, ..Default::default() };
                     cx.keep_folder(&server, &cwd);
@@ -225,15 +232,26 @@ impl Write {
 }
 
 fn put_back(cx: &mut Cx, d: &Draft) {
-    let now = cx.draft(KEY);
-    now.text = d.text.clone();
-    now.files = d.files.clone();
+    cx.draft(KEY).give_back(d);
 }
 
 impl Screen for Write {
     fn close(&mut self, cx: &mut Cx) {
         if listen::listening() {
             listen::stop(cx, KEY, true);
+        }
+        if self.sending {
+            cx.draft(KEY).files.clear();
+        }
+    }
+
+    fn event(&mut self, cx: &mut Cx, event: &Event) {
+        if let Event::Files { files } = event
+            && !files.is_empty()
+        {
+            let d = cx.draft(KEY);
+            d.attach(files);
+            d.added = true;
         }
     }
 

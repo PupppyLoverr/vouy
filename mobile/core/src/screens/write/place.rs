@@ -130,13 +130,13 @@ impl Screen for Project {
             .iter()
             .flat_map(|p| p.projects.iter())
             .map(|p| {
-                let path = p.path.clone();
+                let (path, server) = (p.path.clone(), server.clone());
                 let mut l = kit::line(p.name.clone(), p.branch.clone().unwrap_or_default()).left(icon("folder", 23.)).strong();
                 if now.as_deref() == Some(&p.path) {
                     l = l.right(check(&t));
                 }
                 l.node(&t).key(&p.path).does(move |cx| {
-                    cx.draft(KEY).cwd = Some(path.clone());
+                    cx.draft(KEY).work_in(&server, &path);
                     cx.back();
                 })
             })

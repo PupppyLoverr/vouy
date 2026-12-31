@@ -465,7 +465,7 @@ impl Writes for Chat {
             }
             ready.await
         };
-        cx.wait(work, move |_: &mut Chat, cx, got| match got {
+        cx.finish(work, move |_: Option<&mut Chat>, cx, got| match got {
             Ok(ready) => task.clone().send(ready.text, ready.pictures),
             Err(why) => {
                 compose::put_back(cx, &key, &d);

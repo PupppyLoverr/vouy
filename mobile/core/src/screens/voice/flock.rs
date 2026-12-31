@@ -279,7 +279,7 @@ pub fn say_to(cx: &mut Cx, words: String) {
 
 pub fn start(cx: &mut Cx, goal: String, project: Option<String>) {
     let mut args = json!({"goal": goal, "models": []});
-    let here = cx.parts.get::<crate::app::Here>().cwd.as_deref().map(|c| crate::view::base(c).to_string());
+    let here = cx.folder().map(|c| crate::view::base(&c).to_string());
     if let Some(p) = project.or(here) {
         args["project"] = json!(p);
     }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use crate::app::{Cx, Here, Route, Theme};
+use crate::app::{Cx, Route, Theme};
 use crate::core::{Connection, TaskRow, TaskState};
 use crate::kit::{self, Tab};
 use crate::ui::{Mood, Node, Role, center, col, div, row, text};
@@ -92,7 +92,7 @@ fn empty(cx: &mut Cx, tools: Node) -> Node {
     let t = cx.t;
     let here = cx.here();
     let folders = cx.servers().into_iter().find(|s| s.id == here).map(|s| s.folders).unwrap_or_default();
-    let want = cx.parts.get::<Here>().cwd.clone();
+    let want = cx.folder();
     let cwd = want.filter(|w| folders.contains(w)).or_else(|| folders.iter().find(|f| f.ends_with("/aurora")).or(folders.first()).cloned());
     let mut block = col().items_center().text_center().pt(92.).child(kit::mark(54.).color(t.text).mb(20.)).child(text("No tasks yet").font(20., 28.).weight(600));
     let tries = ["Explain this project", "Find something to fix", "Set it up from the readme"];

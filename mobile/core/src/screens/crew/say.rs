@@ -1,3 +1,5 @@
+use serde_json::{Value, json};
+
 use crate::app::{Cx, Draft, Screen};
 use crate::kit::{self, Tab};
 use crate::screens::write::{self, Ask};
@@ -35,7 +37,10 @@ impl Say {
 
 pub trait Talks: Screen + Sized {
     fn say(&mut self) -> &mut Say;
-    fn sent(&mut self, cx: &mut Cx, text: String, model: Option<String>);
+    fn ask(&self) -> Option<(&'static str, Value)> {
+        None
+    }
+    fn sent(&mut self, _cx: &mut Cx, _got: Value) {}
     fn stop(&mut self, _cx: &mut Cx) {}
     fn start(&mut self, _cx: &mut Cx) {
         self.say().begin();
@@ -55,34 +60,52 @@ pub fn too_long(s: &str) -> Option<String> {
     (n > MOST).then(|| format!("This message is {} characters too long.", n - MOST))
 }
 
-fn put_back(cx: &mut Cx, key: &str, d: Draft) {
-    let now = cx.draft(key);
-    if !now.ready() {
-        *now = d;
-    }
-}
-
 fn send<S: Talks>(s: &mut S, cx: &mut Cx, key: String, d: Draft) {
     let phone = d.files.iter().any(|f| write::needs_upload(f, true));
     let cwd = if phone { write::crew_place(cx, &d) } else { String::new() };
     if phone && cwd.is_empty() {
-        put_back(cx, &key, d);
+        cx.draft(&key).give_back(&d);
         return cx.sorry("Pick a project first, so the files have a place on the server.");
     }
+    let Some((op, mut args)) = s.ask() else {
+        return cx.draft(&key).give_back(&d);
+    };
     cx.blur();
     s.say().open = false;
-    let up = phone.then(|| write::Up { core: cx.core.clone(), server: cx.here(), cwd, all: true });
-    cx.wait(write::prepare(d.clone(), up), move |s: &mut S, cx, got| {
-        let why = match got {
-            Ok(r) => match too_long(&r.text) {
-                None => return s.sent(cx, r.text, write::picked_model(&d)),
-                why => why,
-            },
-            Err(why) => Some(why),
-        };
-        put_back(cx, &key, d);
-        s.say().begin();
-        cx.sorry(why.unwrap_or_default());
+    let reply = s.say().reply.take();
+    args["op"] = json!(op);
+    if op == "crew.send" {
+        args["reply_to"] = json!(reply.as_ref().map(|(id, _)| id));
+        args["model"] = json!(write::picked_model(&d));
+    }
+    let (core, server) = (cx.core.clone(), cx.here());
+    let up = phone.then(|| write::Up { core: core.clone(), server: server.clone(), cwd, all: true });
+    let ready = write::prepare(d.clone(), up);
+    let work = async move {
+        let words = ready.await?.text;
+        if let Some(why) = too_long(&words) {
+            return Err(why);
+        }
+        args["text"] = json!(words);
+        core.call(&server, args).await
+    };
+    cx.finish(work, move |s: Option<&mut S>, cx, got| {
+        cx.forget("crew");
+        match got {
+            Ok(v) => {
+                if let Some(s) = s {
+                    s.sent(cx, v);
+                }
+            }
+            Err(why) => {
+                cx.draft(&key).give_back(&d);
+                if let Some(s) = s {
+                    s.say().begin();
+                    s.say().reply = reply;
+                }
+                cx.sorry(why);
+            }
+        }
     });
 }
 

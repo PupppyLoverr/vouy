@@ -146,10 +146,12 @@ impl Talks for ChatScreen {
         &mut self.say
     }
 
-    fn sent(&mut self, cx: &mut Cx, words: String, model: Option<String>) {
-        let reply = self.say.reply.take().map(|(id, _)| id);
-        let args = json!({"to": self.with, "text": words, "reply_to": reply, "model": model});
-        cx.post("crew.send", args, |s: &mut ChatScreen, cx, got| s.after_send(cx, got));
+    fn ask(&self) -> Option<(&'static str, Value)> {
+        Some(("crew.send", json!({"to": self.with})))
+    }
+
+    fn sent(&mut self, cx: &mut Cx, got: Value) {
+        self.after_send(cx, Ok(got));
     }
 
     fn stop(&mut self, cx: &mut Cx) {

@@ -55,14 +55,7 @@ fn take(cx: &mut Cx, key: &str) -> Option<Draft> {
 }
 
 pub fn put_back(cx: &mut Cx, key: &str, d: &Draft) {
-    let now = cx.draft(key);
-    if now.text.is_empty() {
-        now.text = d.text.clone();
-    }
-    if now.files.is_empty() {
-        now.files = d.files.clone();
-    }
-    now.plan |= d.plan;
+    cx.draft(key).give_back(d);
 }
 
 pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
