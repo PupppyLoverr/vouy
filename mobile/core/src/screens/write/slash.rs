@@ -7,7 +7,7 @@ use crate::app::{Cx, How, Route};
 use crate::core::TaskState;
 use crate::view::RowKind;
 
-const SCREENS: [&str; 5] = ["flock", "usage", "permissions", "retry", "find"];
+const SCREENS: [&str; 6] = ["flock", "usage", "today", "permissions", "retry", "find"];
 
 pub fn split(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim_start().strip_prefix('/')?;
@@ -108,6 +108,7 @@ fn run(cx: &mut Cx, key: &str, name: &str, words: &str) {
     match name {
         "flock" => flock(cx, key, words),
         "usage" => cx.open(Route::Usage),
+        "today" => cx.open(Route::Today),
         "permissions" => cx.open(Route::Runtime),
         "retry" => retry(cx, key),
         _ => find(cx, key, words),

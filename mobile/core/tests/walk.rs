@@ -101,6 +101,7 @@ fn routes() -> Vec<Route> {
         Route::Connectors,
         Route::Memory,
         Route::Usage,
+        Route::Today,
         Route::Pet,
         Route::Archive,
         Route::Runtime,

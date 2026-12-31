@@ -127,6 +127,45 @@ fn usage_opens_its_screen_from_the_list_and_when_sent() {
 }
 
 #[test]
+fn today_shows_what_was_done_and_goes_back_a_day() {
+    let mut app = start("XCommands");
+    press(&mut app, "/today");
+    assert_eq!(app.top_route(), Some(Route::Today));
+    let shown = words(&app);
+    assert!(shown.contains("Today") && shown.contains("Save button") && shown.contains("files changed"), "{shown}");
+    press(&mut app, "Another day");
+    press(&mut app, "Yesterday");
+    let shown = words(&app);
+    assert!(shown.contains("Yesterday") && !shown.contains("Save button"), "{shown}");
+}
+
+#[test]
+fn find_without_words_lists_what_you_wrote_and_goes_there() {
+    let mut app = start("XTask");
+    let key = task_key(&app);
+    let last = said(&app, &key).pop().expect("the demo task has a message");
+    press(&mut app, "Tell Vouy more");
+    typing(&mut app, &key, "/find");
+    press(&mut app, "Send");
+    let shown = words(&app);
+    assert!(shown.contains("What you wrote") && shown.contains(&last), "{shown}");
+    press(&mut app, &last);
+    assert!(matches!(app.top_route(), Some(Route::Steps(k, _)) if k == key));
+}
+
+#[test]
+fn light_or_dark_can_be_picked_in_the_app() {
+    let mut app = start("XBack");
+    assert!(app.t.dark);
+    press(&mut app, "Light or dark");
+    press(&mut app, "Light");
+    assert!(!app.t.dark);
+    press(&mut app, "Light or dark");
+    press(&mut app, "Same as phone");
+    assert!(app.t.dark);
+}
+
+#[test]
 fn retry_sends_the_last_message_again_to_the_model_picked() {
     let mut app = start("XTasks");
     let key = "demo/login".to_string();

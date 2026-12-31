@@ -61,6 +61,7 @@ pub enum Route {
     Connectors,
     Memory,
     Usage,
+    Today,
     Pet,
     Archive,
     Runtime,

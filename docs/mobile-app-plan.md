@@ -350,10 +350,8 @@ Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`)
 | Missing | Why it is not built here |
 | --- | --- |
 | A terminal in the project folder | Large: needs a new server op that keeps a shell open and streams it, and a screen for it |
-| What you did today (`/today`) | The desktop shows it in its own panel; the phone has no sheet in the same look, and no design for one |
-| Go to a message (the desktop's list of messages) | No design for it. `/find` covers searching inside one task |
-| Report this reply | Needed for the stores (sections 14 and 15) |
-| Choose light or dark inside the app | The app follows the phone. No design has the switch |
+
+Added after the designs, in the same look: what you did on a day (`/today`), going to something you wrote (`/find` with no words lists it), reporting a reply (touch and hold it), and light or dark (Background, last row).
 
 The settings on How Vouy works are saved where the desktop app on that computer reads them (`~/.vouy/vouy.db`), and phone tasks use them too: "Picture model" and "Speech model" in `media_generate`, "Ask several models" decides whether a phone task gets `team_ask`, and "Helpers at once" is the most Crew and Flock workers the server runs side by side for one person. "Ask before", "Usual effort", "Shorten long chats" and "Keep going" reach phone tasks as before. Only "Use the mouse and keyboard" still changes nothing for phone tasks.
 

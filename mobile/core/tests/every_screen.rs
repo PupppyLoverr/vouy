@@ -444,6 +444,7 @@ fn routes(server: &str, aurora: &str, tasks: &HashMap<&str, String>, extra: &Ext
         Route::Connectors,
         Route::Memory,
         Route::Usage,
+        Route::Today,
         Route::Pet,
         Route::Archive,
         Route::Runtime,

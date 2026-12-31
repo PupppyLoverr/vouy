@@ -246,7 +246,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             .unwrap_or(false);
             if stopped { Ok(json!({"stopped": true})) } else { Err("That program is not running for this task.".into()) }
         }
-        "delete" | "archive" | "pin" | "fork" | "share" | "archived" | "search" | "pages" => {
+        "delete" | "archive" | "pin" | "fork" | "share" | "archived" | "search" | "today" | "pages" => {
             let mut ask = ask.clone();
             let peek = at.hub.peek(&at.who);
             if verb == "delete" {

@@ -7,7 +7,8 @@ mod import;
 mod memory;
 mod pet;
 mod runtime;
-mod sheets;
+pub mod sheets;
+mod today;
 mod usage;
 
 pub use pet::{lock_eyes, sample as sample_pet};
@@ -28,6 +29,7 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Memory => Box::new(memory::Memory::default()),
         Route::Pet => Box::new(pet::Pet::default()),
         Route::Usage => Box::new(usage::Usage::default()),
+        Route::Today => Box::new(today::Today::default()),
         Route::Archive => Box::new(archive::Archive::default()),
         Route::Runtime => Box::new(runtime::Runtime::default()),
         Route::Import => Box::new(import::Import::default()),

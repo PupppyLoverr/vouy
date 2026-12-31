@@ -153,6 +153,15 @@ Unarchive button: `sessions.archive` with `on:false`. Select and delete: `sessio
 ```
 `state` is `working`, `waiting`, `failed` or `idle`. The phone highlights `q` inside the strings itself. `cut` is true when a list hit its limit. The Files part of XSearch is `files.find` (see files.md).
 
+### What you did on a day (`/today`)
+
+`sessions.today` `{"back":0,"zone":600}` →
+
+```json
+{"from":1798632000,"tasks":[{"session":"s1","title":"Fix the login redirect","project":"aurora","messages":3,"files":2,"at":1798710000}],"cut":false}
+```
+Read from your own tasks' logs, so no model is asked. `back`: 0 is today, up to 6 days back. `zone`: minutes ahead of UTC on the phone, so a day is the phone's day. `messages`: what you wrote that day. `files`: files changed, each counted once per task. A task with neither is left out. Newest first, at most 200 (`cut`).
+
 ### Inbox: Now (XNeeds)
 
 `sessions.needs` `{}` →
@@ -1604,17 +1613,17 @@ Ask: `{}`.
 The order is fixed: first `compact`, `review`, `flock`, `usage`, `doctor`, `permissions` (the six of
 XCommands, with these words), then your own commands, the desktop's prompt shortcuts in the desktop's
 order (`plan`, `goal`, `forge`, `sites`, `subagents`, `fix`, `test`, `explain`, `commit`, `pr`,
-`changelog`, `standup`, `docs`, `design`, `secure`, `speed`, `clean`, `tide`, `attention`), `retry`
-and `find`, the engine's commands, and the skills that are on. A name is listed once; when two share
+`changelog`, `standup`, `docs`, `design`, `secure`, `speed`, `clean`, `tide`, `attention`), `retry`,
+`find` and `today`, the engine's commands, and the skills that are on. A name is listed once; when two share
 it, the one that comes first on the desktop wins: your own, then a shortcut, then the engine's, then a
 skill. Commands that only make sense on a computer (shortcut keys, themes, the pet window, a terminal,
 screenshots) are not listed.
 - `kind`: `vouy` (the engine answers it, sent as typed), `shortcut` (the desktop's prompt shortcuts),
   `yours` (from `~/.vouy/commands.json`, only those that start with `/`), `app` (the phone does it
-  itself: `flock` opens Flock, `usage` opens Usage, `permissions` opens How Vouy works, `retry` opens
+  itself: `flock` opens Flock, `usage` opens Usage, `today` opens what you did on a day, `permissions` opens How Vouy works, `retry` opens
   the Model sheet, switches the task to the model picked and sends the last message again, or says
   so and sends nothing when the task can't use that model or the message had pictures, `find` opens Search limited to
-  this task) or `skill`.
+  this task, and with no words lists what you wrote there) or `skill`.
 - `takes`: the words that may follow the name, or null. `needs`: true when those words are required.
   `task`: true when it only works in an open task.
 - Your own commands are the server owner's: they are listed, and their words used, only for the

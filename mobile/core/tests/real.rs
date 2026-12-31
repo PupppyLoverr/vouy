@@ -344,6 +344,7 @@ fn areas() -> Vec<(&'static str, Route)> {
         ("connectors", Route::Connectors),
         ("skills", Route::Skills),
         ("usage", Route::Usage),
+        ("today", Route::Today),
         ("settings", Route::Settings),
         ("team", Route::TeamAdmin),
         ("servers", Route::Servers),

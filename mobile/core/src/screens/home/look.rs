@@ -2,16 +2,18 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::app::{Cmd, CrewStyle, Cx, Event, Route, Screen, Source, Style, Theme, Wall};
+use crate::app::{Cmd, CrewStyle, Cx, Event, How, Mode, Route, Screen, Source, Style, Theme, Wall};
 use crate::kit::{self, Look, Tab};
 use crate::ui::{Color, Drag, Fit, Node, Phase, Role, center, col, div, hex, icon, image, input, row, space, text, white};
 
 use super::Seen;
 use super::side::Crew;
+use crate::screens::knows::sheets::Choose;
 
 pub const DOTS: [(&str, u32); 4] = [("blue", 0x6f8cff), ("critic", 0xe4e8ff), ("scout", 0xff9a5c), ("tester", 0x7fe0a0)];
 pub const ACCENTS: [(&str, u32); 6] = [("Blue", 0x7aa2ff), ("White", 0xffffff), ("Green", 0x5bd08a), ("Orange", 0xff9a4d), ("Pink", 0xff8fb8), ("Violet", 0xa78bfa)];
 pub const BUBBLES: [(&str, u32); 6] = [("Grey", 0x3a3a3e), ("Blue", 0x2a45c4), ("Green", 0x174a33), ("Brown", 0x53331c), ("Plum", 0x4a2040), ("Violet", 0x352a66)];
+const MODES: [(&str, &str); 3] = [("system", "Same as phone"), ("light", "Light"), ("dark", "Dark")];
 const CREW: [&str; 6] = ["scout", "maker", "critic", "tester", "writer", "keeper"];
 
 fn title_bar(cx: &Cx, right: Option<Node>) -> Node {
@@ -160,6 +162,11 @@ impl Screen for Backdrop {
                 })
             })
             .collect();
+        let mode = match style.mode {
+            Mode::System => 0,
+            Mode::Light => 1,
+            Mode::Dark => 2,
+        };
         let group = kit::grp(
             &t,
             [
@@ -169,6 +176,18 @@ impl Screen for Backdrop {
                     .switched(|_: &mut Backdrop, cx, on| style_set(cx, |s| s.chat_wall = on.then(|| s.wall.clone()))),
                 kit::line("Drifting letters", "").right(kit::tog(&t, style.letters)).node(&t).switched(|_: &mut Backdrop, cx, on| style_set(cx, |s| s.letters = on)),
                 kit::line("Colour of the dots", "").right(row().gap(10.).kids(dots)).node(&t),
+                kit::line("Light or dark", "").right(kit::val(&t, MODES[mode].1)).node(&t).role(Role::Button).does(move |cx| {
+                    let items = MODES.iter().map(|(id, name)| (id.to_string(), name.to_string(), String::new())).collect();
+                    let then = |cx: &mut Cx, id: &str| {
+                        let mode = match id {
+                            "light" => Mode::Light,
+                            "dark" => Mode::Dark,
+                            _ => Mode::System,
+                        };
+                        style_set(cx, |s| s.mode = mode);
+                    };
+                    cx.present(Choose::new("Light or dark", items, MODES[mode].0, then), How::Sheet);
+                }),
             ],
         )
         .mt(14.);

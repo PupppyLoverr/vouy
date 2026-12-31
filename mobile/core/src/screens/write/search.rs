@@ -160,7 +160,8 @@ impl Search {
         for id in &v.order {
             let Some(r) = v.changed.iter().find(|r| r.id == *id) else { continue };
             let (who, words) = match &r.kind {
-                crate::view::RowKind::User { text, .. } => ("You", text),
+                crate::view::RowKind::User { text, .. } if !text.trim().is_empty() => ("You", text),
+                _ if q.is_empty() => continue,
                 crate::view::RowKind::Answer { text, .. } => ("Vouy", text),
                 _ => continue,
             };
@@ -169,11 +170,12 @@ impl Search {
             }
         }
         if hits.is_empty() {
-            return vec![if self.loading { kit::loading(&t) } else { kit::empty(&t, Mood::Idle, "Nothing found", "Try other words.") }];
+            let none = if q.is_empty() { ("Search this task", "What you and Vouy wrote here.") } else { ("Nothing found", "Try other words.") };
+            return vec![if self.loading { kit::loading(&t) } else { kit::empty(&t, Mood::Idle, none.0, none.1) }];
         }
         let old = hits.len().saturating_sub(200);
         hits.drain(..old);
-        let mut kids = vec![label(&t, "Messages", true)];
+        let mut kids = vec![label(&t, if q.is_empty() { "What you wrote" } else { "Messages" }, true)];
         for (i, (id, who, cut)) in hits.into_iter().enumerate().rev() {
             let (to, q2, line) = (task_id.to_string(), q.to_string(), i > 0);
             let rev = hash((&cut, who, q, line, t.dark));
@@ -322,7 +324,7 @@ impl Screen for Search {
         let ready = q.trim().chars().count() >= 2 && asked.trim().chars().count() >= 2;
         let kids = match self.task.clone() {
             Some(task) if ready => self.task_results(cx, &task, &asked),
-            Some(_) => vec![kit::empty(&t, Mood::Idle, "Search this task", "What you and Vouy wrote here.")],
+            Some(task) => self.task_results(cx, &task, ""),
             None if ready => Self::results(cx, &asked),
             None => Self::recent(cx),
         };

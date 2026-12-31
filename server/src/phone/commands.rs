@@ -39,12 +39,13 @@ const SHORTCUTS: &[(&str, &str, &str, &str)] = &[
 
 const ATTENTION: &str = "Mode: /attention. Use the native `attention` tool to organize tasks, Markdown pages, or structured databases in My Attention.";
 
-const APP: [(&str, &str, &str, bool); 5] = [
+const APP: [(&str, &str, &str, bool); 6] = [
     ("flock", "Several models, one goal", "[goal]", false),
     ("usage", "Tokens and cost", "", false),
     ("permissions", "What runs without asking", "", false),
     ("retry", "Send the last message to another model", "", true),
     ("find", "Search in this task", "[words]", true),
+    ("today", "What you did today", "", false),
 ];
 
 const ENGINE: [(&str, &str, &str); 19] = [

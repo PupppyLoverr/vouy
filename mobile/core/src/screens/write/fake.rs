@@ -58,6 +58,20 @@ pub fn mine(op: &str, ask: &Value) -> Answer {
                 .collect();
             json!({"tasks": tasks, "messages": messages, "cut": false})
         }
+        "sessions.today" => {
+            let back = ask["back"].as_i64().unwrap_or(0);
+            let now = NOW + ask["zone"].as_i64().unwrap_or(0) * 60;
+            let from = NOW - now.rem_euclid(86_400) - back * 86_400;
+            let done = [(3, 2), (2, 0), (4, 3), (6, 5), (5, 2), (1, 4), (2, 1)];
+            let mut tasks: Vec<Value> = TASKS
+                .iter()
+                .zip(done)
+                .filter(|(t, _)| (from..from + 86_400).contains(&(NOW - t.3)))
+                .map(|(t, d)| json!({"session": t.0, "title": t.1, "project": t.2, "messages": d.0, "files": d.1, "at": NOW - t.3}))
+                .collect();
+            tasks.sort_by_key(|t| std::cmp::Reverse(t["at"].as_i64()));
+            json!({"from": from, "tasks": tasks, "cut": false})
+        }
         "files.find" => {
             let names: Vec<Value> = FILES
                 .iter()
@@ -86,6 +100,7 @@ pub fn mine(op: &str, ask: &Value) -> Answer {
             {"name": "pr", "about": "Get a pull request ready", "kind": "shortcut", "takes": "note", "needs": false, "task": false},
             {"name": "retry", "about": "Send the last message to another model", "kind": "app", "takes": null, "needs": false, "task": true},
             {"name": "find", "about": "Search in this task", "kind": "app", "takes": "words", "needs": false, "task": true},
+            {"name": "today", "about": "What you did today", "kind": "app", "takes": null, "needs": false, "task": false},
             {"name": "rename", "about": "Give the task a new name", "kind": "vouy", "takes": "new name", "needs": true, "task": true},
             {"name": "status", "about": "How this task is set up", "kind": "vouy", "takes": null, "needs": false, "task": false},
             {"name": "release-notes", "about": "Plain notes from the last commits", "kind": "skill", "takes": null, "needs": false, "task": false}
