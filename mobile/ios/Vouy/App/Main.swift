@@ -1,3 +1,4 @@
+import QuartzCore
 import UIKit
 import os
 
@@ -7,6 +8,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         Start.born = Start.processAge()
+        Start.zero = CACurrentMediaTime() - Start.born
         return true
     }
 
@@ -26,6 +28,7 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        Start.mark("scene", log: log)
         let window = UIWindow(windowScene: scene)
         self.window = window
         let core: Core
@@ -36,10 +39,12 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
             return
         }
         AppDelegate.core = core
+        Start.mark("core ready", log: log)
         window.makeKeyAndVisible()
         let screen = UserDefaults.standard.string(forKey: "screen")
         let dark = scene.traitCollection.userInterfaceStyle != .light
         core.send(.start(room: core.stage.room(), dark: dark, still: UIAccessibility.isReduceMotionEnabled, tablet: scene.traitCollection.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
+        Start.mark("start handled", log: log)
         Start.firstFrame(log: log)
         core.phone.watch()
         for context in connectionOptions.urlContexts { core.send(.url(url: context.url.absoluteString)) }

@@ -100,7 +100,9 @@ jobs:
           tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
-          grep -o "first frame [0-9]* ms" start.log | grep -o "[0-9][0-9]*" | sort -n | awk '{a[NR]=$1} END {if (NR) print "first frame over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no first frame line"}' > out-start.txt
+          for what in "scene" "core ready" "start handled" "first frame"; do
+            grep -oE "$what [0-9]+ ms" start.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w " over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no " w " line"}'
+          done > out-start.txt
           cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
           echo "$(ls shots | wc -l) pictures, tests ended with $ran"
