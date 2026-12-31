@@ -101,7 +101,7 @@ impl Screen for Settings {
         )
         .mt(14.);
         let rest =
-            kit::grp(&t, [line("lock", "Privacy and security", "", Route::Security), line("info", "About", super::about::VERSION, Route::About)]).mt(38.);
+            kit::grp(&t, [line("lock", "Privacy and security", "", Route::Security), line("info", "About", super::about::version(), Route::About)]).mt(38.);
         let search = kit::circ(&t, "search", "Search").go(Route::Search);
         page(cx, kit::close(&t), "Settings", Some(search), vec![you, look, work, rest])
     }

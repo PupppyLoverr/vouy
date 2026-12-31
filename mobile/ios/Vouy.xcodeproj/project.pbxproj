@@ -497,7 +497,7 @@
 					"@executable_path/Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/Core/$(PLATFORM_NAME)";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = "-lvouy_mobile";
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile;
 				PRODUCT_NAME = Vouy;
@@ -527,7 +527,7 @@
 					"@executable_path/Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/Core/$(PLATFORM_NAME)";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = "-lvouy_mobile";
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile;
 				PRODUCT_NAME = Vouy;
@@ -554,7 +554,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.widgets;
 				PRODUCT_NAME = VouyWidgets;
 				SKIP_INSTALL = YES;
@@ -578,7 +578,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.widgets;
 				PRODUCT_NAME = VouyWidgets;
 				SKIP_INSTALL = YES;
@@ -594,7 +594,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.shots;
 				PRODUCT_NAME = Shots;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -610,7 +610,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.shots;
 				PRODUCT_NAME = Shots;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -633,7 +633,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.notify;
 				PRODUCT_NAME = VouyNotify;
 				SKIP_INSTALL = YES;
@@ -657,7 +657,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = uy.vo.mobile.notify;
 				PRODUCT_NAME = VouyNotify;
 				SKIP_INSTALL = YES;

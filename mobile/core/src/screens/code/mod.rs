@@ -18,6 +18,10 @@ use serde_json::Value;
 use super::Answer;
 use crate::app::{App, Did, Route, Screen};
 
+pub fn projects(cx: &mut crate::app::Cx) -> Option<usize> {
+    projects::count(cx)
+}
+
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
         Route::Projects => Box::new(projects::Projects),

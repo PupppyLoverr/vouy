@@ -428,6 +428,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
         task("brief", "/work", "Morning brief", "idle", 6019, said("Brief me on mail and calendar", "Two things need you today, and the afternoon is free.\n\n- Noor wants a yes on the release notes.\n- Ines moved the design review to 15:00."), json!({"from": "tide", "started": NOW - 6060})),
         task("readme", "/work/notes", "Tidy the readme", "idle", 57_660, said("tidy the readme", "The readme is half as long now and starts with how to install it."), json!({"files": 1, "added": 12, "removed": 9})),
         task("settings", "/work/aurora", "Polish the settings", "idle", 70_680, said("polish the settings page", "Every row lines up now, and the page works with large text."), json!({"files": 5, "added": 64, "removed": 41})),
+        task("footer", "/work/site", "Shorter footer", "idle", 350_000, said("make the footer shorter", "It has two links fewer and fits on one line on a phone."), json!({"files": 1, "added": 6, "removed": 14})),
     ];
     all.push(task("live", "/work/aurora", "Save button", "working", 0, button_live(), json!({"archived": true, "started": NOW - 84})));
     all[0].ask = Some(push_ask());

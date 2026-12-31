@@ -19,7 +19,7 @@ fn ask(cx: &mut Cx, op: &str, args: Value) -> Option<Arc<Value>> {
 }
 
 pub fn counts(cx: &mut Cx) -> [String; 9] {
-    let projects = ask(cx, "files.projects", json!({})).map(|v| list(&v, "projects").len().to_string()).unwrap_or_default();
+    let projects = crate::screens::code::projects(cx).map(|n| n.to_string()).unwrap_or_default();
     let studio = ask(cx, "studio.list", json!({})).map(|v| things(list(&v, "items").len())).unwrap_or_default();
     let site = ask(cx, "sites.list", json!({}))
         .and_then(|v| list(&v, "sites").first().and_then(|s| s.get("url")).and_then(Value::as_str).map(str::to_string))

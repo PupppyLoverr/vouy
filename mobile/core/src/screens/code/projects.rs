@@ -102,6 +102,11 @@ struct Group {
     error: Option<String>,
 }
 
+pub fn count(cx: &mut Cx) -> Option<usize> {
+    let all = Projects::groups(cx);
+    (!all.is_empty() && all.iter().any(|g| !g.busy)).then(|| all.iter().map(|g| g.list.len()).sum())
+}
+
 impl Projects {
     fn groups(cx: &mut Cx) -> Vec<Group> {
         let mut out = Vec::new();

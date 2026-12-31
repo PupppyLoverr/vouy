@@ -6,7 +6,10 @@ use crate::app::{Asked, Cmd, Cx, How, Route, Screen};
 use crate::kit::{self, Look};
 use crate::ui::{Node, Role, center, col, div, image, row, scroll, text};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub fn version() -> &'static str {
+    let v = env!("CARGO_PKG_VERSION");
+    v.strip_suffix(".0").unwrap_or(v)
+}
 
 const NEWS: &str = "https://github.com/mohameodo/vouy/releases/latest";
 const HELP: &str = "https://github.com/mohameodo/vouy";
@@ -52,7 +55,7 @@ impl Screen for About {
             .items_center()
             .pt(10.)
             .child(image("asset:icon").size(92.).round(22.))
-            .child(text(format!("Vouy {VERSION}")).font(22., 28.).weight(600).mt(14.))
+            .child(text(format!("Vouy {}", version())).font(22., 28.).weight(600).mt(14.))
             .child(text("Made by Woozlit").font(15., 24.).color(t.muted).mb(20.));
         let server = match info.data.as_deref() {
             Some(i) => {
