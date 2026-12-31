@@ -64,7 +64,7 @@ pub fn blocks(text: &str) -> Vec<Block> {
                     HeadingLevel::H3 => 3,
                     _ => 4,
                 }),
-                Tag::BlockQuote(_) => quotes += 1,
+                Tag::BlockQuote(_) => quotes = quotes.saturating_add(1),
                 Tag::CodeBlock(kind) => {
                     if marker.is_some() || !spans.is_empty() {
                         flush(&mut out, &mut spans, &lists, &mut marker, quotes);
@@ -88,9 +88,9 @@ pub fn blocks(text: &str) -> Vec<Block> {
                     }
                     _ => "•".into(),
                 }),
-                Tag::Emphasis => style.italic += 1,
-                Tag::Strong => style.bold += 1,
-                Tag::Strikethrough => style.strike += 1,
+                Tag::Emphasis => style.italic = style.italic.saturating_add(1),
+                Tag::Strong => style.bold = style.bold.saturating_add(1),
+                Tag::Strikethrough => style.strike = style.strike.saturating_add(1),
                 Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => style.link = Some(dest_url.to_string()),
                 Tag::Table(_) => table.clear(),
                 Tag::TableHead | Tag::TableRow => row.clear(),
@@ -177,5 +177,15 @@ mod tests {
             blocks(&whole[..at]);
         }
         assert!(matches!(&blocks("a\n\n```sh\nls")[1], Block::Code { text, .. } if text == "ls"));
+    }
+
+    #[test]
+    fn deep_nesting_does_not_break() {
+        let quotes = blocks(&format!("{} x\n\nafter", ">".repeat(300)));
+        assert!(matches!(&quotes[0], Block::Text { quoted: true, .. }));
+        for mark in ["*", "**", "~~"] {
+            let got = blocks(&format!("{}x{}", format!("{mark}a ").repeat(300), format!(" b{mark}").repeat(300)));
+            assert_eq!(got.len(), 1);
+        }
     }
 }
