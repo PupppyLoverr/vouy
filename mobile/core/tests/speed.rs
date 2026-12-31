@@ -1,6 +1,7 @@
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -33,7 +34,7 @@ fn slow() -> f32 {
     if cfg!(debug_assertions) { 12. } else { 1. }
 }
 
-fn fill(dir: &Path, tasks: usize, port: u16) {
+fn fill(dir: &Path, tasks: usize, port: u16, busy: bool) {
     std::fs::create_dir_all(dir.join("tasks")).expect("a folder");
     let servers = json!([
         {"id": "office", "url": format!("vouy://127.0.0.1:{port}/"), "name": "Office Mac mini", "provider": "claude", "agreed": true},
@@ -41,7 +42,7 @@ fn fill(dir: &Path, tasks: usize, port: u16) {
     ]);
     std::fs::write(dir.join("servers.json"), servers.to_string()).expect("servers");
     let state = |i: usize| match i % 50 {
-        0 => "Working",
+        0 if busy => "Working",
         1 => "Waiting",
         7 => "Failed",
         _ => "Idle",
@@ -62,7 +63,7 @@ fn data(name: &str) -> (std::path::PathBuf, TcpListener) {
     let dir = std::env::temp_dir().join(format!("vouy-speed-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let silent = TcpListener::bind("127.0.0.1:0").expect("a port");
-    fill(&dir, 2000, silent.local_addr().expect("a port").port());
+    fill(&dir, 2000, silent.local_addr().expect("a port").port(), name != "idle");
     (dir, silent)
 }
 
@@ -151,5 +152,55 @@ fn typing_a_long_draft_stays_smooth() {
     eprintln!("typing {} chars: middle {mid:?}, 95th {high:?}", text.len());
     assert!(mid.as_secs_f32() * 1000. < 4. * slow(), "a key took {mid:?}");
     assert!(high.as_secs_f32() * 1000. < 16. * slow(), "one in twenty keys took {high:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+struct Counting(Arc<AtomicUsize>);
+
+impl Host for Counting {
+    fn wake(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size * 0.55
+    }
+
+    fn key_get(&self, _: String) -> Option<String> {
+        Some("k".into())
+    }
+
+    fn key_set(&self, _: String, _: String) -> bool {
+        true
+    }
+
+    fn key_remove(&self, _: String) {}
+}
+
+#[test]
+fn nothing_ticks_while_nothing_moves() {
+    let (dir, _silent) = data("idle");
+    let woke = Arc::new(AtomicUsize::new(0));
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Counting(woke.clone())), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    app.event(Event::Start { room: ROOM, dark: true, still: false, tablet: false, zone: 0, screen: None });
+    for route in [Route::Home, Route::Tasks] {
+        app.open(route.clone());
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end {
+            app.settle(Duration::from_millis(100));
+        }
+        let before = woke.load(Ordering::Relaxed);
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut drawn = 0;
+        while Instant::now() < end {
+            let got = app.settle(Duration::from_millis(100));
+            drawn += got.iter().filter(|c| matches!(c, vouy_mobile::app::Cmd::Draw { .. })).count();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let woken = woke.load(Ordering::Relaxed) - before;
+        eprintln!("still {route:?}: {woken} wake-ups, {drawn} draws in 3 s");
+        assert!(woken <= 1 && drawn == 0, "on a still {route:?} screen the core woke {woken} times and drew {drawn} times in 3 s");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
