@@ -93,6 +93,7 @@ impl Route {
             | Self::Model(_)
             | Self::Commands(_)
             | Self::VoicePick
+            | Self::Tide(_)
             | Self::Commit(_) => How::Sheet,
             Self::TaskMenu(_) => How::Menu,
             Self::Voice(_) | Self::Write | Self::Scan => How::Cover,

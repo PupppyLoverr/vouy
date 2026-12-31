@@ -364,6 +364,10 @@ impl App {
         });
     }
 
+    pub fn soon(&mut self, ms: u64, then: impl FnOnce(&mut Self) + Send + 'static) {
+        self.spawn(tokio::time::sleep(Duration::from_millis(ms)), move |app, ()| then(app));
+    }
+
     pub fn at_top(&self) -> Option<u32> {
         self.stack.last().copied()
     }
@@ -570,7 +574,7 @@ impl App {
             Event::Gone { surface } => self.drop_one(surface),
             Event::Url { url } => crate::screens::url(&url, self),
             Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
-            event @ (Event::Heard { .. } | Event::HeardError { .. }) => {
+            event @ (Event::Heard { .. } | Event::HeardError { .. } | Event::Spoke) => {
                 crate::screens::heard(&event, self);
                 if let Some(id) = self.at_top() {
                     self.with(id, |s, cx| s.event(cx, &event));
@@ -588,6 +592,7 @@ impl App {
                 self.dirty();
             }
         }
+        crate::screens::tick(self);
         self.flush()
     }
 

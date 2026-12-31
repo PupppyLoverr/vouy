@@ -1,0 +1,427 @@
+use std::collections::VecDeque;
+
+use super::speech::{plain, sentences, yes_no};
+
+pub const QUIET: u64 = 1100;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum To {
+    Vouy(Option<String>),
+    Mate(String),
+    Everyone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Listening,
+    Thinking,
+    Working,
+    Speaking,
+    Asking,
+    Ended,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub id: String,
+    pub question: String,
+    pub detail: String,
+    pub note: String,
+    pub more: String,
+    pub yes: String,
+    pub no: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    You(String),
+    Did(String),
+    Said(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Out {
+    Listen(bool),
+    Speak(String),
+    Hush,
+    Send(String),
+    Answer { ask: String, choice: String },
+}
+
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub to: To,
+    pub started: i64,
+    pub phase: Phase,
+    pub muted: bool,
+    pub words: bool,
+    pub small: bool,
+    pub interrupt: bool,
+    pub heard: String,
+    pub sure: String,
+    pub said: String,
+    pub who: Option<String>,
+    pub doing: Option<String>,
+    pub ask: Option<Ask>,
+    pub busy: bool,
+    pub log: Vec<Line>,
+    heard_at: u64,
+    queue: VecDeque<(String, Option<String>)>,
+    key: Option<String>,
+    text: String,
+    fed: usize,
+    done: bool,
+    skip: Option<String>,
+    asked: Option<String>,
+    speaker: Option<String>,
+}
+
+impl Call {
+    pub fn new(to: To, started: i64) -> (Self, Vec<Out>) {
+        let call = Self {
+            to,
+            started,
+            phase: Phase::Listening,
+            muted: false,
+            words: false,
+            small: false,
+            interrupt: true,
+            heard: String::new(),
+            sure: String::new(),
+            said: String::new(),
+            who: None,
+            doing: None,
+            ask: None,
+            busy: false,
+            log: Vec::new(),
+            heard_at: 0,
+            queue: VecDeque::new(),
+            key: None,
+            text: String::new(),
+            fed: 0,
+            done: true,
+            skip: None,
+            asked: None,
+            speaker: None,
+        };
+        (call, vec![Out::Listen(true)])
+    }
+
+    pub fn heard(&mut self, text: &str, done: bool, ms: u64) -> Vec<Out> {
+        if self.muted || self.phase == Phase::Ended || text.trim().is_empty() {
+            return vec![];
+        }
+        let mut out = vec![];
+        if self.phase == Phase::Speaking {
+            if !self.interrupt {
+                return out;
+            }
+            out.push(Out::Hush);
+            self.queue.clear();
+            self.skip = self.key.clone();
+            self.done = true;
+            self.phase = Phase::Listening;
+        }
+        if matches!(self.phase, Phase::Thinking | Phase::Working) {
+            self.phase = Phase::Listening;
+        }
+        if self.heard.is_empty() {
+            self.sure.clear();
+        }
+        self.sure = settled(&self.heard, text, &self.sure);
+        self.heard = text.trim().to_string();
+        self.heard_at = ms;
+        if done {
+            out.extend(self.finish());
+        }
+        out
+    }
+
+    pub fn tick(&mut self, ms: u64) -> Vec<Out> {
+        let quiet = ms.saturating_sub(self.heard_at) >= QUIET;
+        if quiet && !self.heard.is_empty() && matches!(self.phase, Phase::Listening | Phase::Asking) { self.finish() } else { vec![] }
+    }
+
+    pub fn waits(&self) -> bool {
+        !self.heard.is_empty()
+    }
+
+    fn finish(&mut self) -> Vec<Out> {
+        let words = std::mem::take(&mut self.heard);
+        self.sure.clear();
+        if self.ask.is_some()
+            && let Some(yes) = yes_no(&words)
+        {
+            return self.choose(yes);
+        }
+        self.send(words)
+    }
+
+    pub fn typed(&mut self, text: &str) -> Vec<Out> {
+        let words = text.trim().to_string();
+        if words.is_empty() || self.phase == Phase::Ended {
+            return vec![];
+        }
+        let mut out = vec![];
+        if self.phase == Phase::Speaking {
+            out.push(Out::Hush);
+            self.queue.clear();
+            self.skip = self.key.clone();
+        }
+        self.heard.clear();
+        out.extend(self.send(words));
+        out
+    }
+
+    fn send(&mut self, words: String) -> Vec<Out> {
+        self.log.push(Line::You(words.clone()));
+        self.said = words.clone();
+        self.who = None;
+        self.phase = Phase::Thinking;
+        vec![Out::Send(words)]
+    }
+
+    pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
+        if self.phase == Phase::Ended || self.skip.as_deref() == Some(key) {
+            return vec![];
+        }
+        let text = plain(md);
+        if self.key.as_deref() != Some(key) {
+            if self.key.is_some() && !self.done {
+                let (rest, _) = sentences(&self.text, self.fed, true);
+                let was = self.speaker.clone();
+                self.queue.extend(rest.into_iter().map(|r| (r, was.clone())));
+            }
+            self.key = Some(key.into());
+            self.text.clear();
+            self.fed = 0;
+            self.log.push(Line::Said(String::new()));
+        }
+        if text.len() < self.fed {
+            self.fed = 0;
+        }
+        let (more, fed) = sentences(&text, self.fed, done);
+        self.fed = fed;
+        self.text = text.clone();
+        self.done = done;
+        if let Some(Line::Said(last)) = self.log.last_mut() {
+            last.clone_from(&text);
+        }
+        self.speaker = who.map(str::to_string);
+        let by = self.speaker.clone();
+        self.queue.extend(more.into_iter().map(|m| (m, by.clone())));
+        if !text.is_empty() {
+            self.said = text;
+        }
+        self.next()
+    }
+
+    fn next(&mut self) -> Vec<Out> {
+        if matches!(self.phase, Phase::Speaking | Phase::Asking | Phase::Ended) || self.waits() {
+            return vec![];
+        }
+        match self.queue.pop_front() {
+            Some((s, by)) => {
+                self.phase = Phase::Speaking;
+                self.who = by;
+                vec![Out::Speak(s)]
+            }
+            None => vec![],
+        }
+    }
+
+    pub fn spoke(&mut self) -> Vec<Out> {
+        if self.phase != Phase::Speaking {
+            return vec![];
+        }
+        if let Some((s, by)) = self.queue.pop_front() {
+            self.who = by;
+            return vec![Out::Speak(s)];
+        }
+        self.phase = if self.busy || !self.done { Phase::Working } else { Phase::Listening };
+        vec![]
+    }
+
+    pub fn work(&mut self, busy: bool, doing: Option<String>) {
+        self.busy = busy;
+        self.doing = doing.filter(|_| busy);
+        match self.phase {
+            Phase::Thinking if busy && self.doing.is_some() => self.phase = Phase::Working,
+            Phase::Working | Phase::Thinking if !busy && self.done && self.queue.is_empty() => self.phase = Phase::Listening,
+            _ => {}
+        }
+    }
+
+    pub fn asked(&mut self, ask: Option<Ask>) -> Vec<Out> {
+        match ask {
+            Some(a) if self.asked.as_deref() != Some(a.id.as_str()) => {
+                let mut out = vec![];
+                if self.phase == Phase::Speaking {
+                    out.push(Out::Hush);
+                }
+                self.asked = Some(a.id.clone());
+                self.queue.clear();
+                self.phase = Phase::Asking;
+                self.said = a.question.clone();
+                self.log.push(Line::Said(a.question.clone()));
+                out.push(Out::Speak(format!("{} {}", a.question, a.note)));
+                self.ask = Some(a);
+                out
+            }
+            None if self.ask.is_some() => {
+                self.ask = None;
+                if self.phase == Phase::Asking {
+                    self.phase = if self.busy { Phase::Working } else { Phase::Listening };
+                }
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn choose(&mut self, yes: bool) -> Vec<Out> {
+        let Some(ask) = self.ask.take() else { return vec![] };
+        self.log.push(Line::You(if yes { ask.yes.clone() } else { ask.no.clone() }));
+        self.phase = Phase::Working;
+        self.busy = true;
+        let choice = if yes { ask.yes } else { ask.no };
+        vec![Out::Hush, Out::Answer { ask: ask.id, choice }]
+    }
+
+    pub fn mute(&mut self, on: bool) -> Vec<Out> {
+        if self.phase == Phase::Ended || self.muted == on {
+            return vec![];
+        }
+        self.muted = on;
+        self.heard.clear();
+        self.sure.clear();
+        vec![Out::Listen(!on)]
+    }
+
+    pub fn end(&mut self) -> Vec<Out> {
+        if self.phase == Phase::Ended {
+            return vec![];
+        }
+        self.phase = Phase::Ended;
+        self.queue.clear();
+        vec![Out::Hush, Out::Listen(false)]
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self.phase {
+            _ if self.muted => "Muted",
+            Phase::Listening => "Listening",
+            Phase::Thinking => "Thinking",
+            Phase::Working => "Working",
+            Phase::Speaking => "Talking",
+            Phase::Asking => "Needs you",
+            Phase::Ended => "Ended",
+        }
+    }
+}
+
+fn settled(was: &str, now: &str, sure: &str) -> String {
+    let a: Vec<&str> = was.split_whitespace().collect();
+    let b: Vec<&str> = now.split_whitespace().collect();
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let keep = same.min(b.len().saturating_sub(2)).max(sure.split_whitespace().count().min(same));
+    b[..keep].join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask() -> Ask {
+        Ask { id: "a1".into(), question: "Can I push it to main?".into(), detail: "git push origin main".into(), note: "You can just say yes".into(), more: String::new(), yes: "allow_once".into(), no: "reject_once".into() }
+    }
+
+    #[test]
+    fn words_are_sent_after_a_short_silence() {
+        let (mut c, out) = Call::new(To::Vouy(None), 0);
+        assert_eq!(out, vec![Out::Listen(true)]);
+        assert!(c.heard("have a look", false, 100).is_empty());
+        assert!(c.tick(600).is_empty());
+        assert!(c.heard("have a look at the cards page", false, 900).is_empty());
+        assert!(c.tick(1500).is_empty());
+        assert_eq!(c.tick(2100), vec![Out::Send("have a look at the cards page".into())]);
+        assert_eq!(c.phase, Phase::Thinking);
+        assert_eq!(c.log, vec![Line::You("have a look at the cards page".into())]);
+    }
+
+    #[test]
+    fn the_answer_is_spoken_sentence_by_sentence() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("what looks off");
+        assert!(c.answer("r1", None, "The third card is", false).is_empty());
+        assert_eq!(c.answer("r1", None, "The third card is **shorter**. Want me", false), vec![Out::Speak("The third card is shorter.".into())]);
+        assert_eq!(c.phase, Phase::Speaking);
+        assert!(c.answer("r1", None, "The third card is **shorter**. Want me to fix it?", true).is_empty());
+        assert_eq!(c.spoke(), vec![Out::Speak("Want me to fix it?".into())]);
+        assert!(c.spoke().is_empty());
+        assert_eq!(c.phase, Phase::Listening);
+        assert_eq!(c.said, "The third card is shorter. Want me to fix it?");
+    }
+
+    #[test]
+    fn talking_over_it_stops_the_voice() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("go");
+        c.answer("r1", None, "One. Two. Three. Four", false);
+        assert_eq!(c.heard("wait", false, 50), vec![Out::Hush]);
+        assert_eq!(c.phase, Phase::Listening);
+        assert!(c.answer("r1", None, "One. Two. Three. Four. Five.", true).is_empty());
+        c.interrupt = false;
+        c.tick(5000);
+        c.answer("r2", None, "Six. Seven.", true);
+        assert!(c.heard("hello", false, 6000).is_empty());
+        assert_eq!(c.phase, Phase::Speaking);
+    }
+
+    #[test]
+    fn approvals_are_answered_by_voice() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        let out = c.asked(Some(ask()));
+        assert_eq!(out, vec![Out::Speak("Can I push it to main? You can just say yes".into())]);
+        assert_eq!(c.phase, Phase::Asking);
+        c.heard("yes go ahead", true, 10);
+        assert_eq!(c.ask, None);
+        assert_eq!(c.phase, Phase::Working);
+        assert!(c.asked(Some(ask())).is_empty());
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.asked(Some(ask()));
+        assert_eq!(c.choose(false), vec![Out::Hush, Out::Answer { ask: "a1".into(), choice: "reject_once".into() }]);
+    }
+
+    #[test]
+    fn muted_calls_hear_nothing() {
+        let (mut c, _) = Call::new(To::Everyone, 0);
+        assert_eq!(c.mute(true), vec![Out::Listen(false)]);
+        assert!(c.heard("hello", true, 10).is_empty());
+        assert_eq!(c.label(), "Muted");
+        assert_eq!(c.mute(false), vec![Out::Listen(true)]);
+        assert_eq!(c.end(), vec![Out::Hush, Out::Listen(false)]);
+        assert!(c.end().is_empty());
+    }
+
+    #[test]
+    fn a_new_speaker_finishes_the_last_one_first() {
+        let (mut c, _) = Call::new(To::Everyone, 0);
+        c.typed("how is it going");
+        assert_eq!(c.answer("m1", Some("Scout"), "Half done", false), vec![]);
+        assert_eq!(c.answer("m2", Some("Tester"), "Login works.", true), vec![Out::Speak("Half done".into())]);
+        assert_eq!(c.spoke(), vec![Out::Speak("Login works.".into())]);
+        assert_eq!(c.who.as_deref(), Some("Tester"));
+    }
+
+    #[test]
+    fn working_shows_what_it_does() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("run the tests");
+        c.work(true, Some("cargo test cards".into()));
+        assert_eq!(c.phase, Phase::Working);
+        c.work(false, None);
+        assert_eq!(c.phase, Phase::Listening);
+        assert_eq!(c.doing, None);
+    }
+}

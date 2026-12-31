@@ -45,6 +45,15 @@ pub fn note(_id: &str, _action: &str, _text: &str, _app: &mut App) {}
 pub fn heard(event: &Event, app: &mut App) {
     home::heard(event, app);
     write::heard(event, app);
+    voice::heard(event, app);
+}
+
+pub fn tick(app: &mut App) {
+    voice::tick(app);
+}
+
+pub fn call_bar(app: &App) -> Option<Node> {
+    voice::bar(app)
 }
 
 struct Soon(Route);
