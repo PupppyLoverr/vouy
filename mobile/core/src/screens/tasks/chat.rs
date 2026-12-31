@@ -393,7 +393,7 @@ impl Chat {
 
     fn gone(cx: &Cx) -> Node {
         let t = &cx.t;
-        let list = kit::list(cx, "", 120., [kit::failed(t, "This task isn't here any more. It may have been deleted on your server.")]);
+        let list = kit::list(cx, "", 120., [kit::failed(t, "This task isn't here anymore. It may have been deleted on your server.")]);
         kit::page(cx, list, [kit::top(cx, kit::back(t), "", "", None)])
     }
 }
@@ -419,7 +419,7 @@ impl Writes for Chat {
         }
         let Some(task) = cx.task(&self.id) else {
             compose::put_back(cx, &self.id, &d);
-            return cx.sorry("This task isn't here any more.");
+            return cx.sorry("This task isn't here anymore.");
         };
         self.away = false;
         if d.files.is_empty() {

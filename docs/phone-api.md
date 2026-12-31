@@ -1001,7 +1001,7 @@ A desktop that only has the older per-teammate chat files (`crew/<id>.json`) kee
 
 ### Errors (examples)
 
-- "No teammate has that id."
+- "That teammate isn't there anymore."
 - "There is nothing to send."
 - "This message is 120 characters too long."
 - "A teammate needs a name."
@@ -1112,7 +1112,7 @@ Removes a finished or stopped Flock and its copies. Request: `{"flock": "flock-1
 - "Pick between one and six models."
 - "That folder is not in your projects."
 - "This Flock is not ready to merge yet."
-- "No Flock has that id."
+- "That Flock isn't there anymore."
 - "The project has changes nobody committed. Commit them first."
 - "Stop this Flock first."
 
@@ -1242,9 +1242,9 @@ Weekdays and some days are saved in the same file as `"every": "weekdays 09:00"`
 ### Errors (examples)
 
 - "A Tide needs something to do."
-- "No Tide has that id."
+- "That Tide isn't there anymore."
 - "This Tide is running now."
-- "Too many Tides; remove one first." (16 at most, as on the desktop)
+- "Too many Tides. Remove one first." (16 at most, as on the desktop)
 - "That folder is not in your projects."
 - "The time must look like 09:00."
 - "Pick at least one day."

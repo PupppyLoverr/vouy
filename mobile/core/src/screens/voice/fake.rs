@@ -192,13 +192,13 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     let mut g = DAY.lock().unwrap_or_else(|e| e.into_inner());
     let day = g.get_or_insert_with(first);
     let id = arg(ask, if op.starts_with("tides.") { "tide" } else { "flock" }).to_string();
-    let missing = || Some(Err("No Tide has that id.".to_string()));
-    let no_flock = || Some(Err("No Flock has that id.".to_string()));
+    let missing = || Some(Err("That Tide isn't there anymore.".to_string()));
+    let no_flock = || Some(Err("That Flock isn't there anymore.".to_string()));
     Some(Ok(match op {
         "tides.list" => json!({"tides": day.tides, "runs": day.runs, "zone": 0, "runner": "server", "cut": false}),
         "tides.new" | "tides.ask" => {
             if day.tides.len() >= 16 {
-                return Some(Err("Too many Tides; remove one first.".into()));
+                return Some(Err("Too many Tides. Remove one first.".into()));
             }
             let mut ask = ask.clone();
             let mut heard = String::new();

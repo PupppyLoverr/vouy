@@ -260,21 +260,24 @@ impl Screen for Account {
                         )
                         .when(on, |n| n.child(icon("check", 21.).color(t.info)))
                         .does(move |cx| {
-                            let (a2, m2) = (acc.clone(), model.clone());
-                            cx.guess("accounts.models", &json!({}), move |v| {
-                                if let Some(l) = v["models"].as_array_mut() {
-                                    for r in l.iter_mut() {
-                                        r["default"] = json!(r["account"] == a2.as_str() && r["model"] == m2.as_str());
+                            let (acc, model) = (acc.clone(), model.clone());
+                            crate::screens::home::before_sending(cx, &acc.clone(), move |cx| {
+                                let (a2, m2) = (acc.clone(), model.clone());
+                                cx.guess("accounts.models", &json!({}), move |v| {
+                                    if let Some(l) = v["models"].as_array_mut() {
+                                        for r in l.iter_mut() {
+                                            r["default"] = json!(r["account"] == a2.as_str() && r["model"] == m2.as_str());
+                                        }
                                     }
-                                }
+                                });
+                                cx.save("accounts.default", json!({"account": acc, "model": model}));
                             });
-                            cx.save("accounts.default", json!({"account": acc, "model": model}));
                         }),
                 );
             }
         }
         if a.admin || a.how == "admin" {
-            rows.push(col().px(18.).pt(12.).child(text("Your organization admin set this account.").font(15., 21.).color(t.muted)));
+            rows.push(col().px(18.).pt(12.).child(text("Your team's admin set this account.").font(15., 21.).color(t.muted)));
             return kit::sheet(cx, &a.name, None, [scroll().max_h((cx.room.h * 0.62).max(240.)).child(col().kids(rows))]);
         }
         let mut acts = Vec::new();

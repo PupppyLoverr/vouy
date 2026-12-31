@@ -167,7 +167,7 @@ fn plain(message: &str) -> String {
         return "Pick admin or member.".into();
     }
     if m == "Member not found" {
-        return "That person is not on the team any more.".into();
+        return "That person is not on the team anymore.".into();
     }
     format!("{m}.")
 }

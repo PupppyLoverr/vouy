@@ -153,7 +153,7 @@ impl Inbox {
 
     fn fix(&mut self, cx: &mut Cx, n: &Need, f: &Fix) {
         let id = Self::id(cx, &n.session);
-        let Some(task) = cx.task(&id) else { return cx.sorry("This task isn't here any more.") };
+        let Some(task) = cx.task(&id) else { return cx.sorry("This task isn't here anymore.") };
         task.send(f.prompt.clone(), vec![]);
         cx.post("sessions.dismiss", json!({"session": n.session}), |_: &mut Inbox, cx, _| cx.forget("sessions"));
         cx.open(Route::Task(id));

@@ -410,7 +410,7 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
         "reply" => match task.and_then(|t| app.task(&t)) {
             Some(t) if !text.trim().is_empty() => t.send(text.trim().to_string(), Vec::new()),
             Some(_) => {}
-            None => failed(app, "That task is not on this phone any more."),
+            None => failed(app, "That task is not on this phone anymore."),
         },
         _ => open_task(app, &server, &data, task),
     }

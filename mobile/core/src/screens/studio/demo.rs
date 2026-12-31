@@ -614,7 +614,7 @@ fn export(f: &File, how: Option<&str>) -> Value {
 
 pub fn answer(op: &str, ask: &Value) -> Answer {
     let path = ask["path"].as_str().unwrap_or("");
-    let found = |all: &[File]| all.iter().position(|f| f.path == path).ok_or_else(|| "That file is not there any more.".to_string());
+    let found = |all: &[File]| all.iter().position(|f| f.path == path).ok_or_else(|| "That file is not there anymore.".to_string());
     Some(match op {
         "studio.list" => {
             let all = files();

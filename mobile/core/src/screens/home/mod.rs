@@ -28,6 +28,53 @@ impl Part for Seen {
     const NAME: &'static str = "seen";
 }
 
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Told {
+    pub by: Vec<(String, Vec<String>)>,
+}
+
+impl Part for Told {
+    const NAME: &'static str = "told";
+}
+
+pub fn tell(app: &mut App, server: &str, names: Vec<String>) {
+    let server = server.to_string();
+    app.parts.set::<Told>(move |t| match t.by.iter_mut().find(|(s, _)| *s == server) {
+        Some((_, have)) => have.extend(names.into_iter().filter(|n| !have.contains(n)).collect::<Vec<_>>()),
+        None => t.by.push((server, names)),
+    });
+}
+
+fn told(app: &mut App, server: &str, name: &str) -> bool {
+    if name == "This server" {
+        return true;
+    }
+    if let Some((_, have)) = app.parts.get::<Told>().by.iter().find(|(s, _)| s == server) {
+        return have.iter().any(|n| n == name);
+    }
+    let first = app.servers().into_iter().find(|s| s.id == server && s.agreed).map(|s| words::providers(s.provider.as_deref()));
+    first.is_some_and(|names| {
+        let yes = names.iter().any(|n| n == name);
+        tell(app, server, names);
+        yes
+    })
+}
+
+pub fn before_sending(app: &mut crate::app::Cx, account: &str, then: impl Fn(&mut crate::app::Cx) + Send + Sync + 'static) {
+    let server = app.here();
+    let name = words::provider(Some(account)).map_or_else(|| account.to_string(), str::to_string);
+    if name.is_empty() || app.demo() || told(app, &server, &name) {
+        return then(app);
+    }
+    let words = format!("What you type and the files you attach with this model go to {name} through your server, under {name}'s own terms.");
+    crate::screens::settings::confirm(app, &format!("Send your words to {name}?"), &words, "Agree", move |cx| {
+        let server = cx.here();
+        tell(cx, &server, vec![name.clone()]);
+        then(cx);
+    });
+}
+
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
         Route::Welcome => Box::new(start::Welcome),

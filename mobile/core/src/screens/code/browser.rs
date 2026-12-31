@@ -82,6 +82,11 @@ pub fn full_url(typed: &str) -> String {
     format!("https://{w}")
 }
 
+pub fn web_address(url: &str) -> bool {
+    let u = url.trim().to_ascii_lowercase();
+    u.starts_with("http://") || u.starts_with("https://") || u == "about:blank"
+}
+
 pub fn is_local(url: &str) -> bool {
     let host = short_url(url);
     ["localhost", "127.0.0.1", "[::1]"].iter().any(|h| host == *h || host.starts_with(&format!("{h}:")) || host.starts_with(&format!("{h}/")))
@@ -121,7 +126,7 @@ fn demo_html() -> String {
 impl Browser {
     pub fn new(url: Option<String>) -> Self {
         Self {
-            url,
+            url: url.filter(|u| web_address(u)),
             shown: String::new(),
             title: String::new(),
             loading: false,
@@ -142,7 +147,12 @@ impl Browser {
         if typed.trim().is_empty() {
             return;
         }
-        self.url = Some(full_url(typed));
+        let url = full_url(typed);
+        if !web_address(&url) {
+            cx.sorry("Vouy opens only web addresses here, ones that start with http or https.");
+            return;
+        }
+        self.url = Some(url);
         self.typing = None;
         self.console.clear();
         self.rev += 1;
@@ -407,6 +417,8 @@ mod tests {
         assert_eq!(full_url("localhost:3000"), "http://localhost:3000");
         assert_eq!(full_url("3000"), "http://localhost:3000/");
         assert_eq!(full_url("example.com"), "https://example.com");
+        assert!(web_address("https://example.com") && web_address("HTTP://localhost:3000/"));
+        assert!(!web_address(&full_url("file:///etc/passwd")) && !web_address("javascript:alert(1)") && !web_address(" FILE:///x"));
         assert_eq!(short_url("http://localhost:3000/"), "localhost:3000");
         assert!(is_local("http://localhost:3000/"));
         assert!(is_local("http://[::1]:8080/a"));

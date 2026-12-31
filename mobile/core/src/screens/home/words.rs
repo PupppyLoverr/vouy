@@ -59,6 +59,25 @@ pub fn provider(id: Option<&str>) -> Option<&'static str> {
     })
 }
 
+pub fn providers(raw: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in raw.unwrap_or_default().split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let name = provider(Some(piece)).map_or_else(|| piece.to_string(), str::to_string);
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+pub fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 pub fn tokens(n: u64) -> String {
     match n {
         0..1000 => n.to_string(),
@@ -78,6 +97,14 @@ pub fn open_first(rows: &mut [TaskRow]) {
 mod tests {
     use super::*;
     use crate::core::RowMore;
+
+    #[test]
+    fn every_provider_is_named() {
+        assert_eq!(providers(Some("Anthropic, OpenAI, api.together.xyz")), ["Anthropic", "OpenAI", "api.together.xyz"]);
+        assert_eq!(providers(Some("claude")), ["Anthropic"]);
+        assert!(providers(None).is_empty());
+        assert_eq!(and_list(&providers(Some("anthropic, openai, google"))), "Anthropic, OpenAI and Google");
+    }
 
     fn row(detail: Option<&str>, question: bool) -> TaskRow {
         TaskRow {

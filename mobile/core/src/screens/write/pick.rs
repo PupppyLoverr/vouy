@@ -247,15 +247,18 @@ impl Screen for Model {
             .iter()
             .map(|x| {
                 let on = model_id(x) == model_id(&picked);
-                let (k, id) = (key.clone(), model_id(x));
+                let (k, id, account) = (key.clone(), model_id(x), x.account.clone());
                 let face = center().w(24.).shrink0().child(kit::brand(icon_of(&x.icon), 22.).color(t.text));
                 let mut l = kit::line(x.name.clone(), x.sub.clone()).left(face).strong();
                 if on {
                     l = l.right(icon("check", 21.).color(t.info));
                 }
                 l.node(&t).key(model_id(x)).picked(on).does(move |cx| {
-                    set_pick(cx.draft(&k), "model", &id);
-                    Model::change_task(cx, &k);
+                    let (k, id) = (k.clone(), id.clone());
+                    crate::screens::home::before_sending(cx, &account, move |cx| {
+                        set_pick(cx.draft(&k), "model", &id);
+                        Model::change_task(cx, &k);
+                    });
                 })
             })
             .collect();

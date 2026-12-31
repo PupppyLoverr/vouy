@@ -205,7 +205,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url else { return .allow }
         let scheme = url.scheme?.lowercased() ?? ""
-        let web = ["http", "https", "about", "data", "blob", "file"].contains(scheme)
+        let web = ["http", "https", "about", "data", "blob"].contains(scheme)
         if !web || navigationAction.targetFrame == nil {
             if let n = item { surface?.did(n.id, .link(url: url.absoluteString)) }
             return .cancel

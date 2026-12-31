@@ -80,7 +80,7 @@ impl Rpc<'_> {
 pub async fn turn(server: &Server, owner: &str, t: &Value) -> (String, Result<(), String>) {
     let cwd = text(t, "workspace");
     if !std::path::Path::new(&cwd).is_dir() {
-        return (String::new(), Err(format!("The folder {cwd} isn't there any more.")));
+        return (String::new(), Err(format!("The folder {cwd} isn't there anymore.")));
     }
     let mut c = server.config.command(&server.config.engine);
     for (k, v) in server.org.effective_provider_env() {

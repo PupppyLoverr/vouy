@@ -753,6 +753,9 @@ impl App {
                 On::Page
             }
             Did::Link { url } => {
+                if url.trim_start().to_ascii_lowercase().starts_with("file:") {
+                    return;
+                }
                 said.text = url.clone();
                 if self.surfaces.get(&surface).is_none_or(|s| s.canvas.act(item, On::Link).is_none()) {
                     return self.cmd(Cmd::Visit { url });

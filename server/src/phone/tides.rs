@@ -72,7 +72,7 @@ impl Store {
     }
 
     fn find(&mut self, id: &str) -> Result<&mut Value, String> {
-        self.list_mut().iter_mut().find(|t| t["id"] == id).ok_or_else(|| "No Tide has that id.".into())
+        self.list_mut().iter_mut().find(|t| t["id"] == id).ok_or_else(|| "That Tide isn't there anymore.".into())
     }
 
     fn save(&self) -> Result<(), String> {
@@ -264,7 +264,7 @@ fn note(root: &Path, id: &str, notify: Option<bool>) -> Result<Value, String> {
 fn create(at: &Place, root: &Path, f: Fields) -> Answer {
     let mut store = Store::open(root);
     if store.list().len() >= MAX_TIDES {
-        return Err("Too many Tides; remove one first.".into());
+        return Err("Too many Tides. Remove one first.".into());
     }
     let id = store.next_id();
     let notify = f.notify;
@@ -443,7 +443,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             let before = store.list().len();
             store.list_mut().retain(|t| t["id"] != id.as_str());
             if store.list().len() == before {
-                return Err("No Tide has that id.".into());
+                return Err("That Tide isn't there anymore.".into());
             }
             store.save()?;
             Ok(json!({}))

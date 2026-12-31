@@ -301,7 +301,9 @@ impl Confirm {
         if let Step::Ready(f) = &self.step {
             let id = f.id.clone();
             let older: Vec<String> = cx.servers().into_iter().filter(|s| s.id != id && s.place == f.place).map(|s| s.id).collect();
+            let names = words::providers(f.provider.as_deref());
             cx.core.agree(id.clone());
+            super::tell(cx, &id, names);
             for gone in older {
                 cx.app.remove_server(&gone);
             }
@@ -382,15 +384,18 @@ impl Screen for Confirm {
                 (body, Some(kit::bt(&t, "Try again", Look::Main).tap(|s: &mut Confirm, cx| s.start(cx))))
             }
             Step::Ready(f) => {
-                let who = words::provider(f.provider.as_deref());
+                let names = words::providers(f.provider.as_deref());
+                let outside: Vec<String> = names.iter().filter(|n| *n != "This server").cloned().collect();
+                let all = words::and_list(&names);
+                let who = (!names.is_empty()).then_some(all.as_str());
                 let cert = if f.pinned { "Matches the scanned code" } else { "Checked by a trusted authority" };
-                let sent = match who {
-                    Some("This server") => rich([span("What you type and the files you attach stay on this server.").color(t.soft)]),
-                    Some(p) => rich([
-                        span(format!("What you type and the files you attach are sent to {p} through this server.")).color(t.soft),
+                let sent = match outside.as_slice() {
+                    [] if who.is_some() => rich([span("What you type and the files you attach stay on this server.").color(t.soft)]),
+                    [_, ..] => rich([
+                        span(format!("What you type and the files you attach are sent to {} through this server.", words::and_list(&outside))).color(t.soft),
                         span(" You can pick another provider in the server settings."),
                     ]),
-                    None => rich([
+                    [] => rich([
                         span("What you type and the files you attach are sent to the AI provider set on this server.").color(t.soft),
                         span(" You can change it in the server settings."),
                     ]),
