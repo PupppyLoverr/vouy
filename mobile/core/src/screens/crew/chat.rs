@@ -175,7 +175,8 @@ impl Screen for ChatScreen {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let with = self.with.clone();
-        self.say.settle(cx, &with);
+        let key = super::draft_key(cx, &with);
+        self.say.settle(cx, &key);
         let everyone = self.everyone();
         let crew = cx.get::<Crew>("crew.list", json!({}));
         let mates: Vec<Mate> = crew.data.as_ref().map(|c| c.mates.clone()).unwrap_or_default();
@@ -237,7 +238,7 @@ impl Screen for ChatScreen {
         }
         let room = cx.room;
         let bottom = if self.say.open {
-            let files = if cx.draft(&self.with).files.is_empty() { 0. } else { 76. };
+            let files = if cx.draft(&key).files.is_empty() { 0. } else { 76. };
             write::low(cx) + 120. + files + if self.say.reply.is_some() { 50. } else { 0. }
         } else if everyone {
             214.
@@ -255,7 +256,7 @@ impl Screen for ChatScreen {
         let stop = !answering.is_empty();
         let hint = mate.as_ref().map_or(if everyone { "Message everyone" } else { "Message" }.to_string(), |m| format!("Message {}", m.name));
         let wave = if everyone || !cx.style().crew_dots { "blue" } else { look::wave_of(mate.as_ref()) };
-        let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { key: &self.with, hint: &hint, wave, stop });
+        let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { key: &key, hint: &hint, wave, stop });
         let top = self.header(cx, mate.as_ref(), crew.data.as_ref().map_or(0, |c| c.everyone.count));
         kit::page(cx, list, top.into_iter().chain([bar]))
     }

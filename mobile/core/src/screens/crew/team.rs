@@ -192,7 +192,7 @@ impl Screen for TeamPage {
             });
         let more = kit::part("more", "More").tap(|s: &mut TeamPage, cx| s.more(cx));
         let tools = kit::clus(&t, [pause, stop, more]);
-        let key = format!("crew-task {}", self.id);
+        let key = super::draft_key(cx, &format!("crew-task {}", self.id));
         self.say.settle(cx, &key);
         let bar = say::bar::<TeamPage>(cx, &self.say, Bar { key: &key, hint: "Tell the crew something", wave: "blue", stop: false });
         let top = kit::top(cx, kit::back(&t), "", "", Some(tools));

@@ -130,7 +130,8 @@ impl Screen for MatePage {
         });
         let hint = mate.as_ref().map_or("Message".to_string(), |m| format!("Message {}", m.name));
         let wave = if cx.style().crew_dots { look::wave_of(mate.as_ref()) } else { "blue" };
-        let bar = say::bar::<MatePage>(cx, &Say::default(), Bar { key: &self.id, hint: &hint, wave, stop: false });
+        let key = super::draft_key(cx, &self.id);
+        let bar = say::bar::<MatePage>(cx, &Say::default(), Bar { key: &key, hint: &hint, wave, stop: false });
         let top = kit::top(cx, kit::back(&t), "", "", edit_button);
         kit::page(cx, list, [top, bar])
     }

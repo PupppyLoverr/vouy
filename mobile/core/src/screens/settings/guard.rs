@@ -38,7 +38,7 @@ fn let_go(app: &mut App) {
 
 pub fn started(app: &mut App) {
     let g = app.parts.get::<Guard>().clone();
-    app.cmd(Cmd::Hide { on: g.hide });
+    app.cmd(Cmd::Hide { on: g.hide || g.face });
     if g.face {
         lock(app);
     }
@@ -215,6 +215,8 @@ pub fn wipe(app: &mut App) {
 
 fn set(cx: &mut Cx, f: impl FnOnce(&mut Guard)) {
     cx.parts.set::<Guard>(f);
+    let g = cx.parts.get::<Guard>().clone();
+    cx.cmd(Cmd::Hide { on: g.hide || g.face });
     cx.dirty();
 }
 
@@ -263,7 +265,6 @@ impl Screen for Security {
                 }),
                 sw(&t, "Hide in the app switcher", "", g.hide).switched(|_: &mut Security, cx, on| {
                     set(cx, |g| g.hide = on);
-                    cx.cmd(Cmd::Hide { on });
                 }),
             ],
         );

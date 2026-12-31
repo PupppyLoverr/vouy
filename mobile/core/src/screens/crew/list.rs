@@ -138,7 +138,8 @@ impl Screen for CrewList {
                 kit::part("plus", "New teammate").go(Route::NewMate),
             ],
         );
-        let bar = say::bar::<CrewList>(cx, &Say::default(), Bar { key: "everyone", hint: "Message everyone", wave: "blue", stop: false });
+        let key = super::draft_key(cx, "everyone");
+        let bar = say::bar::<CrewList>(cx, &Say::default(), Bar { key: &key, hint: "Message everyone", wave: "blue", stop: false });
         kit::page(cx, list, [kit::top(cx, kit::side(&t), "", "", Some(tools)), bar])
     }
 }

@@ -47,6 +47,10 @@ pub fn busiest(app: &mut App) -> serde_json::Value {
     json!({"name": m.name, "picture": picture, "line": line, "tint": format!("{:06x}", tint.0 >> 8), "link": format!("vouy://crew/{id}")})
 }
 
+pub fn draft_key(app: &mut App, with: &str) -> String {
+    format!("{}/{with}", app.here())
+}
+
 pub fn call(id: &str) -> Route {
     let bare = id.trim_start_matches("crew:");
     Route::Voice(Some(if bare == "everyone" { bare.to_string() } else { format!("crew:{bare}") }))
@@ -118,13 +122,13 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         }
         "XTalkWrite" => {
             demo::before_asking("crew:scout");
-            app.draft("crew:scout").text = "did anyone ask for it back?".into();
+            app.draft("demo/crew:scout").text = "did anyone ask for it back?".into();
             app.keyboard = 302.;
             app.open(Route::Crew);
             app.open(chat("scout"));
         }
         "XMention" => {
-            app.draft("everyone").text = "ok, bring it back then @".into();
+            app.draft("demo/everyone").text = "ok, bring it back then @".into();
             app.keyboard = 302.;
             app.open(Route::Crew);
             app.open(Route::Everyone);

@@ -156,6 +156,8 @@ fn every_phone_setting_changes_what_the_app_does() {
     assert!(cmds.iter().any(|c| matches!(c, Cmd::Unlock { .. })), "Face ID is asked first");
     app.event(Event::Unlocked { yes: true });
     calm(&mut app);
+    let cmds = flip(&mut app, "Hide in the app switcher");
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::Hide { on: true })), "the page stays covered while Face ID is on: {cmds:?}");
     press(&mut app, "Lock after");
     press(&mut app, "Right away");
     open(&mut app, Route::Home);
