@@ -97,7 +97,7 @@ fn a_cold_start_with_two_thousand_tasks_is_quick() {
     eprintln!("start: app {made:?}, first frame {first:?}, {cmds} commands");
     assert!(cmds > 0);
     assert!(app.tasks().len() == 2000);
-    assert!(first.as_secs_f32() * 1000. < 60. * slow(), "the first frame took {first:?}");
+    assert!(first.as_secs_f32() * 1000. < 40. * slow(), "the first frame took {first:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -122,6 +122,7 @@ fn scrolling_two_thousand_tasks_stays_smooth() {
     let (mid, high) = middle(took);
     eprintln!("scroll: middle {mid:?}, 95th {high:?}");
     assert!(mid.as_secs_f32() * 1000. < 4. * slow(), "a scroll step took {mid:?}");
+    assert!(high.as_secs_f32() * 1000. < 16. * slow(), "one in twenty scroll steps took {high:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -149,5 +150,6 @@ fn typing_a_long_draft_stays_smooth() {
     let (mid, high) = middle(took);
     eprintln!("typing {} chars: middle {mid:?}, 95th {high:?}", text.len());
     assert!(mid.as_secs_f32() * 1000. < 4. * slow(), "a key took {mid:?}");
+    assert!(high.as_secs_f32() * 1000. < 16. * slow(), "one in twenty keys took {high:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
