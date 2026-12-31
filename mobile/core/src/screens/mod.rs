@@ -40,11 +40,14 @@ pub fn url(url: &str, app: &mut App) {
     home::url(url, app);
 }
 
-pub fn note(_id: &str, _action: &str, _text: &str, _app: &mut App) {}
+pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
+    settings::note(id, action, text, app);
+}
 
 pub fn heard(event: &Event, app: &mut App) {
     home::heard(event, app);
     write::heard(event, app);
+    settings::heard(event, app);
 }
 
 struct Soon(Route);
