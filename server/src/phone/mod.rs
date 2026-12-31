@@ -24,6 +24,7 @@ mod prefs;
 mod push;
 mod push_seal;
 pub mod sessions;
+mod screen;
 mod sims;
 mod sites;
 mod studio;
@@ -46,6 +47,7 @@ impl Drop for Held {
     }
 }
 pub use sites::tunnel;
+pub use screen::cli as screen_cli;
 
 pub type Answer = Result<Value, String>;
 
@@ -115,6 +117,7 @@ async fn route(at: &Live, area: &str, verb: &str, op: &str, ask: &Value) -> Answ
         "imports" => imports::live(at, verb, ask).await,
         "texts" => texts::live(at, verb, ask).await,
         "sims" => sims::live(at, verb, ask).await,
+        "screen" => screen::live(at, verb, ask).await,
         "sites" => sites::live(at, verb, ask).await,
         "team" => team::live(at, verb, ask).await,
         "sessions" => sessions::live(at, verb, ask).await,
@@ -179,6 +182,7 @@ pub use accounts_store::print_key as provider_key;
 pub use team::words;
 
 pub fn background(server: &Arc<Server>) {
+    screen::forget(&server.config.data);
     tokio::spawn(texts_bot::run(server.clone()));
     tokio::spawn(push::watch(server.clone(), server.hub.news()));
     tokio::spawn(machine::daily());

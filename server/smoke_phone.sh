@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 here=$PWD
 : "${VOUY_ENGINE:=vouy}"
 server=${VOUY_SERVER:-$here/target/debug/vouy-server}
-every="files git hub crew flock tides accounts imports usage prefs knows machine team texts push sessions studio sites sims"
+every="files git hub crew flock tides accounts imports usage prefs knows machine team texts push sessions studio sites sims screen"
 top=$(mktemp -d)
 for block in $(seq 10 31 | shuf); do
   mine=${TMPDIR:-/tmp}/vouy-smoke-$block
@@ -38,6 +38,12 @@ one() {
         python3 -m http.server $((base + 500 + n)) --bind 127.0.0.1 --directory "$r/cdn" > /dev/null 2>&1 & pids+=($!)
         export VOUY_TEST_UPGRADE_BASE_URL=http://127.0.0.1:$((base + 500 + n))
       fi
+      [ "$name" = screen ] && unset DISPLAY WAYLAND_DISPLAY
+      if [ "$name" = screen ] && command -v Xvfb > /dev/null; then
+        Xvfb ":$((block * 10 + 400 + n))" -screen 0 1600x1000x24 -nolisten tcp > /dev/null 2>&1 & pids+=($!)
+        export DISPLAY=":$((block * 10 + 400 + n))"
+        sleep 0.5
+      fi
       cp "$(command -v "$VOUY_ENGINE")" "$r/vouy"
       export VOUY_ENGINE=$r/vouy
       if [ "$name" = tides ]; then
@@ -54,6 +60,7 @@ f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(45)' "$r/data/
       case $name in
         crew) args+=("$home" "$r/model.log") ;;
         flock|usage|prefs|texts) args+=("$home") ;;
+        screen) args+=("$home" "$r/data" "$server") ;;
         tides) args+=("$home" "$VOUY_ENGINE" "$r/model.log") ;;
         accounts) args+=("$home" "$server" "$r/model.log" "$VOUY_PROVIDER_URL") ;;
         imports) args+=("$home" "$r/work") ;;

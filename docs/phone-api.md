@@ -18,6 +18,7 @@ Areas:
 - [git](#git)
 - [sites](#sites)
 - [sims](#sims)
+- [screen: look at the server's screen in a call](#screen-look-at-the-servers-screen-in-a-call)
 - [studio](#studio)
 - [crew: the teammates](#crew-the-teammates)
 - [flock: several models on one goal](#flock-several-models-on-one-goal)
@@ -631,6 +632,43 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 On iPhone simulators, tap, swipe, type and the home button need `idb` (fb-idb) installed on the Mac; without it the answer says so. Android uses `adb`.
 
 Ids: `ios:<udid>` for iPhone simulators, `android:<serial>` for a running Android emulator or device, `avd:<name>` for an Android emulator that is not running yet (it can only be started). Android pictures come as `image/png`.
+
+## screen: look at the server's screen in a call
+
+During a voice call with Vouy the phone shows the screen of the computer that runs the server, live, and can let the agent click and type on it (XControl). Send `{"id":1,"op":"screen.<verb>", ...}`.
+
+Only the owner (the paired key) or an admin of the organization may use it; anyone else gets "Only the owner can look at this computer's screen." When the switch "Use the mouse and keyboard" (Settings, How Vouy works; `prefs` key `computer`) is off, every op except stopping answers "Using the mouse and keyboard is off on this server. Turn it on in Settings, How Vouy works, Use the mouse and keyboard."
+
+| op | request | answer |
+|---|---|---|
+| `screen.watch` | `{"seconds":30}` (at most 60) | `{"watching":30,"machine":"Office Mac mini","click":false}`. The server takes a picture about once a second and keeps the last one. `{"news":"screen"}` arrives only when the picture changed; fetch it with `screen.shot`. When a picture can't be taken the news carries `"error"` with the reason and the watch ends. Ask again before it runs out to go on. `seconds:0` stops it and turns clicking off. One watch per person: a second one replaces the first. `click` says whether the agent may still click. |
+| `screen.shot` | `{}` | `{"image":"<base64>","mime":"image/jpeg","width":1280,"height":800}`. The last picture of this person's watch, or a new one. JPEG when the machine can make one, the longest side at most 1280, with the pointer when the tool can draw it. |
+| `screen.let` | `{"click":true}` or `{"click":false}` | `{"click":true,"how":"<short plain instructions for the agent>","command":"/usr/local/bin/vouy-server screen"}`. Clicking is allowed only while this person watches: "Show the screen first, then let it click." otherwise. It ends at most 40 seconds after the last `screen.watch`, when the watch stops, and when the server restarts. |
+
+No screen (no `DISPLAY` and no `WAYLAND_DISPLAY`, or no tool to take the picture): "This server has no screen to look at."
+
+How the picture is taken: on a Mac `screencapture -x -C` and `sips` to make it smaller; on Linux the first of `grim` (Wayland), `spectacle`, `gnome-screenshot`, `scrot` and `import` that works, and `ffmpeg` to make it smaller when it is there. The files made on the way are private to the server and removed at once.
+
+### The agent's hands
+
+The agent of a task started on the phone has no mouse and keyboard tool of its own, so the phone attaches `how` as a small text file to the next message. It names one command of the server program, with its full path:
+
+```
+/usr/local/bin/vouy-server screen look /tmp/vouy-screen.jpg
+/usr/local/bin/vouy-server screen click 0.5 0.5
+/usr/local/bin/vouy-server screen double 0.5 0.5
+/usr/local/bin/vouy-server screen type 'words to type'
+/usr/local/bin/vouy-server screen key enter
+/usr/local/bin/vouy-server screen scroll down
+```
+
+x and y go from 0 to 1 across the picture. `key` takes one letter or number, or `enter`, `tab`, `space`, `backspace`, `delete`, `escape`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, with `ctrl+`, `alt+`, `shift+` or `cmd+` before it. `look` saves a picture (a file that ends in .jpg) and works whenever the switch is on. Everything else answers "Only looking. Ask the person to let you click." unless clicking is allowed. The server keeps that in `screen.json` in its data folder, readable only by the server (and, when the server starts the engine as another user, by that user's group).
+
+On a Mac it clicks with `osascript` (JavaScript for Automation, mouse events through Core Graphics) and types through System Events. The values reach the script as arguments, never inside its text. On Linux it uses `xdotool`, else `ydotool`; with neither it says "This server can't click or type: it needs xdotool or ydotool."
+
+While clicking is on, and only during that call, the phone answers a permission request "allow once" by itself when the command is exactly one of these: the full path, a known verb, numbers from 0 to 1, a key name, a single quoted text without `'`, and nothing else. Any command with `;`, `|`, `&`, `$`, a backtick, `<`, `>` or a new line is asked as usual. It never picks an "always" choice.
+
+What a Mac needs: in System Settings, Privacy and Security, allow **Screen Recording** (to see the screen) and **Accessibility** (to click and type) for the program that runs the server, for example Terminal or the service that starts it.
 
 ## studio
 
