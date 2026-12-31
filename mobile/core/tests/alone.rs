@@ -157,3 +157,13 @@ fn a_memory_added_from_others_shows_where_it_went() {
     did(&mut app, item, Did::Submit);
     assert!(words(&app).contains("Deploy from the release branch"), "{}", words(&app));
 }
+
+#[test]
+fn the_filter_opens_its_menu_without_a_connection() {
+    let _one = alone();
+    let mut app = start("XOffline");
+    press(&mut app, "Show");
+    assert!(words(&app).contains("Working and waiting"), "{}", words(&app));
+    press(&mut app, "Working and waiting");
+    assert!(!words(&app).contains("Yesterday"), "{}", words(&app));
+}

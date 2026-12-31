@@ -231,11 +231,12 @@ impl Tasks {
 
 impl Screen for Tasks {
     fn view(&mut self, cx: &mut Cx) -> Node {
-        if let Some(page) = super::super::home::tasks_state(cx) {
-            return page;
-        }
         let t = cx.t;
         let show = self.show;
+        let tools = kit::clus(&t, [kit::part("search", "Search").go(Route::Search), kit::part("filter", "Show").tap(move |_: &mut Tasks, cx| cx.present(ShowMenu { show }, How::Menu))]);
+        if let Some(page) = super::super::home::tasks_state(cx, |r| show.keeps(r), tools.clone()) {
+            return page;
+        }
         let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) =
             cx.rows().iter().filter(|r| show.keeps(r)).cloned().partition(|r| !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working));
         open.sort_by_key(|r| (r.state != TaskState::Waiting, r.more.started));
@@ -297,7 +298,6 @@ impl Screen for Tasks {
             let top = kit::top(cx, kit::circ(&t, "close", "Cancel").tap(|s: &mut Tasks, _| s.picked = None), &label, "", Some(done));
             return kit::page(cx, list, [top, self.bar(cx)]);
         }
-        let tools = kit::clus(&t, [kit::part("search", "Search").go(Route::Search), kit::part("filter", "Show").tap(move |_: &mut Tasks, cx| cx.present(ShowMenu { show }, How::Menu))]);
         kit::page(cx, list, [kit::top(cx, kit::side(&t), "", "", Some(tools)), kit::dock(cx, Tab::Tasks, "Start a task")])
     }
 }

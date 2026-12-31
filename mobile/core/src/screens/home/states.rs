@@ -74,9 +74,8 @@ fn mood(state: TaskState) -> Mood {
     }
 }
 
-fn bar(cx: &Cx, away: bool) -> Node {
+fn bar(cx: &Cx, away: bool, tools: Node) -> Node {
     let t = &cx.t;
-    let tools = kit::clus(t, [kit::part("search", "Search").go(Route::Search), kit::part("filter", "Show").go(Route::Needs)]);
     let mid = if away { center().flex1().child(chip(t)) } else { div().flex1() };
     row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(kit::side(t)).child(mid).child(tools)
 }
@@ -89,7 +88,7 @@ fn start(cx: &mut Cx, cwd: &str, words: &str) {
     }
 }
 
-fn empty(cx: &mut Cx) -> Node {
+fn empty(cx: &mut Cx, tools: Node) -> Node {
     let t = cx.t;
     let here = cx.here();
     let folders = cx.servers().into_iter().find(|s| s.id == here).map(|s| s.folders).unwrap_or_default();
@@ -113,16 +112,16 @@ fn empty(cx: &mut Cx) -> Node {
         None => block.child(text("Tell Vouy what you need.").font(16., 23.).color(t.muted).pad(6., 40., 22., 40.)),
     };
     let list = kit::list(cx, "Tasks", 180., [block]);
-    kit::page(cx, list, [bar(cx, false), kit::dock(cx, Tab::Tasks, "Start a task")])
+    kit::page(cx, list, [bar(cx, false, tools), kit::dock(cx, Tab::Tasks, "Start a task")])
 }
 
-fn early(cx: &mut Cx) -> Node {
+fn early(cx: &mut Cx, tools: Node) -> Node {
     let t = cx.t;
     let list = kit::list(cx, "Tasks", 180., [kit::loading(&t)]);
-    kit::page(cx, list, [bar(cx, false), kit::dock(cx, Tab::Tasks, "Start a task")])
+    kit::page(cx, list, [bar(cx, false, tools), kit::dock(cx, Tab::Tasks, "Start a task")])
 }
 
-fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>) -> Node {
+fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>, tools: Node) -> Node {
     let t = cx.t;
     let here = cx.here();
     let name = cx.servers().into_iter().find(|s| s.id == here).map_or_else(|| "Your server".into(), |s| s.name);
@@ -151,7 +150,7 @@ fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>) -> Node {
         kids.push(shown_row(t, r, last));
     }
     let list = kit::list(cx, "Tasks", 180., [col().kids(kids)]);
-    kit::page(cx, list, [bar(cx, true), kit::dock(cx, Tab::Tasks, "Start a task")])
+    kit::page(cx, list, [bar(cx, true, tools), kit::dock(cx, Tab::Tasks, "Start a task")])
 }
 
 fn shown_row(t: Theme, r: TaskRow, last: bool) -> Node {
@@ -163,15 +162,15 @@ fn shown_row(t: Theme, r: TaskRow, last: bool) -> Node {
     kit::task_row(&t, mood(r.state), &r.title, &sub(&r), right, last).key(&r.id).does(open_task(&r.id))
 }
 
-pub fn tasks_state(cx: &mut Cx) -> Option<Node> {
+pub fn tasks_state(cx: &mut Cx, keeps: impl Fn(&TaskRow) -> bool, tools: Node) -> Option<Node> {
     let here = cx.here();
     let mut rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here).collect();
     let show = show(cx, &rows)?;
-    rows.retain(|r| !r.more.archived);
+    rows.retain(keeps);
     match show {
-        Show::Empty => Some(empty(cx)),
-        Show::Early => Some(early(cx)),
-        Show::Away(since) => Some(stood(cx, since, rows)),
+        Show::Empty => Some(empty(cx, tools)),
+        Show::Early => Some(early(cx, tools)),
+        Show::Away(since) => Some(stood(cx, since, rows, tools)),
     }
 }
 
