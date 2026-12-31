@@ -117,7 +117,7 @@ pub fn changed(dir: &Path) -> Vec<String> {
 fn todo_in(dir: &Path, files: &[String]) -> Option<(String, String)> {
     for f in files.iter().take(20) {
         let path = dir.join(f);
-        if std::fs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() > SCAN) {
+        if std::fs::symlink_metadata(&path).map_or(true, |m| !m.is_file() || m.len() > SCAN) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
@@ -255,6 +255,9 @@ mod tests {
         assert_eq!(got[2]["title"], "Do the TODO in a.txt");
         assert_eq!(got[2]["sub"], "aurora, keep the place after login");
         assert_eq!(got[0]["title"], "Fix Rain charts");
+        std::fs::write(top.join("secret.txt"), "TODO: the vault code is 1234\n").unwrap();
+        std::os::unix::fs::symlink(top.join("secret.txt"), work.join("site/link.txt")).unwrap();
+        assert_eq!(todo_in(&work.join("site"), &changed(&work.join("site"))), None);
         let member = Seen { owner: "u1".into(), home: home.clone(), root: home.clone(), work: work.clone(), failed: vec![], mine: vec![] };
         assert_eq!(make(&member)["ideas"], json!([]));
         let _ = std::fs::remove_dir_all(&top);

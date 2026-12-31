@@ -32,20 +32,6 @@ pub fn clean_name(raw: &str) -> String {
     if name.is_empty() { "file".into() } else { name }
 }
 
-fn fresh(dir: &Path, name: &str) -> PathBuf {
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (name.to_string(), String::new()),
-    };
-    let mut to = dir.join(name);
-    let mut n = 2;
-    while to.symlink_metadata().is_ok() {
-        to = dir.join(format!("{stem} {n}{ext}"));
-        n += 1;
-    }
-    to
-}
-
 fn old(path: &Path, keep: Duration, now: SystemTime) -> bool {
     std::fs::symlink_metadata(path).and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d > keep))
 }
@@ -66,18 +52,57 @@ pub fn sweep(dir: &Path, now: SystemTime) -> usize {
     gone
 }
 
-fn ready(project: &Path) -> Result<PathBuf, String> {
-    let dir = folder(project);
-    std::fs::create_dir_all(&dir).map_err(|_| "The server could not make the uploads folder.".to_string())?;
-    let ignore = dir.join(".gitignore");
-    if !ignore.is_file() {
-        std::fs::write(&ignore, "*\n").map_err(|_| "The server could not make the uploads folder.".to_string())?;
+fn own_dir(project: &Path, dir: &Path) -> Result<(), String> {
+    let broken = || "The server could not make the uploads folder.".to_string();
+    if dir.symlink_metadata().is_err() {
+        std::fs::create_dir(dir).map_err(|_| broken())?;
     }
-    let real = dir.canonicalize().map_err(|_| "The server could not make the uploads folder.".to_string())?;
-    if !real.starts_with(project) {
+    let real = dir.canonicalize().map_err(|_| broken())?;
+    if real != project.join(dir.strip_prefix(project).map_err(|_| broken())?) || !real.is_dir() {
         return Err("Only folders in your projects can take files.".into());
     }
-    Ok(real)
+    Ok(())
+}
+
+fn ready(project: &Path) -> Result<PathBuf, String> {
+    let dir = folder(project);
+    own_dir(project, &project.join(".vouy"))?;
+    own_dir(project, &dir)?;
+    let ignore = dir.join(".gitignore");
+    if ignore.symlink_metadata().is_err() {
+        let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&ignore).and_then(|mut f| f.write_all(b"*\n"));
+        if made.is_err() && ignore.symlink_metadata().is_err() {
+            return Err("The server could not make the uploads folder.".into());
+        }
+    }
+    Ok(dir)
+}
+
+fn put(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    for n in 1..10_000 {
+        let to = if n == 1 { dir.join(name) } else { dir.join(format!("{stem} {n}{ext}")) };
+        match std::fs::hard_link(part, &to) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(part);
+                return Ok(to);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) if to.symlink_metadata().is_err() => {
+                std::fs::rename(part, &to).map_err(|_| "The server could not save the file.".to_string())?;
+                return Ok(to);
+            }
+            Err(_) => continue,
+        }
+    }
+    Err("The server could not save the file.".into())
+}
+
+pub fn sweep_all(work: &Path, now: SystemTime) -> usize {
+    std::fs::read_dir(work).into_iter().flatten().flatten().take(500).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| sweep(&folder(&e.path()), now)).sum()
 }
 
 fn good_id(id: &str) -> bool {
@@ -111,11 +136,16 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     if ask["upload"].is_string() && !part.is_file() {
         return Err("That upload is not there anymore. Send the file again.".into());
     }
-    let data = base64::engine::general_purpose::STANDARD.decode(ask["data"].as_str().unwrap_or_default()).map_err(|_| "Part of the file came broken. Send it again.".to_string())?;
+    let raw = ask["data"].as_str().unwrap_or_default();
+    if raw.len() > CHUNK.div_ceil(3) * 4 {
+        return Err("Send the file in parts of at most 1 MB.".into());
+    }
+    let data = base64::engine::general_purpose::STANDARD.decode(raw).map_err(|_| "Part of the file came broken. Send it again.".to_string())?;
     if data.len() > CHUNK {
         return Err("Send the file in parts of at most 1 MB.".into());
     }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|_| "The server could not save the file.".to_string())?;
+    f.lock().map_err(|_| "The server could not save the file.".to_string())?;
     let have = f.metadata().map(|m| m.len()).unwrap_or(0);
     let from = ask["at"].as_u64().unwrap_or(0);
     if from != have {
@@ -132,9 +162,9 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     }
     drop(f);
     let name = clean_name(ask["name"].as_str().unwrap_or_default());
-    let to = fresh(&dir, &name);
-    std::fs::rename(&part, &to).map_err(|_| "The server could not save the file.".to_string())?;
+    let to = put(&part, &dir, &name)?;
     sweep(&dir, SystemTime::now());
+    sweep_all(&at.work, SystemTime::now());
     let shown = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
     Ok(json!({"upload": id, "got": got, "size": size, "done": true, "path": to.to_string_lossy(), "name": shown}))
 }
@@ -174,6 +204,63 @@ mod tests {
         assert!(put(&at, json!({"cwd": "", "name": "x", "size": 1, "at": 0, "data": b64(b"x")})).is_err());
         assert!(put(&at, json!({"cwd": "aurora", "name": "x", "size": 1, "at": 0, "data": b64(b"xy")})).is_err());
         let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn uploads_never_leave_the_project() {
+        let top = std::env::temp_dir().join(format!("vouy-upload-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for d in ["work/aurora", "work/site/.vouy", "outside"] {
+            std::fs::create_dir_all(top.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink(top.join("outside"), top.join("work/aurora/.vouy")).unwrap();
+        std::os::unix::fs::symlink(top.join("outside"), top.join("work/site/.vouy/uploads")).unwrap();
+        let at = Place { home: top.join("home"), work: top.join("work") };
+        for p in ["aurora", "site"] {
+            assert_eq!(put(&at, json!({"cwd": p, "name": "a.png", "size": 1, "at": 0, "data": "eA=="})), Err("Only folders in your projects can take files.".into()));
+        }
+        assert_eq!(std::fs::read_dir(top.join("outside")).unwrap().count(), 0);
+        let huge = "A".repeat(CHUNK.div_ceil(3) * 4 + 4);
+        std::fs::create_dir_all(top.join("work/umbrella")).unwrap();
+        assert_eq!(put(&at, json!({"cwd": "umbrella", "name": "a", "size": 2 * CHUNK as u64, "at": 0, "data": huge})), Err("Send the file in parts of at most 1 MB.".into()));
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn the_same_part_sent_twice_at_once_lands_once() {
+        let top = std::env::temp_dir().join(format!("vouy-upload-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("work/aurora")).unwrap();
+        let at = std::sync::Arc::new(Place { home: top.join("home"), work: top.join("work") });
+        let id = put(&at, json!({"cwd": "aurora", "name": "a.bin", "size": 6, "at": 0, "data": ""})).unwrap()["upload"].as_str().unwrap().to_string();
+        let all: Vec<_> = (0..8)
+            .map(|_| {
+                let (at, id) = (at.clone(), id.clone());
+                std::thread::spawn(move || put(&at, json!({"cwd": "aurora", "upload": id, "size": 6, "at": 0, "data": "YWJj"})))
+            })
+            .collect();
+        for t in all {
+            assert!(t.join().unwrap().is_ok());
+        }
+        let done = put(&at, json!({"cwd": "aurora", "upload": id, "name": "a.bin", "size": 6, "at": 3, "data": "ZGVm"})).unwrap();
+        assert_eq!(std::fs::read(done["path"].as_str().unwrap()).unwrap(), b"abcdef");
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn a_finished_file_never_covers_another() {
+        let dir = std::env::temp_dir().join(format!("vouy-upload-put-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("shot.png"), "first").unwrap();
+        std::fs::write(dir.join(".part-a"), "second").unwrap();
+        std::fs::write(dir.join(".part-b"), "third").unwrap();
+        assert_eq!(super::put(&dir.join(".part-a"), &dir, "shot.png").unwrap(), dir.join("shot 2.png"));
+        assert_eq!(super::put(&dir.join(".part-b"), &dir, "shot.png").unwrap(), dir.join("shot 3.png"));
+        assert_eq!(std::fs::read_to_string(dir.join("shot.png")).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(dir.join("shot 3.png")).unwrap(), "third");
+        assert!(!dir.join(".part-a").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

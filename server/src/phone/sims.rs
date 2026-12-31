@@ -436,13 +436,16 @@ fn who(at: &Live) -> String {
 
 pub fn project_root(work: &Path, cwd: &str) -> Result<PathBuf, String> {
     let root = work.canonicalize().map_err(|_| "Only folders in your projects can be used.".to_string())?;
-    let real = Path::new(cwd).canonicalize().map_err(|_| "That project is not there anymore.".to_string())?;
+    let real = root.join(cwd).canonicalize().map_err(|_| "That project is not there anymore.".to_string())?;
     let first = real.strip_prefix(&root).ok().and_then(|r| r.components().next()).ok_or("Only folders in your projects can be used.")?;
     Ok(root.join(first))
 }
 
 fn remember(who: &str, id: &str, work: &Path, ask: &Value) -> Result<(), String> {
-    let Some(cwd) = ask["cwd"].as_str().filter(|c| !c.is_empty()) else { return Ok(()) };
+    let Some(cwd) = ask["cwd"].as_str().filter(|c| !c.is_empty() && !c.contains('\0')) else { return Ok(()) };
+    if work.join(cwd).symlink_metadata().is_err() {
+        return Ok(());
+    }
     let root = project_root(work, cwd)?;
     let all = PLACES.get_or_init(Mutex::default);
     let mut g = all.lock().unwrap_or_else(|e| e.into_inner());
@@ -584,6 +587,10 @@ mod tests {
         assert_eq!(place_of("u:2", "ios:AB", &work), None);
         assert!(remember("u:1", "ios:AB", &work, &json!({"cwd": "/etc"})).is_err());
         assert!(remember("u:1", "ios:AB", &work, &json!({})).is_ok());
+        assert!(remember("u:1", "ios:CD", &work, &json!({"cwd": work.join("gone/ios").to_string_lossy()})).is_ok());
+        assert_eq!(place_of("u:1", "ios:CD", &work), None);
+        remember("u:1", "ios:CD", &work, &json!({"cwd": "umbrella"})).unwrap();
+        assert_eq!(place_of("u:1", "ios:CD", &work).map(|p| p.0), Some("umbrella".into()));
         std::fs::remove_dir_all(&work).unwrap();
         assert_eq!(place_of("u:1", "ios:AB", &work), None);
     }
