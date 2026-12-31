@@ -13,23 +13,48 @@ pub struct Usage {
     range: usize,
 }
 
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn one_place(v: f64) -> String {
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").map_or(s.clone(), str::to_string)
+}
+
 pub fn long_tokens(n: u64) -> String {
     let f = n as f64;
-    let one = |v: f64| {
-        let s = format!("{v:.1}");
-        s.strip_suffix(".0").map_or(s.clone(), str::to_string)
-    };
     match n {
-        1_000_000_000.. => format!("{} billion tokens", one(f / 1e9)),
-        1_000_000.. => format!("{} million tokens", one(f / 1e6)),
-        1_000.. => format!("{} thousand tokens", (f / 1e3).round()),
+        0 => "no tokens".into(),
         1 => "1 token".into(),
-        _ => format!("{n} tokens"),
+        2..1_000 => format!("{n} tokens"),
+        1_000..999_500 => format!("{} thousand tokens", (f / 1e3).round()),
+        999_500..999_950_000 => format!("{} million tokens", one_place(f / 1e6)),
+        _ => {
+            let b = format!("{:.1}", f / 1e9);
+            let (whole, part) = b.split_once('.').unwrap_or((&b, "0"));
+            let whole = grouped(whole.parse().unwrap_or(0));
+            if part == "0" { format!("{whole} billion tokens") } else { format!("{whole}.{part} billion tokens") }
+        }
     }
+}
+
+fn first_up(words: &str) -> String {
+    let mut c = words.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 pub fn short_tokens(n: u64) -> String {
     match n {
+        999_950_000.. => format!("{} B", one_place(n as f64 / 1e9)),
         50_000.. => format!("{:.1} M", n as f64 / 1e6),
         1_000.. => format!("{} K", (n as f64 / 1e3).round()),
         _ => n.to_string(),
@@ -37,7 +62,8 @@ pub fn short_tokens(n: u64) -> String {
 }
 
 pub fn money(cost: f64) -> String {
-    format!("${cost:.2}")
+    let cents = (cost.max(0.) * 100.).round() as u64;
+    format!("${}.{:02}", grouped(cents / 100), cents % 100)
 }
 
 fn brand_for(provider: &str) -> &str {
@@ -136,7 +162,7 @@ impl Screen for Usage {
                 kids.push(
                     col()
                         .pad(24., 24., 0., 24.)
-                        .child(text(long_tokens(s.tokens)).font(26., 32.).weight(600).track(-0.022 * 26.).one_line())
+                        .child(text(first_up(&long_tokens(s.tokens))).font(26., 32.).weight(600).track(-0.022 * 26.).one_line())
                         .child(text(sub).font(15., 21.).color(t.muted).mt(2.)),
                 );
                 if s.tokens == 0 {
@@ -147,14 +173,14 @@ impl Screen for Usage {
                     for (i, m) in s.models.iter().enumerate() {
                         let face = kit::brand(brand_for(&m.provider), 23.).color(t.text).shrink0();
                         let cost = if m.free { "Free".to_string() } else { money(m.cost) };
-                        kids.push(use_row(&t, face, &m.title, m.tokens, cost, i + 1 == n).key(("m", &m.provider, &m.model)));
+                        kids.push(use_row(&t, face, &m.title, m.tokens, cost, i + 1 == n).key(("m", &m.provider, &m.model, i)));
                     }
                     if !s.projects.is_empty() {
                         kids.push(label(&t, "Projects", 40.));
                         let n = s.projects.len();
                         for (i, p) in s.projects.iter().enumerate() {
                             let face = icon("folder", 23.).color(t.text).shrink0();
-                            kids.push(use_row(&t, face, &p.project, p.tokens, money(p.cost), i + 1 == n).key(("p", &p.project)));
+                            kids.push(use_row(&t, face, &p.project, p.tokens, money(p.cost), i + 1 == n).key(("p", &p.project, i)));
                         }
                     }
                 }
@@ -172,7 +198,7 @@ impl Screen for Usage {
                 let face = kit::brand(&x.icon, 23.).color(t.text).shrink0();
                 let color = if pct >= 90 { t.bad } else { t.text };
                 let right = rich([span(format!("{pct}%")).color(color)]).text_size(15.).nowrap();
-                kids.push(super::item(&t, Some(face), &x.title, &format!("{}{when}", x.window), Some(right), 63., i + 1 == n).key(("l", &x.title)));
+                kids.push(super::item(&t, Some(face), &x.title, &format!("{}{when}", x.window), Some(right), 63., i + 1 == n).key(("l", &x.title, &x.window, i)));
             }
         }
         let list = kit::list(cx, "", 200., kids);
@@ -198,5 +224,22 @@ mod tests {
         assert_eq!(short_tokens(2_900_000), "2.9 M");
         assert_eq!(short_tokens(300_000), "0.3 M");
         assert_eq!(money(11.8), "$11.80");
+    }
+
+    #[test]
+    fn real_numbers_read_well() {
+        assert_eq!(long_tokens(0), "no tokens");
+        assert_eq!(long_tokens(1), "1 token");
+        assert_eq!(long_tokens(999), "999 tokens");
+        assert_eq!(long_tokens(999_999), "1 million tokens");
+        assert_eq!(long_tokens(1_234_567), "1.2 million tokens");
+        assert_eq!(long_tokens(999_990_000), "1 billion tokens");
+        assert_eq!(long_tokens(12_345_600_000_000), "12,345.6 billion tokens");
+        assert_eq!(short_tokens(0), "0");
+        assert_eq!(short_tokens(12_345_600_000), "12.3 B");
+        assert_eq!(money(0.), "$0.00");
+        assert_eq!(money(1_234_567.0), "$1,234,567.00");
+        assert_eq!(money(12_345_600.456), "$12,345,600.46");
+        assert_eq!(money(-3.), "$0.00");
     }
 }

@@ -288,6 +288,7 @@ impl Screen for Ext {
         let plus = kit::circ(&t, "plus", what).tap(|s: &mut Ext, cx| s.add(cx));
         let hint = match self.tab {
             0 => match cx.get::<Connectors>("knows.connectors", json!({})).data.map(|c| c.count).filter(|n| *n > 0) {
+                Some(1) => "Search 1 connector".into(),
                 Some(n) => format!("Search {n} connectors"),
                 None => "Search connectors".into(),
             },

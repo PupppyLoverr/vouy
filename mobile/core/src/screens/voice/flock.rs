@@ -117,6 +117,7 @@ pub fn minutes_ago(now: i64, then: i64) -> String {
         2..60 => format!("{m} minutes ago"),
         60..120 => "1 hour ago".into(),
         120..1440 => format!("{} hours ago", m / 60),
+        1440..2880 => "1 day ago".into(),
         _ => format!("{} days ago", m / 1440),
     }
 }
@@ -313,12 +314,12 @@ impl Screen for FlockScreen {
                         kids.extend(Self::body(cx, &f));
                         live = Some((*f).clone());
                     }
-                    (None, Some(e)) => kids.push(kit::failed(&t, &e)),
+                    (None, Some(e)) => kids.push(kit::retry(&t, &e, "flock")),
                     (None, None) => kids.push(kit::loading(&t)),
                 }
             }
             Ok(None) => kids.push(kit::empty(&t, Mood::Idle, "No Flock yet", "Give a goal and several models split the work, each in its own copy of the project.")),
-            Err(Some(e)) => kids.push(kit::failed(&t, &e)),
+            Err(Some(e)) => kids.push(kit::retry(&t, &e, "flock")),
             Err(None) => kids.push(kit::loading(&t)),
         }
         let list = kit::list(cx, "Flock", 200., [col().kids(kids)]);
@@ -461,6 +462,9 @@ mod tests {
     fn times_read_as_words() {
         assert_eq!(minutes_ago(1000, 1000 - 120), "2 minutes ago");
         assert_eq!(minutes_ago(1000, 1000 - 30), "just now");
+        assert_eq!(minutes_ago(200_000, 200_000 - 1500 * 60), "1 day ago");
+        assert_eq!(minutes_ago(500_000, 500_000 - 3000 * 60), "2 days ago");
+        assert_eq!(minutes_ago(1000, 5000), "just now");
         assert_eq!(lower_first("Writing the card fields"), "writing the card fields");
         assert_eq!(lower_first("GPT notes"), "GPT notes");
     }

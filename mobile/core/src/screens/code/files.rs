@@ -112,7 +112,7 @@ impl Screen for Files {
                 }
             }
             None => match &got.error {
-                Some(why) => kids.push(kit::failed(&t, why).does(|cx| cx.forget("files"))),
+                Some(why) => kids.push(kit::retry(&t, why, "files")),
                 None => kids.push(kit::loading(&t)),
             },
         }

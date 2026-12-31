@@ -110,7 +110,7 @@ fn table(t: &Theme, rows: &[TableRow]) -> Node {
         }
         grid = grid.child(column.when(c + 1 < columns, |n| n.edge(0., 1., 0., 0., t.line)));
     }
-    scroll().across().key(("table", rows.len(), columns)).child(div().border(1., t.line).round(12.).clip().child(grid))
+    div().child(scroll().across().key(("table", rows.len(), columns)).child(div().border(1., t.line).round(12.).clip().child(grid)))
 }
 
 pub fn block(t: &Theme, b: &Block) -> Node {
@@ -200,6 +200,18 @@ mod tests {
         let t = crate::app::DARK;
         let b = blocks("# H\n\ntext `x`\n\n- a\n- b\n\n```rs\nfn a() {}\n```\n\n| a | b |\n|--|--|\n| 1 | 2 |\n\n> q\n\n---\n\n![p](https://x.y/p.png)");
         assert_eq!(answer(&t, &b).kids.len(), 8);
+    }
+
+    #[test]
+    fn two_tables_of_one_size_keep_their_own_keys() {
+        let t = crate::app::DARK;
+        let b = blocks("| a | b |\n|--|--|\n| 1 | 2 |\n\nand\n\n| c | d |\n|--|--|\n| 3 | 4 |");
+        let all = answer(&t, &b);
+        let keys: Vec<_> = all.kids.iter().filter_map(|k| k.key).collect();
+        let mut seen = keys.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(keys.len(), seen.len());
     }
 
     fn pictures(n: &Node, out: &mut Vec<String>) {

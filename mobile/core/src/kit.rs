@@ -793,6 +793,10 @@ pub fn ask_later(q: &str, asked: &str, pending: &mut String) -> bool {
     true
 }
 
+pub fn retry(t: &Theme, why: &str, area: &'static str) -> Node {
+    col().child(failed(t, why)).child(center().pt(16.).child(cap(t, "Try again", false).say("Try again").does(move |cx| cx.forget(area))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::ask_later;

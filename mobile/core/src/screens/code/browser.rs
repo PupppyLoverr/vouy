@@ -256,7 +256,8 @@ impl Screen for Browser {
                     (Some(why), _) => why.clone(),
                     _ => "Nothing is running on your server right now. Start your app, or type an address above.".to_string(),
                 };
-                col().inset(0.).bg(lt.bg).pt(top_h + 40.).px(24.).child(text(words).font(16., 23.).color(lt.muted))
+                let again = sites.error.is_some().then(|| row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").does(|cx| cx.forget("sites"))));
+                col().inset(0.).bg(lt.bg).pt(top_h + 40.).px(24.).child(text(words).font(16., 23.).color(lt.muted)).kids(again)
             }
         };
         let tools = kit::clus(

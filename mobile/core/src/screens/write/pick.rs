@@ -54,7 +54,7 @@ impl Screen for Who {
         if got.data.is_none() {
             rows.push(match (got.busy, got.error.clone()) {
                 (true, _) => kit::loading(&t).h(60.),
-                (_, Some(why)) => kit::failed(&t, &why),
+                (_, Some(why)) => kit::retry(&t, &why, "crew"),
                 _ => kit::note(&t, "No teammates yet"),
             });
         }
@@ -234,7 +234,7 @@ impl Screen for Model {
         let key = self.key.clone();
         let got = cx.get::<Models>("accounts.models", json!({}));
         let Some(m) = got.data.clone() else {
-            let body = if got.busy { kit::loading(&t) } else { kit::failed(&t, got.error.as_deref().unwrap_or("No models")) };
+            let body = if got.busy { kit::loading(&t) } else { kit::retry(&t, got.error.as_deref().unwrap_or("No models"), "accounts") };
             return kit::sheet(cx, "Model", None, [body]);
         };
         if m.models.is_empty() {
