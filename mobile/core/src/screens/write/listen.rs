@@ -83,6 +83,10 @@ pub fn listening() -> bool {
     ear().is_some()
 }
 
+pub fn heard_into() -> Option<String> {
+    ear().as_ref().map(|e| e.key.clone())
+}
+
 pub fn heard(event: &Event, app: &mut App) {
     let mut e = ear();
     let Some(ear) = e.as_mut() else { return };

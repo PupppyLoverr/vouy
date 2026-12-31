@@ -194,11 +194,13 @@ impl HelperPage {
     fn pick_model(&mut self, cx: &mut Cx) {
         let got = cx.get::<Value>("accounts.models", json!({}));
         let mut items = vec![(String::new(), "Same as the task".to_string(), String::new())];
+        let mut from: Vec<(String, String)> = Vec::new();
         if let Some(v) = got.data {
             for m in v["models"].as_array().into_iter().flatten() {
                 let id = m["model"].as_str().unwrap_or_default();
                 if !id.is_empty() {
                     items.push((id.into(), m["name"].as_str().unwrap_or(id).into(), m["sub"].as_str().unwrap_or_default().into()));
+                    from.push((id.into(), m["account"].as_str().unwrap_or_default().into()));
                 }
             }
         }
@@ -206,10 +208,14 @@ impl HelperPage {
         cx.present(
             Choose::new("Model", items.clone(), &on, move |cx, id| {
                 let title = items.iter().find(|i| i.0 == id).map(|i| i.1.clone());
+                let account = from.iter().find(|f| f.0 == id).map(|f| f.1.clone()).unwrap_or_default();
                 let id = id.to_string();
-                cx.under(|s: &mut HelperPage, _cx| {
-                    s.keep.model = (!id.is_empty()).then_some(id);
-                    s.keep.model_title = title;
+                crate::screens::home::before_sending(cx, &account, move |cx| {
+                    let (id, title) = (id.clone(), title.clone());
+                    cx.under(|s: &mut HelperPage, _cx| {
+                        s.keep.model = (!id.is_empty()).then_some(id);
+                        s.keep.model_title = title;
+                    });
                 });
             }),
             How::Sheet,

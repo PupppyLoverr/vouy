@@ -50,6 +50,13 @@ pub fn dictate_search(cx: &mut crate::app::Cx, key: &str) {
     listen::start(cx, key);
 }
 
+pub fn hush_search(cx: &mut crate::app::Cx) {
+    if let Some(key) = listen::heard_into().filter(|k| k.starts_with("find:")) {
+        listen::stop(cx, &key, false);
+        cx.draft(&key).text.clear();
+    }
+}
+
 pub type Heard<S> = std::sync::Arc<dyn Fn(&mut S, &mut crate::app::Cx, &str) + Send + Sync>;
 
 pub fn hearing<S: Screen>(t: &crate::app::Theme, key: &str, done: Heard<S>) -> Option<crate::ui::Node> {

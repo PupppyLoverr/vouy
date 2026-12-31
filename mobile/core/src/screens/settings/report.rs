@@ -5,6 +5,7 @@ use crate::ui::{Keys, Node, Return, Role, col, icon, input, row, scroll, text};
 pub const MAIL: &str = "";
 const ISSUES: &str = "https://github.com/mohameodo/vouy/issues/new";
 const MOST: usize = 1500;
+const NOTE: usize = 600;
 
 const WHY: [(&str, &str); 3] = [("harm", "It's harmful or unsafe"), ("wrong", "It's wrong or made up"), ("other", "Something else")];
 
@@ -22,16 +23,21 @@ pub fn report(cx: &mut App, words: &str, from: &str) {
 
 pub fn body(why: &str, note: &str, from: &str, words: Option<&str>) -> String {
     let mut out = format!("Reason: {why}\nWhere: {from}\nApp: Vouy {}\n", super::about::VERSION);
-    let note = note.trim();
+    let note = cut(note.trim(), NOTE);
     if !note.is_empty() {
         out.push_str(&format!("Note: {note}\n"));
     }
     if let Some(w) = words.map(str::trim).filter(|w| !w.is_empty()) {
-        let cut: String = w.chars().take(MOST).collect();
-        let more = if cut.len() < w.len() { "..." } else { "" };
-        out.push_str(&format!("\nThe reply:\n{cut}{more}\n"));
+        let kept = cut(w, MOST);
+        let more = if kept.len() < w.len() { "..." } else { "" };
+        out.push_str(&format!("\nThe reply:\n{kept}{more}\n"));
     }
     out
+}
+
+fn cut(s: &str, most: usize) -> &str {
+    let end = s.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|e| *e <= most).last().unwrap_or(0);
+    &s[..end]
 }
 
 pub fn enc(s: &str) -> String {
@@ -127,6 +133,13 @@ mod tests {
         let b = body("Something else", "rude", "Crew, Scout", Some("hello there"));
         assert!(b.contains("Note: rude") && b.ends_with("The reply:\nhello there\n"));
         assert_eq!(body("x", "", "y", Some(&"a".repeat(2000))).matches('a').count(), MOST + 1);
+    }
+
+    #[test]
+    fn long_words_keep_the_link_short() {
+        let b = body("Something else", &"é".repeat(5000), "A task", Some(&"字".repeat(5000)));
+        assert!(b.contains(&"é".repeat(NOTE / 2)) && b.contains(&"字".repeat(MOST / 3)) && b.contains("..."));
+        assert!(link(false, &b).len() < 8000, "{}", link(false, &b).len());
     }
 
     #[test]

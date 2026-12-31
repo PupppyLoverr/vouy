@@ -2058,6 +2058,7 @@ Answer: `{"tasks":4,"memories":0,"phones":1,"work_stays":false}`.
 - In an organization: their own crew, flock and tides folder, their profile and picture, their pet setting and their phones' notification sign-ups.
 - For the server's own phone (`work_stays` true): every task that is not a member's, including ones from the desktop app, the server's crew, flock and tides, every memory, the profile and the notification sign-ups.
   Files in the work folder stay, and so do the server's settings, AI accounts and members' data.
+- Files anyone attached from a phone live in the project's `.vouy/uploads` folder in the work folder; they stay too and are swept after 30 days.
 - Membership stays: call `team.leave` after it to leave too. Nothing of another member is changed.
 
 ## texts: send Vouy a task from another app

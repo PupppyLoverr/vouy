@@ -177,22 +177,25 @@ impl Screen for Models {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = cx.get::<Accounts>("accounts.list", json!({}));
-        let mut choices: Vec<(Option<String>, String)> = vec![(None, "Same as the task".into())];
+        let mut choices: Vec<(Option<String>, String, String)> = vec![(None, "Same as the task".into(), String::new())];
         if let Some(a) = &got.data {
             for acct in a.accounts.iter().filter(|a| a.works) {
                 for m in &acct.models {
-                    choices.push((Some(m.clone()), format!("{m}, {}", acct.name)));
+                    choices.push((Some(m.clone()), format!("{m}, {}", acct.name), acct.id.clone()));
                 }
             }
         }
         let rows: Vec<Node> = choices
             .into_iter()
-            .map(|(id, words)| {
+            .map(|(id, words, account)| {
                 let on = id == self.now;
                 let who = self.id.clone();
                 pick_row(&t, &words, on).does(move |cx| {
-                    edit(cx, &who, "model", json!(id));
-                    cx.back();
+                    let (who, id, at) = (who.clone(), id.clone(), cx.at);
+                    crate::screens::home::before_sending(cx, &account, move |cx| {
+                        edit(cx, &who, "model", json!(id));
+                        cx.app.close_from(at);
+                    });
                 })
             })
             .collect();

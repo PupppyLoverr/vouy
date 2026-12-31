@@ -272,6 +272,7 @@ pub struct Picture {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Account {
+    pub id: String,
     pub name: String,
     pub works: bool,
     pub models: Vec<String>,

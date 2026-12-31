@@ -108,6 +108,10 @@ fn task_row(t: &Theme, id: &str, title: &str, sub: &str, (picking, on, last): (b
 }
 
 impl Screen for Archive {
+    fn close(&mut self, cx: &mut Cx) {
+        crate::screens::write::hush_search(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         if kit::ask_later(&self.q, &self.asked, &mut self.pending) {

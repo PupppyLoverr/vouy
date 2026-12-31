@@ -134,6 +134,10 @@ impl Pet {
 }
 
 impl Screen for Pet {
+    fn close(&mut self, cx: &mut Cx) {
+        crate::screens::write::hush_search(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let lock = cx.parts.get::<PetHere>().lock;

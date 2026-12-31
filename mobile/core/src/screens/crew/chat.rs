@@ -329,7 +329,10 @@ impl ChatScreen {
         let reply = move |_: &mut ChatScreen, cx: &mut Cx| {
             cx.tap(crate::app::Tap::Light);
             let (id, name, words) = (id.clone(), name.clone(), words.clone());
-            let items = vec![("reply".to_string(), "Reply".to_string()), ("copy".into(), "Copy".into()), ("report".into(), "Report this reply".into())];
+            let mut items = vec![("reply".to_string(), "Reply".to_string())];
+            if !words.trim().is_empty() {
+                items.extend([("copy".to_string(), "Copy".to_string()), ("report".into(), "Report this reply".into())]);
+            }
             crate::screens::settings::choose(cx, "", items, "", move |cx, pick| match pick {
                 "reply" => {
                     let (id, name) = (id.clone(), name.clone());

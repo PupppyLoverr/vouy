@@ -178,7 +178,7 @@ pub fn forget_words(owner: bool) -> &'static str {
     if owner {
         "Your tasks, including ones from the desktop app, your crew, memories, profile and notification sign-ups are deleted from it. Files in the work folder stay, and so does the data of members."
     } else {
-        "Your tasks, crew, profile and notification sign-ups are deleted from it. You stay on the team, and nothing of other members changes."
+        "Your tasks, crew, profile and notification sign-ups are deleted from it. Files you added to projects stay. You stay on the team, and nothing of other members changes."
     }
 }
 
