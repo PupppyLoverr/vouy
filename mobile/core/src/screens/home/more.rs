@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use crate::app::{Cx, Route, Screen};
@@ -12,8 +14,8 @@ fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-fn ask(cx: &mut Cx, op: &str, args: Value) -> Option<Value> {
-    cx.get::<Value>(op, args).data.map(|v| (*v).clone())
+fn ask(cx: &mut Cx, op: &str, args: Value) -> Option<Arc<Value>> {
+    cx.get::<Value>(op, args).data
 }
 
 pub fn counts(cx: &mut Cx) -> [String; 9] {

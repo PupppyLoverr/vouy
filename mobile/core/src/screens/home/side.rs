@@ -48,7 +48,14 @@ fn open(r: &TaskRow) -> bool {
 
 pub fn groups(order: &[String], rows: Vec<TaskRow>) -> Vec<Group> {
     let mut rows: Vec<TaskRow> = rows.into_iter().filter(|r| r.more.from.as_deref() != Some("tide")).collect();
-    rows.sort_by_key(|r| (!open(r), if open(r) { r.more.started.or(r.updated).unwrap_or(0) } else { -r.updated.unwrap_or(0) }));
+    rows.sort_by_key(|r| {
+        let rank = match r.state {
+            TaskState::Waiting => 0,
+            TaskState::Working => 1,
+            _ => 2,
+        };
+        (rank, if open(r) { r.more.started.or(r.updated).unwrap_or(0) } else { -r.updated.unwrap_or(0) })
+    });
     let mut out: Vec<Group> = order.iter().map(|n| Group { name: n.clone(), rows: vec![] }).collect();
     for r in rows {
         let name = if r.project.is_empty() { crate::view::base(&r.cwd).to_string() } else { r.project.clone() };
@@ -111,6 +118,7 @@ impl Screen for Side {
             .bg(if t.dark { white(0.13) } else { t.fill2 })
             .text_size(15.)
             .weight(500)
+            .track(0.)
             .role(Role::Button)
             .say("Switch server")
             .child(div().size(8.).round(4.).bg(dot_c))
@@ -215,6 +223,7 @@ pub struct Servers;
 fn server_row(t: &Theme, s: &ServerView, on: bool) -> Node {
     let id = s.id.clone();
     let sub = match &s.line {
+        Connection::Online if s.place.is_empty() => "Online".into(),
         Connection::Online => s.place.clone(),
         Connection::Connecting => "Connecting".into(),
         Connection::Offline => "Not answering".into(),
@@ -281,5 +290,16 @@ mod tests {
         assert_eq!(names, ["site", "aurora", "umbrella"]);
         assert_eq!(g[1].rows.len(), 2);
         assert_eq!(g[1].rows[0].updated, Some(9));
+    }
+
+    #[test]
+    fn waiting_comes_before_working() {
+        let mut work = row("aurora", 1);
+        work.state = TaskState::Working;
+        let mut wait = row("aurora", 5);
+        wait.state = TaskState::Waiting;
+        let g = groups(&[], vec![row("aurora", 9), work, wait]);
+        let states: Vec<TaskState> = g[0].rows.iter().map(|r| r.state).collect();
+        assert_eq!(states, [TaskState::Waiting, TaskState::Working, TaskState::Idle]);
     }
 }

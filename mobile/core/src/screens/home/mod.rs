@@ -10,7 +10,7 @@ mod words;
 use serde_json::Value;
 
 use super::Answer;
-use crate::app::{App, CrewStyle, Event, Mode, Part, Route, Screen, Wall};
+use crate::app::{App, CrewStyle, Event, How, Mode, Part, Route, Screen, Wall};
 
 pub use demo::spare;
 #[allow(unused_imports)]
@@ -70,9 +70,15 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             app.open(Route::Scan);
         }
         "XConfirm" => {
-            app.core.remove_server(crate::demo::ID.into());
             app.open(Route::Welcome);
-            app.open(Route::Confirm(start::SAMPLE.into()));
+            let found = start::Found {
+                id: crate::demo::ID.into(),
+                name: "Office Mac mini".into(),
+                place: "office.local:7332".into(),
+                provider: Some("claude".into()),
+                pinned: true,
+            };
+            app.present(start::Confirm::shown(found), How::Push);
         }
         "XHome" | "XHomeL" => {
             walls(app, plain);

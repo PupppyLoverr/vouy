@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use crate::app::{Cx, Here, Route};
+use crate::app::{Cx, Here, Route, Theme};
 use crate::core::{Connection, TaskRow, TaskState};
 use crate::kit::{self, Tab};
 use crate::ui::{Mood, Node, Role, center, col, div, row, text};
@@ -97,7 +97,7 @@ fn empty(cx: &mut Cx) -> Node {
             let name = crate::view::base(cwd).to_string();
             let buttons = tries.iter().map(|w| {
                 let (cwd, w) = (cwd.clone(), w.to_string());
-                kit::glass(center().w(238.).h(44.).px(15.).text_size(15.).weight(500).color(t.text).role(Role::Button), &t, 22.)
+                kit::glass(center().w(238.).h(44.).px(15.).text_size(15.).weight(500).track(0.).color(t.text).role(Role::Button), &t, 22.)
                     .child(text(w.clone()).nowrap())
                     .does(move |cx| start(cx, &cwd, &w))
             });
@@ -125,9 +125,9 @@ fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>) -> Node {
     let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) = rows.into_iter().partition(|r| matches!(r.state, TaskState::Waiting | TaskState::Working));
     open.sort_by_key(|r| (r.state != TaskState::Waiting, r.more.started));
     rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
+    rest.truncate(30);
     let n = open.len();
-    let open_rows: Vec<Node> =
-        open.into_iter().enumerate().map(|(i, r)| kit::task_row(&t, mood(r.state), &r.title, &sub(&r), None, i + 1 == n).key(&r.id).does(open_task(&r.id))).collect();
+    let open_rows: Vec<Node> = open.into_iter().enumerate().map(|(i, r)| shown_row(t, r, i + 1 == n)).collect();
     let mut kids = vec![note, col().opacity(0.74).kids(open_rows)];
     let days: Vec<i64> = rest.iter().map(|r| kit::days_ago(cx, r.updated.unwrap_or(0))).collect();
     let mut day = i64::MIN;
@@ -136,15 +136,20 @@ fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>) -> Node {
             day = days[i];
             kids.push(kit::gh(&t, kit::day_name(cx, r.updated.unwrap_or(0)), None));
         }
-        let right = match r.state {
-            TaskState::Failed => Some(kit::tag(&t, r.more.why.clone().unwrap_or_else(|| "Failed".into()), Some(t.bad))),
-            _ => r.more.added.map(|a| kit::pm(&t, a, r.more.removed.unwrap_or(0))),
-        };
         let last = days.get(i + 1) != Some(&day);
-        kids.push(kit::task_row(&t, mood(r.state), &r.title, &sub(&r), right, last).key(&r.id).does(open_task(&r.id)));
+        kids.push(shown_row(t, r, last));
     }
     let list = kit::list(cx, "Tasks", 180., [col().kids(kids)]);
     kit::page(cx, list, [bar(cx, true), kit::dock(cx, Tab::Tasks, "Start a task")])
+}
+
+fn shown_row(t: Theme, r: TaskRow, last: bool) -> Node {
+    let right = match r.state {
+        TaskState::Failed => Some(kit::tag(&t, r.more.why.clone().unwrap_or_else(|| "Failed".into()), Some(t.bad))),
+        TaskState::Idle => r.more.added.map(|a| kit::pm(&t, a, r.more.removed.unwrap_or(0))),
+        _ => None,
+    };
+    kit::task_row(&t, mood(r.state), &r.title, &sub(&r), right, last).key(&r.id).does(open_task(&r.id))
 }
 
 pub fn tasks_state(cx: &mut Cx) -> Option<Node> {

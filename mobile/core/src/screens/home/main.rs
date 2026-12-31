@@ -28,8 +28,8 @@ pub fn retry(cx: &mut Cx) {
 }
 
 pub fn chip(t: &Theme) -> Node {
-    kit::glass(row().h(38.).px(14.).gap(10.).text_size(16.).color(t.text).role(Role::Button), t, 19.)
-        .child(spinner(16., t.wait, 2.))
+    kit::glass(row().h(38.).pl(14.).pr(16.).gap(9.).text_size(15.).color(t.text).role(Role::Button), t, 19.)
+        .child(spinner(15., t.wait, 2.))
         .child(text("Reconnecting").nowrap())
         .say("Reconnecting, try now")
         .does(retry)
@@ -197,7 +197,8 @@ impl Screen for Home {
             .child(eyes(Mood::Work, 66.).color(t.text).mb(24.).say("Vouy"))
             .child(text(words::hello(hour, name.as_deref())).one_line())
             .child(text(sub).color(ink).one_line().role(Role::Button).go(to));
-        let stack = need.first().map(|r| div().abs().left(20.).right(20.).top(top + 132.).child(card(&t, r, need.len() > 1, shown_wall)));
+        let w = (cx.room.w - 40.).min(520.);
+        let stack = need.first().map(|r| div().abs().left((cx.room.w - w) / 2.).w(w).top(top + 132.).child(card(&t, r, need.len() > 1, shown_wall)));
         let circle = |icon: &str, label: &str| {
             let n = kit::circ(&t, icon, label);
             if wall.photo.is_some() { n.fill(crate::ui::Fill::Glass { tint: white(0.14), blur: 10., rim: true, light: false }) } else { n }

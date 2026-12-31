@@ -71,7 +71,7 @@ fn thumb(cx: &Cx, src: Option<String>, label: &str, on: bool, w: f32) -> Node {
     };
     let ring = div().abs().inset(0.).round(16.);
     let ring = if on { ring.inner(0., 0., 0., 2., t.text) } else { ring.inner(0., 0., 0., 1., if t.dark { white(0.14) } else { crate::ui::black(0.1) }) };
-    col().w(w).role(Role::Button).say(label).picked(on).child(pic.child(ring)).child(text(label).font(15., 20.).mt(7.).color(if on { t.text } else { t.muted }).text_center().one_line())
+    col().w(w).track(0.).role(Role::Button).say(label).picked(on).child(pic.child(ring)).child(text(label).font(15., 20.).mt(7.).color(if on { t.text } else { t.muted }).text_center().one_line())
 }
 
 fn source(name: &str, dark: bool) -> Option<String> {
@@ -125,6 +125,7 @@ impl Screen for Backdrop {
         tiles.push(named(cx, "arches", "Arches", 0.44));
         let add = col()
             .w(w)
+            .track(0.)
             .role(Role::Button)
             .say("Add a photo")
             .child(center().h((w * 152. / 110.).round()).round(16.).bg(t.fill).child(icon("plus", 24.).color(t.soft)))
@@ -248,6 +249,7 @@ impl Screen for Adjust {
                 row()
                     .pad(12., 18., 0., 18.)
                     .gap(8.)
+                    .track(0.)
                     .child(kit::bt(&t, "Another photo", Look::Fill).bg(white(0.12)).does(|cx| cx.cmd(Cmd::Pick { source: Source::Photos, many: false })))
                     .child(kit::bt(&t, "Take a photo", Look::Fill).bg(white(0.12)).does(|cx| cx.cmd(Cmd::Pick { source: Source::Camera, many: false }))),
             );
@@ -457,6 +459,7 @@ impl Screen for CrewLook {
         let card = |cx: &Cx, on: bool, head: &str, sub: &str, heads: Vec<Node>, pick: CrewStyle| {
             col()
                 .pad(16., 18., 18., 18.)
+                .track(0.)
                 .round(16.)
                 .bg(t.fill)
                 .when(on, |n| n.inner(0., 0., 0., 2., t.text))
@@ -480,7 +483,7 @@ impl Screen for CrewLook {
         let ids: Vec<String> = mates.map(|c| c.mates.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
         let write_first = kit::line("Let them write to you first", "").right(kit::tog(&t, first.unwrap_or(true))).node(&t).switched(move |_: &mut CrewLook, cx, on| {
             for id in &ids {
-                cx.save("crew.edit", json!({"id": id, "first": on}));
+                cx.save("crew.edit", json!({"mate": id, "first": on}));
             }
             cx.guess("crew.list", &json!({}), |v| {
                 if let Some(all) = v.get_mut("mates").and_then(|m| m.as_array_mut()) {

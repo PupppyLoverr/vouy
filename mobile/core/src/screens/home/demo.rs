@@ -1,17 +1,31 @@
+use std::sync::Mutex;
+
 use serde_json::{Value, json};
 
 use super::super::Answer;
 use crate::demo::NOW;
+
+static FIRST: Mutex<bool> = Mutex::new(true);
+
+const MATES: [(&str, &str, &str, Option<&str>); 6] = [
+    ("scout", "Scout", "working", Some("Searching support mail")),
+    ("maker", "Maker", "working", Some("Building pricing.html")),
+    ("critic", "Critic", "idle", None),
+    ("tester", "Tester", "idle", None),
+    ("writer", "Writer", "idle", None),
+    ("keeper", "Keeper", "idle", None),
+];
 
 pub fn answer(_op: &str, _ask: &Value) -> Answer {
     None
 }
 
 fn mate(id: &str, name: &str, state: &str, doing: Option<&str>) -> Value {
-    json!({"id": format!("crew:{id}"), "name": name, "look": id, "state": state, "doing": doing, "first": true, "ready": true, "unread": 0})
+    let first = *FIRST.lock().unwrap_or_else(|e| e.into_inner());
+    json!({"id": format!("crew:{id}"), "name": name, "look": id, "state": state, "doing": doing, "first": first, "ready": true, "unread": 0})
 }
 
-pub fn spare(op: &str, _ask: &Value) -> Answer {
+pub fn spare(op: &str, ask: &Value) -> Answer {
     let v = match op {
         "team.me" => json!({"name": "Sam", "initial": "S", "color": "#2F5293", "picture": null, "does": "Developer", "use_name": true}),
         "files.projects" => json!({"work": "/work", "projects": [
@@ -21,14 +35,10 @@ pub fn spare(op: &str, _ask: &Value) -> Answer {
             {"name": "notes", "path": "/work/notes", "git": false, "branch": null, "last": NOW - 86_400},
             {"name": "photos", "path": "/work/photos", "git": false, "branch": null, "last": NOW - 172_800}
         ], "cut": false}),
-        "crew.list" => json!({"mates": [
-            mate("scout", "Scout", "working", Some("Searching support mail")),
-            mate("maker", "Maker", "working", Some("Building pricing.html")),
-            mate("critic", "Critic", "idle", None),
-            mate("tester", "Tester", "idle", None),
-            mate("writer", "Writer", "idle", None),
-            mate("keeper", "Keeper", "idle", None)
-        ], "everyone": {"count": 6, "last": null, "unread": 0}, "tasks": 1, "project": "site"}),
+        "crew.list" => {
+            let mates: Vec<Value> = MATES.iter().map(|(id, name, state, doing)| mate(id, name, state, *doing)).collect();
+            json!({"mates": mates, "everyone": {"count": 6, "last": null, "unread": 0}, "tasks": 1, "project": "site"})
+        }
         "studio.list" => {
             let items: Vec<Value> = ["Budget 2027", "Release notes", "Pricing page", "Poster", "Shelf bracket", "Roadmap"]
                 .iter()
@@ -56,7 +66,16 @@ pub fn spare(op: &str, _ask: &Value) -> Answer {
             {"name": "gmail", "title": "Gmail", "state": "ready", "on": true}
         ], "popular": []}),
         "usage.get" => json!({"range": "7d", "tokens": 4_200_000, "input": 3_900_000, "output": 300_000, "cost": 11.8, "calls": 412, "tasks": 23, "days": [], "top": 0, "models": [], "cut": false}),
-        "crew.edit" => json!({}),
+        "crew.edit" => {
+            let id = ask.get("mate").and_then(Value::as_str).unwrap_or_default();
+            let Some((id, name, state, doing)) = MATES.iter().find(|m| format!("crew:{}", m.0) == id) else {
+                return Some(Err("No teammate has that id.".into()));
+            };
+            if let Some(on) = ask.get("first").and_then(Value::as_bool) {
+                *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = on;
+            }
+            mate(id, name, state, *doing)
+        }
         _ => return None,
     };
     Some(Ok(v))
