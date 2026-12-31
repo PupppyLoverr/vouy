@@ -376,6 +376,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             json!({"removed": name})
         }
         "machine.ping" => json!({"at": NOW * 1000}),
+        "machine.leave" => json!({"left": true, "key": true, "push": true}),
         "machine.update" => json!({"from": "0.1.51", "to": "0.1.52", "status": "upgraded"}),
         _ => return None,
     };
