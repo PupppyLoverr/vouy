@@ -112,8 +112,21 @@ impl File {
                     cx.blur();
                     cx.toast("Saved");
                 }
+                Err(why) if why.starts_with("This file changed since") => Sure::ask(cx, "This file changed", "Someone changed it after you opened it. Save yours over theirs, or cancel and keep editing.", "Save mine", true, |cx| {
+                    cx.under::<Self>(|s, cx| s.save_over(cx));
+                }),
                 Err(why) => cx.sorry(why),
             }
+        });
+    }
+
+    fn save_over(&mut self, cx: &mut Cx) {
+        cx.post::<Self>("files.read", json!({"path": self.full()}), |s, cx, got| match got {
+            Ok(v) => {
+                s.hash = v["hash"].as_str().map(String::from);
+                s.save(cx, String::new());
+            }
+            Err(why) => cx.sorry(why),
         });
     }
 
@@ -218,6 +231,7 @@ impl Screen for File {
                     hash = d.hash.clone();
                     if self.editing {
                         let field = input(self.draft.clone(), "")
+                            .say(format!("Text of {}", self.name()))
                             .multi(usize::MAX)
                             .mono()
                             .track(0.)

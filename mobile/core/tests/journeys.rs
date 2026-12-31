@@ -1186,3 +1186,37 @@ fn j09_studio() {
 fn rest() {
     p.done("studio");
 }
+
+#[test]
+fn j10_save_over_a_change() {
+    let Some((_l, rig, phone, dir)) = begin("save over a change") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("open a file");
+    p.tap("More");
+    p.tap("Projects");
+    p.show("projects");
+    p.tap("aurora");
+    p.tap("Files");
+    p.show("files");
+    p.tap("notes.txt");
+    p.show("file");
+    p.tap("Edit");
+    p.step("someone else changes it");
+    p.typ("Text of notes.txt", "Buy milk\nBuy bread\n");
+    let notes = rig.aurora().join("notes.txt");
+    fs::write(&notes, "Buy milk\nCall Sam\n").unwrap();
+    p.step("save it");
+    p.tap("Save");
+    p.see("This file changed", 5);
+    p.check(fs::read_to_string(&notes).unwrap_or_default() == "Buy milk\nCall Sam\n", "nothing is lost before you choose");
+    p.tap("Cancel");
+    p.check(p.words().contains("Buy bread"), "your edit is still there");
+    p.tap("Save");
+    p.see("This file changed", 5);
+    p.tap("Save mine");
+    let saved = p.until(Duration::from_secs(5), |_| fs::read_to_string(&notes).is_ok_and(|t| t == "Buy milk\nBuy bread\n"));
+    p.check(saved, "your version is saved after you chose it");
+    p.check(p.toasts.iter().any(|t| t == "Saved"), "it says saved");
+    p.check(p.labels().iter().any(|l| l == "Edit"), "the editor closes after saving");
+    p.done("save over a change");
+}
