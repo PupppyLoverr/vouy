@@ -185,6 +185,7 @@ impl Screen for Tasks {
 
 ```sh
 DESIGNS=/path/to/design/pictures mobile/preview/look.sh XTasks XTask
+DESIGNS=/path/to/design/pictures mobile/preview/look.sh all
 ```
 
 This draws the screens in Chromium and prints how many pixels differ from the design. The iPhone app takes `-screen XTasks` at launch and opens the same state.
