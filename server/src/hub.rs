@@ -309,6 +309,7 @@ impl Run {
             i.began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs());
             i.doing = None;
         }
+        let mine = matches!(by, WsIdentity::GateKey(_));
         i.by = by;
         if i.title.is_none() {
             i.title = words.lines().next().map(|l| l.chars().take(60).collect());
@@ -327,6 +328,9 @@ impl Run {
         let (cwd, began) = { let i = lock(&self.inner); (i.cwd.clone(), i.began) };
         tokio::spawn(async move {
             let turn = match held { Some(g) => g, None => run.gate.clone().lock_owned().await };
+            if let (Some(server), Some(blocks)) = (run.server.upgrade(), params["prompt"].as_array_mut()) {
+                crate::phone::commands::expand(&server, blocks, mine).await;
+            }
             if let Some(server) = run.server.upgrade().filter(|_| !steer)
                 && let Some(note) = crate::phone::mark_begin(&server, &session, &cwd, &said).await
                 && let Some(blocks) = params["prompt"].as_array_mut()

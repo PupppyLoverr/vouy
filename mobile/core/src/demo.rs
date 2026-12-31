@@ -196,7 +196,7 @@ fn big() -> Vec<Value> {
 fn options() -> Value {
     json!([
         {"id": "model", "name": "Model", "category": "model", "currentValue": "large", "options": [
-            {"value": "large", "name": "Large"}, {"value": "small", "name": "Small"}]},
+            {"value": "large", "name": "Large"}, {"value": "small", "name": "Small"}, {"value": "gemini-3-pro", "name": "Gemini 3 Pro"}]},
         {"id": "mode", "name": "Approvals", "category": "mode", "currentValue": "ask", "options": [
             {"value": "ask", "name": "Ask first"}, {"value": "auto", "name": "Auto"}, {"value": "plan", "name": "Plan only"}]},
     ])

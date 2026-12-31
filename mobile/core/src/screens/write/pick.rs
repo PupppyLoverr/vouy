@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use super::compose::{self, Commands as List, Crew, Models, glow, model_id, set_pick};
+use super::compose::{self, Crew, Models, glow, model_id, set_pick};
 use super::place::{Browse, PagePick};
 use crate::app::{Cmd, Cx, Event, How, Route, Screen, Source, Theme};
 use crate::kit;
@@ -204,6 +204,7 @@ impl Screen for Add {
 
 pub struct Model {
     pub key: String,
+    pub again: bool,
 }
 
 fn icon_of(name: &str) -> &str {
@@ -226,12 +227,34 @@ impl Model {
             });
         }
     }
+
+    fn retry(cx: &mut Cx, key: &str) {
+        let Some(task) = cx.task(key) else { return cx.back() };
+        let d = cx.draft(key).clone();
+        let models = cx.get::<Models>("accounts.models", json!({})).data;
+        let v = task.view(0);
+        let Some(said) = super::slash::last_said(&v.changed, &v.order) else { return cx.back() };
+        let Some(o) = v.options.iter().find(|o| o.category == "model") else { return cx.sorry("This task can't change its model.") };
+        let Some(value) = super::send::model_value(o, &d, models.as_deref()) else { return cx.sorry("This task can't use that model.") };
+        if value == o.current {
+            task.send(said, vec![]);
+            return cx.back();
+        }
+        cx.wait(task.clone().set_option(o.id.clone(), value), move |_: &mut Model, cx, got| match got {
+            Ok(()) => {
+                task.clone().send(said.clone(), vec![]);
+                cx.back();
+            }
+            Err(why) => cx.sorry(why.to_string()),
+        });
+    }
 }
 
 impl Screen for Model {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let key = self.key.clone();
+        let again = self.again;
         let got = cx.get::<Models>("accounts.models", json!({}));
         let Some(m) = got.data.clone() else {
             let body = if got.busy { kit::loading(&t) } else { kit::retry(&t, got.error.as_deref().unwrap_or("No models"), "accounts") };
@@ -257,7 +280,11 @@ impl Screen for Model {
                     let (k, id) = (k.clone(), id.clone());
                     crate::screens::home::before_sending(cx, &account, move |cx| {
                         set_pick(cx.draft(&k), "model", &id);
-                        Model::change_task(cx, &k);
+                        if again {
+                            Model::retry(cx, &k);
+                        } else {
+                            Model::change_task(cx, &k);
+                        }
                     });
                 })
             })
@@ -323,24 +350,14 @@ fn slider(cx: &Cx, key: &str, efforts: &[String], at: usize, m: &Models) -> Node
 
 pub struct Commands {
     pub key: String,
-    pub mine: Option<Vec<(String, String)>>,
 }
 
 impl Screen for Commands {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        if self.mine.is_none() {
-            self.mine = Some(cx.task(&self.key).map(|task| task.view(0).commands.iter().map(|c| (c.name.clone(), c.detail.clone())).collect()).unwrap_or_default());
-        }
-        let mut all = self.mine.clone().unwrap_or_default();
-        let got = cx.get::<List>("knows.commands", json!({}));
-        for c in got.data.iter().flat_map(|l| l.items.iter()) {
-            if !all.iter().any(|(n, _)| *n == c.name) {
-                all.push((c.name.clone(), c.about.clone()));
-            }
-        }
+        let (all, busy, error) = super::slash::listed(cx, &self.key);
         if all.is_empty() {
-            let body = if got.busy { kit::loading(&t) } else { kit::empty(&t, Mood::Idle, "No commands", got.error.as_deref().unwrap_or("")).pb(20.) };
+            let body = if busy { kit::loading(&t) } else { kit::empty(&t, Mood::Idle, "No commands", error.as_deref().unwrap_or("")).pb(20.) };
             return kit::sheet(cx, "Commands", None, [body]);
         }
         let rows: Vec<Node> = all

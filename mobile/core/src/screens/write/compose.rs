@@ -83,6 +83,10 @@ pub struct Crew {
 pub struct Command {
     pub name: String,
     pub about: String,
+    pub kind: String,
+    pub takes: Option<String>,
+    pub needs: bool,
+    pub task: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -330,19 +334,17 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
     match popup_of(&text) {
         Popup::None => None,
         Popup::Slash(q) => {
-            let mut all: Vec<(String, String)> = commands.to_vec();
-            if let Some(got) = cx.get::<Commands>("knows.commands", json!({})).data {
-                for c in &got.items {
-                    if !all.iter().any(|(n, _)| *n == c.name) {
-                        all.push((c.name.clone(), c.about.clone()));
-                    }
+            let (mut all, _, _) = super::slash::listed(cx, key);
+            for (name, about) in commands {
+                if !all.iter().any(|(n, _)| n == name) {
+                    all.push((name.clone(), about.clone()));
                 }
             }
-            let hits: Vec<(String, String)> = all.into_iter().filter(|(n, _)| n.starts_with(&q)).take(fit).collect();
+            let hits = super::slash::filtered(all, &q);
             if hits.is_empty() {
                 return None;
             }
-            let rows = hits
+            let rows: Vec<Node> = hits
                 .into_iter()
                 .enumerate()
                 .map(|(i, (name, about))| {
@@ -351,7 +353,8 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
                     shelf_row(&t, i == 0, None, &format!("/{name}"), &about).key(&name).does(move |cx| use_command(cx, &k, &n))
                 })
                 .collect();
-            Some(shelf(&t, rows))
+            let list = crate::ui::scroll().max_h(fit as f32 * 48.).key("commands").child(col().kids(rows));
+            Some(kit::thick(col().p(6.).mb(10.), &t, 20.).key("shelf").child(list))
         }
         Popup::At(q) => {
             let mut rows = Vec::new();
@@ -412,21 +415,7 @@ pub struct Found {
 }
 
 pub fn use_command(cx: &mut Cx, key: &str, name: &str) {
-    match name {
-        "flock" => {
-            cx.draft(key).text.clear();
-            cx.open(Route::Flock(None));
-        }
-        "usage" => {
-            cx.draft(key).text.clear();
-            cx.open(Route::Usage);
-        }
-        "permissions" => {
-            cx.draft(key).text.clear();
-            cx.open(Route::Runtime);
-        }
-        _ => cx.draft(key).text = format!("/{name} "),
-    }
+    super::slash::pick(cx, key, name);
 }
 
 pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> Node {
@@ -491,7 +480,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
                 let k = key.to_string();
                 let ready = d.ready() && !ask.sending;
                 sure(&t, "arrow-up", "Send", ready).act(On::Tap, act(move |s: &mut S, cx, _| {
-                    if !cx.draft(&k).ready() {
+                    if !cx.draft(&k).ready() || super::slash::typed(cx, &k) {
                         return;
                     }
                     cx.tap(crate::app::Tap::Light);

@@ -8,28 +8,6 @@ use crate::phone::Answer;
 
 const RULE_FILES: [&str; 4] = ["AGENTS.md", "VOUY.md", "vouy.md", "CLAUDE.md"];
 const EFFORTS: [&str; 8] = ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const COMMANDS: [(&str, &str, Option<&str>); 19] = [
-    ("compact", "Shorten the chat", None),
-    ("rename", "Give the task a new name", Some("new name")),
-    ("usage", "Tokens and cost", None),
-    ("doctor", "Check the setup", Some("what to check")),
-    ("permissions", "What runs without asking", None),
-    ("status", "How this task is set up", None),
-    ("model", "The model and the others you can pick", None),
-    ("effort", "How hard the model thinks", None),
-    ("skills", "The skills this task can use", None),
-    ("mcp", "Connectors and their sign-ins", Some("list, show, login")),
-    ("hook", "Hooks and their trust", Some("list, trust, test")),
-    ("settings", "Show or change a setting", Some("set KEY VALUE")),
-    ("fast", "Whether fast mode is on", None),
-    ("provider", "The model provider and the others you can pick", None),
-    ("models", "Every model you can use", None),
-    ("sessions", "Saved tasks in this project", None),
-    ("workspace", "More folders this task can use", Some("list, add, remove")),
-    ("version", "The Vouy version", None),
-    ("help", "Every command", None),
-];
-
 fn roots(at: &Place) -> [(&'static str, &'static str, PathBuf); 3] {
     [("vouy", "Vouy", vouy(at).join("skills")), ("claude", "Claude", at.home.join(".claude/skills")), ("agents", "Agents", at.home.join(".agents/skills"))]
 }
@@ -62,7 +40,8 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Option<Answer> {
             Ok(json!({"id": text(ask, "rule"), "lines": lines(&body), "text": body, "cut": cut}))
         }),
         "rule_save" => rule_save(at, text(ask, "rule"), ask["text"].as_str().unwrap_or_default()),
-        "commands" => Ok(commands(at)),
+        "commands" => Ok(super::super::commands::list(at, all_skills(at).into_iter().filter(|s| s["on"] == true).collect(), ask["own"] == true)),
+        "expand" => super::super::commands::answer(at, ask),
         _ => return None,
     })
 }
@@ -422,13 +401,6 @@ fn rule_save(at: &Place, id: &str, body: &str) -> Answer {
     Ok(json!({"id": id, "lines": lines(body)}))
 }
 
-fn commands(at: &Place) -> Value {
-    let mut items: Vec<Value> = COMMANDS.iter().map(|(n, a, t)| json!({"name": n, "about": a, "kind": "vouy", "takes": t})).collect();
-    items.extend(all_skills(at).into_iter().filter(|s| s["on"] == true).map(|s| json!({"name": s["name"], "about": s["about"], "kind": "skill", "takes": null})));
-    items.truncate(ROWS);
-    json!({"items": items})
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::tests::place;
@@ -464,7 +436,7 @@ mod tests {
         assert!(skill_add(&at, "aurora/../../home").is_err());
         answer(&at, "skill_delete", &json!({"skill": "vouy/one"})).unwrap().unwrap();
         assert!(!vouy(&at).join("skills/one").exists());
-        let names: Vec<String> = commands(&at)["items"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<String> = answer(&at, "commands", &json!({})).unwrap().unwrap()["items"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect();
         assert!(names.contains(&"compact".into()) && names.contains(&"two".into()));
     }
 

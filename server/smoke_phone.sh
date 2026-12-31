@@ -52,7 +52,7 @@ f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(45)' "$r/data/
       link=$(invite)
       local args=("$link")
       case $name in
-        crew) args+=("$home" "$r/model.log") ;;
+        crew|team) args+=("$home" "$r/model.log") ;;
         flock|usage|prefs|texts) args+=("$home") ;;
         tides) args+=("$home" "$VOUY_ENGINE" "$r/model.log") ;;
         accounts) args+=("$home" "$server" "$r/model.log" "$VOUY_PROVIDER_URL") ;;
