@@ -413,7 +413,7 @@ impl Screen for Inbox {
             Part::History => self.history(cx),
             Part::Pages => self.pages(cx),
         });
-        let list = crate::ui::scroll().inset(0.).key(("inbox", on)).child(col().pt(cx.room.top + 63.).pb(200.).kids(kids));
+        let list = crate::ui::scroll().inset(0.).key(("inbox", on)).child(kit::column(col().pt(cx.room.top + 63.).pb(200.).kids(kids)));
         let hint = if self.part == Part::Pages { "Tell Vouy what to write" } else { "Tell Vouy" };
         let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(kit::back(&t)).child(crate::ui::space()).child(self.right(&t));
         kit::page(cx, list, [top, kit::dock(cx, Tab::Home, hint)])

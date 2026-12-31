@@ -11,7 +11,7 @@ fn panel(cx: &Cx, head: &str, kids: Vec<Node>) -> Node {
     let t = &cx.t;
     let start = text(head).font(20., 27.).weight(600).track(-0.015 * 20.).pad(20., 18., 10., 18.).role(crate::ui::Role::Header);
     let inside = scroll().max_h((cx.room.h - cx.room.top - 120.).max(300.)).child(col().kids(kids));
-    let body = kit::thick(col().abs().left(8.).right(8.).bottom(8.).clip().pb(14.), t, 34.).key("panel").flag(crate::ui::act::PANEL).child(start).child(inside);
+    let body = kit::thick(col().abs().left(kit::sheet_side(cx)).right(kit::sheet_side(cx)).bottom(8.).clip().pb(14.), t, 34.).key("panel").flag(crate::ui::act::PANEL).child(start).child(inside);
     div().child(kit::scrim(0.45, 6.)).child(body)
 }
 
@@ -290,7 +290,7 @@ impl Screen for Model {
 
 fn slider(cx: &Cx, key: &str, efforts: &[String], at: usize, m: &Models) -> Node {
     let t = cx.t;
-    let w = cx.room.w - 16. - 36.;
+    let w = cx.room.w - 2. * kit::sheet_side(cx) - 36.;
     let n = efforts.len().max(2);
     let x = |i: usize| 18. + i as f32 * (w - 36.) / (n - 1) as f32;
     let track = if t.dark { white(0.1) } else { black(0.06) };

@@ -252,7 +252,7 @@ impl Screen for Search {
         let kids = if ready { Self::results(cx, &asked) } else { Self::recent(cx) };
         let bottom = if cx.keyboard > 0. { cx.keyboard + 10. } else { (cx.room.bottom - 9.).max(14.) };
         let kb = cx.keyboard.max(0.);
-        let list = scroll().abs().left(0.).right(0.).top(0.).bottom(kb).key("list").child(col().pt(cx.room.top + 19.).pb(bottom - kb + 70.).kids(kids));
+        let list = scroll().abs().left(0.).right(0.).top(0.).bottom(kb).key("list").child(kit::column(col().pt(cx.room.top + 19.).pb(bottom - kb + 70.).kids(kids)));
         let strip = |n: Node| n.abs().left(0.).right(0.).top(0.).h(cx.room.top + 13.);
         let fade = div()
             .abs()
@@ -278,7 +278,7 @@ impl Screen for Search {
             });
         let pill = kit::glass(row().flex1().h(48.).px(16.).gap(12.).color(t.text), &t, 24.).child(icon("search", 20.)).child(field);
         let shut = kit::glass(crate::ui::center().size(48.).shrink0().color(t.text).say("Close search"), &t, 24.).child(icon("close", 22.)).does(|cx| cx.back());
-        let bar = row().abs().left(16.).right(16.).bottom(bottom).gap(10.).key("bar").child(pill).child(shut);
+        let bar = row().abs().left(16. + kit::read_side(cx)).right(16. + kit::read_side(cx)).bottom(bottom).gap(10.).key("bar").child(pill).child(shut);
         div().bg(t.bg).child(list).child(fade).child(bar)
     }
 }

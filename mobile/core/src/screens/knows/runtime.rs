@@ -174,7 +174,7 @@ impl Screen for Runtime {
             None => {
                 let p = got.data.unwrap_or_default();
                 let can = p.can_set;
-                let most = (cx.room.w - 200.).max(80.);
+                let most = (cx.room.w.min(kit::READ) - 200.).max(80.);
                 let value = |label: &str, v: &str| kit::line(label, "").right(row().shrink0().child(text(v.to_string()).one_line().max_w(most).mr(6.)).child(kit::chev(&t))).node(&t).role(Role::Button).say(label.to_string()).when(!can, |n| n.opacity(0.5));
                 let (a, e, h) = (p.ask_before_choices.clone(), p.effort_choices.clone(), p.helpers_choices.clone());
                 let (a_on, e_on, h_on) = (p.ask_before.clone(), p.effort.clone(), p.helpers.to_string());

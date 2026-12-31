@@ -78,7 +78,7 @@ impl Screen for Pick {
                 l.call.interrupt = on;
             }
         })));
-        let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8.).pb(12.).clip(), &t, 34.).key("panel").flag(act::PANEL).kids(kids);
+        let panel = kit::thick(col().abs().left(kit::sheet_side(cx)).right(kit::sheet_side(cx)).bottom(8.).pb(12.).clip(), &t, 34.).key("panel").flag(act::PANEL).kids(kids);
         div().color(t.text).child(kit::scrim(0., 0.)).child(panel)
     }
 }

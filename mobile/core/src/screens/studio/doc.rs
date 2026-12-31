@@ -237,7 +237,7 @@ impl Doc {
                 let mark = if b.done { icon("check-circle", 21.).color(t.good) } else { icon("circle", 21.).color(t.muted) };
                 row()
                     .gap(12.)
-                    .child(center().size(21.).shrink0().role(Role::Switch).picked(b.done).say(if b.done { "Done" } else { "Not done" }).child(mark).tap(move |s: &mut Doc, cx| s.tick(cx, &b3)))
+                    .child(center().size(36.).mx(-7.5).my(-7.5).shrink0().role(Role::Switch).picked(b.done).say(if b.done { "Done" } else { "Not done" }).child(mark).tap(move |s: &mut Doc, cx| s.tick(cx, &b3)))
                     .child(words.flex1())
             }
             "quote" => row().items_stretch().child(div().w(3.).round(2.).bg(t.line).mr(14.)).child(words.flex1()),
@@ -305,7 +305,7 @@ impl Screen for Doc {
             }
             cx.dirty();
         });
-        let page = scroll().inset(0.).key("page").child(col().pt(cx.room.top + 61.).pb(220.).child(col().pad(14., 24., 0., 24.).kids(kids)).child(space));
+        let page = scroll().inset(0.).key("page").child(kit::column(col().pt(cx.room.top + 61.).pb(220.).child(col().pad(14., 24., 0., 24.).kids(kids)).child(space)));
         let above = self.edit.as_ref().map(|e| {
             let one = |label: &str, kind: &'static str, glyph: Option<&str>| {
                 let on = e.kind == kind;

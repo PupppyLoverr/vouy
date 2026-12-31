@@ -7,6 +7,7 @@ use crate::ui::{
 };
 
 pub const EDGE: f32 = 20.;
+pub const READ: f32 = 720.;
 
 pub fn glass(n: Node, t: &Theme, r: f32) -> Node {
     tinted(n, t, t.tint, 10., r)
@@ -121,7 +122,7 @@ pub fn foot(cx: &App, wave_name: &str, inside: Node) -> Node {
         .key("foot")
         .child(foot_fade(cx, 232.))
         .child(wave(cx, wave_name))
-        .child(div().abs().left(EDGE).right(EDGE).bottom(low(cx)).child(inside))
+        .child(div().abs().left(EDGE + read_side(cx)).right(EDGE + read_side(cx)).bottom(low(cx)).child(inside))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,7 +213,7 @@ pub fn tabs_only(cx: &App, on: Tab) -> Node {
         .h(122.)
         .key("foot")
         .gradient(0., &[(0., t.bg), (0.7, t.bg), (1., t.bg.alpha(0.))])
-        .child(div().abs().left(EDGE).right(EDGE).bottom(low(cx)).child(tab_row(t, on)))
+        .child(div().abs().left(EDGE + read_side(cx)).right(EDGE + read_side(cx)).bottom(low(cx)).child(tab_row(t, on)))
 }
 
 pub fn page(cx: &App, list: Node, over: impl IntoIterator<Item = Node>) -> Node {
@@ -220,10 +221,16 @@ pub fn page(cx: &App, list: Node, over: impl IntoIterator<Item = Node>) -> Node 
 }
 
 pub fn list(cx: &App, head: &str, bottom: f32, kids: impl IntoIterator<Item = Node>) -> Node {
-    scroll()
-        .inset(0.)
-        .key("list")
-        .child(col().pt(cx.room.top + 69.).pb(bottom).when(!head.is_empty(), |n| n.child(title(head).px(24.).pb(10.))).kids(kids))
+    let body = col().pt(cx.room.top + 69.).pb(bottom).when(!head.is_empty(), |n| n.child(title(head).px(24.).pb(10.))).kids(kids);
+    scroll().inset(0.).key("list").child(column(body))
+}
+
+pub fn column(body: Node) -> Node {
+    col().items_center().child(body.w_full().max_w(READ))
+}
+
+pub fn read_side(cx: &App) -> f32 {
+    ((cx.room.w - READ) / 2.).max(0.)
 }
 
 pub fn chev(t: &Theme) -> Node {
@@ -505,8 +512,8 @@ pub fn crest(cx: &App, wave_name: &str, side: f32) -> Node {
 pub fn grown(cx: &App, wave_name: &str, r: f32, inside: Node) -> Node {
     div()
         .abs()
-        .left(12.)
-        .right(12.)
+        .left(12. + read_side(cx))
+        .right(12. + read_side(cx))
         .bottom((low(cx) - 3.).max(12.))
         .key("grown")
         .child(crest(cx, wave_name, 12.))

@@ -369,7 +369,7 @@ fn controls(cx: &mut App, t: &Theme, call: &Call) -> Node {
             .child(kit::bt(t, "Allow", kit::Look::Main).does(|cx| with(cx, |c| c.choose(true))));
         let bar = row().middle().gap(14.).pt(10.).kids(buttons(call));
         let panel = kit::thick(col().pad(10., 10., 6., 10.).child(line).child(pair).child(bar), t, 36.);
-        return div().abs().left(12.).right(12.).bottom(bottom).key("ask").child(kit::crest(cx, "amber", 12.)).child(panel);
+        return div().abs().left(12. + kit::read_side(cx)).right(12. + kit::read_side(cx)).bottom(bottom).key("ask").child(kit::crest(cx, "amber", 12.)).child(panel);
     }
     let bar = kit::tinted(row().gap(14.).p(6.), t, kit::pill_tint(t), 10., 32.).kids(buttons(call));
     row().abs().left(0.).right(0.).bottom(bottom).middle().key("bar").child(bar)

@@ -108,7 +108,7 @@ pub fn bar<S: Talks>(cx: &mut Cx, say: &Say, b: Bar) -> Node {
         center().size(40.).shrink0().round(20.).bg(t.text).say("Stop").child(mark).tap(|s: &mut S, cx| s.stop(cx))
     });
     let pill = kit::tinted(row().h(48.).px(4.), &t, kit::pill_tint(&t), 10., 24.).child(plus).child(middle).child(mic).kids(last);
-    kit::foot(cx, b.wave, div().mx(super::side(cx)).child(pill).child(kit::tab_row(&t, Tab::Crew)))
+    kit::foot(cx, b.wave, div().child(pill).child(kit::tab_row(&t, Tab::Crew)))
 }
 
 fn reply_bar<S: Talks>(cx: &Cx, name: &str) -> Node {

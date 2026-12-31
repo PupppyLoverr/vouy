@@ -172,9 +172,10 @@ impl Screen for Studio {
             })
             .collect();
         let chip_row = scroll().across().key("kinds").fade(90., &[(0., 1.), (0.86, 1.), (1., 0.)]).child(row().gap(8.).pad(20., 24., 16., 24.).kids(chips));
-        let w = ((cx.room.w - 40. - 16.) / 2.).floor();
-        let cols = if cx.room.w >= 700. { ((cx.room.w - 40. + 16.) / (w.min(220.) + 16.)).floor().max(2.) as u16 } else { 2 };
-        let w = if cols > 2 { ((cx.room.w - 40. - 16. * f32::from(cols - 1)) / f32::from(cols)).floor() } else { w };
+        let room = cx.room.w.min(kit::READ);
+        let w = ((room - 40. - 16.) / 2.).floor();
+        let cols = if room >= 700. { ((room - 40. + 16.) / (w.min(200.) + 16.)).floor().max(2.) as u16 } else { 2 };
+        let w = if cols > 2 { ((room - 40. - 16. * f32::from(cols - 1)) / f32::from(cols)).floor() } else { w };
         let body = match (&got.data, &got.error) {
             (Some(list), _) if list.items.is_empty() => {
                 let what = if kind.is_empty() { "Nothing made yet" } else { "None of these yet" };

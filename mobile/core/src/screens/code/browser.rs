@@ -318,7 +318,7 @@ impl Screen for Browser {
             .h(260.)
             .key("foot")
             .child(kit::wave(cx, "blue"))
-            .child(div().abs().left(EDGE).right(EDGE).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
+            .child(div().abs().left(EDGE + kit::read_side(cx)).right(EDGE + kit::read_side(cx)).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
         let computer = cx.servers().iter().find(|s| s.id == here).map_or("your computer".to_string(), |s| s.name.clone());
         let broke = self.broke.as_ref().map(|(url, code)| {
             let words = why(url, *code, &computer);
@@ -327,7 +327,7 @@ impl Screen for Browser {
                 .key("broke")
                 .bg(lt.bg)
                 .pt(top_h + 40.)
-                .px(24.)
+                .px(24. + kit::read_side(cx))
                 .child(text(words).font(16., 23.).color(lt.muted))
                 .child(row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").tap(|s: &mut Self, _| {
                     s.broke = None;

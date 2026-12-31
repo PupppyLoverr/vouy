@@ -46,7 +46,11 @@ fn main() {
         let _ = std::fs::remove_dir_all(&data);
         let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &std::env::temp_dir().join(format!("vouy-look-cache-{name}")).display().to_string(), "Preview").expect("app");
         let phone = w < 500.;
-        let room = Room { w, h, top: if phone { 47. } else { 24. }, bottom: if phone { 34. } else { 20. }, ..Default::default() };
+        let (top, bottom) = std::env::var("LOOK_INSETS")
+            .ok()
+            .and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
+            .unwrap_or(if phone { (47., 34.) } else { (24., 20.) });
+        let room = Room { w, h, top, bottom, ..Default::default() };
         if std::env::var("LOOK_LIGHT").is_ok() {
             app.set_style(|s| s.mode = vouy_mobile::app::Mode::Light);
         }

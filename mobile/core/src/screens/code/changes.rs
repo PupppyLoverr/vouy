@@ -192,7 +192,7 @@ impl Screen for Changes {
                 None => kids.push(kit::loading(&t)),
             },
         }
-        let list = scroll().inset(0.).key("list").child(col().pt(cx.room.top + 69.).pb(220.).kids(kids));
+        let list = scroll().inset(0.).key("list").child(kit::column(col().pt(cx.room.top + 69.).pb(220.).kids(kids)));
         let tools = kit::clus(
             &t,
             [

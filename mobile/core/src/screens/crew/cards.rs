@@ -121,6 +121,7 @@ pub fn card(cx: &mut Cx, m: &Msg, c: &Card, mates: &[Mate], with: &str) -> Optio
                 let label = p.label.clone();
                 let tile = col()
                     .flex1()
+                    .max_w(200.)
                     .items_center()
                     .child(div().h(128.).w_full().round(8.).clip().bg(t.fill2).child(shown.clone()))
                     .child(text(p.label.clone()).font(14., 18.).color(t.muted).mt(10.))
