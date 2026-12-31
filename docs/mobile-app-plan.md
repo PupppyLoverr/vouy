@@ -295,12 +295,13 @@ These are goals set by this plan, not measurements.
 | Type a 4 KB draft, per key: middle, slowest 1 in 20 | 1.0 ms, 5.2 ms | 1.1 ms, 1.3 ms (5.1 ms) |
 | Stream a 3 KB answer, per update: middle, slowest | 0.5 ms, 2.9 ms | 0.6 ms, 1.1 ms |
 | Stream a 200 KB answer, per update: middle, slowest | over 200 ms by 32 KB | 3.8 ms, 12 ms |
-| Memory after 8 rounds of opening 40 tasks each | grows 81 KB a round | grows 33 KB a round, closed tasks above 24 are let go |
+| Memory after 8 rounds of opening 40 tasks each | grows 81 KB a round | grows 33 KB a round, closed tasks above 24 are let go; what still grows is the cache of shaped text, which empties at 6,000 strings or 400,000 glyphs |
 | Cold start on a 300 ms line, round trips to the first screen | 6 (from the code: tasks waited for folders), plus one per extra page of tasks | 5, about 1.4 s: TCP, TLS, websocket, hello, then folders and tasks together, plus one per extra page |
 | Bytes for that, a server with no tasks yet | not measured | 801 up, 1,723 down |
 | Socket ping | every 15 s | every 25 s |
+| Core wake-ups on a still Home or task list, 3 s | not measured | 0, and no redraw |
 | Core library for Linux, stripped, gzip | 14.6 MB, 5.5 MB | same: fat LTO saved nothing |
-| Widget extension fonts | 1.4 MB | 0.8 MB, only the faces widgets draw with |
+| Widget extension fonts | 1.3 MB | 0.8 MB, only the faces widgets draw with |
 | Icon picture on About and Face ID | 111 KB, 512 px | 26 KB, 276 px (92 pt at 3x) |
 
 The phone stops its frame clock when nothing moves, and polls nothing in the background. The iPhone app's Release build now strips symbols from the main binary (`STRIP_STYLE = all`), which the 25.7 MB binary still held. Measure the bundle again on the Mac runner.

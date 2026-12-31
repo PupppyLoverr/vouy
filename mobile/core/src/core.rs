@@ -617,7 +617,7 @@ impl Inner {
         let data = read::<Data>(&self.task_file(&server.id(), session)).map(Data::loaded).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
         let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
         if tasks.len() >= LIVE {
-            let idle: Vec<String> = tasks.iter().filter(|(_, t)| t.idle()).map(|(k, _)| k.clone()).collect();
+            let idle: Vec<String> = tasks.iter().filter(|(_, t)| Arc::strong_count(t) == 1 && t.idle()).map(|(k, _)| k.clone()).collect();
             for k in idle.into_iter().take(tasks.len() + 1 - LIVE) {
                 tasks.remove(&k);
             }
@@ -1051,7 +1051,7 @@ impl Task {
 
     fn idle(&self) -> bool {
         let d = lock(&self.data);
-        d.watched == 0 && !d.attached && !d.opening && d.outbox.is_empty() && d.fresh.is_none() && !d.session.running && d.sid.as_deref().is_some_and(|sid| self.id.ends_with(&format!("/{sid}")))
+        self.server.id() != demo::ID && d.watched == 0 && !d.attached && !d.opening && d.outbox.is_empty() && d.fresh.is_none() && !d.session.running && d.sid.as_deref().is_some_and(|sid| self.id.ends_with(&format!("/{sid}")))
     }
 
     pub fn watch(self: Arc<Self>) {
@@ -1641,6 +1641,11 @@ mod tests {
         assert!(live <= LIVE, "{live} tasks kept");
         assert!(lock(&core.inner.tasks).contains_key("far/s0"), "the open task stays");
         kept.unwatch();
+        let held = core.open_task("far/s1".into()).unwrap();
+        for n in 2..200 {
+            core.open_task(format!("far/s{n}")).unwrap();
+        }
+        assert!(Arc::ptr_eq(&held, &core.open_task("far/s1".into()).unwrap()), "a task someone still holds is not made twice");
         let _ = std::fs::remove_dir_all(dir);
     }
 
