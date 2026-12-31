@@ -66,6 +66,8 @@ await boss.call("prompt", { run, key: "t1", prompt: [{ type: "text", text: "hi" 
 await boss.find((v) => v.turn === "end", "the end of the turn");
 need((await owner.call("team.me")).name, "the owner's phone still has its own profile");
 
+await Bun.write(`${folders.work}/../data/home/.vouy/telegram.json`, JSON.stringify({ token: "1:smoke", enabled: true, code: "246810", code_at: Math.floor(Date.now() / 1000) }));
+need((await boss.call("texts.get")).bridges[0].code === "246810", "an admin sees the Telegram pairing code");
 const ann = await boss.call("team.invite", { email: "ann@smoke.io", name: "Ann", role: "admin" });
 need((await boss.call("team.member", { member: team.members[0].id, role: "member" })).member.role === "member", "an admin can step down when another admin is there");
 const member = await open({ do: "hub", token, v: 1 });
@@ -76,6 +78,7 @@ need((await member.call("team.features", { flock: true })).error === "Only an ad
 need((await member.call("accounts.add_key", { account: "gemini", key: "AIza-member-key-1234" })).error === "Only an admin can change AI accounts.", "a member can't change AI accounts");
 need((await member.call("accounts.save_signin", { account: "openrouter", key: "sk-or-member" })).error, "a member can't reach inner account ops");
 need((await member.call("texts.may", { commands: "always" })).error === "Only an admin can change this.", "a member can't change what texts may do");
+need(!JSON.stringify(await member.call("texts.get")).includes("246810"), "a member never sees the Telegram pairing code");
 need((await member.call("imports.bring", { tools: ["claude"] })).error === "Only an admin can bring chats in.", "a member can't bring chats");
 need((await member.call("flock.get")).error === "Your admin turned off Flock for members.", "a feature that is off is closed to members");
 need((await boss.call("team.member", { member: ann.member.id, on: true })).error, "the old socket is a member too");
