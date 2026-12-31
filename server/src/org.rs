@@ -1927,7 +1927,7 @@ input:focus{background:#262626}
         </div>
       </div>
       <div class="row">
-        <button class="btn" id="mkLink">New desktop link</button>
+        <button class="btn" id="mkLink">Connect link</button>
         <button class="btn" id="logout">Disconnect</button>
       </div>
     </header>
