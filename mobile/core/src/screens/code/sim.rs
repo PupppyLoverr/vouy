@@ -311,7 +311,7 @@ impl Screen for Devices {
         if rows.is_empty() {
             rows.push(kit::empty(&t, Mood::Idle, "No simulators", "Open Xcode or the Android tools on your server."));
         }
-        let turn = kit::menu_row(&t, "rotate", "Rotate", false).does(|cx| {
+        let turn = kit::menu_row(&t, "retry", "Rotate", false).does(|cx| {
             let (sim, _, _) = Simulator::sim(cx);
             let turned = !cx.parts.get::<Picked>().turned;
             cx.parts.set::<Picked>(|p| p.turned = turned);
