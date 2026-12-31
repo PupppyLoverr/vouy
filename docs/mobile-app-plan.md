@@ -366,7 +366,7 @@ No plan can promise approval. This list removes the known reasons for rejection.
 | --- | --- |
 | [Target version](https://support.google.com/googleplay/android-developer/answer/11926878): API 36 or higher since 31 August 2026 | Target 37 |
 | [Testing](https://support.google.com/googleplay/android-developer/answer/14151465): personal accounts made after 13 November 2023 need 12 testers opted in for 14 days in a row before release | Use an organization account if there is one. Otherwise start the closed test as soon as there is a usable Android build |
-| [AI content](https://support.google.com/googleplay/android-developer/answer/13985936): people must be able to report offensive output without leaving the app | The same Report this reply |
+| [AI content](https://support.google.com/googleplay/android-developer/answer/13985936): people must be able to report offensive output without leaving the app | A Report this reply action, not built yet on either platform |
 | Data safety form, privacy policy, access for reviewers | Same facts and review server as for Apple |
 
 The Google rules come from search summaries of those pages, because the pages could not be opened from where this was written. Read them before submitting.
