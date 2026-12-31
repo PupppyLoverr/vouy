@@ -604,4 +604,19 @@ mod tests {
         assert!(set.runs[0].x > set.runs[1].x, "{} {}", set.runs[0].x, set.runs[1].x);
         assert!((set.runs[0].x + set.runs[0].w - 350.).abs() < 0.5);
     }
+
+    #[test]
+    fn emoji_and_flags_are_never_cut_in_half() {
+        for text in ["👨‍👩‍👧‍👦".repeat(40), "🇯🇵🇫🇷🇩🇪".repeat(30), "👍🏽 ok ".repeat(40), "e\u{301}".repeat(200)] {
+            for wrap in [Wrap::Plain, Wrap::Pretty] {
+                let (p, mut s) = para(&text, wrap, 1000);
+                for r in p.place(60., &mut s).runs {
+                    let t = r.text.trim();
+                    assert!(!t.starts_with(['\u{200d}', '\u{301}']) && !t.ends_with('\u{200d}'), "{t:?}");
+                    assert!(!t.starts_with(|c: char| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)), "{t:?}");
+                    assert_eq!(t.chars().filter(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(c)).count() % 2, 0, "{t:?}");
+                }
+            }
+        }
+    }
 }
