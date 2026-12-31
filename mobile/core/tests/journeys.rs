@@ -1016,3 +1016,50 @@ fn j07_the_crew() {
     p.check(p.words().contains("You stopped it."), "the crew stays stopped");
     p.done("the crew");
 }
+
+#[test]
+fn j08_a_tide_on_weekdays() {
+    let Some((_l, rig, phone, dir)) = begin("a tide on weekdays") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("make a tide");
+    p.tap("More");
+    p.tap("Tides");
+    p.tap("New Tide");
+    p.typ("Check the open pull requests", "Say how many files are in the project");
+    p.tap("Repeat, Every day");
+    p.show("repeat");
+    p.tap("Weekdays");
+    p.show("weekdays");
+    p.tap("Project, Home folder");
+    p.tap("aurora");
+    p.show("project");
+    p.tap("Create Tide");
+    p.show("created");
+    p.see("Say how many files", 10);
+    p.step("run it now");
+    p.tap("Say how many files");
+    p.tap("Run now");
+    p.see("Last runs", 20);
+    p.step("read its result");
+    let done = p.until(Duration::from_secs(30), |p| p.labels().iter().any(|l| l.contains("Today at") && l.ends_with("Done")));
+    p.check(done, "the run finishes");
+    p.tap("Today at");
+    p.show("result");
+    p.see("done:", 10);
+    p.swipe_away();
+    p.step("switch it off");
+    p.flip("on its schedule");
+    p.show("off");
+    let off = p.until(Duration::from_secs(5), |p| p.toggle("on its schedule") == Some(false));
+    p.check(off, "the switch is off");
+    p.swipe_away();
+    p.tap("Tides");
+    p.see("Say how many files", 10);
+    let kept = p.until(Duration::from_secs(5), |p| p.toggle("on its schedule") == Some(false));
+    p.check(kept, "the tide stays off after opening Tides again");
+    let file = fs::read_to_string(rig.home().join(".vouy/monitors/tides.json")).unwrap_or_default();
+    let saved: serde_json::Value = serde_json::from_str(&file).unwrap_or_default();
+    p.check(saved["monitors"][0]["paused"] == true, &format!("the server keeps it off: {saved}"));
+    p.check(saved["monitors"][0]["every"] == "weekdays 09:00", "it runs on weekdays");
+    p.done("a tide on weekdays");
+}
