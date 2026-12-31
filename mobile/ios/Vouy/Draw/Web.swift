@@ -18,6 +18,8 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var web: WKWebView?
     var net = ""
     var loaded = ""
+    var ready = false
+    var waiting = false
 
     override var sort: Sort { .web }
     override var catches: Bool { true }
@@ -65,6 +67,18 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
 
     override func show(_ kind: Kind, was: Kind?) {
         guard case .web(let url, let html, let proxy, let pass, let padTop, let padBottom, let rev, let dark) = kind else { return }
+        if !ready {
+            guard !waiting else { return }
+            waiting = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                guard let self else { return }
+                self.waiting = false
+                self.ready = true
+                if let k = self.item?.kind { self.show(k, was: nil) }
+            }
+            return
+        }
         let key = "\(proxy ?? "")|\(pass ?? "")"
         if web == nil || key != net {
             web?.removeFromSuperview()
