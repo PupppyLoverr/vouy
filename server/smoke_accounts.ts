@@ -1,5 +1,5 @@
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
-const [home, server] = [process.argv[3]!, process.argv[4]!];
+const [home, server, model] = [process.argv[3]!, process.argv[4]!, process.argv[6]!];
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
 const need = (ok: unknown, why: string) => { if (!ok) fail(why); console.log("ok", why); };
 const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -33,7 +33,7 @@ const file = (name: string) => require("fs").readFileSync(`${home}/.vouy/${name}
 const first = await p.call("accounts.list");
 const custom = first.accounts.find((a: any) => a.id === "custom");
 need(custom?.default && custom.how === "admin" && custom.works, "the server's own model shows as set on the server");
-need(first.add.some((a: any) => a.id === "anthropic" && a.flow === "key") && first.machine === "Smoke box", "it offers accounts to add");
+need(first.add.some((a: any) => a.id === "anthropic" && a.flow === "key") && first.machine === "Office Mac mini", "it offers accounts to add");
 
 const added = await p.call("accounts.add_key", { account: "gemini", key: "AIza-smoke-secret-9c1d" });
 need(added.account.hint === "AIza-…9c1d" && added.account.works, "a key adds an account and shows only its end");
@@ -42,11 +42,11 @@ const helper = Bun.spawnSync([server, "provider-key", "gemini"], { env: { HOME: 
 need(JSON.parse(String(helper.stdout)).token === "AIza-smoke-secret-9c1d", "the engine's key helper opens it");
 need(!JSON.stringify(await p.call("accounts.list")).includes("smoke-secret"), "no answer holds the key");
 
-const probe = await p.call("accounts.own_probe", { url: "http://127.0.0.1:8404/v1/chat/completions", kind: "openai", key: "sk-office-777" });
+const probe = await p.call("accounts.own_probe", { url: `${model}/chat/completions`, kind: "openai", key: "sk-office-777" });
 need(probe.models?.includes("fake-1"), "your own provider lists its models");
-const own = await p.call("accounts.own_save", { name: "Office models", url: "http://127.0.0.1:8404/v1", kind: "openai", key: "sk-office-777", models: [{ id: "fake-1", on: true }] });
+const own = await p.call("accounts.own_save", { name: "Office models", url: model, kind: "openai", key: "sk-office-777", models: [{ id: "fake-1", on: true }] });
 need(own.account?.id === "office-models" && own.account.name === "Office models", "your own provider is saved with its name");
-need((await p.call("accounts.own_get", { account: "office-models" })).url === "http://127.0.0.1:8404/v1", "it reads back without the key");
+need((await p.call("accounts.own_get", { account: "office-models" })).url === model, "it reads back without the key");
 const picked = await p.call("accounts.default", { account: "office-models", model: "fake-1", effort: "high" });
 need(picked.models.some((m: any) => m.account === "office-models" && m.default) && picked.effort === "high", "it becomes the default");
 need(picked.effort_labels.xhigh === "Extra", "the picker gets effort names");

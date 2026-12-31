@@ -25,7 +25,7 @@ const open = async (hello: object) => {
 };
 const crypto = require("crypto");
 const posts: any[] = [];
-Bun.serve({ port: 9414, hostname: "127.0.0.1", async fetch(req) {
+Bun.serve({ port: Number(process.env.RELAY_PORT ?? 9414), hostname: "127.0.0.1", async fetch(req) {
   const body: any = await req.json();
   posts.push(body);
   if (String(body.token).startsWith("dead")) return Response.json({ ok: false, error: "this phone no longer takes notifications" }, { status: 410 });

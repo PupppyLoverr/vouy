@@ -35,9 +35,9 @@ const join = async (url: URL, name: string) => {
 const a = await join(link, "Sam's iPhone");
 const b = await join(link2, "Sam's iPad");
 const info = await a.call("machine.info");
-need(info.name === "Office Mac mini" && info.address === "127.0.0.1:7402", "name and address");
+need(info.name === "Office Mac mini" && info.address === link.host, "name and address");
 need(/^\d+\.\d+\.\d+/.test(info.version) && info.server, `versions (${info.version}, server ${info.server})`);
-need(info.latest === "0.0.21" && info.update_ready === true, "a newer version is ready");
+need(info.latest === "99.0.0" && info.update_ready === true, "a newer version is ready");
 need(info.can_update === true || typeof info.how === "string", info.can_update ? "this server can update itself" : `the server explains: ${info.how}`);
 const list = await a.call("machine.devices");
 const ipad = list.items.find((d: any) => d.name === "Sam's iPad");

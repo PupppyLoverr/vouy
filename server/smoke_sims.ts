@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "fs";
 
-const engine = process.env.VOUY_ENGINE ?? "/tmp/claude-0/s/329989476988/scratchpad/engine/bin/vouy";
+const engine = process.env.VOUY_ENGINE ?? "vouy";
 const [port, modelPort] = [Number(process.env.PORT ?? 7405), Number(process.env.MODEL_PORT ?? 8405)];
 const root = `/tmp/vouy-smoke-sims-${port}`;
 rmSync(root, { recursive: true, force: true });

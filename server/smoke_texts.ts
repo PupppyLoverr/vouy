@@ -27,7 +27,7 @@ const TOKEN = "123456:SMOKE-token_x";
 const sent: any[] = [];
 const queue: any[] = [];
 let next = 1;
-Bun.serve({ port: 9404, hostname: "127.0.0.1", async fetch(req) {
+Bun.serve({ port: Number(process.env.TELEGRAM_PORT ?? 9404), hostname: "127.0.0.1", async fetch(req) {
   const [, bot, method] = new URL(req.url).pathname.split("/");
   if (bot !== `bot${TOKEN}`) return Response.json({ ok: false, description: "Unauthorized" }, { status: 401 });
   const body: any = await req.json().catch(() => ({}));
