@@ -567,7 +567,9 @@ fn every_screen_works_against_a_real_server() {
         app.open(Route::Home);
         w.take(app.settle(Duration::from_millis(50)));
         app.open(route.clone());
+        let live = matches!(route, Route::Task(id) | Route::Steps(id, _) if *id == ids["asks"] || *id == ids["running"]);
         let settled = w.wait(&mut app, Duration::from_secs(6), |a| a.asking().is_empty());
+        w.wait(&mut app, Duration::from_secs(6), |a| live || !spinning(a));
         if !settled {
             faults.push(format!("{route:?} still loading: {:?}", app.asking()));
         }
@@ -595,7 +597,6 @@ fn every_screen_works_against_a_real_server() {
         if words.contains("Not built yet") || words.contains("can't read") || unknown {
             faults.push(format!("{route:?} shows an error:\n{words}"));
         }
-        let live = matches!(route, Route::Task(id) | Route::Steps(id, _) if *id == ids["asks"] || *id == ids["running"]);
         if spinning(&app) && !live {
             faults.push(format!("{route:?} still shows a spinner:\n{words}"));
         }
