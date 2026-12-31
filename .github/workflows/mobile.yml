@@ -91,16 +91,16 @@ jobs:
           mkdir -p shots
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
           start="$(date +"%Y-%m-%d %H:%M:%S")"
+          export TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')"
+          export TEST_RUNNER_SHOTS="$PWD/shots"
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            -resultBundlePath shots.xcresult \
-            TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')" \
-            TEST_RUNNER_SHOTS="$PWD/shots" > test.log 2>&1 && ran=0 || ran=$?
+            -resultBundlePath shots.xcresult > test.log 2>&1 && ran=0 || ran=$?
           tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
-          grep -o "first frame [0-9]* ms" start.log > out-start.txt || echo "no first frame line" > out-start.txt
+          grep -o "first frame [0-9]* ms" start.log | grep -o "[0-9][0-9]*" | sort -n | awk '{a[NR]=$1} END {if (NR) print "first frame over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no first frame line"}' > out-start.txt
           cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
           echo "$(ls shots | wc -l) pictures, tests ended with $ran"
@@ -114,9 +114,9 @@ jobs:
             [ -f "$f" ] || continue
             name="$(basename "$f" .png)"
             case "$name" in
-              W-*) base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOTPNG $name /" ;;
+              W-*) base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOTPNG $name /"; echo ;;
               *) sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
-                 base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /" ;;
+                 base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"; echo ;;
             esac
           done
       - uses: actions/upload-artifact@v4
