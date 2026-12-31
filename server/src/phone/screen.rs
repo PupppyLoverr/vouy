@@ -544,8 +544,13 @@ fn stop_clicking(at: &Live, me: &str) {
 fn watch(at: &Live, seconds: u64) -> Answer {
     let me = who(at);
     let seconds = seconds.min(MOST_WATCH);
-    if let Some(old) = watches().remove(&me) {
+    let old = watches().remove(&me);
+    let still = old.as_ref().is_some_and(|w| w.click_until > now());
+    if let Some(old) = old {
         old.stop.abort();
+    }
+    if !still {
+        stop_clicking(at, &me);
     }
     if seconds == 0 {
         stop_clicking(at, &me);
@@ -648,18 +653,29 @@ fn computer_here() -> bool {
     super::knows::memory::db(&place).ok().and_then(|c| super::knows::memory::pref(&c, "computer_use")).and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
+pub fn save_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.to_string_lossy();
+    let mut seed = [0u8; 6];
+    let _ = getrandom::fill(&mut seed);
+    let tmp = path.with_file_name(format!(".{name}.{}.{}", std::process::id(), seed.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let done = open.open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes)).and_then(|_| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
 pub async fn act(env: &Env, act: &Act, computer: bool) -> Result<String, String> {
     if !computer {
         return Err(OFF.into());
     }
     if let Act::Look(path) = act {
         let s = picture(env).await?;
-        let mut open = std::fs::OpenOptions::new();
-        open.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-        let done = open.open(path).and_then(|mut f| std::io::Write::write_all(&mut f, &s.bytes));
-        done.map_err(|_| format!("Couldn't save the picture to {}.", path.display()))?;
+        save_private(path, &s.bytes).map_err(|_| format!("Couldn't save the picture to {}.", path.display()))?;
         return Ok(format!("Saved a {} by {} picture of the screen to {}. Open it to see the screen.", s.width, s.height, path.display()));
     }
     let size = clicking(&env.data, now()).ok_or(ONLY_LOOKING)?;
@@ -797,6 +813,31 @@ mod tests {
         assert!(!d.join(STATE).exists());
         forget(&d);
         assert!(std::fs::read_dir(&d).unwrap().next().is_none());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_saved_picture_is_private_and_follows_no_link() {
+        let d = tmp("save");
+        let open = d.join("open.jpg");
+        std::fs::write(&open, b"old").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o666)).unwrap();
+            save_private(&open, b"new").unwrap();
+            assert_eq!(std::fs::metadata(&open).unwrap().permissions().mode() & 0o777, 0o600);
+            let other = d.join("other.txt");
+            std::fs::write(&other, b"keep").unwrap();
+            let link = d.join("link.jpg");
+            std::os::unix::fs::symlink(&other, &link).unwrap();
+            save_private(&link, b"new").unwrap();
+            assert_eq!(std::fs::read(&other).unwrap(), b"keep");
+            assert!(!std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        }
+        assert_eq!(std::fs::read(&open).unwrap(), b"new");
+        assert!(save_private(&d.join("none/a.jpg"), b"x").is_err());
+        assert!(std::fs::read_dir(&d).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with('.')));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

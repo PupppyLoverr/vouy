@@ -67,6 +67,13 @@ need(off.watching === 0 && off.click === false && !existsSync(state), "stopping 
 need(helper("double", "0.2", "0.2").err === "Only looking. Ask the person to let you click.", "after stopping the helper only looks");
 need((await a.call("screen.let", { click: true })).error === "Show the screen first, then let it click.", "clicking needs someone watching");
 need((await a.call("screen.let", {})).error === "Say true or false.", "let needs true or false");
+need((await a.call("screen.watch", { seconds: 2 })).click === false, "a new watch starts only looking");
+need((await a.call("screen.let", { click: true })).click === true, "clicking is let for a short watch");
+await nap(3000);
+need(helper("click", "0.5", "0.5").err === "Only looking. Ask the person to let you click.", "clicking ends when the watch was not renewed");
+need((await a.call("screen.watch", { seconds: 30 })).click === false && !existsSync(state), "a later watch does not bring clicking back");
+need(helper("click", "0.5", "0.5").err === "Only looking. Ask the person to let you click.", "after a lapse the helper only looks");
+need((await a.call("screen.watch", { seconds: 0 })).click === false, "the watch stops");
 need((await a.call("screen.peek")).error, "an unknown verb is refused");
 need(!(await a.call("prefs.set", { key: "computer", value: false })).error, "the mouse and keyboard switch is turned off");
 await nap(5200);
