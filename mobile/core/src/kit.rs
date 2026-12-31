@@ -23,8 +23,12 @@ pub fn tinted(n: Node, t: &Theme, tint: Color, blur: f32, r: f32) -> Node {
     n.fill(Fill::Glass { tint, blur, rim: true, light: !t.dark }).round(r)
 }
 
+fn glyph(name: &str, size: f32) -> Node {
+    if name == "back" { icon("chevron-right", size).turn(180.) } else { icon(name, size) }
+}
+
 pub fn circ(t: &Theme, name: &str, label: &str) -> Node {
-    let face = if name == "back" { icon("chevron-right", 25.).turn(180.) } else { icon(name, if name == "menu" { 23. } else { 22. }) };
+    let face = glyph(name, if name == "back" { 25. } else if name == "menu" { 23. } else { 22. });
     glass(center().size(44.).shrink0().color(t.text).say(label).role(Role::Button), t, 22.).child(face)
 }
 
@@ -471,7 +475,7 @@ pub fn menu_row(t: &Theme, name: &str, words: &str, bad: bool) -> Node {
         .text_size(17.)
         .color(if bad { t.bad } else { t.text })
         .role(Role::Button)
-        .child(icon(name, 20.))
+        .child(glyph(name, 20.))
         .child(text(words).one_line().flex1())
 }
 

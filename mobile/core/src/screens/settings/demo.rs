@@ -66,9 +66,8 @@ fn fresh() -> State {
             ],
             "fallback": "next", "fallback_label": "Try the next one", "machine": "Office Mac mini"}),
         models: json!({"models": [
-                {"account": "anthropic", "model": "claude-opus-5-5", "name": "Opus 5.5", "icon": "claude", "sub": "Signed in with Claude", "efforts": ["low", "medium", "high", "xhigh", "max"], "default": true},
-                {"account": "anthropic", "model": "claude-sonnet-5-6", "name": "Sonnet 5.6", "icon": "claude", "sub": "Signed in with Claude", "efforts": ["low", "medium", "high"], "default": false},
-                {"account": "codex", "model": "", "name": "ChatGPT", "icon": "chatgpt", "sub": "Signed in with ChatGPT", "efforts": [], "default": false},
+                {"account": "anthropic", "model": "claude-opus-5-5", "name": "Opus 5.5", "icon": "claude", "sub": "Signed in with Claude", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "default": true},
+                {"account": "codex", "model": "gpt-6", "name": "GPT-6", "icon": "chatgpt", "sub": "Signed in with ChatGPT", "efforts": ["low", "medium", "high"], "default": false},
                 {"account": "gemini", "model": "gemini-3-pro", "name": "Gemini 3 Pro", "icon": "gemini", "sub": "Uses your key", "efforts": [], "default": false},
                 {"account": "ollama", "model": "qwen-3-coder", "name": "Qwen 3 Coder", "icon": "ollama", "sub": "Runs on Office Mac mini", "efforts": [], "default": false}
             ],
