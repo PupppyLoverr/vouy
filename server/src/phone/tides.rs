@@ -396,6 +396,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     let home = home_of(at, &owner);
     let busy = relay_strings(&ask["busy"]);
     let id = text(ask, "id");
+    let _one = hold(&root);
     match verb {
         "list" => {
             let store = Store::open(&root);
@@ -473,6 +474,12 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         }
         _ => Err(unknown()),
     }
+}
+
+fn hold(root: &Path) -> Option<File> {
+    let dir = root.join(".vouy");
+    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("tides-phone.lock")).ok().filter(|f| f.lock().is_ok())
 }
 
 static HELD: Mutex<Option<HashMap<PathBuf, File>>> = Mutex::new(None);
@@ -702,6 +709,24 @@ mod tests {
         let made = create(&at, &root, fields(&at, &json!({"prompt": "x"}), true, &member).unwrap()).unwrap();
         assert_eq!(made["tide"]["project"], Value::Null);
         assert_eq!(kit::read_json(&tides_file(&root))["monitors"][1]["workspace"], json!(std::fs::canonicalize(&at.work).unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tides_made_at_once_are_all_kept() {
+        let dir = temp("many");
+        let at = std::sync::Arc::new(place(&dir));
+        let all: Vec<_> = (0..6).map(|n| {
+            let at = at.clone();
+            std::thread::spawn(move || {
+                let _one = hold(&at.home);
+                create(&at, &at.home, fields(&at, &json!({"prompt": format!("p{n}")}), true, &at.home).unwrap()).unwrap();
+            })
+        }).collect();
+        for t in all {
+            t.join().unwrap();
+        }
+        assert_eq!(Store::open(&at.home).list().len(), 6);
         let _ = std::fs::remove_dir_all(dir);
     }
 
