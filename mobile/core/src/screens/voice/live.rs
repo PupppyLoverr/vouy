@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::call::{Ask, Call, Line, Out, Phase, QUIET, To};
-use crate::app::{App, Cmd, Cx, Event, Here, Need, Part, Route};
+use crate::app::{App, Cmd, Event, Here, Need, Part, Route};
 use crate::core::{Task, TaskState};
 use crate::view::{RowKind, StepIcon};
 
@@ -157,6 +157,10 @@ pub fn run(app: &mut App, out: Vec<Out>) {
                 if let Some(t) = task {
                     app.spawn(t.answer(ask, choice), |app, got| {
                         if let Err(why) = got {
+                            with(app, |c| {
+                                c.failed();
+                                vec![]
+                            });
                             app.sorry(why.to_string());
                         }
                     });
@@ -179,6 +183,10 @@ fn send(app: &mut App, text: String) {
         To::Vouy(None) => {
             let server = app.here();
             let Some(cwd) = project(app).filter(|_| !server.is_empty()) else {
+                with(app, |c| {
+                    c.failed();
+                    vec![]
+                });
                 app.sorry("Connect your server and pick a project first.");
                 return;
             };
@@ -193,7 +201,13 @@ fn send(app: &mut App, text: String) {
                         l.from = 0;
                     }
                 }
-                Err(why) => app.sorry(why.to_string()),
+                Err(why) => {
+                    with(app, |c| {
+                        c.failed();
+                        vec![]
+                    });
+                    app.sorry(why.to_string());
+                }
             }
         }
         To::Mate(id) => crew_send(app, &id, text),
@@ -222,7 +236,19 @@ fn crew_send(app: &mut App, with: &str, text: String) {
         l.armed = true;
         l.old = old;
     }
-    Cx { app, at: 0 }.save("crew.send", json!({"to": with, "text": text}));
+    let server = app.here();
+    let work = app.core.call(&server, json!({"op": "crew.send", "to": with, "text": text}));
+    app.spawn(work, |app, got| {
+        app.forget("crew");
+        if let Err(why) = got {
+            self::with(app, |c| {
+                c.failed();
+                vec![]
+            });
+            app.sorry(why);
+        }
+        app.dirty();
+    });
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

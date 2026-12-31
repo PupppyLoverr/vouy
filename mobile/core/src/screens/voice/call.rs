@@ -74,6 +74,7 @@ pub struct Call {
     skip: Option<String>,
     asked: Option<String>,
     speaker: Option<String>,
+    wait: bool,
 }
 
 impl Call {
@@ -103,6 +104,7 @@ impl Call {
             skip: None,
             asked: None,
             speaker: None,
+            wait: false,
         };
         (call, vec![Out::Listen(true)])
     }
@@ -183,7 +185,15 @@ impl Call {
         self.said = words.clone();
         self.who = None;
         self.phase = Phase::Thinking;
+        self.wait = true;
         vec![Out::Send(words)]
+    }
+
+    pub fn failed(&mut self) {
+        self.wait = false;
+        if matches!(self.phase, Phase::Thinking | Phase::Working) {
+            self.phase = Phase::Listening;
+        }
     }
 
     pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
@@ -217,6 +227,7 @@ impl Call {
         self.queue.extend(more.into_iter().map(|m| (m, by.clone())));
         if !text.is_empty() {
             self.said = text;
+            self.wait = false;
         }
         self.next()
     }
@@ -250,9 +261,12 @@ impl Call {
     pub fn work(&mut self, busy: bool, doing: Option<String>) {
         self.busy = busy;
         self.doing = doing.filter(|_| busy);
+        if busy {
+            self.wait = false;
+        }
         match self.phase {
             Phase::Thinking if busy && self.doing.is_some() => self.phase = Phase::Working,
-            Phase::Working | Phase::Thinking if !busy && self.done && self.queue.is_empty() => self.phase = Phase::Listening,
+            Phase::Working | Phase::Thinking if !busy && !self.wait && self.done && self.queue.is_empty() => self.phase = Phase::Listening,
             _ => {}
         }
     }
@@ -438,10 +452,15 @@ mod tests {
     fn working_shows_what_it_does() {
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.typed("run the tests");
+        c.work(false, None);
+        assert_eq!(c.phase, Phase::Thinking);
         c.work(true, Some("cargo test cards".into()));
         assert_eq!(c.phase, Phase::Working);
         c.work(false, None);
         assert_eq!(c.phase, Phase::Listening);
         assert_eq!(c.doing, None);
+        c.typed("again");
+        c.failed();
+        assert_eq!(c.phase, Phase::Listening);
     }
 }
