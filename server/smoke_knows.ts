@@ -1,0 +1,136 @@
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
+const [home, work] = [process.argv[3]!, process.argv[4]!];
+const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
+const need = (ok: unknown, why: string) => { if (!ok) fail(why); console.log("ok", why); };
+const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+setTimeout(() => fail("took over three minutes"), 180_000);
+const open = async (hello: object) => {
+  const ws = new WebSocket(`wss://${link.host}/`, { tls: { rejectUnauthorized: false } } as any);
+  const all: any[] = [];
+  ws.onmessage = (m) => { all.push(JSON.parse(String(m.data))); };
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("no connection")); });
+  ws.send(JSON.stringify(hello));
+  const find = async (ok: (v: any) => unknown, what: string) => {
+    for (let i = 0; i < 2400; i++) { const v = all.find(ok); if (v) return v; await nap(25); }
+    return fail(`never came: ${what}`);
+  };
+  let id = 0;
+  const call = async (op: string, more: object = {}) => {
+    const mine = ++id;
+    ws.send(JSON.stringify({ id: mine, op, ...more }));
+    const v = await find((v) => v.id === mine, op);
+    return v.error ? { error: v.error } : v.ok;
+  };
+  return { all, find, call };
+};
+const put = (path: string, text: string) => { mkdirSync(path.replace(/\/[^/]+$/, ""), { recursive: true }); writeFileSync(path, text); };
+
+const pair = await open({ do: "pair", code: link.searchParams.get("code"), name: "smoke-knows" });
+const { key } = await pair.find((v) => v.key || v.error, "a key");
+const a = await open({ do: "hub", key, v: 1 });
+await a.find((v) => "ok" in v, "hello");
+const { path } = await a.call("new_folder", { name: "aurora" });
+need(path, "a project is there");
+put(`${path}/AGENTS.md`, "# Aurora\n- Use pnpm\n- Plain words\n");
+put(`${path}/scripts/check.sh`, "#!/bin/sh\necho checked\nexit 0\n");
+put(`${path}/.vouy/hooks.json`, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "shell", hooks: [{ type: "command", command: "./scripts/check.sh" }] }] } }));
+put(`${path}/tools/pack/release-notes/SKILL.md`, "---\nname: release-notes\ndescription: Plain notes from the last commits\n---\nWrite them.\n");
+put(`${home}/.vouy/hooks.json`, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo done" }] }] } }));
+
+const m1 = (await a.call("knows.memory_add", { text: "Sam likes short answers" })).item;
+need(m1?.id, "a memory is added");
+need((await a.call("knows.memory_add", { text: "the api key is sk-abc12345" })).error, "a secret is refused as a memory");
+await a.call("knows.memory_add", { text: "Aurora deploys on Fridays", project: "aurora" });
+let mem = await a.call("knows.memory", { place: "everywhere" });
+need(mem.items.some((x: any) => x.text === "Sam likes short answers" && x.from === "added"), "the memory shows who said it");
+need((await a.call("knows.memory", { place: "project", project: "aurora" })).items.length === 1, "a project keeps its own memory");
+await a.call("knows.memory_edit", { memory: m1.id, text: "Sam likes very short answers" });
+await a.call("knows.memory_set", { memory: m1.id, on: false });
+mem = await a.call("knows.memory", { place: "everywhere" });
+need(mem.items.find((x: any) => x.id === m1.id)?.on === false && mem.items.find((x: any) => x.id === m1.id)?.text.includes("very"), "a memory is edited and turned off");
+await a.call("knows.memory_delete", { memory: m1.id });
+need(!(await a.call("knows.memory", { place: "everywhere" })).items.some((x: any) => x.id === m1.id), "a memory is deleted");
+
+const t0 = performance.now();
+const before = await a.call("knows.skills");
+const took = performance.now() - t0;
+need(took < 100, `a helper op is quick (${took.toFixed(0)} ms)`);
+need((await a.call("knows.skill_add", { from: "aurora/tools/pack" })).added?.[0] === "release-notes", "a skill is installed from a folder");
+need((await a.call("knows.skill_add", { from: "aurora/../.." })).error, "a folder outside the projects is refused");
+need((await a.call("knows.skill_add", { from: "https://example.invalid/none.git" })).error, "a bad git link says why");
+let sk = await a.call("knows.skills");
+need(sk.count === before.count + 1 && sk.items.some((s: any) => s.title === "Release notes"), "the skill is listed with its description");
+await a.call("knows.skill_set", { skill: "vouy/release-notes", on: false });
+need(existsSync(`${home}/.vouy/skills-off/release-notes/SKILL.md`), "a skill off is out of the engine's reach");
+need((await a.call("knows.skill", { skill: "vouy/release-notes" })).on === false, "the skill says it is off");
+await a.call("knows.skill_delete", { skill: "vouy/release-notes" });
+need(!(await a.call("knows.skills")).items.some((s: any) => s.name === "release-notes"), "a skill is deleted");
+
+await a.call("knows.helper_save", { name: "reviewer", new: true, about: "Reads changes, never edits", effort: "high", prompt: "Review only." });
+need((await a.call("knows.helpers")).items.some((h: any) => h.name === "reviewer" && h.title === "Reviewer"), "a helper is made");
+need(JSON.parse(readFileSync(`${home}/.vouy/agents/reviewer/profile.json`, "utf8")).effort === "high", "the helper is where the engine reads it");
+await a.call("knows.helper_save", { name: "reviewer", prompt: "Review and explain." });
+need((await a.call("knows.helper", { name: "reviewer" })).prompt === "Review and explain.", "a helper is edited");
+await a.call("knows.helper_delete", { name: "reviewer" });
+need(!(await a.call("knows.helpers")).items.some((h: any) => h.name === "reviewer"), "a helper is deleted");
+
+const rules = await a.call("knows.rules");
+need(rules.items.some((r: any) => r.id === "aurora/AGENTS.md" && r.lines === 3), "rules files are listed with line counts");
+await a.call("knows.rule_save", { rule: "everywhere/AGENTS.md", text: "Be brief.\n" });
+need(readFileSync(`${home}/.vouy/AGENTS.md`, "utf8") === "Be brief.\n", "a rules file is written");
+need((await a.call("knows.rule", { rule: "aurora/AGENTS.md" })).text.includes("pnpm"), "a rules file is read");
+need((await a.call("knows.rule", { rule: "aurora/../../etc/AGENTS.md" })).error, "a path outside is refused");
+
+let hooks = await a.call("knows.hooks");
+const asked = hooks.asks?.find((h: any) => h.project === "aurora");
+need(asked?.script === "scripts/check.sh" && asked.when === "Before each command", "a project's hook asks, with its script");
+need((await a.call("knows.hook_script", { project: "aurora", hook: asked.id })).text.includes("echo checked"), "the script can be read");
+await a.call("knows.hook_keep_off", { project: "aurora" });
+hooks = await a.call("knows.hooks");
+need(hooks.items.some((h: any) => h.id === asked.id && h.on === false), "a hook is kept off");
+await a.call("knows.hook_trust", { project: "aurora" });
+await a.call("knows.hook_set", { project: "aurora", hook: asked.id, on: true });
+hooks = await a.call("knows.hooks");
+need(hooks.items.some((h: any) => h.id === asked.id && h.on === true && h.state === "trusted"), "a hook is trusted and turned on");
+const mine = hooks.items.find((h: any) => !h.project && h.when === "When a task is done");
+need(mine, "your own hooks are listed");
+await a.call("knows.hook_set", { hook: mine.id, on: false });
+need((await a.call("knows.hooks")).items.some((h: any) => h.id === mine.id && h.on === false), "your own hook is turned off");
+await a.call("knows.hooks_on", { on: true });
+need((await a.call("knows.hooks")).on === true, "hooks are turned on");
+
+let con = await a.call("knows.connectors");
+need(con.popular.length > 30 && con.popular.some((p: any) => p.id === "notion" && p.can), "the popular list is there");
+need((await a.call("knows.connect", { connector: "gmail" })).error?.includes("can't be connected"), "a connector without an address says so");
+const rain = await a.call("knows.connector_add", { title: "Rain data", command: "python3", args: [process.argv[5]!], ask: true });
+need(rain.name === "rain-data", "your own connector is added by command");
+const test = await a.call("knows.connector_test", { name: "rain-data" });
+need(test.state === "ready" && test.tools === 2, "a connector is tested and its tools counted");
+con = await a.call("knows.connectors");
+need(con.items.some((c: any) => c.name === "rain-data" && c.ask === true), "a connector asks before each use");
+await a.call("knows.connector_set", { name: "rain-data", on: false });
+need((await a.call("knows.connectors")).items.some((c: any) => c.name === "rain-data" && c.on === false), "a connector is turned off");
+need((await a.call("knows.connector_add", { title: "Weather", address: "http://weather.example.com/mcp" })).error, "a plain http address is refused");
+const notion = await a.call("knows.connect", { connector: "notion" });
+need(notion.url || notion.error, `connecting Notion answers (${notion.url ? "sign-in link" : notion.error})`);
+need((await a.call("knows.connectors")).items.some((c: any) => c.name === "notion"), "Notion is added for its sign-in");
+await a.call("knows.connector_remove", { name: "rain-data" });
+need(!(await a.call("knows.connectors")).items.some((c: any) => c.name === "rain-data"), "a connector is removed");
+need(!JSON.stringify(JSON.parse(readFileSync(`${home}/.vouy/settings.json`, "utf8")).permission ?? {}).includes("rain-data"), "its ask rule goes too");
+
+await a.call("knows.connector_add", { title: "Cloud", address: process.argv[6]! });
+const login = await a.call("knows.login", { name: "cloud" });
+need(login.url?.includes("/authorize?"), "a sign-in link comes back");
+const back = new URL(login.url);
+const finish = await a.call("knows.login_finish", { name: "cloud", address: `${back.searchParams.get("redirect_uri")}?code=smoke&state=${back.searchParams.get("state")}` });
+need(finish.state === "ready", "the pasted address finishes the sign-in");
+need((await a.call("knows.connector_test", { name: "cloud" })).tools === 1, "the signed-in connector works");
+need(!readFileSync(`${home}/.vouy/mcp.json`, "utf8").includes("smoke-token") && !JSON.stringify(await a.call("knows.connectors")).includes("smoke-token"), "the token is never shown");
+await a.call("knows.connector_remove", { name: "cloud" });
+await a.call("knows.skill_add", { from: "aurora/tools/pack" });
+const cmds = await a.call("knows.commands");
+need(cmds.items.some((c: any) => c.name === "compact") && cmds.items.some((c: any) => c.kind === "skill"), "slash commands are listed");
+need(a.all.some((v) => v.news === "knows"), "other phones hear about changes");
+console.log("All good");
+process.exit(0);

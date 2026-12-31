@@ -9,6 +9,7 @@ description = "Runs Vouy on your own server, for the Vouy app to connect to"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
+rusqlite = { version = "0.37", features = ["bundled"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 serde_json = "1"
 sha2 = "0.10"

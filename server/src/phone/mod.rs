@@ -26,6 +26,8 @@ mod texts;
 mod tides;
 mod usage;
 
+pub use machine::here;
+
 pub type Answer = Result<Value, String>;
 
 const LONGEST: Duration = Duration::from_secs(180);
@@ -65,7 +67,10 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     let Some((area, verb)) = op.split_once('.') else { return Err(unknown()) };
     match area {
         "flock" => flock::live(at, verb, ask).await,
+        "knows" => knows::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
+        "prefs" => prefs::live(at, verb, ask).await,
+        "usage" => usage::live(at, verb, ask).await,
         "push" => push::live(at, verb, ask).await,
         "sims" => sims::live(at, verb, ask).await,
         "sites" => sites::live(at, verb, ask).await,
