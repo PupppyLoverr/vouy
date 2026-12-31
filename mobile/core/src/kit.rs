@@ -589,9 +589,13 @@ pub fn big_head(cx: &mut App, id: &str, w: f32) -> Node {
 }
 
 pub fn flat_head(id: &str, size: f32) -> Node {
+    flat_head_in(id, crew_color(id), size)
+}
+
+pub fn flat_head_in(id: &str, color: Color, size: f32) -> Node {
     let kind = if known_crew(id) || matches!(id, "vouy" | "new") { id } else { "new" };
     let body = div().size(size).shrink0();
-    let shape = crate::ui::shape::made(&format!("flat-{kind}-{:08x}", crew_color(id).0), || flat_svg(kind, crew_color(id)));
+    let shape = crate::ui::shape::made(&format!("flat-{kind}-{:08x}", color.0), || flat_svg(kind, color));
     body.child(crate::ui::picture(shape, size, size))
 }
 

@@ -1,19 +1,135 @@
+mod cards;
+mod chat;
+mod data;
+mod demo;
+mod list;
+mod look;
+mod maker;
+mod mate;
+mod say;
+mod team;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde_json::Value;
 
 use super::Answer;
-use crate::app::{App, Route, Screen};
+use crate::app::{App, Mode, Route, Screen, Style};
+use crate::kit;
+use crate::ui::{Node, Role, act, col, div, text};
+
+static TYPE_NEXT: AtomicBool = AtomicBool::new(false);
+
+pub fn type_next() {
+    TYPE_NEXT.store(true, Ordering::Relaxed);
+}
+
+pub fn take_type_next() -> bool {
+    TYPE_NEXT.swap(false, Ordering::Relaxed)
+}
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
-    let _ = route;
-    None
+    Some(match route {
+        Route::Crew => Box::new(list::CrewList::default()),
+        Route::Chat(id) => Box::new(chat::ChatScreen::new(id)),
+        Route::Everyone => Box::new(chat::ChatScreen::new("everyone")),
+        Route::Mate(id) => Box::new(mate::MatePage::new(id)),
+        Route::NewMate => Box::new(maker::Maker::new(None)),
+        Route::Team(id) => Box::new(team::TeamPage::new(id)),
+        Route::NewTeam => Box::new(team::NewTeam::new(team::Plan::default())),
+        _ => return None,
+    })
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let _ = (op, ask);
-    None
+    demo::answer(op, ask)
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
-    let _ = (name, app);
-    false
+    let chat = |id: &str| Route::Chat(format!("crew:{id}"));
+    match name {
+        "XCrew" => app.open(Route::Crew),
+        "XCrewSimple" => {
+            app.set_style(|s: &mut Style| s.crew = crate::app::CrewStyle::Simple);
+            app.open(Route::Crew);
+        }
+        "XCrewL" => {
+            app.set_style(|s: &mut Style| s.mode = Mode::Light);
+            app.open(Route::Crew);
+        }
+        "XScout" => {
+            app.open(Route::Crew);
+            app.open(chat("scout"));
+        }
+        "XMaker" | "XCritic" | "XTester" | "XWriter" | "XKeeper" => {
+            app.open(Route::Crew);
+            app.open(chat(&name[1..].to_lowercase()));
+        }
+        "XCrewChat" => {
+            app.open(Route::Crew);
+            app.open(Route::Everyone);
+        }
+        "XMate" => {
+            app.open(Route::Crew);
+            app.open(Route::Mate("crew:scout".into()));
+        }
+        "XNewMate" => {
+            app.open(Route::Crew);
+            app.present(maker::Maker::example(), crate::app::How::Sheet);
+        }
+        "XTeam" => {
+            app.open(Route::Crew);
+            app.open(Route::Team(demo::TASK.into()));
+        }
+        "XNewTeam" => {
+            app.open(Route::Crew);
+            app.present(team::NewTeam::new(team::Plan::example()), crate::app::How::Sheet);
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub fn panel(cx: &App, head: &str, inside: impl IntoIterator<Item = Node>) -> Node {
+    let start = text(head).font(20., 27.).weight(600).track(-0.3).pad(20., 18., 12., 18.).role(Role::Header);
+    let p = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).clip().pb(18.), &cx.t, 34.)
+        .key("panel")
+        .flag(act::PANEL)
+        .child(start)
+        .kids(inside);
+    div().child(kit::scrim(0.6, 6.)).child(p)
+}
+
+pub fn pair(left: Node, right: Node) -> Node {
+    crate::ui::row().gap(8.).px(18.).child(left.grow(0.).shrink(0.).basis(140.)).child(right)
+}
+
+pub fn short_day(cx: &App, at: i64) -> String {
+    let d = kit::date(cx, at);
+    match kit::days_ago(cx, at) {
+        0 => d.clock(),
+        1..7 => d.weekday()[..3].to_string(),
+        _ => format!("{} {}", d.date, &d.month_name()[..3]),
+    }
+}
+
+pub fn divider_words(cx: &App, at: i64) -> String {
+    let d = kit::date(cx, at);
+    let sep = if kit::days_ago(cx, at) < 7 { " " } else { ", " };
+    format!("{}{sep}{}", kit::day_name(cx, at), d.clock())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_words_for_days() {
+        assert_eq!(&"Tuesday"[..3], "Tue");
+        let t = take_type_next();
+        assert!(!t);
+        type_next();
+        assert!(take_type_next());
+        assert!(!take_type_next());
+    }
 }

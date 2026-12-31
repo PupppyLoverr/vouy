@@ -94,7 +94,9 @@ impl Route {
             | Self::Commands(_)
             | Self::VoicePick
             | Self::Commit(_)
-            | Self::Colour => How::Sheet,
+            | Self::Colour
+            | Self::NewMate
+            | Self::NewTeam => How::Sheet,
             Self::TaskMenu(_) => How::Menu,
             Self::Voice(_) | Self::Write | Self::Scan => How::Cover,
             _ => How::Push,
