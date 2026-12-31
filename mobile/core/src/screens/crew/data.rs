@@ -79,7 +79,7 @@ pub struct Crew {
     pub project: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Step {
     pub title: String,
@@ -87,14 +87,14 @@ pub struct Step {
     pub ok: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Steps {
     pub said: String,
     pub list: Vec<Step>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Person {
     pub id: String,
@@ -102,7 +102,7 @@ pub struct Person {
     pub look: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Check {
     pub label: String,
@@ -110,14 +110,14 @@ pub struct Check {
     pub ok: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Shot {
     pub path: String,
     pub label: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Card {
     pub kind: String,
@@ -132,7 +132,7 @@ pub struct Card {
     pub pictures: Vec<Shot>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(default)]
 pub struct Msg {
     pub id: String,
@@ -251,6 +251,8 @@ pub struct Relay {
     pub people: Vec<Leg>,
     pub files: Vec<String>,
     pub session: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pausing: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -138,6 +138,7 @@ impl Screen for TeamPage {
                     about = format!("{} Started {}.", about.trim_end(), kit::date(cx, at).clock());
                 }
                 let state = match r.state.as_str() {
+                    "running" if r.pausing => Some("Pausing after this step.".to_string()),
                     "paused" => Some("Paused. The next teammate waits for you.".to_string()),
                     "stopped" if !r.reason.is_empty() => Some(r.reason.clone()),
                     "stopped" => Some("Stopped.".into()),
@@ -169,7 +170,7 @@ impl Screen for TeamPage {
             _ => kids.push(kit::loading(&t)),
         }
         let list = scroll().inset(0.).key("team").child(col().pt(cx.room.top + 69.).pb(220.).kids(kids));
-        let running = relay.as_ref().is_some_and(|r| r.state == "running");
+        let running = relay.as_ref().is_some_and(|r| r.state == "running" && !r.pausing);
         let can_stop = relay.as_ref().is_some_and(|r| matches!(r.state.as_str(), "running" | "paused"));
         let pause = if running {
             kit::part("pause", "Pause").tap(|s: &mut TeamPage, cx| s.act(cx, "crew.task_pause"))
@@ -213,9 +214,9 @@ impl Screen for TeamMore {
                 let server = cx.here();
                 rows.push(line("eyes", "Watch the step that runs").does(move |cx| cx.swap(Route::Task(format!("{server}/{session}")))));
             }
-            if matches!(r.state.as_str(), "stopped" | "done") {
+            if r.state == "stopped" {
                 let id = self.id.clone();
-                rows.push(line("play", "Start again").does(move |cx| {
+                rows.push(line("play", "Go on").does(move |cx| {
                     let id = id.clone();
                     cx.post("crew.task_start", json!({"task": id}), |_: &mut TeamMore, cx, got| match got {
                         Ok(_) => {
@@ -245,6 +246,8 @@ struct Projects {
     projects: Vec<Project>,
 }
 
+const MOST: usize = 8;
+
 pub struct NewTeam {
     plan: Plan,
     busy: bool,
@@ -255,6 +258,12 @@ pub struct NewTeam {
 impl NewTeam {
     pub fn new(plan: Plan) -> Self {
         Self { plan, busy: false, drag: 0., held: None }
+    }
+
+    fn add(&mut self, id: &str) {
+        if self.plan.people.len() < MOST && !self.plan.people.iter().any(|p| p == id) {
+            self.plan.people.push(id.to_string());
+        }
     }
 
     fn start(&mut self, cx: &mut Cx, project: Option<String>) {
@@ -338,20 +347,20 @@ impl Screen for NewTeam {
         let mut faces = row().gap(6.).opacity(0.5);
         for m in others.iter().take(4) {
             let id = m.id.clone();
-            faces = faces.child(face(cx, m, 30., false).say(format!("Add {}", m.name)).tap(move |s: &mut NewTeam, _cx| s.plan.people.push(id.clone())));
+            faces = faces.child(face(cx, m, 30., false).say(format!("Add {}", m.name)).tap(move |s: &mut NewTeam, _cx| s.add(&id)));
         }
-        let first_other = others.first().map(|m| m.id.clone());
+        let full = self.plan.people.len() >= MOST;
         kids.push(
             row()
                 .gap(14.)
                 .h(58.)
                 .px(18.)
                 .child(center().w(44.).shrink0().child(center().size(42.).round(21.).bg(t.fill2).child(icon("plus", 22.))))
-                .child(text("Add someone").font(17., 23.).flex1().role(Role::Button).tap(move |s: &mut NewTeam, cx| match &first_other {
-                    Some(_) => cx.present(AddSomeone, How::Sheet),
-                    None => {
-                        let _ = s;
-                        cx.toast("Everyone is in it");
+                .child(text("Add someone").font(17., 23.).flex1().role(Role::Button).does(move |cx| {
+                    if full {
+                        cx.sorry(format!("A crew task has at most {MOST} people."));
+                    } else {
+                        cx.present(AddSomeone, How::Sheet);
                     }
                 }))
                 .child(faces),
@@ -403,10 +412,13 @@ impl Screen for AddSomeone {
                     .child(col().flex1().child(text(m.name.clone()).text_size(17.).weight(500)).child(text(m.job.clone()).text_size(15.).color(t.muted).one_line()))
                     .does(move |cx| {
                         let id = id.clone();
-                        cx.under(move |s: &mut NewTeam, _cx| s.plan.people.push(id));
+                        cx.under(move |s: &mut NewTeam, _cx| s.add(&id));
                         cx.back();
                     }),
             );
+        }
+        if rows.is_empty() {
+            rows.push(text("Everyone is in it already.").font(16., 23.).color(t.muted).px(18.).py(12.));
         }
         kit::sheet(cx, "Add someone", None, rows)
     }
@@ -430,8 +442,14 @@ impl Screen for PickProject {
                     }));
                 }
             }
-            (None, Some(why)) => rows.push(text(why.clone()).font(16., 23.).color(t.muted).px(18.)),
+            (None, Some(why)) => {
+                rows.push(text(why.clone()).font(16., 23.).color(t.muted).px(18.));
+                rows.push(center().py(8.).child(kit::cap(&t, "Try again", false).does(|cx| cx.forget("files"))));
+            }
             _ => rows.push(kit::loading(&t)),
+        }
+        if rows.is_empty() {
+            rows.push(text("No projects on this server yet.").font(16., 23.).color(t.muted).px(18.).py(12.));
         }
         kit::sheet(cx, "Project", None, [scroll().max_h(420.).child(col().kids(rows))])
     }

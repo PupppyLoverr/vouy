@@ -26,11 +26,14 @@ pub fn preview_words(m: &Mate) -> String {
     }
 }
 
-pub fn everyone_words(last: Option<&Last>) -> String {
-    match last {
-        Some(l) => format!("{}: {}", l.name.clone().unwrap_or_else(|| if l.from == "you" { "You".into() } else { l.from.clone() }), l.text),
-        None => "Talk to the whole crew".into(),
-    }
+pub fn everyone_words(last: Option<&Last>, mates: &[Mate]) -> String {
+    let Some(l) = last else { return "Talk to the whole crew".into() };
+    let name = match &l.name {
+        Some(n) if !n.is_empty() => n.clone(),
+        _ if l.from == "you" => "You".into(),
+        _ => mates.iter().find(|m| m.id == l.from).map_or_else(|| super::look::key(&l.from).to_string(), |m| m.name.clone()),
+    };
+    format!("{name}: {}", l.text)
 }
 
 fn when_col(cx: &Cx, at: Option<i64>, unread: u32) -> Node {
@@ -95,12 +98,11 @@ impl Screen for CrewList {
         let mut kids = vec![kit::title("Crew").px(24.).pb(8.)];
         match (&got.data, &got.error) {
             (Some(crew), _) => {
-                let crew = crew.clone();
-                let mates = order(&crew.mates);
+                                let mates = order(&crew.mates);
                 let ev = &crew.everyone;
                 let right = when_col(cx, ev.last.as_ref().map(|l| l.at), ev.unread);
-                let avatar = trio(cx, &crew);
-                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref()), right, mates.is_empty()).key("everyone").go(Route::Everyone));
+                let avatar = trio(cx, crew);
+                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref(), &crew.mates), right, mates.is_empty()).key("everyone").go(Route::Everyone));
                 let n = mates.len();
                 for (i, m) in mates.iter().enumerate() {
                     let right = if m.busy() {
@@ -149,6 +151,7 @@ impl Screen for TasksSheet {
                         "running" => Mood::Work,
                         "paused" => Mood::Need,
                         "done" => Mood::Done,
+                        "stopped" => Mood::Fail,
                         _ => Mood::Idle,
                     };
                     let sub = match (&r.now, r.state.as_str()) {
@@ -164,7 +167,10 @@ impl Screen for TasksSheet {
                     rows.push(text("No crew tasks yet.").font(16., 23.).color(t.muted).px(18.).py(12.));
                 }
             }
-            (None, Some(why)) => rows.push(text(why.clone()).font(16., 23.).color(t.muted).px(18.).py(12.)),
+            (None, Some(why)) => {
+                rows.push(text(why.clone()).font(16., 23.).color(t.muted).px(18.).py(12.));
+                rows.push(center().pb(8.).child(kit::cap(&t, "Try again", false).does(|cx| cx.forget("crew"))));
+            }
             _ => rows.push(kit::loading(&t)),
         }
         let new = row()
@@ -193,6 +199,10 @@ mod tests {
         let ids: Vec<String> = order(&all).into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["d", "b", "c", "a"]);
         let l = Last { text: "Fine by me".into(), from: "crew:critic".into(), name: Some("Critic".into()), at: 0 };
-        assert_eq!(everyone_words(Some(&l)), "Critic: Fine by me");
+        assert_eq!(everyone_words(Some(&l), &[]), "Critic: Fine by me");
+        let l = Last { name: None, ..l };
+        let critic = Mate { id: "crew:critic".into(), name: "Critic".into(), ..Default::default() };
+        assert_eq!(everyone_words(Some(&l), &[critic]), "Critic: Fine by me");
+        assert_eq!(everyone_words(Some(&l), &[]), "critic: Fine by me");
     }
 }

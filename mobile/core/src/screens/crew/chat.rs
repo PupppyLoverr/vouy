@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{Value, json};
 
 use super::cards::{self, card, steps_line};
@@ -15,11 +17,12 @@ pub struct ChatScreen {
     older: Vec<Msg>,
     more: Option<bool>,
     asking: bool,
+    made: HashMap<String, (u64, Node)>,
 }
 
 impl ChatScreen {
     pub fn new(with: &str) -> Self {
-        Self { with: with.into(), say: Say::default(), older: Vec::new(), more: None, asking: false }
+        Self { with: with.into(), say: Say::default(), older: Vec::new(), more: None, asking: false, made: HashMap::new() }
     }
 
     fn everyone(&self) -> bool {
@@ -38,6 +41,7 @@ impl ChatScreen {
                 cx.guess("crew.chat", &json!({"with": with}), |chat| add_sent(chat, &v));
                 if cx.demo() {
                     cx.after(2600, |_: &mut ChatScreen, cx| cx.forget("crew"));
+                    cx.after(5000, |_: &mut ChatScreen, cx| cx.forget("crew"));
                 }
             }
             Err(why) => cx.sorry(why),
@@ -186,9 +190,13 @@ impl Screen for ChatScreen {
                 let chat = chat.clone();
                 answering = chat.answering.clone();
                 let more = self.more.unwrap_or(chat.more);
+                let have: HashSet<&str> = self.older.iter().map(|o| o.id.as_str()).collect();
                 let mut all = self.older.clone();
-                all.extend(chat.messages.iter().filter(|m| !self.older.iter().any(|o| o.id == m.id)).cloned());
+                all.extend(chat.messages.iter().filter(|m| !have.contains(m.id.as_str())).cloned());
                 first = all.first().map(|m| m.id.clone());
+                let simple = cx.style().crew == crate::app::CrewStyle::Simple;
+                let looks = crate::ui::hash(mates.iter().map(|m| (&m.id, &m.name, &m.fur, &m.hats.head, &m.colour)).collect::<Vec<_>>());
+                let mut made = HashMap::with_capacity(all.len());
                 let mut shown = None;
                 for (i, m) in all.iter().enumerate() {
                     let prev = if i > 0 { all.get(i - 1) } else { None };
@@ -198,10 +206,16 @@ impl Screen for ChatScreen {
                         shown = Some(day);
                         rows.push((format!("d-{}", m.id), text(words.clone()).font(14., 24.).color(t.muted).text_center(), crate::ui::hash(&words)));
                     }
-                    let node = self.message(cx, m, &all, &mates, &names);
-                    let rev = crate::ui::hash((format!("{m:?}"), cards::loaded(cx, m), &names, cx.t.dark, cx.style().crew == crate::app::CrewStyle::Simple));
+                    let quoted = m.reply_to.as_ref().and_then(|r| all.iter().find(|o| &o.id == r)).map(|o| (&o.name, &o.text));
+                    let rev = crate::ui::hash((m, quoted, cards::loaded(cx, m), looks, t.dark, simple));
+                    let node = match self.made.remove(&m.id) {
+                        Some((old, n)) if old == rev => n,
+                        _ => self.message(cx, m, &all, &mates, &names),
+                    };
+                    made.insert(m.id.clone(), (rev, node.clone()));
                     rows.push((m.id.clone(), node, rev));
                 }
+                self.made = made;
                 if all.is_empty() && answering.is_empty() {
                     let who = mate.as_ref().map_or("the crew".to_string(), |m| m.name.clone());
                     rows.push(("empty".into(), text(format!("Say hello to {who}.")).font(16., 23.).color(t.muted).text_center().pt(40.), 1));
@@ -307,8 +321,13 @@ impl ChatScreen {
             body.extend(card(cx, m, c, mates, &self.with));
         }
         let (id, name) = (m.id.clone(), m.name.clone());
+        let reply = move |s: &mut ChatScreen, cx: &mut Cx| {
+            s.say.reply = Some((id.clone(), name.clone()));
+            s.say.open = true;
+            cx.tap(crate::app::Tap::Light);
+        };
         if !self.everyone() {
-            return col().gap(16.).kids(replied).kids(body);
+            return col().gap(16.).kids(replied).kids(body).hold(reply);
         }
         let mate = mates.iter().find(|x| x.id == m.from).cloned();
         let avatar = match &mate {
@@ -326,11 +345,7 @@ impl ChatScreen {
             .items_start()
             .child(div().w(40.).shrink0().child(avatar).go(Route::Chat(from)))
             .child(inner)
-            .hold(move |s: &mut ChatScreen, cx| {
-                s.say.reply = Some((id.clone(), name.clone()));
-                s.say.open = true;
-                cx.tap(crate::app::Tap::Light);
-            })
+            .hold(reply)
     }
 }
 
@@ -340,7 +355,6 @@ pub struct Extras {
 
 impl Screen for Extras {
     fn view(&mut self, cx: &mut Cx) -> Node {
-        let t = cx.t;
         let line = |icon_name: &str, words: &str| {
             row().gap(14.).h(52.).px(18.).role(Role::Button).child(crate::ui::icon(icon_name, 21.)).child(text(words.to_string()).text_size(17.))
         };
@@ -356,8 +370,9 @@ impl Screen for Extras {
             let id = self.with.clone();
             rows.push(line("info", "About this teammate").does(move |cx| cx.swap(Route::Mate(id.clone()))));
         }
-        rows.push(line("crew", "Everyone").does(|cx| cx.swap(Route::Everyone)));
-        let _ = t;
+        if self.with != "everyone" {
+            rows.push(line("crew", "Everyone").does(|cx| cx.swap(Route::Everyone)));
+        }
         kit::sheet(cx, "", None, rows)
     }
 }

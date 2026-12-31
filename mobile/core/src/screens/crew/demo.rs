@@ -249,6 +249,7 @@ fn fresh() -> State {
         ],
         files: vec!["pricing.html".into()],
         session: Some("s-77d1".into()),
+        pausing: false,
     }];
     State { mates, away: vec![], chats, tasks, waiting: vec![], made: 0 }
 }
@@ -264,10 +265,13 @@ impl State {
             self.waiting = wait;
             done
         };
+        let busy: Vec<String> = self.waiting.iter().filter(|w| w.with != "everyone").map(|w| w.with.clone()).collect();
         for w in due {
+            if let Some(m) = self.mates.iter_mut().find(|m| m.id == w.with && !busy.contains(&m.id) && m.doing.is_none()) {
+                m.state = "idle".into();
+            }
             self.push(&w.with, w.msg);
         }
-        let busy: Vec<String> = self.waiting.iter().filter(|w| w.with != "everyone").map(|w| w.with.clone()).collect();
         for m in &mut self.mates {
             if busy.contains(&m.id) {
                 m.state = "working".into();
@@ -317,8 +321,7 @@ impl State {
                 c.3 = 0;
                 let end = before.and_then(|b| c.1.iter().position(|m| m.id == b)).unwrap_or(c.1.len());
                 let start = end.saturating_sub(limit);
-                let older = if before.is_some() { vec![] } else { c.1[start..end].to_vec() };
-                (older, if before.is_some() { false } else { c.2 || start > 0 })
+                (c.1[start..end].to_vec(), start > 0 || (before.is_none() && c.2))
             }
             None => (vec![], false),
         };
@@ -625,6 +628,7 @@ fn new_task(st: &mut State, ask: &Value) -> Result<Value, String> {
         people: legs,
         files: vec![],
         session: Some(format!("s-{}", st.made)),
+        pausing: false,
     };
     st.tasks.insert(0, relay.clone());
     if let Some(f) = from {
@@ -652,6 +656,10 @@ mod tests {
         let chat = answer("crew.chat", &json!({"with": "crew:writer"})).and_then(Result::ok).unwrap_or_default();
         assert_eq!(chat["more"], false);
         assert_eq!(chat["messages"].as_array().map(Vec::len), Some(4));
+        let last = chat["messages"][3]["id"].as_str().unwrap_or_default().to_string();
+        let older = answer("crew.chat", &json!({"with": "crew:writer", "before": last, "limit": 2})).and_then(Result::ok).unwrap_or_default();
+        assert_eq!(older["messages"].as_array().map(Vec::len), Some(2));
+        assert_eq!(older["more"], true);
         let sent = answer("crew.send", &json!({"to": "everyone", "text": "@Scout hi"})).and_then(Result::ok).unwrap_or_default();
         assert_eq!(sent["answering"], json!(["crew:scout"]));
         let bad = answer("crew.send", &json!({"to": "everyone", "text": "  "}));

@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-
 
 use super::chat::ChatScreen;
 use super::data::{Card, Mate, Msg, Picture, Relay, Steps};
@@ -79,7 +80,7 @@ pub fn card(cx: &mut Cx, m: &Msg, c: &Card, mates: &[Mate], with: &str) -> Optio
                     .h(52.)
                     .role(Role::Button)
                     .when(i > 0, |n| n.edge(1., 0., 0., 0., t.line))
-                    .child(text(choice.clone()).font(17., 23.).flex1().one_line())
+                    .child(text(choice.clone()).font(17., 23.).track(0.).flex1().one_line())
                     .child(kit::chev(&t))
                     .tap(move |s: &mut ChatScreen, cx| s.pick(cx, &id, &pick));
                 rows.push(r);
@@ -174,15 +175,26 @@ pub fn picture(cx: &mut Cx, path: &str) -> Node {
     }
 }
 
+static SAVED: LazyLock<Mutex<HashMap<u64, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
 fn saved(cache: &std::path::Path, path: &str, p: &Picture) -> Option<String> {
-    let name = format!("crew-{:016x}.{}", crate::ui::hash((path, p.data.len(), p.data.get(..64))), extension(&p.kind));
-    let file: PathBuf = cache.join(name);
+    let id = crate::ui::hash((path, p.data.len(), p.data.get(..64), p.data.get(p.data.len().saturating_sub(64)..)));
+    let mut known = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(file) = known.get(&id) {
+        return Some(file.clone());
+    }
+    let file: PathBuf = cache.join(format!("crew-{id:016x}.{}", extension(&p.kind)));
     if !file.exists() {
         let bytes = STANDARD.decode(p.data.as_bytes()).ok()?;
         std::fs::create_dir_all(cache).ok()?;
         std::fs::write(&file, bytes).ok()?;
     }
-    Some(file.display().to_string())
+    let file = file.display().to_string();
+    if known.len() > 64 {
+        known.clear();
+    }
+    known.insert(id, file.clone());
+    Some(file)
 }
 
 fn start_task(cx: &mut Cx, msg: &str, with: &str) {

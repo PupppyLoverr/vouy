@@ -15,7 +15,7 @@ pub fn access_words(access: &str) -> &'static str {
     ACCESS.iter().find(|(id, _)| *id == access).map_or("Only read", |(_, w)| w)
 }
 
-pub fn edit(cx: &mut Cx, id: &str, field: &str, value: Value) {
+fn guess_field(cx: &mut Cx, id: &str, field: &str, value: &Value) {
     let (f, v) = (field.to_string(), value.clone());
     cx.guess("crew.mate", &json!({"mate": id}), |m| m[f.as_str()] = v.clone());
     let (f, v, who) = (field.to_string(), value.clone(), id.to_string());
@@ -24,6 +24,10 @@ pub fn edit(cx: &mut Cx, id: &str, field: &str, value: Value) {
             m[f.as_str()] = v.clone();
         }
     });
+}
+
+pub fn edit(cx: &mut Cx, id: &str, field: &str, value: Value) {
+    guess_field(cx, id, field, &value);
     let mut args = json!({"mate": id});
     args[field] = value;
     cx.save("crew.edit", args);
@@ -193,8 +197,13 @@ impl Screen for Models {
             })
             .collect();
         let mut all = rows;
-        if got.data.is_none() && got.busy {
-            all.push(kit::loading(&t));
+        match (&got.data, &got.error) {
+            (None, Some(why)) => {
+                all.push(text(why.clone()).font(16., 23.).color(t.muted).px(18.).py(12.));
+                all.push(center().pb(8.).child(kit::cap(&t, "Try again", false).does(|cx| cx.forget("accounts"))));
+            }
+            (None, None) => all.push(kit::loading(&t)),
+            _ => {}
         }
         kit::sheet(cx, "Model", None, all)
     }
@@ -224,8 +233,8 @@ impl Screen for Access {
             .map(|(id, words)| {
                 let (who, id) = (self.id.clone(), id.to_string());
                 pick_row(&t, words, self.now == id).does(move |cx| {
+                    guess_field(cx, &who, "allowed", &json!(access_words(&id)));
                     edit(cx, &who, "access", json!(id));
-                    edit(cx, &who, "allowed", json!(access_words(&id)));
                     cx.back();
                 })
             })

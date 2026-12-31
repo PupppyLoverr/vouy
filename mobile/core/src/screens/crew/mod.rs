@@ -126,10 +126,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_words_for_days() {
-        assert_eq!(&"Tuesday"[..3], "Tue");
-        let t = take_type_next();
-        assert!(!t);
+    fn typing_starts_once() {
+        take_type_next();
         type_next();
         assert!(take_type_next());
         assert!(!take_type_next());
