@@ -758,3 +758,17 @@ pub fn tab_look(names: bool, crew: bool) {
 pub fn sheet_side(cx: &App) -> f32 {
     ((cx.room.w - 600.) / 2.).max(8.)
 }
+
+pub fn keep(cx: &mut App, key: &str, text: Option<&str>) {
+    let key = format!("kept:{key}");
+    match text {
+        Some(words) => cx.draft(&key).text = words.to_string(),
+        None => {
+            cx.drafts.remove(&key);
+        }
+    }
+}
+
+pub fn kept(cx: &mut App, key: &str) -> Option<String> {
+    cx.drafts.remove(&format!("kept:{key}")).map(|d| d.text)
+}

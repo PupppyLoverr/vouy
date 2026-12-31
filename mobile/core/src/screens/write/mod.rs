@@ -23,7 +23,7 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Attach(key) => Box::new(pick::Attach { key: key.clone(), wants: false }),
         Route::Model(key) => Box::new(pick::Model { key: key.clone() }),
         Route::Commands(key) => Box::new(pick::Commands { key: key.clone(), mine: None }),
-        Route::Search => Box::new(search::Search),
+        Route::Search => Box::new(search::Search::default()),
         _ => return None,
     })
 }
