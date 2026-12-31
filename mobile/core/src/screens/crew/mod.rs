@@ -88,6 +88,19 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             app.open(Route::Crew);
             app.present(team::NewTeam::new(team::Plan::example()), crate::app::How::Sheet);
         }
+        "XTalkWrite" => {
+            demo::before_asking("crew:scout");
+            app.draft("crew:scout").text = "did anyone ask for it back?".into();
+            app.keyboard = 302.;
+            app.open(Route::Crew);
+            app.open(chat("scout"));
+        }
+        "XMention" => {
+            app.draft("everyone").text = "ok, bring it back then @".into();
+            app.keyboard = 302.;
+            app.open(Route::Crew);
+            app.open(Route::Everyone);
+        }
         _ => return false,
     }
     true

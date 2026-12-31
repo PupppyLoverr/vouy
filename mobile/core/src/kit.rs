@@ -82,7 +82,7 @@ pub fn top_fade(cx: &App) -> Node {
         .top(0.)
         .h(h)
         .child(strip(div()).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]))
-        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.92)), (0.52, t.bg.alpha(0.72)), (1., t.bg.alpha(0.))]))
+        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.96)), (0.72, t.bg.alpha(0.9)), (1., t.bg.alpha(0.))]))
 }
 
 pub fn wave(cx: &App, name: &str) -> Node {
