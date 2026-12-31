@@ -589,6 +589,7 @@ pub fn head(cx: &mut App, id: &str, size: f32, busy: bool) -> Node {
     if cx.style().crew == CrewStyle::Simple {
         return flat_head(id, size);
     }
+    let busy = busy && cx.style().crew_move;
     let src = if known_crew(id) { format!("asset:crew-{id}{}", if busy { "-work" } else { "" }) } else { "asset:hat-beanie".into() };
     image(src).size(size).shrink0().round(size / 2.).bg(crew_back(id, cx.t.dark))
 }

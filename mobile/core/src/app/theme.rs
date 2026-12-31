@@ -154,7 +154,7 @@ pub struct Style {
 impl Default for Style {
     fn default() -> Self {
         Self {
-            mode: Mode::Dark,
+            mode: Mode::System,
             accent: None,
             wall: Wall::default(),
             chat_wall: None,
