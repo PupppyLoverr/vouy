@@ -68,6 +68,7 @@ impl Screen for More {
         let one = |icon: &str, size: f32, name: &str, value: &str, to: Route| kit::place(&t, icon, size, name, value).role(Role::Button).say(name).go(to);
         let hair = || div().h(1.).mx(24.).my(9.).bg(t.line);
         let rows = col()
+            .mt(-2.)
             .child(one("folder", 23., "Projects", &c[0], Route::Projects))
             .child(one("palette", 23., "Studio", &c[1], Route::Studio))
             .child(one("globe", 23., "Browser", &c[2], Route::Browser(None)))

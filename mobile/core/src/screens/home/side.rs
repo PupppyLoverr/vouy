@@ -147,7 +147,7 @@ impl Screen for Side {
                 .font(17., 23.)
                 .weight(600)
                 .role(Role::Button)
-                .key(&format!("p:{}", g.name))
+                .key(format!("p:{}", g.name))
                 .child(icon("folder", 21.).color(t.muted))
                 .child(text(g.name.clone()).one_line().flex1())
                 .child(icon(if open { "chevron-down" } else { "chevron-right" }, 17.).color(t.muted).mr(-4.))

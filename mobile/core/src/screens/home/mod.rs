@@ -13,6 +13,8 @@ use super::Answer;
 use crate::app::{App, CrewStyle, Event, Mode, Part, Route, Screen, Wall};
 
 pub use demo::spare;
+#[allow(unused_imports)]
+pub use main::chat_wall;
 pub use states::tasks_state;
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -34,9 +36,9 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Welcome => Box::new(start::Welcome),
         Route::Scan => Box::new(start::Scan::default()),
         Route::Confirm(what) => Box::new(start::Confirm::new(what)),
-        Route::Home => Box::new(main::Home::default()),
+        Route::Home => Box::new(main::Home),
         Route::More => Box::new(more::More),
-        Route::Side => Box::new(side::Side::default()),
+        Route::Side => Box::new(side::Side),
         Route::Backdrop => Box::new(look::Backdrop),
         Route::Adjust => Box::new(look::Adjust::default()),
         Route::Colour => Box::new(look::Colour),
