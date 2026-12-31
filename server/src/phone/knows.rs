@@ -21,7 +21,7 @@ mod skills;
 pub const MB: u64 = 1 << 20;
 pub const ROWS: usize = 500;
 
-const READS: &[&str] = &["memory", "skills", "skill", "helpers", "helper", "rules", "rule", "hooks", "hook_script", "connectors", "connector_test", "commands"];
+const READS: &[&str] = &["memory", "skills", "skill", "helpers", "helper", "rules", "rule", "hooks", "hook_script", "connectors", "catalogue", "connector_test", "commands"];
 
 pub fn admin(who: &WsIdentity) -> bool {
     match who {
@@ -45,17 +45,45 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "connect" | "login" | "login_finish" => mcp::live(at, verb, ask).await,
         _ => helper(at, &format!("knows.{verb}"), ask).await,
     };
+    let done = match (verb, done) {
+        ("helpers", Ok(mut v)) => {
+            let busy = busy(at).await;
+            for item in v["items"].as_array_mut().into_iter().flatten() {
+                let name = item["name"].as_str().unwrap_or_default().to_string();
+                item["working"] = busy.iter().find(|(n, _)| *n == name).map_or(Value::Null, |(_, p)| json!(p));
+            }
+            Ok(v)
+        }
+        (_, d) => d,
+    };
     if done.is_ok() && !READS.contains(&verb) {
         at.tell("knows");
     }
     done
 }
 
+async fn busy(at: &Live) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (row, _, _, _) in at.hub.peek(&at.who) {
+        let (Some(run), Some(cwd)) = (row["run"].as_str(), row["cwd"].as_str()) else { continue };
+        let project = cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string();
+        let ask = at.hub.call(run, &at.who, "_vouy/subagent", json!({"action": "list"}));
+        let Ok(Ok(got)) = tokio::time::timeout(Duration::from_secs(2), ask).await else { continue };
+        for a in got["agents"].as_array().into_iter().flatten() {
+            let working = matches!(a["state"].as_str(), Some("working" | "awaiting_approval" | "awaiting_answer"));
+            if let (true, Some(name)) = (working, a["name"].as_str().filter(|n| !n.is_empty())) {
+                out.push((name.to_string(), project.clone()));
+            }
+        }
+    }
+    out
+}
+
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
         "memory" | "memory_add" | "memory_edit" | "memory_set" | "memory_delete" | "memory_all" => memory::answer(at, verb, ask),
-        "hooks" | "hook_script" | "hook_trust" | "hook_keep_off" | "hook_set" | "hooks_on" => hooks::answer(at, verb, ask),
-        "connectors" | "connector_add" | "connector_test" | "connector_set" | "connector_ask" | "connector_remove" => mcp::answer(at, verb, ask),
+        "hooks" | "hook_add" | "hook_script" | "hook_trust" | "hook_keep_off" | "hook_set" | "hooks_on" => hooks::answer(at, verb, ask),
+        "connectors" | "catalogue" | "connector_add" | "connector_test" | "connector_set" | "connector_ask" | "connector_remove" => mcp::answer(at, verb, ask),
         _ => skills::answer(at, verb, ask).unwrap_or_else(|| Err(unknown())),
     }
 }

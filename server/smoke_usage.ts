@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
 const home = process.argv[3]!;
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
@@ -37,6 +37,7 @@ writeFileSync(`${home}/.vouy/sessions/v2/smoke-usage/log.jsonl`, [
   call(now - 3 * day, "ollama", "qwen3-coder", 400_000, 20_000),
   call(now - 20 * day, "openai", "gpt-6", 200_000, 10_000),
 ].join("\n") + "\n");
+appendFileSync(`${home}/.vouy/sessions/v2/index.jsonl`, JSON.stringify({ id: "smoke-usage", workspace: "/srv/elsewhere/aurora", title: "Save button", updated: now }) + "\n");
 const week = await a.call("usage.get", { range: "7d", tz: 0 });
 need(week.days.length === 7, "seven days");
 need(week.tokens - (base.range ? 0 : 0) >= 1_520_000, "the week counts its tokens");
@@ -44,6 +45,10 @@ const opus = week.models.find((m: any) => m.model === "claude-opus-5-5");
 need(opus?.title === "Opus 5.5" && Math.abs(opus.cost - 22.5) < 0.01, "cost per model is counted like the desktop");
 need(week.models.find((m: any) => m.model === "qwen3-coder")?.free === true, "a local model is free");
 need(!week.models.some((m: any) => m.model === "gpt-6"), "older calls stay out of the week");
+const aurora = week.projects.find((p: any) => p.project === "aurora");
+need(aurora && aurora.tokens === 1_520_000 && Math.abs(aurora.cost - 22.5) < 0.01, "tokens and cost by project");
+const limits = await a.call("usage.limits");
+need(Array.isArray(limits.items) && limits.items.every((l: any) => l.title && l.used >= 0 && l.used <= 1), `limits answer honestly (${limits.items?.length} rows)`);
 const month = await a.call("usage.get", { range: "30d", tz: -300 });
 need(month.days.length === 30 && month.models.some((m: any) => m.title === "GPT-6"), "thirty days");
 const all = await a.call("usage.get", { range: "all" });

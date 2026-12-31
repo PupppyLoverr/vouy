@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{Place, engine, lines, plain_line, project, projects, read_text, run, text, vouy};
+use super::{Place, edit_json, engine, lines, plain_line, project, projects, read_text, run, text, vouy};
 use crate::phone::Answer;
 
 const FILES: [&str; 3] = [".vouy/hooks.json", ".claude/settings.json", ".claude/settings.local.json"];
@@ -126,6 +126,77 @@ fn project_hook(at: &Place, ask: &Value) -> Result<(PathBuf, Value), String> {
     Ok((dir, h))
 }
 
+const EVENTS: [&str; 9] = ["Stop", "SubagentStop", "PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart", "SessionEnd", "Notification", "PreCompact"];
+
+fn matcher_for(event: &str, ask: &Value) -> Option<String> {
+    if let Some(m) = ask["matcher"].as_str().map(str::trim).filter(|m| !m.is_empty()) {
+        return Some(m.chars().take(200).collect());
+    }
+    match event {
+        "PreToolUse" => Some("shell".into()),
+        "PostToolUse" => Some("edit_file|write_file".into()),
+        _ => None,
+    }
+}
+
+pub fn add_to(file: &Path, event: &str, matcher: Option<&str>, command: &str) -> Result<(), String> {
+    edit_json(file, ".hooks.lock", |v| {
+        if !v["hooks"].is_object() {
+            if !v["hooks"].is_null() {
+                return Err("The hook file has an unexpected shape, so it was left as it is.".into());
+            }
+            v["hooks"] = json!({});
+        }
+        let list = &mut v["hooks"][event];
+        if list.is_null() {
+            *list = json!([]);
+        }
+        let Some(list) = list.as_array_mut() else { return Err("The hook file has an unexpected shape, so it was left as it is.".into()) };
+        let mut entry = json!({"hooks": [{"type": "command", "command": command}]});
+        if let Some(m) = matcher {
+            entry["matcher"] = json!(m);
+        }
+        list.push(entry);
+        Ok(())
+    })
+}
+
+fn add(at: &Place, ask: &Value) -> Result<Value, String> {
+    let event = text(ask, "event");
+    if !EVENTS.contains(&event) {
+        return Err("Vouy doesn't know when to run that hook.".into());
+    }
+    let command = text(ask, "command");
+    if command.is_empty() {
+        return Err("Type the command to run.".into());
+    }
+    if command.len() > 2000 || command.contains(['\n', '\r', '\0']) {
+        return Err("Keep the command on one line.".into());
+    }
+    let place = text(ask, "project");
+    let (dir, file, name) = if place.is_empty() {
+        let dir = neutral(at)?;
+        (dir, vouy(at).join("hooks.json"), None)
+    } else {
+        let dir = project(at, place)?;
+        let file = dir.join(".vouy/hooks.json");
+        (dir, file, Some(place.to_string()))
+    };
+    let mine = |h: &Value| if name.is_some() { h["layer"] == "project" } else { h["layer"] == "profile" };
+    let before = listed(at, &dir)?;
+    let waiting = before["hooks"].as_array().into_iter().flatten().any(|h| mine(h) && h["status"] == "waiting");
+    let matcher = matcher_for(event, ask);
+    add_to(&file, event, matcher.as_deref(), command)?;
+    let trust_in = if name.is_some() { Some(dir.clone()) } else { Some(at.work.clone()).filter(|w| !hooked(w)) };
+    if let (false, Some(here)) = (waiting, trust_in) {
+        hook(at, &here, &["trust"])?;
+    }
+    let after = listed(at, &dir)?;
+    let found = after["hooks"].as_array().into_iter().flatten().filter(|h| mine(h) && h["event"] == event && h["command"] == command).last().cloned();
+    let h = found.ok_or("The hook was saved, but Vouy can't read it back. Check the hook file.")?;
+    Ok(json!({"hook": row(&h, name.as_deref())}))
+}
+
 fn safe_id(id: &str) -> Result<&str, String> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err("That hook isn't there anymore.".into());
@@ -136,6 +207,7 @@ fn safe_id(id: &str) -> Result<&str, String> {
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
         "hooks" => hooks(at),
+        "hook_add" => add(at, ask),
         "hook_script" => {
             let (dir, h) = project_hook(at, ask)?;
             let (path, file) = script(&dir, h["command"].as_str().unwrap_or_default()).ok_or("This hook runs a command, not a script of the project.")?;
@@ -143,7 +215,11 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             Ok(json!({"path": path, "lines": lines(&body), "text": body, "cut": cut}))
         }
         "hook_trust" => {
-            let dir = if text(ask, "project").is_empty() { neutral(at)? } else { project(at, text(ask, "project"))? };
+            let dir = match text(ask, "project") {
+                "" if hooked(&at.work) => return Err("The work folder has hooks of its own, so trust your hooks on the computer.".into()),
+                "" => at.work.clone(),
+                p => project(at, p)?,
+            };
             hook(at, &dir, &["trust"]).map(|_| json!({}))
         }
         "hook_keep_off" => {
@@ -195,6 +271,19 @@ mod tests {
         assert_eq!(script(&dir, "./scripts/check.sh --fast").map(|s| s.0).as_deref(), Some("scripts/check.sh"));
         assert!(script(&dir, "../../etc/passwd").is_none() && script(&dir, "/bin/sh x").is_none() && script(&dir, "cargo fmt").is_none());
         assert!(safe_id("e6e10214a5f7").is_ok() && safe_id("--all").is_err());
+        let file = dir.join(".vouy/hooks.json");
+        std::fs::create_dir_all(dir.join(".vouy")).unwrap();
+        std::fs::write(&file, r#"{"note":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"paplay done.oga"}]}]}}"#).unwrap();
+        add_to(&file, "PostToolUse", Some("edit_file|write_file"), "cargo fmt").unwrap();
+        add_to(&file, "Stop", None, "say done").unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v["note"], "mine");
+        assert_eq!(v["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(v["hooks"]["PostToolUse"][0], json!({"matcher": "edit_file|write_file", "hooks": [{"type": "command", "command": "cargo fmt"}]}));
+        std::fs::write(&file, r#"{"hooks":[1]}"#).unwrap();
+        assert!(add_to(&file, "Stop", None, "x").is_err());
+        assert_eq!(matcher_for("PreToolUse", &json!({})).as_deref(), Some("shell"));
+        assert_eq!(matcher_for("Stop", &json!({})), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

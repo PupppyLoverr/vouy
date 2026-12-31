@@ -99,7 +99,11 @@ impl Runtime {
         if let Some(r) = right {
             line = line.right(r);
         }
-        let mut out = vec![label(t, if i.name.is_empty() { "This server".to_string() } else { i.name.clone() }, 26.), kit::grp(t, [line.node(t)]).mt(6.)];
+        let mut rows = vec![line.node(t)];
+        if i.admin {
+            rows.push(kit::line("Server log", "").node(t).role(Role::Button).say("Server log").does(|cx| cx.present(LogPage { pid: None, command: "Server log".into() }, How::Push)));
+        }
+        let mut out = vec![label(t, if i.name.is_empty() { "This server".to_string() } else { i.name.clone() }, 26.), kit::grp(t, rows).mt(6.)];
         if let Some(done) = &self.updated {
             out.push(kit::note(t, done.clone()));
         } else if i.update_ready && !i.can_update {
@@ -150,7 +154,7 @@ impl Runtime {
                     .key(p.pid)
                     .role(Role::Button)
                     .say(p.command.clone())
-                    .does(move |cx| cx.present(LogPage { pid: open.0, command: open.1.clone() }, How::Push))
+                    .does(move |cx| cx.present(LogPage { pid: Some(open.0), command: open.1.clone() }, How::Push))
             })
             .collect();
         out.push(kit::grp(t, rows).mt(6.));
@@ -227,14 +231,18 @@ impl Screen for Runtime {
 }
 
 pub struct LogPage {
-    pid: i64,
+    pid: Option<i64>,
     command: String,
 }
 
 impl Screen for LogPage {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Logs>("machine.logs", json!({"pid": self.pid}));
+        let ask = match self.pid {
+            Some(pid) => json!({"pid": pid}),
+            None => json!({"server": true}),
+        };
+        let got = cx.get::<Logs>("machine.logs", ask);
         let body = match super::state(&t, &got, "machine") {
             Some(n) => n,
             None => {
@@ -243,7 +251,9 @@ impl Screen for LogPage {
                 words_page(cx, &self.command, if l.cut { "The last part of what it printed" } else { "What it printed" }, &words, true)
             }
         };
-        let pid = self.pid;
+        let Some(pid) = self.pid else {
+            return kit::page(cx, kit::list(cx, "", 120., [body]), [kit::top(cx, kit::back(&t), "", "", None)]);
+        };
         let c = self.command.clone();
         let stop = kit::circ(&t, "stop", "Stop").does(move |cx| {
             let c = c.clone();

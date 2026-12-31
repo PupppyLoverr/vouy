@@ -23,7 +23,6 @@ pub fn said_words(from: &str, on: bool, day: &str) -> String {
             _ => format!("You said this on {day}"),
         },
         "added" => "You added this".into(),
-        "edits" => "Learned from your edits".into(),
         "setup" => "From setting up Vouy".into(),
         _ => "Learned from the project".into(),
     }

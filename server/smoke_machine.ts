@@ -51,6 +51,29 @@ need((await a.call("machine.remove", { device: ipad.id })).removed === "Sam's iP
 for (let i = 0; i < 100 && !b.gone(); i++) await nap(100);
 need(b.gone(), "the removed device is cut off at once");
 need(!(await a.call("machine.devices")).items.some((d: any) => d.name === "Sam's iPad"), "it is gone from the list");
+const port = 8300 + Math.floor(Math.random() * 600);
+const { path } = await a.call("new_folder", { name: "progs" });
+const { run } = await a.call("new", { cwd: path });
+a.all.length = 0;
+await a.call("prompt", { run, key: "p1", prompt: [{ type: "text", text: `RUN:BG python3 -u -m http.server ${port} --bind 127.0.0.1:END` }] });
+for (let i = 0; i < 400; i++) {
+  const ask = a.all.find((v) => v.ask && v.open);
+  if (ask) { await a.call("answer", { run, ask: ask.ask, option: ask.msg.options.find((o: any) => o.kind === "allow_once").optionId }); a.all.length = 0; }
+  if (a.all.some((v) => v.turn === "end")) break;
+  await nap(100);
+}
+let prog: any;
+for (let i = 0; i < 80 && !prog?.ports?.length; i++) { prog = (await a.call("machine.programs")).items.find((p: any) => p.command.includes("http.server")); await nap(250); }
+need(prog && prog.ports.includes(port) && prog.url === `localhost:${port}` && prog.project === "progs" && prog.since > 1e9, `a program a task left running shows with its port and project ${JSON.stringify(prog)}`);
+let log: any;
+for (let i = 0; i < 40 && !log?.text?.includes("Serving HTTP"); i++) { await fetch(`http://127.0.0.1:${port}/`).catch(() => {}); log = await a.call("machine.logs", { pid: prog.pid }); await nap(250); }
+need(log.text.includes("Serving HTTP") && log.text.includes("GET /"), "its log shows the last lines it printed");
+const own = await a.call("machine.logs", { server: true });
+need(own.text.includes("Vouy server") && own.text.includes("Connected: Sam's iPhone") && !own.text.includes("code="), "the server's own log has no keys in it");
+need((await a.call("machine.program_stop", { pid: 1 })).error, "a program that isn't a task's can't be stopped");
+need((await a.call("machine.program_stop", { pid: prog.pid })).stopped, "the program is stopped");
+for (let i = 0; i < 40 && (await a.call("machine.programs")).items.some((p: any) => p.pid === prog.pid); i++) await nap(250);
+need(!(await a.call("machine.programs")).items.some((p: any) => p.pid === prog.pid), "it is gone from the list");
 const up = await a.call("machine.update");
 need(up.status || up.error, `update answers (${up.error ?? up.status})`);
 console.log("All good");

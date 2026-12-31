@@ -60,7 +60,7 @@ fn fresh() -> State {
     let mut memory: Vec<Value> = everywhere.iter().enumerate().map(|(i, (t, f))| memo(i as i64 + 1, t, true, f, TODAY - (i as i64 + 2) * DAY, None)).collect();
     memory.extend([
         memo(41, "Ask before pushing to main", true, "said", TODAY - 3 * DAY + 36_000, Some("aurora")),
-        memo(40, "No exclamation marks in copy", true, "edits", TODAY - 4 * DAY, Some("aurora")),
+        memo(40, "No exclamation marks in copy", true, "learned", TODAY - 4 * DAY, Some("aurora")),
         memo(39, "Tests go in the tests folder", true, "learned", TODAY - 5 * DAY, Some("aurora")),
         memo(38, "Staging is at staging.aurora.test", true, "added", TODAY - 6 * DAY, Some("aurora")),
         memo(31, "Use tabs, not spaces", false, "learned", TODAY - 9 * DAY, Some("aurora")),
@@ -466,6 +466,13 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             json!({"hook": item})
         }
         "knows.connectors" => json!({"count": 42, "items": s.connectors, "popular": s.popular}),
+        "knows.catalogue" => {
+            let q = text(ask, "q").to_lowercase();
+            let mut items: Vec<Value> = s.connectors.iter().map(|c| json!({"id": c["name"], "title": c["title"], "about": c["about"], "icon": c["icon"], "group": "Developer", "can": true, "added": true})).collect();
+            items.extend(s.popular.iter().map(|p| { let mut p = p.clone(); p["added"] = json!(false); p }));
+            items.retain(|i| q.split_whitespace().all(|w| format!("{} {} {}", i["title"], i["about"], i["group"]).to_lowercase().contains(w)));
+            json!({"count": 42, "q": q, "items": items})
+        }
         "knows.connect" => {
             let id = text(ask, "connector");
             let Some(i) = s.popular.iter().position(|p| p["id"] == id.as_str()) else { return Some(Err("That connector isn't in the catalogue.".into())) };
@@ -553,6 +560,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             s.programs.retain(|p| p["pid"].as_i64() != Some(pid));
             json!({"stopped": true})
         }
+        "machine.logs" if ask["server"] == true => json!({"text": "09:12:03 Vouy server 0.1.51 on 0.0.0.0:7332\n09:12:40 Connected: Sam's iPhone\n09:31:07 Connected: Sam's MacBook", "cut": false}),
         "machine.logs" => json!({"text": "> aurora@0.4.2 dev\n> vite\n\n  VITE v6.2.0  ready in 412 ms\n\n  Local:   http://localhost:3000/\n  press h + enter to show help\n\n09:38:12 page reload src/ui/card.rs\n09:40:55 hmr update /src/ui/button.css", "cut": false}),
         "imports.scan" => json!({"machine": "Office Mac mini", "tools": s.tools, "none": ["Aider"], "running": false}),
         "imports.progress" => json!({"running": false, "tool": null, "done": 0, "total": 0}),

@@ -11,6 +11,10 @@ use super::{Answer, Live, unknown};
 use crate::org::OrgBroadcast;
 use crate::{Server, WsIdentity};
 
+#[path = "machine_programs.rs"]
+mod programs;
+pub use programs::said;
+
 const CDN: &str = "https://vo.uy/agents/files";
 
 struct Seen {
@@ -256,6 +260,9 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "info" => info(at).await,
         "devices" => Ok(json!({"items": devices(at)})),
         "ping" => Ok(json!({"at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)})),
+        "programs" => programs::programs(at).await,
+        "program_stop" => programs::stop(at, ask).await,
+        "logs" => programs::logs(at, ask).await,
         "remove" if admin(&at.who) => remove(at, ask["device"].as_str().unwrap_or_default()),
         "update" if admin(&at.who) => update(at).await,
         "remove" | "update" => Err(only_admin()),

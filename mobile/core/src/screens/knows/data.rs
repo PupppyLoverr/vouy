@@ -173,6 +173,14 @@ pub struct Popular {
     pub icon: String,
     pub group: String,
     pub can: bool,
+    pub added: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Catalogue {
+    pub count: u32,
+    pub items: Vec<Popular>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -3,8 +3,11 @@ use std::io::BufRead;
 
 use serde_json::{Value, json};
 
-use super::knows::{admin, now, vouy};
+use super::knows::{admin, now, project_of, vouy};
 use super::{Answer, Live, Place, helper, unknown};
+
+#[path = "usage_limits.rs"]
+mod limits;
 
 const DAY: i64 = 86_400;
 const MOST_DAYS: usize = 500;
@@ -19,6 +22,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
         "get" => Ok(get(at, ask)),
+        "limits" => Ok(limits::limits(at)),
         _ => Err(unknown()),
     }
 }
@@ -104,6 +108,8 @@ struct Tally {
     tz: i64,
     days: HashMap<i64, (u64, f64)>,
     models: HashMap<(String, String), Model>,
+    projects: HashMap<String, Model>,
+    project: Option<String>,
     input: u64,
     output: u64,
     cost: f64,
@@ -130,6 +136,11 @@ impl Tally {
         let m = self.models.entry((provider.to_string(), model.to_string())).or_default();
         m.tokens += input + output;
         m.cost += cost;
+        if let Some(name) = &self.project {
+            let p = self.projects.entry(name.clone()).or_default();
+            p.tokens += input + output;
+            p.cost += cost;
+        }
         self.input += input;
         self.output += output;
         self.cost += cost;
@@ -162,9 +173,11 @@ fn get(at: &Place, ask: &Value) -> Value {
         _ => Some(7),
     };
     let from = span.map_or(0, |n| today - (n - 1) * DAY);
-    let mut t = Tally { from, tz, days: HashMap::new(), models: HashMap::new(), input: 0, output: 0, cost: 0.0, calls: 0, tasks: 0 };
+    let mut t = Tally { from, tz, days: HashMap::new(), models: HashMap::new(), projects: HashMap::new(), project: None, input: 0, output: 0, cost: 0.0, calls: 0, tasks: 0 };
     let root = vouy(at).join("sessions/v2");
+    let places = places(at, &root);
     for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        t.project = entry.file_name().to_str().and_then(|id| places.get(id)).cloned();
         let Ok(file) = std::fs::File::open(entry.path().join("log.jsonl")) else { continue };
         let changed = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(i64::MAX, |d| d.as_secs() as i64);
         if changed + DAY < from {
@@ -194,7 +207,28 @@ fn get(at: &Place, ask: &Value) -> Value {
     let mut models: Vec<((String, String), Model)> = t.models.into_iter().collect();
     models.sort_by(|a, b| b.1.tokens.cmp(&a.1.tokens).then(a.0.cmp(&b.0)));
     let models: Vec<Value> = models.into_iter().map(|((provider, name), m)| json!({"model": name, "title": title(&name), "provider": provider, "tokens": m.tokens, "cost": round(m.cost), "free": free(&provider.to_ascii_lowercase(), &name.to_ascii_lowercase())})).collect();
-    json!({"range": range, "tokens": t.input + t.output, "input": t.input, "output": t.output, "cost": round(t.cost), "calls": t.calls, "tasks": t.tasks, "days": days, "top": top, "models": models, "cut": cut})
+    let mut projects: Vec<(String, Model)> = t.projects.into_iter().filter(|(_, m)| m.tokens > 0).collect();
+    projects.sort_by(|a, b| b.1.tokens.cmp(&a.1.tokens).then(a.0.cmp(&b.0)));
+    projects.truncate(super::knows::ROWS);
+    let projects: Vec<Value> = projects.into_iter().map(|(project, m)| json!({"project": project, "tokens": m.tokens, "cost": round(m.cost)})).collect();
+    json!({"range": range, "tokens": t.input + t.output, "input": t.input, "output": t.output, "cost": round(t.cost), "calls": t.calls, "tasks": t.tasks, "days": days, "top": top, "models": models, "projects": projects, "cut": cut})
+}
+
+fn places(at: &Place, root: &std::path::Path) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Ok(file) = std::fs::File::open(root.join("index.jsonl")) else { return out };
+    for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        let (Some(id), Some(cwd)) = (v["id"].as_str(), v["workspace"].as_str()) else { continue };
+        if cwd.is_empty() || cwd.contains("/.vouy/internal") {
+            continue;
+        }
+        let name = project_of(at, cwd).unwrap_or_else(|| cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string());
+        if !name.is_empty() {
+            out.insert(id.to_string(), name);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -228,7 +262,11 @@ mod tests {
             "not json".into(),
         ];
         std::fs::write(dir.join("log.jsonl"), lines.join("\n")).unwrap();
+        let aurora = at.work.join("aurora").to_string_lossy().to_string();
+        std::fs::write(vouy(&at).join("sessions/v2/index.jsonl"), format!("{}\n", json!({"id": "s1", "workspace": aurora}))).unwrap();
         let week = get(&at, &json!({"range": "7d", "tz": 0}));
+        assert_eq!(week["projects"].as_array().map(Vec::len), Some(1));
+        assert_eq!((week["projects"][0]["project"].as_str(), week["projects"][0]["tokens"].as_u64()), (Some("aurora"), week["tokens"].as_u64()));
         assert_eq!(week["days"].as_array().unwrap().len(), 7);
         assert_eq!(week["tokens"], 1_100_000 + 500_000 + 300_000 + 1_100_000 + 1000);
         assert_eq!(week["top"], 6);
