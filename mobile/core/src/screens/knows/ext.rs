@@ -3,9 +3,9 @@ use serde_json::{Value, json};
 use super::data::{Connector, Connectors, Helpers, Hooks, Login, Places, Rules, Skills};
 use super::sheets::{Choose, Confirm};
 use super::{extras, glyph, has, icon_box, item, label, small, tabs};
-use crate::app::{Cx, Event, How, Screen};
+use crate::app::{Cx, Event, How, Screen, Theme};
 use crate::kit::{self, Look};
-use crate::ui::{Node, Role, black, col, div, icon, input, row, text};
+use crate::ui::{Node, Role, black, col, div, hash, icon, input, one, row, stack, text};
 
 const NAMES: [&str; 4] = ["Connectors", "Skills", "Helpers", "Hooks"];
 
@@ -93,25 +93,16 @@ impl Ext {
             }];
         }
         let n = list.len();
-        let mut out: Vec<Node> = list
+        let rows: Vec<_> = list
             .into_iter()
             .enumerate()
             .map(|(i, s)| {
-                let id = s.id.clone();
-                let open = id.clone();
-                let title = if s.title.is_empty() { &s.name } else { &s.title };
-                let switch = kit::tog(&t, s.on).say(format!("Use {title}")).switched(move |_: &mut Ext, cx, on| {
-                    let id = id.clone();
-                    cx.guess("knows.skills", &json!({}), |v| set_where(v, "id", &id, "on", on));
-                    cx.save("knows.skill_set", json!({"skill": id, "on": on}));
-                });
-                item(&t, None, title, &s.about, Some(switch), 24., i + 1 == n)
-                    .key(("s", &s.id))
-                    .role(Role::Button)
-                    .say(title.clone())
-                    .does(move |cx| cx.present(extras::SkillPage { id: open.clone() }, How::Push))
+                let title = if s.title.is_empty() { s.name.clone() } else { s.title.clone() };
+                let (id, about, on, last) = (s.id.clone(), s.about.clone(), s.on, i + 1 == n);
+                one(&s.id, hash((&title, &about, on, last, t.dark)), move || skill_row(&t, &id, &title, &about, on, last))
             })
             .collect();
+        let mut out = vec![stack(0., rows)];
         if all.cut {
             out.push(kit::note(&t, "Only the first 500 skills are shown."));
         }
@@ -217,6 +208,16 @@ impl Ext {
         out.extend(all.problems.iter().map(|p| kit::note(&t, p.clone())));
         out
     }
+}
+
+fn skill_row(t: &Theme, id: &str, title: &str, about: &str, on: bool, last: bool) -> Node {
+    let (id, open) = (id.to_string(), id.to_string());
+    let switch = kit::tog(t, on).say(format!("Use {title}")).switched(move |_: &mut Ext, cx, on| {
+        let id = id.clone();
+        cx.guess("knows.skills", &json!({}), |v| set_where(v, "id", &id, "on", on));
+        cx.save("knows.skill_set", json!({"skill": id, "on": on}));
+    });
+    item(t, None, title, about, Some(switch), 24., last).role(Role::Button).say(title.to_string()).does(move |cx| cx.present(extras::SkillPage { id: open.clone() }, How::Push))
 }
 
 fn set_where(v: &mut Value, key: &str, id: &str, field: &str, on: bool) {

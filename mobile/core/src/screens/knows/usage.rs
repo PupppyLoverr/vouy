@@ -177,8 +177,9 @@ impl Screen for Usage {
         }
         let list = kit::list(cx, "", 200., kids);
         let share = kit::circ(&t, "share", "Share").tap(move |s: &mut Usage, cx| {
-            if let Some(d) = data.clone() {
-                s.share(cx, &d);
+            match data.clone() {
+                Some(d) => s.share(cx, &d),
+                None => cx.toast("Nothing to share yet"),
             }
         });
         kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", Some(share)), kit::dock(cx, Tab::More, "Tell Vouy")])
