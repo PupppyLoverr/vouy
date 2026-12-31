@@ -1214,6 +1214,8 @@ fn j10_save_over_a_change() {
     p.check(saved, "your version is saved after you chose it");
     p.check(p.toasts.iter().any(|t| t == "Saved"), "it says saved");
     p.check(p.labels().iter().any(|l| l == "Edit"), "the editor closes after saving");
+    let shown = p.until(Duration::from_secs(3), |p| p.words().contains("Buy bread") && !p.words().contains("Call Sam"));
+    p.check(shown, "the file shows what was saved, not the version it replaced");
     p.done("save over a change");
 }
 

@@ -493,7 +493,7 @@ impl Pen<'_> {
         out.acts.append(&mut below.acts);
         if speaks && !says.is_empty() {
             let mut full = (*out.items[place]).clone();
-            full.label = says.iter().filter(|s| !s.trim().is_empty()).cloned().collect::<Vec<_>>().join(", ");
+            full.label = says.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             out.items[place] = Arc::new(full);
         }
         if labelled {
@@ -569,7 +569,7 @@ impl Pen<'_> {
         if !node.on.is_empty() {
             out.acts.push((plan.path, node.on.clone()));
             if item.label.is_empty() {
-                item.label = kept.says.join(", ");
+                item.label = kept.says.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             }
         }
         out.items.push(Arc::new(item));

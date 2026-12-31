@@ -205,3 +205,13 @@ fn a_switch_in_a_row_finds_the_row_action() {
     assert!(canvas.act_up(toggles[0], On::Toggle).is_some());
     assert!(canvas.act_up(toggles[1], On::Toggle).is_none());
 }
+
+#[test]
+fn a_button_made_of_words_is_named_without_stray_spaces() {
+    use vouy_mobile::ui::row;
+    let tree = div().child(row().child(text("one.txt ")).child(text(" Asking")).child(text(" ")).tap(|_: &mut Rows, _| {}));
+    let mut canvas = Canvas::default();
+    canvas.draw(&tree, 390., 844., &base_font(hex(0xffffff)), 0, &mut Shaper::default());
+    let names: Vec<String> = canvas.list().iter().filter(|i| i.acts != 0).map(|i| i.label.clone()).collect();
+    assert_eq!(names, vec!["one.txt, Asking".to_string()]);
+}

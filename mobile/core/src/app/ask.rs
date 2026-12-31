@@ -92,7 +92,7 @@ impl Answers {
         (e.busy, e.stale, e.at) = (false, false, now);
         if std::mem::take(&mut e.bent) && got.is_ok() {
             e.stale = true;
-            return false;
+            return true;
         }
         match got {
             Ok(v) => {
@@ -160,7 +160,7 @@ mod tests {
         let (_, wants) = a.read::<Value>(key, 1);
         assert!(wants);
         a.change(key, |v| v["words"] = serde_json::json!("new"));
-        a.store(key, Ok(serde_json::json!({"words": "old"})), 2);
+        assert!(a.store(key, Ok(serde_json::json!({"words": "old"})), 2), "the screen is drawn again so it asks again");
         let (got, wants) = a.read::<Value>(key, 2);
         assert_eq!(got.data.unwrap()["words"], "new");
         assert!(wants, "it asks again for what the server has now");
