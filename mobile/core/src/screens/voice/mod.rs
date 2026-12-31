@@ -45,7 +45,6 @@ pub fn heard(event: &Event, app: &mut App) {
 
 pub fn tick(app: &mut App) {
     live::tick(app);
-    look::tick(app);
     screen::ticking(app);
 }
 

@@ -160,6 +160,14 @@ fn push_ask() -> Value {
         ]})
 }
 
+fn ask_id(a: &Value) -> &'static str {
+    match a["toolCall"]["toolCallId"].as_str() {
+        Some("s1") => "demo-screen-1",
+        Some("s2") => "demo-screen-2",
+        _ => "demo-ask",
+    }
+}
+
 fn run_ask(id: &str, command: &str) -> Value {
     json!({"toolCall": {"toolCallId": id, "kind": "execute", "title": "Run", "status": "pending", "rawInput": {"command": command}},
         "options": [
@@ -305,7 +313,7 @@ impl Demo {
             self.say(json!({"run": session, "seq": i + 1, "msg": {"update": u}}));
         }
         if let Some(a) = &t.ask {
-            self.say(json!({"run": session, "ask": "demo-ask", "open": true, "msg": a}));
+            self.say(json!({"run": session, "ask": ask_id(a), "open": true, "msg": a}));
         }
     }
 
@@ -490,7 +498,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                     if let Some(t) = d.tasks.iter_mut().find(|t| t.session == run) {
                         t.ask = Some(ask.clone());
                     }
-                    d.say(json!({"run": run, "ask": "demo-ask", "open": true, "msg": ask}));
+                    d.say(json!({"run": run, "ask": ask_id(&ask), "open": true, "msg": ask}));
                 } else if !steer {
                     d.say(json!({"run": run, "turn": "start"}));
                     d.set(&run, "working");
@@ -508,7 +516,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                     t.more["question"] = json!(false);
                 }
                 ok(&d, json!({"gone": false}));
-                d.say(json!({"run": run, "ask": "demo-ask", "open": false}));
+                d.say(json!({"run": run, "ask": ask_id(&json!({"toolCall": call})), "open": false}));
                 if question {
                     let words = option.strip_prefix("__text__:").map(str::to_string);
                     let reply = match words {
@@ -522,7 +530,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                     if let Some(t) = d.tasks.iter_mut().find(|t| t.session == run) {
                         t.ask = Some(ask.clone());
                     }
-                    d.say(json!({"run": run, "ask": "demo-ask", "open": true, "msg": ask}));
+                    d.say(json!({"run": run, "ask": ask_id(&ask), "open": true, "msg": ask}));
                     continue;
                 } else if call["toolCallId"] == "s2" {
                     d.add(&run, chunk("agent_message_chunk", if allowed { "\n\nThe build folder is gone." } else { "\n\nOK, I left the build folder." }));

@@ -46,13 +46,29 @@ fn call(app: &mut App, ask: Value, then: impl FnOnce(&mut App, Result<Value, Str
 
 fn watch(app: &mut App, seconds: u64) {
     call(app, json!({"op": "screen.watch", "seconds": seconds}), move |app, got| {
-        if seconds > 0 {
-            with(|k| match got {
-                Ok(v) => k.click = k.click && v["click"].as_bool().unwrap_or(false),
-                Err(why) => k.error = Some(why),
+        app.forget("screen");
+        if seconds == 0 {
+            return;
+        }
+        let ok = with(|k| match got {
+            Ok(v) => {
+                k.click = k.click && v["click"].as_bool().unwrap_or(false);
+                k.first
+            }
+            Err(why) => {
+                k.error = Some(why);
+                false
+            }
+        });
+        if ok == Some(true) {
+            call(app, json!({"op": "screen.shot"}), |app, got| {
+                let seen = got.is_ok_and(|v| v["image"].as_str().is_some_and(|i| !i.is_empty()));
+                if seen && with(|k| k.shown && std::mem::take(&mut k.first)) == Some(true) {
+                    live::with(app, |c| c.typed(SAY));
+                }
+                app.dirty();
             });
         }
-        app.forget("screen");
     });
 }
 
@@ -105,20 +121,6 @@ pub fn renew(app: &mut App) {
     });
     if due == Some(true) {
         watch(app, 30);
-    }
-}
-
-pub fn tick(app: &mut App) {
-    if !shown() {
-        return;
-    }
-    renew(app);
-    if with(|k| k.first && k.error.is_none()) != Some(true) {
-        return;
-    }
-    let ready = app.get::<Shot>("screen.shot", json!({})).data.is_some_and(|s| !s.image.is_empty());
-    if ready && with(|k| std::mem::take(&mut k.first)) == Some(true) {
-        live::with(app, |c| c.typed(SAY));
     }
 }
 
@@ -288,6 +290,7 @@ pub fn card_h(w: f32, h: f32) -> f32 {
 }
 
 pub fn card(app: &mut App, t: &Theme) -> Node {
+    renew(app);
     let w = app.room.w;
     let h = card_h(w, app.room.h);
     let top = app.room.top + 65.;
