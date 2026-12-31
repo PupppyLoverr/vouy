@@ -57,6 +57,7 @@ pub struct Call {
     pub words: bool,
     pub small: bool,
     pub interrupt: bool,
+    pub think: bool,
     pub heard: String,
     pub sure: String,
     pub said: String,
@@ -87,6 +88,7 @@ impl Call {
             words: false,
             small: false,
             interrupt: true,
+            think: false,
             heard: String::new(),
             sure: String::new(),
             said: String::new(),
@@ -197,7 +199,7 @@ impl Call {
     }
 
     pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
-        if self.phase == Phase::Ended || self.skip.as_deref() == Some(key) {
+        if self.phase == Phase::Ended || self.skip.as_deref() == Some(key) || (self.think && !done) {
             return vec![];
         }
         let text = plain(md);
@@ -366,6 +368,15 @@ mod tests {
         assert_eq!(c.tick(2100), vec![Out::Send("have a look at the cards page".into())]);
         assert_eq!(c.phase, Phase::Thinking);
         assert_eq!(c.log, vec![Line::You("have a look at the cards page".into())]);
+    }
+
+    #[test]
+    fn thinking_first_waits_for_the_whole_answer() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.think = true;
+        c.typed("what looks off");
+        assert!(c.answer("r1", None, "The third card is **shorter**. Want me", false).is_empty());
+        assert_eq!(c.answer("r1", None, "The third card is **shorter**. Want me to fix it?", true), vec![Out::Speak("The third card is shorter.".into())]);
     }
 
     #[test]

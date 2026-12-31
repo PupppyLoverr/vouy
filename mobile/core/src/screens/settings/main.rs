@@ -6,6 +6,7 @@ use super::sheets::choose;
 use super::{ico, letter, nav, page, sw};
 use crate::app::{App, CrewStyle, Cx, Route, Screen};
 use crate::kit;
+use crate::screens::voice::VoiceSet;
 use crate::ui::{Node, Role, col, row, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -18,8 +19,11 @@ pub struct Me {
     pub does: String,
     pub use_name: bool,
     pub team: Option<String>,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub role: String,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub role_label: String,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub signin: String,
 }
 
@@ -143,7 +147,7 @@ impl Screen for General {
         let texts: crate::app::Asked<Bridges> = cx.get("texts.get", json!({}));
         let bridges = texts.data.as_ref().map(|d| d.on_names()).unwrap_or_default();
         let (lang, start, tabs, steps, voice, answers) =
-            (p.language.clone(), p.start.clone(), p.tabs.clone(), p.steps.clone(), p.voice.clone(), p.answers.clone());
+            (p.language.clone(), p.start.clone(), p.tabs.clone(), p.steps.clone(), cx.parts.get::<VoiceSet>().voice.to_lowercase(), p.answers.clone());
         let first = kit::grp(
             &t,
             [
@@ -166,7 +170,14 @@ impl Screen for General {
         let third = kit::grp(
             &t,
             [
-                nav(&t, "Voice", &parts::name_of(&parts::VOICES, &p.voice)).does(move |cx| pick(cx, "Voice", &parts::VOICES, &voice, |p, v| p.voice = v)),
+                nav(&t, "Voice", &parts::name_of(&parts::VOICES, &voice)).does(move |cx| {
+                    choose(cx, "Voice", parts::choices(&parts::VOICES), &voice, |cx, id| {
+                        let name = parts::name_of(&parts::VOICES, id);
+                        cx.parts.set::<VoiceSet>(|v| v.voice = name);
+                        let id = id.to_string();
+                        set(cx, |p| p.voice = id);
+                    });
+                }),
                 nav(&t, "Answers in a call", &parts::name_of(&parts::ANSWERS, &p.answers))
                     .does(move |cx| pick(cx, "Answers in a call", &parts::ANSWERS, &answers, |p, v| p.answers = v)),
                 sw(&t, "Read answers out loud", "", p.aloud).switched(|_: &mut General, cx, on| set(cx, |p| p.aloud = on)),

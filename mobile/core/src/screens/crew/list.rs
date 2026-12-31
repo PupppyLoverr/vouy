@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::data::{Crew, Last, Mate, Tasks};
+use super::data::{Away, Crew, Last, Mate, Tasks};
 use super::look::face;
 use super::say::{self, Bar, Say, Talks};
 use crate::app::{Cx, How, Route, Screen};
@@ -98,11 +98,14 @@ impl Screen for CrewList {
         let mut kids = vec![kit::title("Crew").px(24.).pb(8.)];
         match (&got.data, &got.error) {
             (Some(crew), _) => {
-                                let mates = order(&crew.mates);
+                let mates = order(&crew.mates);
                 let ev = &crew.everyone;
                 let right = when_col(cx, ev.last.as_ref().map(|l| l.at), ev.unread);
                 let avatar = trio(cx, crew);
-                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref(), &crew.mates), right, mates.is_empty()).key("everyone").go(Route::Everyone));
+                kids.push(row_of(cx, avatar, "Everyone", &everyone_words(ev.last.as_ref(), &crew.mates), right, mates.is_empty())
+                    .key("everyone")
+                    .go(Route::Everyone)
+                    .swipe("Call", "wave", t.info, |_: &mut CrewList, cx| cx.open(super::call("everyone"))));
                 let n = mates.len();
                 for (i, m) in mates.iter().enumerate() {
                     let right = if m.busy() {
@@ -111,10 +114,15 @@ impl Screen for CrewList {
                         when_col(cx, m.last.as_ref().map(|l| l.at), m.unread)
                     };
                     let avatar = face(cx, m, 50., m.busy());
-                    kids.push(row_of(cx, avatar, &m.name, &preview_words(m), right, i + 1 == n).key(&m.id).go(Route::Chat(m.id.clone())));
+                    let id = m.id.clone();
+                    kids.push(row_of(cx, avatar, &m.name, &preview_words(m), right, i + 1 == n).key(&m.id).go(Route::Chat(m.id.clone())).swipe("Call", "wave", t.info, move |_: &mut CrewList, cx| cx.open(super::call(&id))));
                 }
                 if mates.is_empty() {
                     kids.push(kit::empty(&t, Mood::Idle, "No teammates yet", "Make one with the plus button."));
+                }
+                let away = cx.get::<Away>("crew.away", json!({})).data.map(|a| a.mates.clone()).unwrap_or_default();
+                if !away.is_empty() {
+                    kids.push(center().pt(18.).child(text(away_words(&away)).font(15., 21.).color(t.muted).role(Role::Button).does(|cx| cx.present(AwaySheet, How::Sheet))));
                 }
             }
             (None, Some(why)) => {
@@ -124,7 +132,7 @@ impl Screen for CrewList {
             }
             _ => kids.push(kit::loading(&t)),
         }
-        let list = kit::list(cx, "", 180., [col().kids(kids)]);
+        let list = kit::list(cx, "", 180., [col().px(super::side(cx)).kids(kids)]);
         let tools = kit::clus(
             &t,
             [
@@ -134,6 +142,41 @@ impl Screen for CrewList {
         );
         let bar = say::bar::<CrewList>(cx, &Say::default(), Bar { key: "everyone", hint: "Message everyone", wave: "blue", stop: false });
         kit::page(cx, list, [kit::top(cx, kit::side(&t), "", "", Some(tools)), bar])
+    }
+}
+
+pub fn away_words(away: &[Mate]) -> String {
+    match away {
+        [one] => format!("{} is put away", one.name),
+        all => format!("{} teammates are put away", all.len()),
+    }
+}
+
+pub struct AwaySheet;
+
+impl Screen for AwaySheet {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let away = cx.get::<Away>("crew.away", json!({})).data.map(|a| a.mates.clone()).unwrap_or_default();
+        let mut rows = Vec::new();
+        for m in &away {
+            let id = m.id.clone();
+            let avatar = face(cx, m, 34., false);
+            rows.push(kit::line(m.name.clone(), m.job.clone()).left(avatar).right(text("Bring back").font(16., 22.).color(t.info)).node(&t).key(&m.id).does(move |cx| {
+                let id = id.clone();
+                cx.post("crew.bring", json!({"mate": id}), |_: &mut AwaySheet, cx, got| match got {
+                    Ok(_) => {
+                        cx.forget("crew");
+                        cx.back();
+                    }
+                    Err(why) => cx.sorry(why),
+                });
+            }));
+        }
+        if rows.is_empty() {
+            rows.push(text("Nobody is put away.").font(16., 23.).color(t.muted).px(18.).py(12.));
+        }
+        kit::sheet(cx, "Put away", None, rows)
     }
 }
 
@@ -191,6 +234,13 @@ mod tests {
 
     fn mate(id: &str, state: &str, at: i64) -> Mate {
         Mate { id: id.into(), state: state.into(), last: Some(Last { at, ..Default::default() }), ..Default::default() }
+    }
+
+    #[test]
+    fn put_away_reads_plainly() {
+        let keeper = Mate { name: "Keeper".into(), ..Default::default() };
+        assert_eq!(away_words(std::slice::from_ref(&keeper)), "Keeper is put away");
+        assert_eq!(away_words(&[keeper.clone(), keeper]), "2 teammates are put away");
     }
 
     #[test]

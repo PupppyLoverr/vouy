@@ -10,6 +10,8 @@ mod runtime;
 mod sheets;
 mod usage;
 
+pub use pet::{lock_eyes, sample as sample_pet};
+
 use serde_json::Value;
 
 use super::Answer;

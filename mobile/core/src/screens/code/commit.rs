@@ -92,6 +92,7 @@ impl Commit {
         let push = all.remote;
         cx.post::<Self>("git.commit", ask, move |s, cx, got| match got {
             Ok(v) => {
+                s.editing = false;
                 let n = v["files"].as_u64().unwrap_or(0);
                 if !push {
                     s.busy = false;
@@ -158,13 +159,24 @@ impl Commit {
         shell
             .child(title)
             .when(!self.body.trim().is_empty(), |n| n.child(text(self.body.clone()).font(15., 21.).color(t.muted).mt(6.)))
+            .say("Edit the message")
             .tap(|s: &mut Self, _| s.editing = true)
     }
 }
 
 impl Screen for Commit {
     fn open(&mut self, cx: &mut Cx) {
+        if let Some(words) = kit::kept(cx, &format!("commit:{}", self.path)) {
+            let (title, body) = words.split_once('\n').unwrap_or((&words, ""));
+            (self.title, self.body, self.editing) = (title.to_string(), body.to_string(), true);
+            return;
+        }
         self.write(cx);
+    }
+
+    fn close(&mut self, cx: &mut Cx) {
+        let words = format!("{}\n{}", self.title, self.body);
+        kit::keep(cx, &format!("commit:{}", self.path), self.editing.then_some(words.as_str()));
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {

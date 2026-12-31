@@ -70,6 +70,7 @@ impl TaskMenu {
         self.post(cx, "sessions.archive", json!({"session": s, "on": true}), move |cx, _| {
             cx.toast("Archived");
             closed(cx, &id);
+            super::refresh(cx);
         });
     }
 }
@@ -204,14 +205,7 @@ impl Delete {
         if self.busy || self.ids.is_empty() {
             return;
         }
-        let mut by: Vec<(String, Vec<String>)> = Vec::new();
-        for id in &self.ids {
-            let server = server_of(id).to_string();
-            match by.iter_mut().find(|(s, _)| *s == server) {
-                Some((_, ids)) => ids.push(id.clone()),
-                None => by.push((server, vec![id.clone()])),
-            }
-        }
+        let by = super::list::by_server(&self.ids);
         self.busy = true;
         self.left = by.len();
         for (server, ids) in by {

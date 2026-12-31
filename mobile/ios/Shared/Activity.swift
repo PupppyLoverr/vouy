@@ -11,14 +11,15 @@ struct TaskActivity: ActivityAttributes, Sendable {
         var part: Double = 0
         var started: Double = 0
         var ended: Double = 0
+        var eyes: String?
         var epk: String?
         var n: String?
         var box: String?
 
-        init(title: String = "", line: String = "", mood: String = "work", steps: Int = 0, step: Int = 0, part: Double = 0, started: Double = 0, ended: Double = 0) {
+        init(title: String = "", line: String = "", mood: String = "work", steps: Int = 0, step: Int = 0, part: Double = 0, started: Double = 0, ended: Double = 0, eyes: String? = nil) {
             (self.title, self.line, self.mood) = (title, line, mood)
             (self.steps, self.step, self.part) = (steps, step, part)
-            (self.started, self.ended) = (started, ended)
+            (self.started, self.ended, self.eyes) = (started, ended, eyes)
         }
 
         init(from decoder: any Decoder) throws {
@@ -31,6 +32,7 @@ struct TaskActivity: ActivityAttributes, Sendable {
             part = try from.decodeIfPresent(Double.self, forKey: .part) ?? 0
             started = try from.decodeIfPresent(Double.self, forKey: .started) ?? 0
             ended = try from.decodeIfPresent(Double.self, forKey: .ended) ?? 0
+            eyes = try from.decodeIfPresent(String.self, forKey: .eyes)
             epk = try from.decodeIfPresent(String.self, forKey: .epk)
             n = try from.decodeIfPresent(String.self, forKey: .n)
             box = try from.decodeIfPresent(String.self, forKey: .box)
@@ -68,8 +70,9 @@ struct LiveNote: Codable, Sendable {
     var part: Double = 0
     var started: Double = 0
     var ended: Double = 0
+    var eyes: String?
 
     var state: TaskActivity.ContentState {
-        TaskActivity.ContentState(title: title, line: line, mood: mood, steps: steps, step: step, part: part, started: started, ended: ended)
+        TaskActivity.ContentState(title: title, line: line, mood: mood, steps: steps, step: step, part: part, started: started, ended: ended, eyes: eyes)
     }
 }

@@ -104,6 +104,7 @@ impl File {
                 Ok(v) => {
                     s.hash = v["hash"].as_str().map(String::from);
                     s.editing = false;
+                    cx.forget("git");
                     cx.blur();
                     cx.toast("Saved");
                 }
@@ -156,6 +157,11 @@ fn line(t: &Theme, n: usize, words: &str, lang: &str, mark: bool, wrap: bool, nu
 }
 
 impl Screen for File {
+    fn close(&mut self, cx: &mut Cx) {
+        let key = format!("file:{}", self.full());
+        kit::keep(cx, &key, (self.editing && !self.saving).then_some(self.draft.as_str()));
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let name = self.name();
@@ -196,6 +202,13 @@ impl Screen for File {
             let got = cx.get::<Text>("files.read", json!({"path": full}));
             match got.data.clone() {
                 Some(d) => {
+                    if !self.editing
+                        && let Some(words) = kit::kept(cx, &format!("file:{full}")).filter(|w| *w != d.text)
+                    {
+                        self.draft = words;
+                        self.hash = Some(d.hash.clone());
+                        self.editing = true;
+                    }
                     place = d.place.clone();
                     size = d.size;
                     hash = d.hash.clone();

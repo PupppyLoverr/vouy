@@ -132,6 +132,8 @@ fn walk(w: f32, h: f32, light: bool) {
             unbuilt.push(format!("{route:?}"));
         }
         assert!(app.top_canvas().is_some_and(|c| !c.list().is_empty()), "{route:?} draws nothing at {w}");
+        let bad = app.faults();
+        assert!(bad.is_empty(), "{route:?} can't read its answers: {bad:?}");
         app.open(Route::Home);
     }
     if std::env::var_os("VOUY_ALL_BUILT").is_some() {
@@ -191,7 +193,49 @@ fn everything_can_be_pressed() {
         }
         app.open(Route::Home);
     }
+    let bad = app.faults();
+    assert!(bad.is_empty(), "answers the screens can't read: {bad:?}");
     if std::env::var_os("VOUY_ALL_BUILT").is_some() {
         assert!(silent.is_empty(), "these do nothing: {silent:#?}");
     }
+}
+
+struct Later {
+    fired: u32,
+}
+
+impl vouy_mobile::app::Screen for Later {
+    fn view(&mut self, cx: &mut vouy_mobile::app::Cx) -> vouy_mobile::ui::Node {
+        if self.fired == 0 {
+            cx.after(5, |s: &mut Later, _| s.fired += 1);
+        }
+        vouy_mobile::ui::text(self.fired.to_string())
+    }
+}
+
+#[test]
+fn after_is_safe_from_view() {
+    let mut app = start("after", 390., 844.);
+    app.present(Later { fired: 0 }, vouy_mobile::app::How::Sheet);
+    app.settle(Duration::from_millis(300));
+    app.open(Route::Home);
+    app.settle(Duration::from_millis(100));
+}
+
+#[test]
+fn a_picked_photo_is_kept_and_gives_a_colour() {
+    let mut app = start("photo", 390., 844.);
+    let path = format!("{}/src/screens/code/sim.jpg", env!("CARGO_MANIFEST_DIR"));
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    app.open(Route::Photo);
+    app.settle(Duration::from_millis(100));
+    let picked = vouy_mobile::app::Picked { name: "sim.jpg".into(), mime: "image/jpeg".into(), path, size };
+    app.event(Event::Files { files: vec![picked] });
+    let until = Instant::now() + Duration::from_secs(5);
+    while app.style().wall.tint.is_none() && Instant::now() < until {
+        app.settle(Duration::from_millis(50));
+    }
+    let wall = app.style().wall;
+    assert!(wall.photo.as_deref().is_some_and(|p| p.starts_with(&app.data.join("walls").display().to_string())), "{:?}", wall.photo);
+    assert!(wall.tint.is_some());
 }

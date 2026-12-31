@@ -12,6 +12,8 @@ use crate::ui::{Node, Role, center, col, div, hash, icon, one, stack};
 #[derive(Default)]
 pub struct Archive {
     q: String,
+    asked: String,
+    pending: String,
     picking: bool,
     picked: BTreeSet<String>,
 }
@@ -39,7 +41,7 @@ impl Archive {
         }
         let ids: Vec<String> = self.picked.iter().cloned().collect();
         let n = ids.len();
-        cx.guess("sessions.archived", &args(&self.q), |v| drop_from(v, &ids));
+        cx.guess("sessions.archived", &args(&self.asked), |v| drop_from(v, &ids));
         cx.save("sessions.archive", json!({"sessions": ids, "on": false}));
         cx.toast(if n == 1 { "Back in Tasks".to_string() } else { format!("{n} tasks back in Tasks") });
         self.picked.clear();
@@ -59,7 +61,7 @@ impl Archive {
         let ids: Vec<String> = self.picked.iter().cloned().collect();
         let n = ids.len();
         let head = if n == 1 { "Delete this task?".to_string() } else { format!("Delete {n} tasks?") };
-        let a = args(&self.q);
+        let a = args(&self.asked);
         cx.present(
             Confirm::new(&head, "Their chats are deleted on the server. This can't be undone.", "Delete", move |cx| {
                 let ids = ids.clone();
@@ -91,7 +93,13 @@ fn task_row(t: &Theme, id: &str, title: &str, sub: &str, (picking, on, last): (b
         let restore = center().size(44.).mr(-12.).color(t.muted).say("Restore").role(Role::Button).child(icon("archive-restore", 19.)).does(move |cx| {
             let ids = vec![back.clone()];
             cx.guess("sessions.archived", &a2, |v| drop_from(v, &ids));
-            cx.save("sessions.archive", json!({"session": back, "on": false}));
+            cx.post("sessions.archive", json!({"session": back, "on": false}), |_: &mut Archive, cx, got| {
+                if let Err(why) = got {
+                    cx.sorry(why);
+                }
+                let core = cx.core.clone();
+                cx.app.spawn(async move { core.refresh().await }, |app, ()| app.dirty());
+            });
             cx.toast("Back in Tasks");
         });
         item(t, None, title, sub, Some(restore), 24., last).go(to)
@@ -102,7 +110,15 @@ fn task_row(t: &Theme, id: &str, title: &str, sub: &str, (picking, on, last): (b
 impl Screen for Archive {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let a = args(&self.q);
+        if kit::ask_later(&self.q, &self.asked, &mut self.pending) {
+            let q = self.q.clone();
+            cx.after(200, move |s: &mut Archive, _| {
+                if s.q == q {
+                    s.asked = q;
+                }
+            });
+        }
+        let a = args(&self.asked);
         let got = cx.get::<Archived>("sessions.archived", a.clone());
         let server = cx.here();
         let mut kids = vec![super::heading("Archive")];

@@ -297,12 +297,14 @@ impl Confirm {
     }
 
     fn cancel(&mut self, cx: &mut Cx) {
+        let mut gone = None;
         if let Step::Ready(Found { id, .. }) = &self.step
             && cx.servers().iter().any(|s| s.id == *id && !s.agreed)
         {
-            cx.core.remove_server(id.clone());
+            crate::screens::settings::leave(cx, id);
+            gone = Some(id.clone());
         }
-        if cx.servers().is_empty() {
+        if cx.servers().iter().all(|s| Some(&s.id) == gone.as_ref()) {
             cx.app.open(Route::Welcome);
         } else {
             cx.back();

@@ -30,6 +30,7 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
 pub fn preview(name: &str, app: &mut App) {
     crate::demo::on_a_desk(app.wide());
     app.core.start_demo();
+    knows::sample_pet(app);
     crate::core::play_day(Some(crate::demo::NOW), true);
     let all =
         [home::preview, write::preview, tasks::preview, voice::preview, code::preview, studio::preview, crew::preview, knows::preview, settings::preview];

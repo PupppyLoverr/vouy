@@ -97,13 +97,32 @@ Unarchive button: `sessions.archive` with `on:false`. Select and delete: `sessio
    "choices":[{"id":"reject_once","label":"Don't allow","kind":"reject_once"},{"id":"allow_once","label":"Allow","kind":"allow_once"}],"reply":false,"at":1798710000},
   {"kind":"question","run":"r8","session":"s2","title":"Pricing pages","project":"site","ask":"2","what":"Should the new page keep the yearly toggle?","code":null,
    "choices":[{"id":"q0","label":"Keep it","kind":"allow_once"},{"id":"q1","label":"Drop it","kind":"allow_once"}],"reply":true,"at":1798710100},
-  {"kind":"failed","run":null,"session":"s3","title":"Rain charts","project":"tides","cwd":"/work/tides","what":"Build failed","why":"Cannot find module d3-scale","at":1798709000}
+  {"kind":"failed","run":null,"session":"s3","title":"Rain charts","project":"tides","cwd":"/work/tides","what":"Build failed","why":"Cannot find module d3-scale",
+   "fix":{"label":"Install it","prompt":"It stopped because d3-scale is missing. Install d3-scale the way this project installs its packages, then try again."},"at":1798709000}
 ]}
 ```
+- `fix` on a `failed` item, or null when the server has no reason to show: a missing package, module or command seen in the failure or in the last tool output of that turn gives `Install it`; any other failure gives `{"label":"Try again","prompt":"It stopped with this problem: <why> Try again."}`. One tap sends `prompt` to that task as a new message and dismisses the item; no model is asked to make it.
 - Answer `ask`/`question` with the hub's own `{"op":"answer","run":"r7","ask":"1","option":"allow_once"}`. A typed reply (`reply:true`): `option` = `"__text__:" + the words`.
 - `failed`: Open = hub `open`; anything else (Install it) = a new `prompt` in that task; `sessions.dismiss` `{"session":"s3"}` → `{}` takes it off the list (only your own tasks; otherwise "That task is not there anymore.").
 - `at` of an `ask` or `question` is when you asked for the list, not when the task started waiting.
 - Choices come in the engine's order. Kinds: `allow_once`, `allow_always`, `reject_once`, `reject_always`.
+
+### Ideas for a new task (XNewTask)
+
+`sessions.ideas` `{}` →
+
+```json
+{"ideas":[
+  {"title":"Fix Rain charts","sub":"umbrella, No module named 'pandas'","kind":"failed","project":"umbrella","prompt":"The task \"Rain charts\" stopped with this problem: No module named 'pandas' Find out why and fix it."},
+  {"title":"Commit the work in aurora","sub":"aurora, 3 files changed","kind":"changes","project":"aurora","prompt":"Look over the uncommitted changes in aurora (3 files changed) and commit them with a short message."},
+  {"title":"Follow up on Look for bugs","sub":"aurora, The login page loses your place after a refresh","kind":"tide","project":"aurora","prompt":"The tide \"Look for bugs\" found this: ... Follow up on it."},
+  {"title":"Do the TODO in login.rs","sub":"aurora, keep the place after login","kind":"todo","project":"aurora","prompt":"In src/auth/login.rs in aurora there is a TODO: \"keep the place after login\". Do it."}
+]}
+```
+- At most four, mixed by kind, only from what the server can see without asking a model: a task of yours that failed in the last two days (not dismissed), uncommitted changes in a git project, a tide run of the last day whose answer says something (not "nothing new" and the like), and a TODO or FIXME in a changed file (links are not followed). Empty `ideas` when there is nothing.
+- Projects looked at: the ones your tasks ran in, newest first, at most six. Without an organization (one owner) every project in the work folder counts.
+- `project` is a folder name in the work folder, or `""` when the idea has none (a tide that runs in the home folder): then the phone leaves the project as it was. Tapping an idea fills the composer with `prompt`.
+- Fast: git is given about 200 ms in all and the answer is kept for a minute per person.
 
 ### Inbox: History (XHistory)
 
@@ -283,6 +302,34 @@ Search by file name and by text. Respects `.gitignore`. Request: `{"q": "login",
 - `hit`: `[start, end]` character positions of the match in `name` or `snippet`, for the blue highlight.
 - Links are listed by name but their text is not searched, so nothing outside the projects is read.
 - At most 50 names and 100 text lines. `cut: true` when there was more, or the search stopped after 3 seconds.
+
+### files.upload
+
+Pictures and files picked on the phone, sent in parts into a hidden folder of a project: `<project>/.vouy/uploads/`. That folder holds a `.gitignore` with `*`, so git never sees it, and files older than 30 days are deleted from every project's uploads folder whenever an upload finishes. The composer uses it for every file that is not a small text file (text up to 200 KB still goes inside the message); pictures up to 8 MB also still go to the model as pictures. Teammates get the paths with `crew.send` `files`.
+
+First part (no `upload` yet):
+
+```json
+{"op":"files.upload","cwd":"/work/aurora","name":"IMG_2041.heic","size":1500000,"at":0,"data":"<base64 of at most 1 MB>"}
+```
+
+```json
+{"upload":"9f2c4e1a7b3d5f60a1b2c3d4e5f60718","got":1048576,"size":1500000,"done":false,"path":null}
+```
+
+Next parts send `upload` and `at` = the `got` they were given; the last answer is
+
+```json
+{"upload":"9f2c4e1a7b3d5f60a1b2c3d4e5f60718","got":1500000,"size":1500000,"done":true,"path":"/work/aurora/.vouy/uploads/IMG_2041.heic","name":"IMG_2041.heic"}
+```
+
+- `cwd`: any folder in a project (or a task's `cwd`); the file goes to that project's uploads folder. The work folder itself is refused with "Pick a project first."
+- `got` is how much the server has. If `at` is not `got` (a part was lost), nothing is written and the answer says `got` again, so the phone sends from there. Progress is `got / size`.
+- At most 64 MB a file: a bigger `size` is refused at once with "This file is over 64 MB, too big to send from the phone." Parts of at most 1 MB (the phone sends 512 KB).
+- The name keeps only its last part; a name already there becomes `IMG_2041 2.heic`.
+- In an organization, an upload can only be finished by the person who began it. Unfinished uploads are deleted after a day.
+- The same part sent twice at once is written once. Two files with the same name never cover each other.
+- If the project's `.vouy` or `uploads` folder is a link that points outside the project, nothing is written and the answer is "Only folders in your projects can take files." A part over 1 MB is refused before it is read: "Send the file in parts of at most 1 MB."
 
 ## git
 
@@ -526,11 +573,12 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 
 ```json
 {"machine":"Office Mac mini","sims":[
-  {"id":"ios:6F1C...","kind":"ios","name":"iPhone 17","os":"iOS 26.0","on":true},
-  {"id":"android:emulator-5554","kind":"android","name":"Pixel 8","os":"Android","on":true},
-  {"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false}],
+  {"id":"ios:6F1C...","kind":"ios","name":"iPhone 17","os":"iOS 26.0","on":true,"project":"umbrella","cwd":"/work/umbrella"},
+  {"id":"android:emulator-5554","kind":"android","name":"Pixel 8","os":"Android","on":true,"project":null,"cwd":null},
+  {"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false,"project":null,"cwd":null}],
  "note":null}
 ```
+`project` and `cwd`: the project this person opened the simulator from, or null. The server can't see which project an app on a simulator was built from, so it only knows what the phone told it: send `"cwd"` (any folder in a project) with `sims.start`, `sims.watch` or `sims.open` and the row keeps that project until the server restarts. Each person has their own. A folder outside the work folder is refused with "Only folders in your projects can be used." A folder that is not there anymore (a deleted project) is ignored, so the op still works. A `cwd` without a leading slash is read inside the work folder. When `project` is null the phone shows the simulator's name instead.
 `note` says plainly what is missing, for example on Linux: "iPhone simulators need a Mac with Xcode. Android emulators need the Android tools on this computer." The list is then empty or Android only.
 
 ### Use one
@@ -542,11 +590,13 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 | `sims.shot` | `{"sim":"ios:6F1C..."}` | `{"image":"<base64>","mime":"image/jpeg","width":786,"height":1704}` |
 | `sims.watch` | `{"sim":"ios:6F1C...","seconds":30}` | `{"watching":30}`; then pictures arrive on their own as `{"news":"sims","sim":"ios:6F1C...","image":"<base64>","mime":"image/jpeg","at":1798710000}` about twice a second, for up to 60 seconds. Ask again to go on; `seconds:0` stops. |
 | `sims.tap` | `{"sim":"ios:6F1C...","x":0.5,"y":0.82}` (0 to 1 across the screen picture) | `{}` |
+| `sims.swipe` | `{"sim":"ios:6F1C...","x":0.5,"y":0.8,"x2":0.5,"y2":0.2}` (from x,y to x2,y2, 0 to 1 like a tap) | `{}` |
+| `sims.rotate` | `{"sim":"android:emulator-5554","turn":"left"}` (`up`, `left`, `right` or `down`) | `{"turn":"left"}`. Android only: iPhone simulators answer "iPhone simulators can only be turned in the Simulator app on the Mac." The phone turns its frame only when this works. |
 | `sims.type` | `{"sim":"ios:6F1C...","text":"hello"}` | `{}` |
 | `sims.home` | `{"sim":"ios:6F1C..."}` | `{}` |
 | `sims.open` | `{"sim":"ios:6F1C...","url":"http://localhost:3000"}` | `{}` |
 
-On iPhone simulators, tap, type and the home button need `idb` (fb-idb) installed on the Mac; without it the answer says so. Android uses `adb`.
+On iPhone simulators, tap, swipe, type and the home button need `idb` (fb-idb) installed on the Mac; without it the answer says so. Android uses `adb`.
 
 Ids: `ios:<udid>` for iPhone simulators, `android:<serial>` for a running Android emulator or device, `avd:<name>` for an Android emulator that is not running yet (it can only be started). Android pictures come as `image/png`.
 
@@ -639,6 +689,24 @@ Kinds: `box`, `ellipse`, `text`, `note` (x, y, w, h), `arrow` (from, to), `pen` 
 | design (svg) | `{"layer":1,"text":"Open late"}` and or `{"layer":0,"fill":"#2255ff"}` |
 
 Models and HTML designs are not edited here; ask Vouy in the task.
+
+**Sheet rows and many cells in one edit.** A sheet edit may carry any of these; they are done in this order, then the answer is the sheet after all of them:
+
+| field | what it does |
+|---|---|
+| `"insert_row": 4` | puts an empty row in as row 4 (rows count from 1; one past the last row adds at the end). Formulas pointing at row 4 or below move down with it, the way the desktop does it. |
+| `"delete_row": 4, "count": 2` | removes rows 4 and 5 (`count` is 1 when left out, else a whole number from 1). Formulas move up; a reference to a removed cell becomes `#REF!`, a range shrinks. A sheet keeps at least one row. |
+| `"sort": {"col": "B", "down": false, "header": true}` | sorts whole rows by what column B works out to: numbers first, then words (any case), empty cells last in both directions. `header` (on unless false) keeps row 1 where it is; rows at the bottom that hold formulas (totals) stay at the bottom. A formula that reads its own row keeps reading its own row. Written to the file. |
+| `"cells": [{"cell": "A4", "text": "Travel"}, {"cell": "B4", "text": "90"}]` | changes up to 5,000 cells at once (at least one). |
+| `"cell": "C9", "text": "..."` | one cell, as before. |
+
+Adding a row before a total: `{"insert_row": 8, "cells": [{"cell": "B9", "text": "=SUM(B2:B8)"}]}` adds the row and points the total at it in one edit.
+
+**Model parts.** A model sent as `mesh` also has `parts`: `[{"name": "Base", "from": 0, "to": 20}, {"name": "Arm", "from": 20, "to": 28}]`, its named pieces (`o` and `g` in OBJ, each `solid` in a text STL), as triangle ranges in `mesh.indices` (`from` included, `to` not). A piece without a name is called `Part 2` and so on. Empty when the model is one piece, when it comes as `file`, or for glTF. At most 500.
+
+**Board corners.** The desktop's board file has no corner size: boxes are drawn with 8 px corners (never more than half the shorter side), so `studio.read` sends no `r`. The phone draws 8 when `r` is missing.
+
+**Comments.** The desktop app keeps no comments for designs or documents, so there are no comment ops. "Comment" on the phone starts a task with Vouy about that design or part.
 
 ### Export and share
 
@@ -767,6 +835,8 @@ Request: `{"with": "crew:scout"}` or `{"with": "everyone"}`. Optional `before` (
 
 Request: `{"to": "crew:scout", "text": "did anyone ask for it back?"}` or `{"to": "everyone", "text": "@Scout can you tell the others about the yearly toggle?", "reply_to": null}`
 
+Optional `files`: up to 8 paths of files on the server, usually ones the phone just sent with `files.upload`: `{"to": "crew:maker", "text": "use this", "files": ["/work/site/.vouy/uploads/Price idea.png"]}`. Each must be a file inside the projects; it is added to the message as `@/work/site/.vouy/uploads/Price idea.png`, so the teammate can open it.
+
 Answer at once: `{"message": {...the person's message...}, "answering": ["crew:scout"]}`
 
 In the Everyone chat, the teammates named with @ answer (`@everyone` calls the whole crew, at most 4); without a name the one the words are about answers. In a one-to-one chat that teammate answers. News comes as answers arrive. At most 6000 characters.
@@ -800,6 +870,16 @@ Request: `{"mate": "pixel"}`. A ready teammate is only put away and comes back w
 #### crew.bring
 
 Request: `{"mate": "crew:keeper"}`. Answer: a teammate.
+
+#### crew.away
+
+The ready teammates that were put away with `crew.remove`, to bring one back with `crew.bring`. Request: `{}`
+
+```json
+{"mates": [{"id": "crew:keeper", "name": "Keeper", "job": "Remembers decisions", "look": "keeper", "ready": true, "...": "a teammate"}]}
+```
+
+Empty `mates` when nobody is put away. Teammates a person made are deleted by `crew.remove`, so they never show here. The phone shows "Keeper is put away" quietly at the end of the Crew list; tapping it opens a sheet with Bring back.
 
 #### crew.looks
 
@@ -1249,8 +1329,7 @@ Ask: `{}`.
 `where`: `"yours"` (`~/.vouy/agents`, can be changed) or `"project"` (the
 project's `.vouy/agents`, read only from here). The phone shows "Uses <model_title>"
 when `model` is set, else `about`. A project's `.vouy` that links outside the
-project is skipped. Whether a helper is working right now is
-in the task's own updates, not here.
+project is skipped. `working`: see below.
 
 #### knows.helper
 Ask: `{"name": "reviewer"}` (add `"project": "aurora"` for a project helper).
@@ -1418,6 +1497,51 @@ model, effort, skills, mcp, hook, settings, fast, provider, models, sessions,
 workspace, version, help) or `skill` (a skill that is on). There is no `/review`:
 the engine has none, so the phone shows only what this list gives. A task
 that is open also lists its commands in its own updates; those win.
+
+#### knows.helpers: where a helper is busy
+Every row of `knows.helpers` also has `working`: the project of one of your open tasks where
+that helper runs right now (as a subagent that works or waits for an answer), else null.
+`{"name": "test-writer", ..., "working": "aurora"}`. In an organization only your own tasks count.
+
+#### Memory sources
+`from` is only ever `said`, `added`, `learned` or `setup`. Neither the engine nor the desktop app
+writes memories learned from your edits, so there is no such source and the phone shows none.
+
+#### knows.hook_add
+Ask: `{"event": "PostToolUse", "command": "cargo fmt", "project": null}` (`project`: a project
+name, or null for every project). `event` is one of `Stop`, `SubagentStop`, `PreToolUse`,
+`PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`.
+Optional `matcher`; without it `PreToolUse` gets `shell` ("Before each command") and
+`PostToolUse` gets `edit_file|write_file` ("After each edit"). `when` from the phone is ignored.
+```json
+{"hook": {"id": "08f91dad29c0", "when": "After each edit", "event": "PostToolUse", "command": "cargo fmt", "project": null, "on": true, "state": "trusted"}}
+```
+- Written in the engine's own hook file, the same format Claude Code uses:
+  `~/.vouy/hooks.json` for every project, `<project>/.vouy/hooks.json` for one, adding
+  `{"matcher": "edit_file|write_file", "hooks": [{"type": "command", "command": "cargo fmt"}]}`
+  under `hooks.PostToolUse` and keeping everything else in the file.
+- Since you added it yourself it is trusted right away, unless other hooks in that file
+  already wait for trust: then it waits with them (`state` `waiting`) and shows in `asks`.
+- One line, at most 2000 characters. Admin only in an organization.
+
+#### knows.catalogue
+Ask: `{"q": "files"}`. Searches every connector the desktop app offers (and Context7), by
+name, what it does and group. An empty `q` lists all of them.
+```json
+{"count": 42, "q": "files", "items": [
+  {"id": "box", "title": "Box", "about": "Files and folders", "icon": "box", "group": "Productivity", "can": false, "added": false},
+  {"id": "dropbox", "title": "Dropbox", "about": "Files and folders", "icon": "dropbox", "group": "Productivity", "can": false, "added": false}
+ ]}
+```
+Names that start with the first word come first. `can`: it connects from the phone with
+`knows.connect`. `added`: it is already one of your connectors. The phone uses this while
+you type in the search; with no search it shows `popular` from `knows.connectors`.
+
+#### Pets
+
+The desktop app keeps its pets in its own settings on its own computer, and the server
+runs with a home of its own, so the server has no pet ops. The phone keeps its pets itself
+(name, colour, how it talks, which one shows), and has no "Show on your computer" switch.
 
 ## accounts: AI accounts, models and the default
 
@@ -1689,6 +1813,35 @@ start at the phone's midnight. Default 0.
   providers is two rows, as on the desktop). `free`: a local or free model ("Free").
 - Logs that haven't changed since before the range starts are skipped, so 7d stays quick.
 
+`usage.get` also has `projects`: tokens and cost by project, biggest first (Usage, "Projects").
+```json
+"projects": [
+  {"project": "aurora", "tokens": 2600000, "cost": 7.4},
+  {"project": "site", "tokens": 1000000, "cost": 2.8}
+]
+```
+The project is the task's folder name in the work folder (from `~/.vouy/sessions/v2/index.jsonl`),
+or the folder's last name when the task ran elsewhere. Calls from tasks the index doesn't know
+count in the totals but in no project.
+
+#### usage.limits
+Ask: `{}`. Plan limits and when they start over, as the engine reports them for the account
+it is signed in with (`vouy usage --json`). Usage, "Limits".
+```json
+{"items": [
+  {"title": "ChatGPT", "icon": "openai", "used": 0.62, "window": "5-hour window", "resets": 1798740000},
+  {"title": "ChatGPT", "icon": "openai", "used": 0.18, "window": "7-day window", "resets": 1799100000},
+  {"title": "Grok", "icon": "grok", "used": 0.43, "window": "This week", "resets": 1799020800},
+  {"title": "AI Gateway budget", "icon": "vercel", "used": 0.25, "window": "This month", "resets": 1798761600}
+ ]}
+```
+- `used` is 0 to 1. `resets`: unix seconds, null when not reported.
+- Rows come only from what the provider really reports: a ChatGPT plan (Codex) its limit
+  windows, Grok its allowance, AI Gateway its budget. API keys and other providers report no
+  limits, so `items` is empty and the phone shows no Limits part. Also empty when the engine
+  can't reach the provider right now.
+- Organizations: admin only, like `usage.get`.
+
 ## imports: bring chats from other coding tools
 
 Screen: XImport. Reads the other tools' files in the server's home folder (the engine's home), the same way the
@@ -1739,6 +1892,18 @@ Request: `{}`
 ```
 
 When nothing runs: `{"running":false,"tool":null,"done":0,"total":0}`.
+
+### imports.pick
+
+The switches are kept on the server, so a phone that leaves in the middle (or another phone)
+finds the same picks. Request: `{"tool":"codex","on":false}`. Answer: `{"tool":"codex","on":false}`.
+Admin only in an organization, like `imports.bring`.
+
+- Kept in `~/.vouy/phone-import-picks.json` of the server's home.
+- Two phones switching at the same time both keep their switch (the file is changed under a lock).
+- `imports.scan` then gives the saved pick as `on`, and `"picked": true` on that tool
+  (`"picked": false` when `on` is only the suggestion).
+- `imports.bring` saves its `tools` as the picks too, before it starts.
 
 ## team: your organization and yourself
 
@@ -1909,21 +2074,22 @@ Plaintext JSON, ready to show:
 ```json
 {"kind":"ask","title":"Release 0.4.2 needs you","body":"Run git push origin main?","session":"s_81fa","run":"9c0e1a22b7d4f310",
  "cwd":"/work/aurora","project":"aurora","ask":"hub-17","options":[{"id":"allow_once","name":"Allow","kind":"allow_once"},{"id":"reject_once","name":"Don't allow","kind":"reject_once"}],
- "cut":false,"at":1798709460}
+ "cut":false,"at":1798709460,"server":"office-7f3a"}
 ```
+
+- `server`: the phone's own id for the server this came from, as the phone gave it in `push.register` (null if it gave none). Every message has it, also with "Hide details" on, so a tapped notification opens the right server.
 
 - `kind`: `ask`, `done`, `failed`, `tide`.
 - `cut`: true when the command was shortened. Then show no Allow button, only Open (plan section 7).
-- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...}` and has no task fields,
+- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` and has no task fields,
   and the `ASK` category is left out, so the notification has no Allow buttons (it opens the app instead).
 - To answer from the Lock Screen, open the hub, `open` the session with `run`, then `answer` with `ask` and the option id.
 
 Live Activity (Progress on the Lock Screen): the phone may also send an ActivityKit push token per task. Updates go with
 APNs push type `liveactivity`, `{"aps":{"timestamp":..,"event":"update","content-state":{"v":1,"epk":..,"n":..,"box":..}}}`,
-where `box` holds `{"title":"Save button","state":"working","since":1798709376}`; `event` is `end` when the turn ends.
-An update is sent when the task's state changes (`working`, `waiting`, `idle`, `failed`), not on every step: the server
-does not send the current step ("Editing card.rs") or "2 of 3" yet, so the Live Activity shows the title, the state and
-a timer from `since`.
+where `box` holds `{"title":"Save button","state":"working","since":1798709376,"doing":"Editing card.rs","server":"office-7f3a"}`; `event` is `end` when the turn ends.
+`since` is when the turn started. `doing` is what the task does right now (the hub row's `doing`), or null. An update is sent when
+the task's state changes (`working`, `waiting`, `idle`, `failed`), and while it works when `doing` changes, at most every 15 seconds.
 
 ### push.get
 
@@ -1947,10 +2113,11 @@ Request:
 
 ```json
 {"device":"<stable id the phone makes>","token":"<APNs device token, hex>","key":"<b64 X25519 public key, 32 bytes>",
- "env":"production","topic":"uy.vo.mobile","tz":60,"name":"Sam's iPhone"}
+ "env":"production","topic":"uy.vo.mobile","tz":60,"name":"Sam's iPhone","server":"office-7f3a"}
 ```
 
 `env`: `production` or `sandbox`. `tz`: the phone's offset from UTC in minutes now (send again when it changes).
+`server`: the phone's own id for this server (letters, digits, `-`, `_`, `.`, at most 64); it comes back in every message.
 Answer: the same as `push.get`. A phone can hold one entry per server person; registering again replaces it.
 
 ### push.set
@@ -2036,6 +2203,12 @@ connected (null when never seen since the server started). `me`: the device aski
 Ask: `{"device": "aX2b9c1LmQwe"}` (the `id` from `machine.devices`). Answer: `{"removed": "Sam's MacBook"}`. It is cut off at once.
 Removing yourself works too and closes your connection.
 
+#### machine.leave
+For a phone that removes this server from its own list (Settings, Servers, Remove; Cancel on the connect page; Erase everything). Any member may send it.
+Ask: `{"device": "<this phone's push id>"}` (`device` optional). Answer: `{"left": true, "key": true, "push": true}`.
+- It forgets only the phone asking: its own key (`key` true when one was removed; a member signed in with Google has none) and the push registration of `device` (`push` true when one was removed). Nothing else changes, tasks stay.
+- The connection is closed a second later. Adding the server again needs a new link.
+
 #### machine.ping
 Ask: `{}`. Answer: `{"at": 1767200460123}` (server time in milliseconds). The phone
 times the round trip itself ("Connected, 12 ms").
@@ -2045,3 +2218,39 @@ Ask: `{}`. Updates the engine with `vouy upgrade`. Answer:
 `{"from": "0.1.51", "to": "0.1.52", "status": "upgraded"}` (`status` is `"up_to_date"` when there was nothing new).
 Where it can't, the answer is the error from `how`. Tasks that are running
 keep the old version until they start again.
+
+#### machine.programs
+Ask: `{}`. Programs that your Vouy tasks started and that still run, such as a dev
+server a task left running in the background (Runtime, "Programs").
+```json
+{"items": [
+  {"pid": 4121, "command": "npm run dev", "since": 1798708920, "ports": [3000], "url": "localhost:3000", "project": "aurora", "title": "Save button"}
+ ]}
+```
+- Found two ways: children of the engines of your open tasks whose folder is the task's folder, and (on Linux)
+  any program that carries a task's `VOUY_SESSION_ID`, also after its task closed.
+- `command` is the program itself, not the shell around it. `since`: unix seconds it started.
+  `ports`: ports it or its children listen on (`url` is the first one). `project`: the task's
+  project. `title`: the task's title, null when unknown. At most 500 rows.
+- Organizations: a member sees only programs from their own tasks; an admin sees all.
+
+#### machine.program_stop
+Ask: `{"pid": 4121}`. Answer: `{"stopped": true}`. Stops the program and everything it started.
+A program that ignores the stop is ended for good after 3 seconds; when it still runs after that, the
+answer is `That program couldn't be stopped.` Only a pid from your own `machine.programs` list; anything else is
+`That program isn't running anymore, or it isn't one of yours.`
+
+#### machine.logs
+Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own log.
+```json
+{"text": "Serving HTTP on 127.0.0.1 port 3000 (http://127.0.0.1:3000/) ...\n127.0.0.1 - - [31/Dec/2026 09:40:55] \"GET / HTTP/1.1\" 200 -", "cut": true}
+```
+- A program's log is what it printed, read from the engine's capture of the command (or from
+  the file it writes to, when that file is in the work folder). `text` is the last 200 lines,
+  `cut` is true when there was more. Empty `text` when it printed nothing yet or
+  the log can't be read on this computer (only Linux keeps it readable).
+- The server's log: what the server printed since it started (who connected, who was refused),
+  each line with the time, last 200 lines. Only an admin can read it.
+- Keys, tokens, pairing links and anything that looks like one are replaced with `[hidden]` in both.
+  After a name like `password:`, `api_key=`, `"token":`, `--password` or `Authorization:` the rest
+  of the line is hidden, and so is a password inside a link (`https://[hidden]@example.com`).

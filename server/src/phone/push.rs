@@ -120,6 +120,23 @@ fn hex_token(t: &str) -> Result<String, String> {
     Ok(t)
 }
 
+pub fn phone_label(raw: &str) -> Value {
+    let ok = !raw.is_empty() && raw.len() <= 64 && raw.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    if ok { json!(raw) } else { Value::Null }
+}
+
+pub fn forget(server: &Server, device: &str, me: &str) -> Result<bool, String> {
+    let mut gone = false;
+    change(server, |v| {
+        mine(v, device, me)?;
+        if let Some(d) = v["devices"].as_object_mut() {
+            gone = d.remove(device).is_some();
+        }
+        Ok(())
+    })?;
+    Ok(gone)
+}
+
 fn mine(v: &Value, device: &str, me: &str) -> Result<(), String> {
     match v["devices"][device]["owner"].as_str() {
         Some(o) if o != me => Err("This phone belongs to someone else on this server.".into()),
@@ -145,6 +162,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             let topic = ask["topic"].as_str().filter(|t| !t.is_empty() && t.len() < 200 && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).unwrap_or("uy.vo.mobile").to_string();
             let tz = ask["tz"].as_i64().unwrap_or(0).clamp(-14 * 60, 14 * 60);
             let name: String = ask["name"].as_str().unwrap_or("Phone").chars().filter(|c| !c.is_control()).take(60).collect();
+            let here = phone_label(ask["server"].as_str().unwrap_or_default());
             let v = change(server, |v| {
                 mine(v, &device, &me)?;
                 let old = v["devices"][&device].clone();
@@ -154,7 +172,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                     return Err("This server has too many phones for notifications.".into());
                 }
                 devices.insert(device.clone(), json!({
-                    "owner": me, "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "name": name,
+                    "owner": me, "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "name": name, "server": here,
                     "alerts": merged(&old["alerts"]), "activities": old["activities"].as_object().cloned().unwrap_or_default(), "at": now(),
                 }));
                 Ok(())
@@ -206,13 +224,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             Ok(json!({}))
         }
         "forget" => {
-            change(server, |v| {
-                mine(v, &device, &me)?;
-                if let Some(d) = v["devices"].as_object_mut() {
-                    d.remove(&device);
-                }
-                Ok(())
-            })?;
+            forget(server, &device, &me)?;
             Ok(json!({}))
         }
         "test" => {
@@ -274,7 +286,7 @@ fn payload(d: &Value, note: &Note, hush: bool) -> Result<Value, String> {
     let a = merged(&d["alerts"]);
     let kind = if note.kind == "tide_failed" { "tide" } else { note.kind };
     let at = now();
-    let plain = if a["hide"] == true {
+    let mut plain = if a["hide"] == true {
         json!({"kind": kind, "title": "Vouy needs you", "body": "", "at": at})
     } else {
         let mut p = json!({"kind": kind, "title": note.title, "body": note.body, "at": at});
@@ -283,6 +295,7 @@ fn payload(d: &Value, note: &Note, hush: bool) -> Result<Value, String> {
         }
         p
     };
+    plain["server"] = d["server"].clone();
     let key = phone_key(d["key"].as_str().unwrap_or_default())?;
     let mut out = seal(&key, plain.to_string().as_bytes())?;
     let sound = match a["sound"].as_str() {
@@ -444,11 +457,13 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
         return;
     }
     let end = matches!(state, "idle" | "failed");
-    let plain = json!({"title": row["title"], "state": state, "since": now()});
+    let doing = row["doing"].as_str().filter(|_| !end).map(|d| d.chars().take(SHORT).collect::<String>());
+    let (title, state, since) = (row["title"].clone(), state.to_string(), row["started"].as_u64().unwrap_or_else(now));
     let server = server.clone();
     tokio::task::spawn_blocking(move || {
         for (id, d, token) in targets {
             let Ok(key) = phone_key(d["key"].as_str().unwrap_or_default()) else { continue };
+            let plain = json!({"title": title, "state": state, "since": since, "doing": doing, "server": d["server"]});
             let Ok(sealed) = seal(&key, plain.to_string().as_bytes()) else { continue };
             let mut aps = json!({"timestamp": now(), "event": if end { "end" } else { "update" }, "content-state": sealed});
             if end {
@@ -467,8 +482,22 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
     });
 }
 
+const STEP_GAP: Duration = Duration::from_secs(15);
+
+fn step_due(told: &mut HashMap<String, (String, Instant)>, run: &str, doing: &str, t: Instant) -> bool {
+    match told.get(run) {
+        Some((was, at)) if was == doing || t.duration_since(*at) < STEP_GAP => false,
+        _ if doing.is_empty() => false,
+        _ => {
+            told.insert(run.to_string(), (doing.to_string(), t));
+            true
+        }
+    }
+}
+
 pub async fn watch(server: Arc<Server>, mut news: broadcast::Receiver<(String, Arc<str>)>) {
     let mut last: HashMap<String, String> = HashMap::new();
+    let mut told: HashMap<String, (String, Instant)> = HashMap::new();
     loop {
         let (owner, line) = match news.recv().await {
             Ok(m) => m,
@@ -486,10 +515,16 @@ pub async fn watch(server: Arc<Server>, mut news: broadcast::Receiver<(String, A
         let before = last.insert(run.to_string(), state.to_string());
         if last.len() > 2000 {
             last.clear();
+            told.clear();
         }
         if before.as_deref() == Some(state) {
+            let doing = row["doing"].as_str().unwrap_or_default().to_string();
+            if state == "working" && step_due(&mut told, run, &doing, Instant::now()) {
+                activity(&server, &owner, row, state);
+            }
             continue;
         }
+        told.insert(run.to_string(), (row["doing"].as_str().unwrap_or_default().to_string(), Instant::now()));
         activity(&server, &owner, row, state);
         let kind = match (before.as_deref(), state) {
             (_, "waiting") => "ask",
@@ -542,17 +577,31 @@ mod tests {
         let phone = ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::X25519, &rng).unwrap();
         let public = phone.compute_public_key().unwrap().as_ref().to_vec();
         use base64::Engine as _;
-        let d = json!({"key": base64::engine::general_purpose::STANDARD.encode(&public), "alerts": {"hide": true}});
+        let d = json!({"key": base64::engine::general_purpose::STANDARD.encode(&public), "alerts": {"hide": true}, "server": "office"});
         let note = Note { kind: "ask", title: "Release 0.4.2 needs you".into(), body: "Run git push origin main?".into(), task: json!({"ask": "1", "cut": false}) };
         let p = payload(&d, &note, false).unwrap();
         assert_eq!(p["aps"]["alert"]["body"], "Vouy needs you");
         assert!(p["aps"]["category"].is_null());
         assert!(!p.to_string().contains("git push"));
-        let shown = json!({"key": d["key"], "alerts": {}});
+        let shown = json!({"key": d["key"], "alerts": {}, "server": "office"});
         assert_eq!(payload(&shown, &note, false).unwrap()["aps"]["category"], "ASK");
         let plain: Value = serde_json::from_slice(&super::super::push_seal::open(phone, &public, &p).unwrap()).unwrap();
         assert_eq!(plain["title"], "Vouy needs you");
         assert!(plain["ask"].is_null());
+        assert_eq!(plain["server"], "office");
+    }
+
+    #[test]
+    fn steps_reach_the_lock_screen_now_and_then() {
+        let mut told = HashMap::new();
+        let t = Instant::now();
+        assert!(step_due(&mut told, "r", "Reading login.rs", t));
+        assert!(!step_due(&mut told, "r", "Editing card.rs", t + Duration::from_secs(3)));
+        assert!(!step_due(&mut told, "r", "Reading login.rs", t + Duration::from_secs(30)));
+        assert!(step_due(&mut told, "r", "Editing card.rs", t + Duration::from_secs(16)));
+        assert!(!step_due(&mut told, "s", "", t));
+        assert_eq!(phone_label("a1-b"), json!("a1-b"));
+        assert!(phone_label("a b").is_null() && phone_label("").is_null());
     }
 
     #[test]

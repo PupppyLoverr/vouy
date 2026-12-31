@@ -35,6 +35,10 @@ fn idea_icon(kind: &str) -> &'static str {
         "ci" => "branch",
         "review" => "chat",
         "draft" => "file-edit",
+        "changes" => "diff",
+        "failed" => "retry",
+        "tide" => "tides",
+        "todo" => "todo",
         _ => "task",
     }
 }
@@ -42,6 +46,12 @@ fn idea_icon(kind: &str) -> &'static str {
 pub fn server_of(cx: &mut Cx, d: &Draft) -> String {
     let all = cx.servers();
     d.server.clone().filter(|s| all.iter().any(|v| v.id == *s)).unwrap_or_else(|| cx.here())
+}
+
+pub fn crew_place(cx: &mut Cx, d: &Draft) -> String {
+    let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
+    let crew = cx.get::<compose::Crew>("crew.list", json!({})).data.and_then(|c| c.project.clone()).filter(|p| !p.is_empty() && !work.is_empty());
+    crew.map(|p| format!("{work}/{p}")).or_else(|| project_of(cx, d)).unwrap_or_default()
 }
 
 pub fn project_of(cx: &mut Cx, d: &Draft) -> Option<String> {
@@ -103,7 +113,7 @@ impl Write {
                         let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
                         let d = cx.draft(KEY);
                         d.text = prompt.clone();
-                        if !work.is_empty() {
+                        if !work.is_empty() && !project.is_empty() {
                             d.cwd = Some(format!("{work}/{project}"));
                         }
                     })
@@ -143,16 +153,29 @@ impl Write {
 
     fn go(&mut self, cx: &mut Cx, d: Draft) {
         if let Some(to) = d.who.first().cloned() {
-            if d.files.iter().any(|f| !send::remote(f)) {
+            let here = cx.here();
+            let cwd = crew_place(cx, &d);
+            let phone: Vec<_> = d.files.iter().filter(|f| send::needs_upload(f, true)).cloned().collect();
+            if !phone.is_empty() && cwd.is_empty() {
                 put_back(cx, &d);
-                return cx.sorry("Teammates can't take files from the phone. Remove them or send this to Vouy.");
+                return cx.sorry("Pick a project first, so the files have a place on the server.");
             }
             let text = send::plain(&d);
             self.sending = true;
-            return cx.post("crew.send", json!({"to": to, "text": text}), move |s: &mut Write, cx, got| {
+            cx.draft(KEY).files = d.files.clone();
+            let up = send::Up { core: cx.core.clone(), server: here.clone(), cwd, all: true };
+            let work = async move {
+                let files = send::upload(&up, &phone).await?;
+                up.core.call(&up.server, json!({"op": "crew.send", "to": to, "text": text, "files": files})).await.map(|_| to)
+            };
+            return cx.wait(work, move |s: &mut Write, cx, got| {
                 s.sending = false;
                 match got {
-                    Ok(_) => cx.swap(Route::Chat(to.clone())),
+                    Ok(to) => {
+                        cx.draft(KEY).files.clear();
+                        cx.forget("crew");
+                        cx.swap(Route::Chat(to));
+                    }
                     Err(why) => {
                         put_back(cx, &d);
                         cx.sorry(why);
@@ -174,7 +197,8 @@ impl Write {
         let picks = send::picks(&options, &d, models.as_deref());
         self.sending = true;
         cx.draft(KEY).files = d.files.clone();
-        cx.wait(send::prepare(d.clone()), move |s: &mut Write, cx, got| {
+        let up = send::Up { core: cx.core.clone(), server: server.clone(), cwd: cwd.clone(), all: false };
+        cx.wait(send::prepare(d.clone(), Some(up)), move |s: &mut Write, cx, got| {
             s.sending = false;
             let ready = match got {
                 Ok(r) => r,
@@ -238,5 +262,21 @@ impl Screen for Write {
         kids.push(compose::composer(cx, KEY, hint, ask));
         kids.push(kit::top(cx, kit::close(&t), "", "", Some(talk)));
         div().bg(t.bg).kids(kids)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_ideas_read_with_their_icons() {
+        let raw = r#"{"ideas":[{"title":"Fix done: hello","sub":"aurora, Invalid request","kind":"failed","project":"aurora","prompt":"The task \"done: hello\" stopped with this problem: Invalid request Find out why and fix it."},{"title":"Commit the work in aurora","sub":"aurora, 1 file changed","kind":"changes","project":"aurora","prompt":"Look over the uncommitted changes in aurora (1 file changed) and commit them with a short message."},{"title":"Follow up on Look for bugs","sub":"Tide, The login page loses your place","kind":"tide","project":"","prompt":"x"},{"title":"Do the TODO in todo.txt","sub":"aurora, keep the place after login","kind":"todo","project":"aurora","prompt":"In todo.txt in aurora there is a TODO: \"keep the place after login\". Do it."}]}"#;
+        let got: Ideas = serde_json::from_str(raw).unwrap();
+        assert_eq!(got.ideas.len(), 4);
+        assert_eq!(got.ideas[1].sub, "aurora, 1 file changed");
+        assert!(got.ideas.iter().all(|i| idea_icon(&i.kind) != "task"));
+        assert!(got.ideas[2].project.is_empty());
+        assert_eq!(serde_json::from_str::<Ideas>(r#"{"ideas":[]}"#).unwrap().ideas.len(), 0);
     }
 }

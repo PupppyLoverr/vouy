@@ -110,14 +110,13 @@ fn remove(cx: &mut App, e: &Entry) {
     confirm(
         cx,
         &format!("Remove {name}?"),
-        "Its tasks are removed from this phone. Nothing changes on the server, and you can add it again with its link.",
+        "Its tasks are removed from this phone, and the server forgets this phone. To add it again, make a new link on the server.",
         "Remove",
         move |cx| {
             if id == HOME {
                 forget_home();
             } else {
-                super::alerts::forget(cx, &id);
-                cx.remove_server(&id);
+                super::alerts::leave(cx, &id);
             }
             cx.toast(format!("Removed {name}"));
         },

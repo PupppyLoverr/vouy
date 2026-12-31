@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
 use taffy::prelude::*;
@@ -11,6 +11,47 @@ use super::shape;
 use super::text::{Align, Para, Piece, Shaper, Wrap};
 
 const AHEAD: f32 = 900.;
+const GUESS: f32 = 64.;
+
+#[derive(Default, Clone, Copy)]
+struct Mix(u64);
+
+impl Mix {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for Mix {
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..part.len()].copy_from_slice(part);
+            self.add(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, n: u8) {
+        self.add(n.into());
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.add(n);
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        self.add(n as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+}
+
+type Ids<T> = HashMap<u64, T, BuildHasherDefault<Mix>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Enum)]
 pub enum Ease {
@@ -55,16 +96,18 @@ struct Rolled {
     ch: f32,
     h: f32,
     moved: bool,
+    follow: bool,
     anchor: Option<(u64, f32)>,
 }
 
 #[derive(Default)]
 pub struct Canvas {
-    items: HashMap<u64, Arc<Item>>,
+    items: Ids<Arc<Item>>,
     order: Vec<u64>,
-    acts: HashMap<u64, Acts>,
-    kept: HashMap<u64, Kept>,
-    rolls: HashMap<u64, Rolled>,
+    acts: Ids<Acts>,
+    kept: Ids<Kept>,
+    rolls: Ids<Rolled>,
+    guesses: Ids<f32>,
     epoch: u64,
 }
 
@@ -85,10 +128,12 @@ struct Plan<'a> {
 
 struct Pen<'c> {
     shaper: &'c mut Shaper,
-    kept: &'c mut HashMap<u64, Kept>,
-    rolls: &'c mut HashMap<u64, Rolled>,
+    kept: &'c mut Ids<Kept>,
+    rolls: &'c mut Ids<Rolled>,
     nudges: Vec<Nudge>,
     epoch: u64,
+    guesses: &'c mut Ids<f32>,
+    grew: bool,
 }
 
 #[derive(Default)]
@@ -105,10 +150,11 @@ struct View {
     y: f32,
     window: Option<(f32, f32, f32)>,
     roll: u64,
+    down: f32,
 }
 
 fn step(parent: u64, by: impl Hash) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = Mix::default();
     (parent, by).hash(&mut h);
     h.finish() | 1
 }
@@ -232,7 +278,20 @@ impl Pen<'_> {
                         });
                         let Some(w) = width else { return taffy::Size::ZERO };
                         let gaps = stack.gap * stack.rows.len().saturating_sub(1) as f32;
-                        let high: f32 = stack.rows.iter().map(|(key, later)| self.row(step(*path, key), later, font, w)).sum();
+                        let paths: Vec<u64> = stack.rows.iter().map(|(key, _)| step(*path, key)).collect();
+                        let guess = match self.guesses.get(path) {
+                            Some(g) => *g,
+                            None => {
+                                let (sum, known) = paths.iter().filter_map(|p| self.kept.get(p)).fold((0., 0.), |(s, n), k| (s + k.high, n + 1.));
+                                if known > 0. {
+                                    self.guesses.insert(*path, sum / known);
+                                    sum / known
+                                } else {
+                                    GUESS
+                                }
+                            }
+                        };
+                        let high: f32 = stack.rows.iter().zip(&paths).map(|((_, later), p)| if self.kept.contains_key(p) { self.row(*p, later, font, w) } else { guess }).sum();
                         taffy::Size { width: w, height: high + gaps }
                     }
                     _ => taffy::Size { width: known.width.unwrap_or(0.), height: known.height.unwrap_or(0.) },
@@ -265,7 +324,7 @@ impl Pen<'_> {
         self.solve(&mut tree, plan.id, space);
         let high = tree.layout(plan.id).map_or(0., |l| l.size.height);
         let mut sheet = Sheet::default();
-        self.lay(&tree, &plan, View { parent: path, x: 0., y: 0., window: None, roll: 0 }, &mut sheet);
+        self.lay(&tree, &plan, View { parent: path, x: 0., y: 0., window: None, roll: 0, down: 0. }, &mut sheet);
         self.kept.insert(path, Kept { rev, wide, high, items: sheet.items, acts: sheet.acts, says: sheet.says, used: true });
         high
     }
@@ -296,10 +355,28 @@ impl Pen<'_> {
             return;
         }
         if let Inside::Stack(stack) = &node.inside {
+            let guess = self.guesses.get(&plan.path).copied().unwrap_or(GUESS);
+            let inner = w - spot.padding.left - spot.padding.right;
             let mut top = y + spot.padding.top;
-            for (key, _) in stack.rows.iter() {
+            for (key, later) in stack.rows.iter() {
                 let path = step(plan.path, key);
-                let high = self.kept.get(&path).map_or(0., |k| k.high);
+                let known = self.kept.get(&path).map(|k| k.high);
+                let high = match known {
+                    Some(high) => high,
+                    None if self.near(path, view, top, guess) => {
+                        self.grew = true;
+                        let real = self.row(path, later, &plan.font, inner);
+                        if let Some((from, ..)) = view.window
+                            && top + guess <= from
+                            && let Some(roll) = self.rolls.get_mut(&view.roll).filter(|r| !r.follow)
+                        {
+                            roll.at += real - guess;
+                            self.nudges.push(Nudge { id: view.roll, by: real - guess });
+                        }
+                        real
+                    }
+                    None => guess,
+                };
                 self.lay_row(path, view, (x, top, w, high), out);
                 top += high + stack.gap;
             }
@@ -400,8 +477,12 @@ impl Pen<'_> {
             let roll = self.rolls.entry(plan.path).or_default();
             inner.window = Some((roll.at, h, AHEAD));
             inner.roll = plan.path;
-        } else if let Some((from, high, more)) = view.window {
-            inner.window = Some((from - y, high, more));
+            inner.down = 0.;
+        } else {
+            inner.down = view.down + y;
+            if let Some((from, high, more)) = view.window {
+                inner.window = Some((from - y, high, more));
+            }
         }
         let mut below = Sheet::default();
         for kid in &plan.kids {
@@ -429,7 +510,7 @@ impl Pen<'_> {
             && let Some(roll) = self.rolls.get_mut(&view.roll)
             && roll.anchor.is_none()
         {
-            roll.anchor = Some((path, y));
+            roll.anchor = Some((path, y + view.down));
         }
         y + h >= from - more && y <= from + high + more
     }
@@ -505,11 +586,12 @@ impl Pen<'_> {
                 Inside::Later(_) => out.push((kid.path, at)),
                 Inside::Box => self.find_rows(tree, &kid.kids, at, out),
                 Inside::Stack(stack) => {
+                    let guess = self.guesses.get(&kid.path).copied().unwrap_or(GUESS);
                     let mut top = at + spot.padding.top;
                     for (key, _) in stack.rows.iter() {
                         let path = step(kid.path, key);
                         out.push((path, top));
-                        top += self.kept.get(&path).map_or(0., |k| k.high) + stack.gap;
+                        top += self.kept.get(&path).map_or(guess, |k| k.high) + stack.gap;
                     }
                 }
                 _ => {}
@@ -552,6 +634,7 @@ impl Pen<'_> {
         }
         roll.at = roll.at.clamp(0., (ch - h).max(0.));
         roll.anchor = None;
+        roll.follow = spec.end && !roll.moved;
         (roll.ch, roll.h) = (ch, h);
         Kind::Scroll {
             cw,
@@ -573,17 +656,24 @@ impl Canvas {
         for k in self.kept.values_mut() {
             k.used = false;
         }
-        let mut pen = Pen { shaper, kept: &mut self.kept, rolls: &mut self.rolls, nudges: Vec::new(), epoch };
-        let mut tree = TaffyTree::with_capacity(256);
-        tree.disable_rounding();
-        let plan = pen.plan(&mut tree, root, font, 1);
-        let mut style = (*root.style).clone();
-        style.size = taffy::Size { width: Dimension::length(w), height: Dimension::length(h) };
-        let _ = tree.set_style(plan.id, style);
-        let space = taffy::Size { width: AvailableSpace::Definite(w), height: AvailableSpace::Definite(h) };
-        pen.solve(&mut tree, plan.id, space);
+        let mut pen = Pen { shaper, kept: &mut self.kept, rolls: &mut self.rolls, nudges: Vec::new(), epoch, guesses: &mut self.guesses, grew: false };
         let mut sheet = Sheet::default();
-        pen.lay(&tree, &plan, View { parent: 0, x: 0., y: 0., window: None, roll: 0 }, &mut sheet);
+        for _ in 0..4 {
+            pen.grew = false;
+            let mut tree = TaffyTree::with_capacity(256);
+            tree.disable_rounding();
+            let plan = pen.plan(&mut tree, root, font, 1);
+            let mut style = (*root.style).clone();
+            style.size = taffy::Size { width: Dimension::length(w), height: Dimension::length(h) };
+            let _ = tree.set_style(plan.id, style);
+            let space = taffy::Size { width: AvailableSpace::Definite(w), height: AvailableSpace::Definite(h) };
+            pen.solve(&mut tree, plan.id, space);
+            sheet = Sheet::default();
+            pen.lay(&tree, &plan, View { parent: 0, x: 0., y: 0., window: None, roll: 0, down: 0. }, &mut sheet);
+            if !pen.grew {
+                break;
+            }
+        }
         let nudges = pen.nudges;
         self.kept.retain(|_, k| k.used);
         self.settle(sheet, nudges)
@@ -592,7 +682,7 @@ impl Canvas {
     fn settle(&mut self, sheet: Sheet, nudges: Vec<Nudge>) -> Patch {
         let order: Vec<u64> = sheet.items.iter().map(|i| i.id).collect();
         let mut patch = Patch { nudges, ..Default::default() };
-        let mut next = HashMap::with_capacity(sheet.items.len());
+        let mut next = Ids::with_capacity_and_hasher(sheet.items.len(), BuildHasherDefault::default());
         for item in sheet.items {
             let same = self.items.get(&item.id).is_some_and(|was| Arc::ptr_eq(was, &item) || **was == *item);
             if !same {
@@ -628,8 +718,25 @@ impl Canvas {
         out
     }
 
+    pub fn piece_at(&self, id: u64, x: f32, y: f32) -> Option<usize> {
+        match &self.items.get(&id)?.kind {
+            Kind::Text { runs, inks, .. } => super::text::piece_at(runs, inks, x, y),
+            _ => None,
+        }
+    }
+
     pub fn act(&self, id: u64, on: On) -> Option<Act> {
         self.acts.get(&id)?.iter().find(|(o, _)| *o == on).map(|(_, a)| a.clone())
+    }
+
+    pub fn act_up(&self, mut id: u64, on: On) -> Option<Act> {
+        for _ in 0..8 {
+            if let Some(a) = self.act(id, on) {
+                return Some(a);
+            }
+            id = self.items.get(&id)?.parent;
+        }
+        None
     }
 
     pub fn rolled(&mut self, id: u64, at: f32, by_hand: bool) -> bool {

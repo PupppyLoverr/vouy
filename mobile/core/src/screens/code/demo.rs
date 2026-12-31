@@ -327,6 +327,17 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             s.committed = false;
             json!({"path": at, "hash": h, "size": size})
         }
+        "files.upload" => {
+            let size = ask["size"].as_u64().unwrap_or(0);
+            if size > 64 * 1024 * 1024 {
+                return Some(Err("This file is over 64 MB, too big to send from the phone.".into()));
+            }
+            let got = (ask["at"].as_u64().unwrap_or(0) + ask["data"].as_str().map_or(0, |d| d.len() as u64 * 3 / 4)).min(size);
+            let name = look::base(ask["name"].as_str().unwrap_or("file"));
+            let project = abs(ask["cwd"].as_str().unwrap_or_default()).trim_start_matches("/work/").split('/').next().unwrap_or_default().to_string();
+            let done = got >= size;
+            json!({"upload": "demo", "got": got, "size": size, "done": done, "path": done.then(|| format!("/work/{project}/.vouy/uploads/{name}")), "name": name})
+        }
         "files.rename" => {
             let at = abs(path);
             let name = ask["name"].as_str().unwrap_or_default();

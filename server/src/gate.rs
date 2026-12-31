@@ -121,6 +121,10 @@ impl Gate {
         all.into_iter().map(|(p, n, _)| (p, n)).collect()
     }
 
+    pub fn leave(&self, key: &str) -> bool {
+        !key.is_empty() && std::fs::remove_file(self.device(key)).is_ok()
+    }
+
     pub fn remove(&self, name: &str) -> usize {
         self.devices().into_iter().filter(|(p, n)| n == name && std::fs::remove_file(p).is_ok()).count()
     }
@@ -146,6 +150,9 @@ mod tests {
         assert_eq!(g.devices()[0].1, "Laptop");
         assert_eq!(g.remove("Laptop"), 1);
         assert!(!g.knows(&key));
+        let other = g.pair(&g.new_code().unwrap(), "Phone").unwrap();
+        assert!(!g.leave("") && !g.leave("nope"));
+        assert!(g.leave(&other) && !g.knows(&other));
         std::fs::remove_dir_all(g.dir.parent().unwrap()).unwrap();
     }
 

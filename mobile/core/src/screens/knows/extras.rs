@@ -334,6 +334,7 @@ impl RulePage {
             match got {
                 Ok(_) => {
                     s.changed = false;
+                    kit::keep(cx, &format!("rule:{}", s.id), None);
                     cx.toast("Saved");
                 }
                 Err(why) => cx.sorry(why),
@@ -343,6 +344,11 @@ impl RulePage {
 }
 
 impl Screen for RulePage {
+    fn close(&mut self, cx: &mut Cx) {
+        let key = format!("rule:{}", self.id);
+        kit::keep(cx, &key, self.changed.then_some(self.text.as_str()));
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = cx.get::<RuleText>("knows.rule", json!({"rule": self.id}));
@@ -351,6 +357,10 @@ impl Screen for RulePage {
                 (Some(r), _) => {
                     self.text = r.text.clone();
                     self.loaded = true;
+                    if let Some(words) = kit::kept(cx, &format!("rule:{}", self.id)).filter(|w| *w != r.text) {
+                        self.text = words;
+                        self.changed = true;
+                    }
                 }
                 (None, Some(n)) => return kit::page(cx, kit::list(cx, "", 120., [n]), [top_bar(cx, None)]),
                 _ => {}

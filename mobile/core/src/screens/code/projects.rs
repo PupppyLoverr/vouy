@@ -359,7 +359,14 @@ impl Screen for More {
             [
                 one("diff", "Changes", Route::Changes(path.clone())),
                 one("browser-window", "Preview", Route::Browser(None)),
-                one("phone", "Simulator", Route::Sim),
+                kit::menu_row(&t, "phone", "Simulator", false).does({
+                    let from = path.clone();
+                    move |cx| {
+                        let from = from.clone();
+                        cx.parts.set::<super::sim::Picked>(|p| p.from = Some(from));
+                        cx.swap(Route::Sim);
+                    }
+                }),
                 kit::menu_row(&t, "copy", "Copy path", false).does(move |cx| {
                     cx.back();
                     cx.copy(copy.clone());

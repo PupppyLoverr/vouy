@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{crew, home, settings};
+use super::{crew, home, knows, settings};
 use crate::app::{App, Cmd, Route};
 use crate::core::{TaskRow, TaskState};
 use crate::ui::hash;
@@ -151,7 +151,7 @@ fn live(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
     let over = !going(&r);
     let title = if alerts.hide { "Vouy" } else { r.title.as_str() };
     let mut note = json!({"task": r.id, "link": link(&r.id), "title": title, "line": line(r, step, steps, alerts.hide), "mood": mood(r.state),
-        "steps": steps, "step": step, "part": part, "started": started, "ended": 0});
+        "steps": steps, "step": step, "part": part, "started": started, "ended": 0, "eyes": knows::lock_eyes(app)});
     let h = hash(note.to_string());
     if over {
         note["ended"] = json!(now);

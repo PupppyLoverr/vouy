@@ -413,6 +413,31 @@ pub struct ModelFile {
     pub mesh: Option<Mesh3>,
     pub file: Option<String>,
     pub note: Option<String>,
+    pub parts: Vec<Piece>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Piece {
+    pub name: String,
+    pub from: usize,
+    pub to: usize,
+}
+
+fn named(parts: &[Piece], total: usize) -> Option<Vec<usize>> {
+    if parts.len() < 2 || parts.iter().any(|p| p.from >= p.to || p.to > total) {
+        return None;
+    }
+    let mut out = vec![0; total];
+    for (i, p) in parts.iter().enumerate() {
+        out[p.from..p.to].fill(i);
+    }
+    Some(out)
+}
+
+pub fn split(p: &[f32], i: &[u32]) -> usize {
+    let all = parts(&Mesh { p, i });
+    all.iter().position(|x| *x != all[0]).unwrap_or(all.len())
 }
 
 pub fn sizes(size: &[f32], unit: &str) -> String {
@@ -452,7 +477,7 @@ impl Model {
         let at = Arc::as_ptr(f) as usize;
         let mesh = Mesh { p: &m.positions, i: &m.indices };
         if at != self.seen {
-            let parts = parts(&mesh);
+            let parts = named(&f.parts, m.indices.len() / 3).unwrap_or_else(|| parts(&mesh));
             self.count = parts.iter().copied().max().map_or(0, |x| x + 1);
             self.marks = Marks { parts, deep: hollows(&mesh) };
             self.seen = at;
@@ -582,9 +607,10 @@ impl Screen for Model {
                 cx.dirty();
             })),
         )];
-        if (2..=8).contains(&count) {
+        if (2..=40).contains(&count) {
             for i in 0..count {
-                let words = if self.part == Some(i) { format!("Hide part {}", i + 1) } else { format!("Show part {}", i + 1) };
+                let name = f.parts.get(i).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("part {}", i + 1));
+                let words = if self.part == Some(i) { format!("Hide {name}") } else { format!("Show {name}") };
                 menu.push(("layers", words, act(move |cx| _ = cx.under::<Model>(move |s, cx| {
                     s.part = if s.part == Some(i) { None } else { Some(i) };
                     cx.dirty();
@@ -632,6 +658,18 @@ mod tests {
         let small = flat([[60., 0., 1.], [62., 0., 1.], [60., 0., 3.]]);
         assert!(small.depth < big.depth);
         assert_eq!(paint_order(&[small, big], [0., 1., 0.]), vec![1, 0]);
+    }
+
+    #[test]
+    fn the_server_parts_pick_triangles() {
+        let piece = |name: &str, from, to| Piece { name: name.into(), from, to };
+        assert_eq!(named(&[piece("Base", 0, 2), piece("Arm", 2, 3)], 3), Some(vec![0, 0, 1]));
+        assert_eq!(named(&[piece("Base", 0, 2)], 3), None);
+        assert_eq!(named(&[piece("Base", 0, 2), piece("x", 5, 9)], 3), None);
+        let (p, i) = super::super::demo::bracket();
+        let own = parts(&Mesh { p: &p, i: &i });
+        let at = split(&p, &i);
+        assert!(own[..at].iter().all(|x| *x == own[0]) && own[at..].iter().all(|x| *x != own[0]));
     }
 
     #[test]

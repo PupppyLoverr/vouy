@@ -32,7 +32,7 @@ mod tides;
 mod usage;
 
 pub use git::undo::{mark_begin, mark_end};
-pub use machine::here;
+pub use machine::{here, said};
 pub use tides::tick as tides_tick;
 
 #[derive(Debug)]
@@ -100,6 +100,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
         "sites" => sites::live(at, verb, ask).await,
         "team" => team::live(at, verb, ask).await,
         "sessions" => sessions::live(at, verb, ask).await,
+        "files" if verb == "upload" => files::upload::live(at, ask).await,
         "crew" if crew::LIVE.contains(&verb) => crew::live(at, verb, ask).await,
         "tides" if tides::LIVE.contains(&verb) => tides::live(at, verb, ask).await,
         "git" if git::LIVE.contains(&verb) => git::live(at, verb, ask).await,

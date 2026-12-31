@@ -56,7 +56,7 @@ const device = "phone-smoke";
 const token = "ab".repeat(32);
 
 need((await p.call("push.get", { device })).relay === true, "the server knows its relay");
-const reg = await p.call("push.register", { device, token, key: mine.toString("base64"), env: "sandbox", topic: "uy.vo.mobile", tz: 0, name: "Smoke phone" });
+const reg = await p.call("push.register", { device, token, key: mine.toString("base64"), env: "sandbox", topic: "uy.vo.mobile", tz: 0, name: "Smoke phone", server: "office" });
 need(reg.registered && reg.alerts.ask === true, "a phone registers its push address and key");
 need((await p.call("push.register", { device, token, key: "short" })).error, "a bad phone key is refused");
 const set = await p.call("push.set", { device, alerts: { tides: "all", quiet: { on: false, from: 1320, to: 420 } } });
@@ -67,12 +67,15 @@ need((await p.call("push.test", { device })).sent, "a test message is sent");
 const test = await post((x) => x.token === token, "the test");
 need(test.env === "sandbox" && test.type === "alert" && test.payload.aps["mutable-content"] === 1, "it goes to the relay in Apple's shape");
 need(openBox(test.payload).title === "Notifications work", "only the phone's key opens it");
+need(openBox(test.payload).server === "office", "the message names the server it came from");
 
 const folders = await p.call("folders");
 const q = await open({ do: "hub", key, v: 1 });
 await q.find((v) => "ok" in v, "hello");
 const { run } = await q.call("new", { cwd: `${folders.work}/aurora` });
 q.ws.close();
+const live = "ef".repeat(32);
+need(!(await p.call("push.activity", { device, run, token: live })).error, "a Live Activity is followed");
 await nap(800);
 posts.length = 0;
 await p.call("prompt", { run, key: "x1", prompt: [{ type: "text", text: "RUN:echo PUSHED-$((40+2)):END" }] });
@@ -80,6 +83,9 @@ const askPost = await post((x) => x.token === token && openBox(x.payload).kind =
 need(!JSON.stringify(askPost).includes("PUSHED"), "the relay sees no command");
 if (process.argv[3]) require("fs").writeFileSync(process.argv[3], JSON.stringify(askPost));
 const ask = openBox(askPost.payload);
+const act = await post((x) => x.token === live && x.type === "liveactivity", "a Live Activity update");
+const state = openBox(act.payload.aps["content-state"]);
+need(state.server === "office" && "doing" in state && state.title !== undefined && state.since > 0, `the Live Activity names its server and what the task does: ${JSON.stringify(state)}`);
 need(ask.title.endsWith("needs you") && ask.body.startsWith("Run echo PUSHED") && ask.run === run && ask.options.length > 1, "an ask while nobody watches reaches the phone with its choices");
 need(askPost.payload.aps.category === "ASK" && askPost.priority === 10, "it can be answered from the lock screen");
 await nap(5200);
@@ -93,7 +99,7 @@ await nap(100);
 posts.length = 0;
 await p.call("push.test", { device });
 const hidden = openBox((await post((x) => x.token === token, "a hidden test")).payload);
-need(hidden.title === "Vouy needs you" && !hidden.run, "hide details keeps even the sealed text bare");
+need(hidden.title === "Vouy needs you" && !hidden.run && hidden.server === "office", "hide details keeps even the sealed text bare, but names the server");
 
 await p.call("push.register", { device: "old-phone", token: "dead" + "cd".repeat(30), key: mine.toString("base64") });
 need(String((await p.call("push.test", { device: "old-phone" })).error).includes("no longer valid"), "a phone Apple forgot is told");

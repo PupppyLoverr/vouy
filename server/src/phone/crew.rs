@@ -18,7 +18,7 @@ mod store;
 use kit::text;
 use store::Crew;
 
-pub const LIVE: &[&str] = &["list", "mate", "chat", "send", "pick", "stop", "new", "edit", "remove", "bring", "looks", "tasks", "task", "task_new", "task_pause", "task_start", "task_stop", "task_tell"];
+pub const LIVE: &[&str] = &["list", "mate", "chat", "send", "pick", "stop", "new", "edit", "remove", "bring", "away", "looks", "tasks", "task", "task_new", "task_pause", "task_start", "task_stop", "task_tell"];
 const CHAT_LONGEST: Duration = Duration::from_secs(10 * 60);
 const LEG_LONGEST: Duration = Duration::from_secs(45 * 60);
 
@@ -46,7 +46,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             Ok(store::mate_row(&c, &c.mate(&id)?, &talk))
         }
         "chat" => store::chat(&mut c, ask),
-        "post" => store::post(&c, &text(ask, "to"), ask["text"].as_str().unwrap_or_default(), ask["reply_to"].as_str().filter(|r| !r.is_empty())),
+        "post" => store::post(&c, &text(ask, "to"), &with_files(at, ask)?, ask["reply_to"].as_str().filter(|r| !r.is_empty())),
         "pick" => store::pick(&c, ask),
         "prompt" => store::job_prompt(&c, &text(ask, "with"), &text(ask, "message"), &text(ask, "mate")),
         "reply" => store::reply(&c, ask),
@@ -54,6 +54,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "edit" => store::edit(&mut c, ask),
         "remove" => store::remove(&mut c, &id),
         "bring" => store::bring(&mut c, &id),
+        "away" => Ok(store::away(&c)),
         "looks" => Ok(look::choices()),
         "tasks" => {
             let all = c.relays();
@@ -86,6 +87,26 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "task_tell" => store::task_tell(&mut c, &id, ask["text"].as_str().unwrap_or_default()),
         _ => Err(unknown()),
     }
+}
+
+pub fn with_files(at: &Place, ask: &Value) -> Result<String, String> {
+    let mut body = ask["text"].as_str().unwrap_or_default().trim_end().to_string();
+    let files = ask["files"].as_array().cloned().unwrap_or_default();
+    if files.len() > 8 {
+        return Err("Send at most 8 files at once.".into());
+    }
+    for f in files {
+        let real = super::files::reach(at, f.as_str().unwrap_or_default())?;
+        if !real.is_file() {
+            return Err("Only files can be sent.".into());
+        }
+        if !body.is_empty() {
+            body.push(' ');
+        }
+        body.push('@');
+        body.push_str(&real.to_string_lossy());
+    }
+    Ok(body)
 }
 
 #[derive(Clone)]
@@ -394,7 +415,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             news(at, "with", &with);
             Ok(json!({}))
         }
-        "remove" | "looks" | "tasks" | "task_tell" => {
+        "remove" | "looks" | "tasks" | "task_tell" | "away" => {
             let v = kit::child(at, &format!("crew.{verb}"), &ask).await?;
             if verb == "remove" || verb == "task_tell" {
                 news(at, "with", "everyone");
@@ -457,3 +478,22 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sent_files_must_be_in_the_projects() {
+        let top = std::env::temp_dir().join(format!("vouy-crew-files-{}", std::process::id()));
+        std::fs::create_dir_all(top.join("work/site/.vouy/uploads")).unwrap();
+        std::fs::write(top.join("work/site/.vouy/uploads/shot.png"), "x").unwrap();
+        let at = Place { home: top.join("home"), work: top.join("work") };
+        let real = top.join("work/site/.vouy/uploads/shot.png").canonicalize().unwrap();
+        assert_eq!(with_files(&at, &json!({"text": "look ", "files": ["site/.vouy/uploads/shot.png"]})).unwrap(), format!("look @{}", real.display()));
+        assert_eq!(with_files(&at, &json!({"text": "hi"})).unwrap(), "hi");
+        assert!(with_files(&at, &json!({"text": "x", "files": ["/etc/passwd"]})).is_err());
+        assert!(with_files(&at, &json!({"text": "x", "files": ["site"]})).is_err());
+        let _ = std::fs::remove_dir_all(&top);
+    }
+}

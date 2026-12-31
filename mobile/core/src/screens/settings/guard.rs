@@ -148,15 +148,8 @@ fn export(cx: &mut Cx) {
 }
 
 pub fn wipe(app: &mut App) {
-    let device = super::alerts::device(app);
     for s in app.servers() {
-        if s.demo {
-            app.remove_server(&s.id);
-            continue;
-        }
-        let work = app.core.call(&s.id, json!({"op": "push.forget", "device": device}));
-        let id = s.id.clone();
-        app.spawn(work, move |app, _| app.remove_server(&id));
+        super::alerts::leave(app, &s.id);
     }
     let _ = app.keep_secret("push-key", "");
     app.parts.wipe();

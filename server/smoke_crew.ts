@@ -116,8 +116,18 @@ need(t.state === "stopped" && t.reason === "You stopped it.", "stop ends a crew 
 need((await call("crew.tasks")).tasks.length === 3, "the crew tasks are listed");
 
 need((await call("crew.remove", { mate: "crew:keeper" })).error === undefined && !(await call("crew.list")).mates.some((m: any) => m.id === "crew:keeper"), "a ready teammate is put away");
+const away = await call("crew.away");
+need(away.mates?.length === 1 && away.mates[0].id === "crew:keeper" && away.mates[0].name && away.mates[0].look, "the put away teammate is listed to bring back");
 need((await call("crew.bring", { mate: "crew:keeper" })).id === "crew:keeper", "and comes back");
+need((await call("crew.away")).mates.length === 0, "nobody is put away after that");
 need((await call("crew.remove", { mate: "pixel" })).error === undefined, "a made teammate is removed");
+const folders = await call("folders");
+const up = await call("files.upload", { cwd: `${folders.work}/aurora`, name: "Price idea.png", size: 4, at: 0, data: "iVBORw==" });
+need(up.done && up.path.includes("/aurora/.vouy/uploads/"), "a picture from the phone is uploaded");
+const withFile = await call("crew.send", { to: "crew:maker", text: "use this", files: [up.path] });
+need(withFile.message?.text === `use this @${up.path}`, "a teammate gets the uploaded file");
+need((await call("crew.send", { to: "crew:maker", text: "x", files: ["/etc/passwd"] })).error, "a file outside the projects can't be sent");
+await call("crew.stop", { with: "crew:maker" });
 need((await call("crew.send", { to: "everyone", text: "x".repeat(6001) })).error === "This message is 1 characters too long.", "a long message is refused");
 console.log("all crew checks passed");
 process.exit(0);

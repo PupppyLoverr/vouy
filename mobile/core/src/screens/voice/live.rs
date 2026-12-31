@@ -91,6 +91,7 @@ pub fn start(app: &mut App, to: To) {
     let set = app.parts.get::<Voice>().clone();
     let (mut call, out) = Call::new(to.clone(), app.now());
     call.interrupt = set.interrupt;
+    call.think = app.parts.get::<crate::screens::settings::Phone>().answers == "think";
     let (name, task) = match &to {
         To::Vouy(Some(id)) => match app.task(id) {
             Some(t) => {

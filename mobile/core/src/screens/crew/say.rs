@@ -59,11 +59,17 @@ fn put_back(cx: &mut Cx, key: &str, d: Draft) {
 }
 
 fn send<S: Talks>(s: &mut S, cx: &mut Cx, key: String, d: Draft) {
+    let phone = d.files.iter().any(|f| write::needs_upload(f, true));
+    let cwd = if phone { write::crew_place(cx, &d) } else { String::new() };
+    if phone && cwd.is_empty() {
+        put_back(cx, &key, d);
+        return cx.sorry("Pick a project first, so the files have a place on the server.");
+    }
     cx.blur();
     s.say().open = false;
-    cx.wait(write::prepare(d.clone()), move |s: &mut S, cx, got| {
+    let up = phone.then(|| write::Up { core: cx.core.clone(), server: cx.here(), cwd, all: true });
+    cx.wait(write::prepare(d.clone(), up), move |s: &mut S, cx, got| {
         let why = match got {
-            Ok(r) if !r.pictures.is_empty() => Some("Teammates can't see pictures from the phone yet. Remove them or send this to Vouy.".to_string()),
             Ok(r) => match too_long(&r.text) {
                 None => return s.sent(cx, r.text, write::picked_model(&d)),
                 why => why,
@@ -102,7 +108,7 @@ pub fn bar<S: Talks>(cx: &mut Cx, say: &Say, b: Bar) -> Node {
         center().size(40.).shrink0().round(20.).bg(t.text).say("Stop").child(mark).tap(|s: &mut S, cx| s.stop(cx))
     });
     let pill = kit::tinted(row().h(48.).px(4.), &t, kit::pill_tint(&t), 10., 24.).child(plus).child(middle).child(mic).kids(last);
-    kit::foot(cx, b.wave, div().child(pill).child(kit::tab_row(&t, Tab::Crew)))
+    kit::foot(cx, b.wave, div().mx(super::side(cx)).child(pill).child(kit::tab_row(&t, Tab::Crew)))
 }
 
 fn reply_bar<S: Talks>(cx: &Cx, name: &str) -> Node {

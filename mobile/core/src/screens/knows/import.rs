@@ -1,22 +1,9 @@
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::data::{Brought, Progress, Scan, Tool};
-use crate::app::{Cx, Part, Route, Screen};
+use crate::app::{Cx, Route, Screen};
 use crate::kit::{self, Look, Tab};
 use crate::ui::{Node, col, div, row, text};
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Picks {
-    pub on: BTreeMap<String, bool>,
-}
-
-impl Part for Picks {
-    const NAME: &'static str = "import-picks";
-}
 
 #[derive(Default)]
 pub struct Import {
@@ -119,8 +106,7 @@ impl Screen for Import {
                 }
                 let place = if scan.machine.is_empty() { "this server".to_string() } else { scan.machine.clone() };
                 kids.push(div().pad(4., 24., 18., 24.).child(text(format!("Found on {place}. The originals stay where they are.")).font(16., 23.).color(t.muted)));
-                let picks = cx.parts.get::<Picks>().on.clone();
-                let tools: Vec<(&Tool, bool)> = scan.tools.iter().map(|x| (x, picks.get(&x.id).copied().unwrap_or(x.on))).collect();
+                let tools: Vec<(&Tool, bool)> = scan.tools.iter().map(|x| (x, x.on)).collect();
                 if tools.is_empty() {
                     kids.push(super::nothing(&t, "Nothing to bring", "No chats from other coding tools were found on the server."));
                 } else {
@@ -130,7 +116,12 @@ impl Screen for Import {
                             let id = x.id.clone();
                             let switch = kit::tog(&t, *on).say(x.name.clone()).switched(move |_: &mut Import, cx, on| {
                                 let id = id.clone();
-                                cx.parts.set::<Picks>(|p| _ = p.on.insert(id, on));
+                                cx.guess("imports.scan", &json!({}), |v| {
+                                    for t in v["tools"].as_array_mut().into_iter().flatten().filter(|t| t["id"] == id.as_str()) {
+                                        t["on"] = json!(on);
+                                    }
+                                });
+                                cx.save("imports.pick", json!({"tool": id, "on": on}));
                             });
                             kit::line(x.name.clone(), count_words(x)).right(switch).node(&t).key(&x.id)
                         })

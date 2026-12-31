@@ -78,6 +78,18 @@ fn step(t: &Theme, s: &Step) -> Node {
     row().gap(16.).min_h(44.).px(18.).text_size(17.).color(ink).child(center().w(23.).shrink0().child(face)).child(text(s.text.clone()).font(17., 24.).flex1())
 }
 
+fn stop_pill(t: &Theme, label: &str, busy: bool) -> Node {
+    center()
+        .h(36.)
+        .px(16.)
+        .round(18.)
+        .bg(t.fill2)
+        .say(label.to_string())
+        .role(Role::Button)
+        .when(busy, |n| n.opacity(0.5))
+        .child(text("Stop").text_size(15.).weight(500).color(t.text))
+}
+
 fn line(t: &Theme, name: &str, title: &str, sub: &str, right: Node) -> Node {
     row()
         .min_h(64.)
@@ -113,17 +125,20 @@ impl Screen for Plan {
                 if !g.helpers.is_empty() {
                     kids.push(head(&t, "Helpers", g.steps.is_empty()));
                     for h in &g.helpers {
-                        let mood = if h.state == "working" { Mood::Work } else { Mood::Done };
+                        let working = h.state == "working";
                         let busy = self.stopping.contains(&h.id);
                         let (id, run) = (h.id.clone(), run.clone());
-                        let face = kit::face(&t, mood, 28.);
-                        let n = line(&t, "subagents", &h.name, &h.doing, face).say(format!("{}, {}", h.name, h.doing)).role(Role::Button);
-                        let n = n.tap(|s: &mut Plan, cx| s.show_helpers(cx));
-                        kids.push(if mood == Mood::Work && !busy {
-                            n.hold(move |s: &mut Plan, cx| s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone()))
+                        let right = if working {
+                            stop_pill(&t, &format!("Stop {}", h.name), busy).tap(move |s: &mut Plan, cx| {
+                                if !s.stopping.contains(&id) {
+                                    s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone());
+                                }
+                            })
                         } else {
-                            n
-                        });
+                            kit::face(&t, Mood::Done, 28.)
+                        };
+                        let n = line(&t, "subagents", &h.name, &h.doing, right).say(format!("{}, {}", h.name, h.doing)).role(Role::Button);
+                        kids.push(n.tap(|s: &mut Plan, cx| s.show_helpers(cx)));
                     }
                 }
                 if !g.programs.is_empty() {
@@ -135,15 +150,7 @@ impl Screen for Plan {
                         let mark = p.pid.to_string();
                         let busy = self.stopping.contains(&mark);
                         let (pid, run) = (p.pid, run.clone());
-                        let stop = center()
-                            .h(36.)
-                            .px(16.)
-                            .round(18.)
-                            .bg(t.fill2)
-                            .say(format!("Stop {}", p.command))
-                            .role(Role::Button)
-                            .when(busy, |n| n.opacity(0.5))
-                            .child(text("Stop").text_size(15.).weight(500).color(t.text))
+                        let stop = stop_pill(&t, &format!("Stop {}", p.command), busy)
                             .tap(move |s: &mut Plan, cx| s.stop(cx, "sessions.program_stop", json!({"run": run, "pid": pid}), mark.clone()));
                         kids.push(line(&t, "terminal", &p.command, &sub, stop));
                     }

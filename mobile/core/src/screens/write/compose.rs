@@ -75,6 +75,7 @@ pub struct Mate {
 #[serde(default)]
 pub struct Crew {
     pub mates: Vec<Mate>,
+    pub project: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -242,7 +243,11 @@ fn files_strip(t: &Theme, key: &str, files: &[Attached], busy: bool) -> Node {
     };
     let one = |i: usize, f: &Attached| {
         let k = key.to_string();
-        let wait = busy.then(|| center().abs().inset(0.).round(12.).bg(rgba(0, 0, 0, 0.35)).child(spinner(18., white(0.9), 2.)));
+        let done = super::send::progress().filter(|_| !super::send::remote(f));
+        let wait = busy.then(|| {
+            let turn = col().items_center().gap(3.).child(spinner(18., white(0.9), 2.)).kids(done.map(|p| text(format!("{p}%")).font(11., 13.).weight(600).color(white(0.9))));
+            center().abs().inset(0.).round(12.).bg(rgba(0, 0, 0, 0.35)).child(turn)
+        });
         if f.picture() {
             let src = f.path.display().to_string();
             return div().size(60.).shrink0().round(12.).bg(rgba(0, 0, 0, 1.)).child(image(src).inset(0.).round(12.)).kids(wait).child(x(i, k));

@@ -118,11 +118,12 @@ pub struct Wall {
     pub blur: f32,
     pub grain: f32,
     pub take: bool,
+    pub tint: Option<u32>,
 }
 
 impl Default for Wall {
     fn default() -> Self {
-        Self { name: "plain".into(), photo: None, dim: 0., blur: 0., grain: 0., take: false }
+        Self { name: "plain".into(), photo: None, dim: 0., blur: 0., grain: 0., take: false, tint: None }
     }
 }
 
@@ -203,7 +204,7 @@ pub fn theme(style: &Style, system_dark: bool) -> Theme {
 pub fn wall_colour(wall: &Wall) -> Option<Color> {
     match (&wall.photo, wall.name.as_str()) {
         (Some(p), _) if p == "asset:demo-photo" => Some(hex(0xf2b48c)),
-        (Some(_), _) => None,
+        (Some(_), _) => wall.tint.map(Color),
         (None, "vouy") => Some(hex(0x7a8cff)),
         (None, "peaks" | "arches") => Some(hex(0xc8ccd6)),
         _ => None,

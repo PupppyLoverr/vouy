@@ -9,6 +9,7 @@ mod theme;
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -147,6 +148,7 @@ pub struct App {
     pub room: Room,
     pub keyboard: f32,
     pub still: bool,
+    phone_still: bool,
     pub tablet: bool,
     pub pane: bool,
     catch: Option<Vec<Route>>,
@@ -154,6 +156,7 @@ pub struct App {
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
     pub cache: PathBuf,
+    pub data: PathBuf,
     pub device: String,
     answers: ask::Answers,
     queue: Arc<Queue>,
@@ -203,6 +206,7 @@ impl App {
             room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() },
             keyboard: 0.,
             still: false,
+            phone_still: false,
             tablet: false,
             pane: false,
             catch: None,
@@ -210,6 +214,7 @@ impl App {
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
             cache: cache.into(),
+            data: dir.into(),
             device: device.into(),
             answers: ask::Answers::default(),
             queue,
@@ -252,6 +257,7 @@ impl App {
 
     fn restyle(&mut self) {
         let style = self.style();
+        self.still = self.phone_still || style.less_motion;
         self.t = theme::theme(&style, self.system_dark);
         self.epoch += 1;
         self.dirty();
@@ -577,7 +583,7 @@ impl App {
         self.work();
         match event {
             Event::Start { room, dark, still, tablet, zone, screen } => {
-                (self.room, self.system_dark, self.still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
+                (self.room, self.system_dark, self.phone_still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
                 self.restyle();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
@@ -605,7 +611,10 @@ impl App {
                 self.system_dark = on;
                 self.restyle();
             }
-            Event::Still { on } => self.still = on,
+            Event::Still { on } => {
+                self.phone_still = on;
+                self.restyle();
+            }
             Event::Zone { seconds } => {
                 self.zone = seconds;
                 self.dirty();
@@ -670,6 +679,11 @@ impl App {
         let mut said = Said::default();
         let on = match what {
             Did::Tap => On::Tap,
+            Did::TapAt { x, y } => {
+                (said.drag.x, said.drag.y) = (x, y);
+                said.n = self.surfaces.get(&surface).and_then(|s| s.canvas.piece_at(item, x, y)).map_or(0., |i| i as f32 + 1.);
+                On::Tap
+            }
             Did::Hold => On::Hold,
             Did::Swipe { n } => On::Swipe(n),
             Did::Drag { drag } => {
@@ -730,7 +744,8 @@ impl App {
                 On::Link
             }
         };
-        let Some(act) = self.surfaces.get(&surface).and_then(|s| s.canvas.act(item, on)) else { return };
+        let found = self.surfaces.get(&surface).and_then(|s| if on == On::Toggle { s.canvas.act_up(item, on) } else { s.canvas.act(item, on) });
+        let Some(act) = found else { return };
         self.run(surface, &act, &said);
     }
 
@@ -793,8 +808,34 @@ impl App {
         true
     }
 
+    pub fn faults(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.answers.faults)
+    }
+
+    pub fn refused(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.answers.refused)
+    }
+
+    pub fn asking(&self) -> Vec<String> {
+        self.answers.busy()
+    }
+
     pub fn top_route(&self) -> Option<Route> {
         self.surfaces.get(&self.at_top()?)?.route.clone()
+    }
+
+    fn mend(&mut self) -> Vec<Cmd> {
+        let lost: Vec<u32> = self.stack.iter().copied().filter(|id| !self.surfaces.contains_key(id)).collect();
+        for id in lost {
+            self.stack.retain(|s| *s != id);
+            self.cmds.push(Cmd::Close { surface: id });
+        }
+        self.roots.retain(|id| self.surfaces.contains_key(id));
+        if self.stack.is_empty() {
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(|| self.open(Route::Home)));
+        }
+        self.sorry("Something went wrong on that screen.");
+        std::mem::take(&mut self.cmds)
     }
 }
 
@@ -816,7 +857,7 @@ impl Cx<'_> {
     }
 
     pub fn ease(&mut self, ease: Ease) {
-        let ease = if self.app.still || self.app.parts.get::<Style>().less_motion { Ease::None } else { ease };
+        let ease = if self.app.still { Ease::None } else { ease };
         self.app.surfaces.values_mut().for_each(|s| s.ease = ease);
         self.app.dirty();
     }
@@ -952,10 +993,67 @@ impl Vouy {
     }
 
     pub fn event(&self, event: Event) -> Vec<Cmd> {
-        self.app().event(event)
+        let mut app = self.app();
+        match std::panic::catch_unwind(AssertUnwindSafe(|| app.event(event))) {
+            Ok(cmds) => cmds,
+            Err(_) => app.mend(),
+        }
     }
 
     pub fn fonts(&self) -> Vec<Vec<u8>> {
         crate::ui::text::font_files()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{Node, div};
+
+    struct Quiet;
+
+    impl Host for Quiet {
+        fn wake(&self) {}
+
+        fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+            text.chars().count() as f32 * size * 0.6
+        }
+
+        fn key_get(&self, _: String) -> Option<String> {
+            None
+        }
+
+        fn key_set(&self, _: String, _: String) -> bool {
+            true
+        }
+
+        fn key_remove(&self, _: String) {}
+    }
+
+    struct Boom(u32);
+
+    impl Screen for Boom {
+        fn view(&mut self, _: &mut Cx) -> Node {
+            self.0 += 1;
+            assert!(self.0 < 2, "a screen broke");
+            div()
+        }
+    }
+
+    #[test]
+    fn a_broken_screen_does_not_reach_the_phone() {
+        let dir = std::env::temp_dir().join(format!("vouy-boom-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        vouy.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+        vouy.app().present(Boom(0), How::Push);
+        let cmds = vouy.event(Event::Room { room });
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Toast { bad: true, .. })));
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Close { .. })));
+        let again = vouy.event(Event::Room { room });
+        assert!(!again.iter().any(|c| matches!(c, Cmd::Toast { .. })));
+        assert_eq!(vouy.app().depth(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
