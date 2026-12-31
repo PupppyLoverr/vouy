@@ -432,7 +432,9 @@ fn project(cwd: &str) -> String {
 fn ask_words(tool: &Value) -> (String, bool) {
     let raw = &tool["rawInput"];
     let pick = |k: &str| raw[k].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let (verb, what) = match (tool["kind"].as_str(), pick("command"), pick("path"), pick("url")) {
+    let named = super::tools::asked(tool);
+    let (verb, what) = match (named.as_deref(), pick("command"), pick("path"), pick("url")) {
+        (Some(w), ..) => ("", w),
         (_, Some(c), _, _) => ("Run", c),
         (_, None, Some(p), _) => ("Change", p),
         (_, None, None, Some(u)) => ("Open", u),
@@ -593,6 +595,8 @@ mod tests {
         let (t, cut) = ask_words(&json!({"rawInput": {"command": long}}));
         assert!(cut && t.ends_with("…?"));
         assert!(ask_words(&json!({"rawInput": {"command": "a\nb"}})).1);
+        assert_eq!(ask_words(&json!({"kind": "other", "name": "media_generate", "rawInput": {"modality": "image", "prompt": "a red fox"}})).0, "Make this picture: a red fox?");
+        assert_eq!(ask_words(&json!({"kind": "other", "name": "document_create", "rawInput": {"output_path": "notes/plan.md"}})).0, "Write this document: notes/plan.md?");
     }
 
     #[test]

@@ -64,6 +64,10 @@ pub fn offered(server: &Arc<Server>, who: &WsIdentity) -> Vec<Value> {
     defs::list(several(&place(server)), at.admin(), tides_on(&at))
 }
 
+pub fn asked(tool: &Value) -> Option<String> {
+    defs::asked(tool["name"].as_str()?, &tool["rawInput"])
+}
+
 pub fn said<'a>(log: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = log
         .filter(|l| l.contains("\"user_message_chunk\""))
@@ -136,7 +140,10 @@ async fn child(server: &Arc<Server>, call: &Call, name: &str, input: &Value, adm
         c.env(k, v);
     }
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    c.process_group(0);
     let mut kid = c.spawn().map_err(|_| "The server could not start the tool.".to_string())?;
+    let mut group = Group(kid.id());
     let mut stdin = kid.stdin.take().ok_or("no stdin")?;
     let mut stdout = kid.stdout.take().ok_or("no stdout")?;
     let line = json!({"input": input, "cwd": call.cwd, "said": call.said, "admin": admin}).to_string();
@@ -149,10 +156,22 @@ async fn child(server: &Arc<Server>, call: &Call, name: &str, input: &Value, adm
         out
     };
     let out = timeout(longest(name), run).await.map_err(|_| "This took too long, so Vouy stopped it.".to_string())?;
+    group.0 = None;
     let got: Value = serde_json::from_slice(&out).map_err(|_| "Something went wrong on the server.".to_string())?;
     match got["error"].as_str() {
         Some(e) => Err(e.into()),
         None => Ok(got["ok"].as_str().unwrap_or_default().to_string()),
+    }
+}
+
+struct Group(Option<u32>);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.0.take() {
+            let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        }
     }
 }
 
@@ -235,6 +254,22 @@ pub mod tests {
             std::os::unix::fs::symlink("/etc", at.work.join("away")).unwrap();
             assert!(folder(&at, &at.work.join("away").to_string_lossy()).is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stopped_tool_leaves_nothing_running_behind() {
+        let (_, cwd) = temp("group");
+        let late = cwd.join("late.wav");
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", &format!("(sleep 1; touch '{}') & wait", late.display())]).kill_on_drop(true).process_group(0);
+        let mut kid = c.spawn().unwrap();
+        let group = Group(kid.id());
+        let work = async move { kid.wait().await };
+        assert!(timeout(Duration::from_millis(200), work).await.is_err());
+        drop(group);
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        assert!(!late.exists());
     }
 
     #[test]

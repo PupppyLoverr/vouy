@@ -27,6 +27,27 @@ pub fn approval(tool: &str) -> Option<Value> {
     })
 }
 
+pub fn asked(name: &str, input: &Value) -> Option<String> {
+    let say = |k: &str| input[k].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let tide = say("name").or(say("id"));
+    let (question, what) = match (name, input["modality"].as_str().or(input["action"].as_str()).unwrap_or_default()) {
+        ("media_generate", "audio") => ("Make this sound", say("prompt")),
+        ("media_generate", "video") => ("Make this video", say("prompt")),
+        ("media_generate", "image_search") => ("Look for pictures on the web", say("prompt")),
+        ("media_generate", _) => ("Make this picture", say("prompt")),
+        ("document_create", _) => ("Write this document", say("output_path").or(say("title"))),
+        ("team_ask", _) => ("Ask several models", say("prompt")),
+        ("tides", "create") => ("Make this Tide", say("name").or(say("prompt"))),
+        ("tides", "run") => ("Run this Tide now", tide),
+        ("tides", "resume") => ("Turn this Tide back on", tide),
+        ("tides", "delete" | "remove") => ("Delete this Tide", tide),
+        ("tides", "set_access") => ("Change what this Tide may do", tide),
+        ("memory_manage", _) => ("Change what Vouy remembers", say("content")),
+        _ => return None,
+    };
+    Some(what.map_or_else(|| question.to_string(), |w| format!("{question}: {w}")))
+}
+
 fn memory() -> Value {
     json!({
         "name": "memory_manage",

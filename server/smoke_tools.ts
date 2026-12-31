@@ -109,6 +109,7 @@ await a.call("answer", { run, ask: ask.ask, option: "allow_once" });
 await nap(1500);
 await a.call("stop", { run });
 const stopped = await a.find((v) => v.run === run && v.turn === "end", "the end after a stop", at);
+await nap(21_000);
 need(stopped && files().filter((f) => f.endsWith(".png")).length === 1, "a stopped picture leaves no file");
 console.log("All good");
 process.exit(0);
