@@ -94,14 +94,14 @@ struct TasksView: View {
             }
             ForEach(Array(shown.enumerated()), id: \.offset) { n, row in
                 Link(destination: Board.link(row.link, or: "vouy://task/\(row.id)")) {
-                    HStack(spacing: 13) {
-                        Eyes(mood: row.mood).frame(width: 30, height: 12)
-                        Text(row.title).font(Ink.font(16, .medium)).tracking(-0.16).lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        side(row).font(Ink.font(15)).tracking(-0.15).foregroundStyle(Ink.muted).lineLimit(1)
-                    }
-                    .frame(height: 48)
-                    .overlay(alignment: .bottom) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 13) {
+                            Eyes(mood: row.mood).frame(width: 30, height: 12)
+                            Text(row.title).font(Ink.font(16, .medium)).tracking(-0.16).lineLimit(1).truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            side(row).font(Ink.font(15)).tracking(-0.15).foregroundStyle(Ink.muted).lineLimit(1)
+                        }
+                        .frame(height: 48)
                         if n < shown.count - 1 { Rectangle().fill(Ink.line).frame(height: 1) }
                     }
                     .padding(.horizontal, 18)
