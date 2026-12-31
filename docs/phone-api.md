@@ -2325,8 +2325,7 @@ Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own l
 
 ## Ops only the server sends
 
-The server runs some ops of its own in a short-lived helper. A phone has no use for them and should not send them:
-`accounts.row`, `accounts.save_signin`, `crew.post`, `crew.prompt`, `crew.reply`, `crew.task_next`, `crew.task_done`,
+The server runs some ops of its own in a short-lived helper. A phone that sends one gets "This server is older or newer than your app. Update both."
+They are `accounts.row`, `accounts.save_signin`, `crew.post`, `crew.prompt`, `crew.reply`, `crew.task_next`, `crew.task_done`,
 `crew.task_halt`, `crew.task_resume`, `git.describe`, `git.mark_begin`, `git.mark_end`, `git.told`, `git.turns`,
 `sessions.forget`, `texts.paired`, `texts.bot_error`, `tides.begin`, `tides.due`, `tides.finish`, `tides.settle`, `tides.touch`.
-The `git.*` and `sessions.forget` ones answer a phone with "This server is older or newer than your app. Update both."

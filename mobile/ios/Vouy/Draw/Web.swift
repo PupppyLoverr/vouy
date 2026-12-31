@@ -103,12 +103,14 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         if !ready {
             guard !waiting else { return }
             waiting = true
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 60_000_000)
-                guard let self else { return }
-                self.waiting = false
-                self.ready = true
-                if let k = self.item?.kind { self.show(k, was: nil) }
+            Start.afterFirstFrame {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    guard let self else { return }
+                    self.waiting = false
+                    self.ready = true
+                    if let k = self.item?.kind { self.show(k, was: nil) }
+                }
             }
             return
         }

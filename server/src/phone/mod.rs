@@ -95,8 +95,15 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     got
 }
 
+const INSIDE: &[&str] = &[
+    "accounts.row", "accounts.save_signin", "crew.post", "crew.prompt", "crew.reply", "crew.task_next", "crew.task_done",
+    "crew.task_halt", "crew.task_resume", "git.describe", "git.mark_begin", "git.mark_end", "git.told", "git.turns",
+    "sessions.forget", "texts.paired", "texts.bot_error", "tides.begin", "tides.due", "tides.finish", "tides.settle", "tides.touch",
+];
+
 async fn route(at: &Live, area: &str, verb: &str, op: &str, ask: &Value) -> Answer {
     match area {
+        _ if INSIDE.contains(&op) => Err(unknown()),
         "flock" => flock::live(at, verb, ask).await,
         "knows" => knows::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
@@ -175,4 +182,20 @@ pub fn background(server: &Arc<Server>) {
     tokio::spawn(texts_bot::run(server.clone()));
     tokio::spawn(push::watch(server.clone(), server.hub.news()));
     tokio::spawn(machine::daily());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_only_the_server_sends_is_written_down_and_kept_from_phones() {
+        let doc = include_str!("../../../docs/phone-api.md");
+        let part = doc.split("## Ops only the server sends").nth(1).unwrap().split("\n## ").next().unwrap();
+        for op in INSIDE {
+            assert!(part.contains(&format!("`{op}`")), "{op}");
+            assert!(!op.split_once('.').is_some_and(|(a, v)| (a == "crew" && crew::LIVE.contains(&v)) || (a == "tides" && tides::LIVE.contains(&v))), "{op}");
+        }
+        assert_eq!(part.matches("`").count() / 2, INSIDE.len());
+    }
 }

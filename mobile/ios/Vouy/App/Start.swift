@@ -5,6 +5,8 @@ import os
 @MainActor enum Start {
     private static var link: CADisplayLink?
     private static var target: Tick?
+    private static var later: [@MainActor () -> Void] = []
+    private static var shown = false
     static var born: Double = 0
     private static let signposts = OSSignposter(subsystem: "uy.vo.mobile", category: .pointsOfInterest)
 
@@ -25,6 +27,10 @@ import os
 
     static var zero: Double?
 
+    static func afterFirstFrame(_ work: @escaping @MainActor () -> Void) {
+        if shown { work() } else { later.append(work) }
+    }
+
     static func firstFrame(log: Logger) {
         let begun = zero ?? CACurrentMediaTime() - born
         let tick = Tick {
@@ -34,6 +40,9 @@ import os
             link?.invalidate()
             link = nil
             target = nil
+            shown = true
+            later.forEach { $0() }
+            later = []
         }
         target = tick
         let display = CADisplayLink(target: tick, selector: #selector(Tick.fire))

@@ -10,6 +10,10 @@ final class Shots: XCTestCase {
             app.launchArguments = ["-screen", name]
             app.launch()
             Thread.sleep(forTimeInterval: 1.2)
+            if ["XBrowser"].contains(name) {
+                _ = app.webViews.firstMatch.waitForExistence(timeout: 20)
+                Thread.sleep(forTimeInterval: 2)
+            }
             let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
             if allow.exists {
                 allow.tap()

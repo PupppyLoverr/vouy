@@ -68,11 +68,17 @@ pub fn refresh(cx: &mut crate::app::Cx) {
 
 const BUTTON: &str = "demo/button";
 
+fn wait(app: &mut App, most: u64) {
+    for cmd in app.settle(Duration::from_secs(most)) {
+        app.cmd(cmd);
+    }
+}
+
 fn ready(app: &mut App, id: &str) {
     if let Some(task) = app.task(id) {
         task.watch();
     }
-    app.settle(Duration::from_secs(2));
+    wait(app, 2);
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
@@ -104,7 +110,7 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         "XSteps" => {
             ready(app, BUTTON);
             app.open(Route::Task(BUTTON.into()));
-            app.settle(Duration::from_secs(1));
+            wait(app, 1);
             let row = app.task(BUTTON).and_then(|t| chat::first_steps(&t.view(0)));
             app.open(Route::Steps(BUTTON.into(), row.unwrap_or(0)));
         }
@@ -133,15 +139,15 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             app.open(Route::Task("demo/pricing".into()));
         }
         "XNeeds" => {
-            app.settle(Duration::from_secs(2));
+            wait(app, 2);
             app.open(Route::Needs);
         }
         "XHistory" => {
-            app.settle(Duration::from_secs(2));
+            wait(app, 2);
             app.open(Route::History);
         }
         "XPages" => {
-            app.settle(Duration::from_secs(2));
+            wait(app, 2);
             app.open(Route::Pages);
         }
         _ => return false,

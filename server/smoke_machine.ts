@@ -99,7 +99,7 @@ for (let i = 0; i < 400; i++) {
 let hard: any;
 let seen: any;
 for (let i = 0; i < 160 && !hard?.ports?.length; i++) { seen = await a.call("machine.programs"); hard = seen.items.find((p: any) => p.command.includes("stubborn")); await nap(250); }
-need(hard && hard.ports.includes(port2), `a program that left its task's process group still shows ${JSON.stringify(seen)}`);
+need(hard && hard.ports.includes(port2), `a program that left its task's process group still shows ${JSON.stringify(seen)}${hard ? "" : " LOG[" + (await Bun.file(`${path}/stubborn.log`).text().catch((e) => String(e))) + "] ALL " + JSON.stringify(a.all).slice(0, 6000) + " PS " + (await Bun.$`ps -eo pid,ppid,sid,args | grep -v grep | grep -E "stubborn|python3"`.nothrow().text())}`);
 let hardLog: any;
 for (let i = 0; i < 40 && !hardLog?.text?.includes("password"); i++) { hardLog = await a.call("machine.logs", { pid: hard.pid }); await nap(250); }
 need(hardLog.text.includes("password: [hidden]") && !hardLog.text.includes("hunter22") && !hardLog.text.includes("sk-live"), `passwords and keys in a program's log are hidden (${JSON.stringify(hardLog.text)})`);

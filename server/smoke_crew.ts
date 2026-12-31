@@ -129,5 +129,8 @@ need(withFile.message?.text === `use this @${up.path}`, "a teammate gets the upl
 need((await call("crew.send", { to: "crew:maker", text: "x", files: ["/etc/passwd"] })).error, "a file outside the projects can't be sent");
 await call("crew.stop", { with: "crew:maker" });
 need((await call("crew.send", { to: "everyone", text: "x".repeat(6001) })).error === "This message is 1 characters too long.", "a long message is refused");
+for (const op of ["crew.post", "crew.task_done", "tides.finish", "tides.touch", "texts.paired", "git.told"]) {
+  need((await call(op, { to: "everyone", text: "x" })).error?.startsWith("This server is older or newer"), `a phone can't send ${op}`);
+}
 console.log("all crew checks passed");
 process.exit(0);

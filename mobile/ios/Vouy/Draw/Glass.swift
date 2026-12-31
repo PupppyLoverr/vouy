@@ -67,7 +67,7 @@ final class GlassView: UIView {
 final class InsetView: UIView {
     var list: [Shadow] = []
     var corners = Corners(tl: 0, tr: 0, br: 0, bl: 0)
-    var rings: [CAShapeLayer] = []
+    var rings: [CALayer] = []
 
     func set(_ shadows: [Shadow], _ c: Corners) {
         list = shadows
@@ -75,9 +75,7 @@ final class InsetView: UIView {
         clipsToBounds = true
         rings.forEach { $0.removeFromSuperlayer() }
         rings = shadows.map { s in
-            let r = CAShapeLayer()
-            r.fillRule = .evenOdd
-            r.fillColor = solid(s.color)
+            let r = CALayer()
             r.shadowColor = solid(s.color)
             r.shadowOpacity = alphaOf(s.color)
             r.shadowOffset = CGSize(width: cg(s.x), height: cg(s.y))
@@ -93,12 +91,13 @@ final class InsetView: UIView {
         let box = bounds
         for (r, s) in zip(rings, list) {
             let reach = cg(s.blur) * 2 + abs(cg(s.x)) + abs(cg(s.y)) + abs(cg(s.spread)) + 8
-            let p = CGMutablePath()
-            p.addRect(box.insetBy(dx: -reach, dy: -reach))
-            let sp = cg(s.spread)
-            p.addPath(roundRect(box.insetBy(dx: sp, dy: sp), grown(corners, by: -s.spread)))
+            let ring = UIBezierPath(rect: box.insetBy(dx: -reach, dy: -reach))
+            let hole = box.insetBy(dx: cg(s.spread), dy: cg(s.spread))
+            if !hole.isNull && !hole.isEmpty {
+                ring.append(UIBezierPath(cgPath: roundRect(hole, grown(corners, by: -s.spread))).reversing())
+            }
             r.frame = box
-            r.path = p
+            r.shadowPath = ring.cgPath
         }
     }
 }
