@@ -324,6 +324,13 @@ impl Address {
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         format!("vouy://{host}:{}/{}", self.port, self.pin.as_ref().map(|p| format!("?pin={p}")).unwrap_or_default())
     }
+
+    fn with_code(&self, code: &str, here: impl FnOnce() -> String) -> String {
+        let local = self.host == "localhost" || self.host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        let host = if local { here() } else { self.host.clone() };
+        let url = Address { host, port: self.port, pin: self.pin.clone(), code: None, token: None }.url();
+        format!("{url}{}code={code}", if self.pin.is_some() { '&' } else { '?' })
+    }
 }
 
 /// Trusts one certificate and no other, whoever signed it.
@@ -522,6 +529,13 @@ pub fn new_folder(id: &str, name: &str) -> Result<String, String> {
     v["path"].as_str().map(|p| folder(id, p)).ok_or_else(|| tr("This server is older or newer than your app. Update both."))
 }
 
+pub fn phone_link(id: &str) -> Result<String, String> {
+    let to = read_link(&server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?.url)?;
+    let v = ask(id, json!({"do": "new_code"}))?;
+    let code = v["code"].as_str().filter(|c| !c.is_empty()).ok_or_else(|| tr("This server is older or newer than your app. Update both."))?;
+    Ok(to.with_code(code, crate::view_settings::local_lan_ip))
+}
+
 /// Starts an engine on the server. What it says can be read from `out`.
 pub fn start(id: &str, lines: Receiver<Vec<u8>>, mut out: std::io::PipeWriter, last: Arc<std::sync::Mutex<String>>) -> Result<(), String> {
     let s = server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?;
@@ -595,6 +609,52 @@ async fn carry(server_id: &str, ws: &mut Line, mut lines: tokio::sync::mpsc::Unb
     }
 }
 
+pub fn pet_line(id: &str, local: impl Fn() -> bool, heard: impl Fn(bool), told: &mut tokio::sync::mpsc::UnboundedReceiver<bool>) -> Result<(), String> {
+    let s = server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?;
+    let to = read_link(&s.url)?;
+    run(async move {
+        let lost = || tr("The connection to your server was lost.");
+        let (mut ws, hello) = open(&to, json!({"do": "pet", "key": s.token, "token": s.token})).await?;
+        let mut mine = None;
+        while let Ok(on) = told.try_recv() {
+            mine = Some(on);
+        }
+        match (mine, hello["computer"].as_bool()) {
+            (None, Some(on)) => heard(on),
+            (mine, _) => ws.send(Message::text(json!({"computer": mine.unwrap_or_else(&local)}).to_string())).await.map_err(|_| lost())?,
+        }
+        let mut seen = Instant::now();
+        let mut ping = tokio::time::interval(PING);
+        loop {
+            tokio::select! {
+                on = told.recv() => {
+                    let Some(on) = on else { return Ok(()) };
+                    ws.send(Message::text(json!({"computer": on}).to_string())).await.map_err(|_| lost())?;
+                }
+                got = ws.next() => match got {
+                    Some(Ok(Message::Text(t))) => {
+                        seen = Instant::now();
+                        if let Some(on) = serde_json::from_str::<Value>(&t).ok().and_then(|v| v["computer"].as_bool()) {
+                            heard(on);
+                        }
+                    }
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(lost()),
+                    Some(Ok(_)) => seen = Instant::now(),
+                },
+                _ = ping.tick() => {
+                    if server(id).is_none() {
+                        let _ = timeout(Duration::from_secs(1), ws.close(None)).await;
+                        return Ok(());
+                    }
+                    if seen.elapsed() > SILENT || ws.send(Message::Ping(Bytes::new())).await.is_err() {
+                        return Err(lost());
+                    }
+                }
+            }
+        }
+    })?
+}
+
 /// Kept for the thread that hands lines to a server.
 pub fn line() -> (Sender<Vec<u8>>, Receiver<Vec<u8>>) {
     std::sync::mpsc::channel()
@@ -626,6 +686,17 @@ mod tests {
         for bad in ["https://x.y", "vouy://", "vouy://pair?url=http://1.2.3.4&token=t", "vouy://a@b/", "vouy://YOUR-SERVER:7332/?code=c&pin=p"] {
             assert!(read_link(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_link_for_a_phone_reaches_the_same_server() {
+        let home = || "192.168.1.9".to_string();
+        let far = read_link("vouy://box.example:7332/?pin=p1").unwrap().with_code("c1", home);
+        assert_eq!(far, "vouy://box.example:7332/?pin=p1&code=c1");
+        let own = read_link("vouy://127.0.0.1:7332/?pin=p1").unwrap().with_code("c1", home);
+        assert_eq!(own, "vouy://192.168.1.9:7332/?pin=p1&code=c1");
+        assert_eq!(read_link("vouy://localhost:9/?pin=p").unwrap().with_code("c", home), "vouy://192.168.1.9:9/?pin=p&code=c");
+        assert_eq!(read_link("vouy://vouy.example.com/").unwrap().with_code("c", home), "vouy://vouy.example.com:443/?code=c");
     }
 
     #[test]

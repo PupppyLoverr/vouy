@@ -3,6 +3,7 @@ mod accounts;
 mod alerts;
 mod demo;
 mod guard;
+mod licences;
 mod main;
 mod parts;
 mod servers;

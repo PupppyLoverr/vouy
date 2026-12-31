@@ -92,7 +92,9 @@ jobs:
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
           xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance dark || true
           xcrun simctl privacy "${{ steps.sim.outputs.udid }}" grant all uy.vo.mobile || true
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          for tip in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
+            xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences "$tip" -bool true || true
+          done
           xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
           start="$(date +"%Y-%m-%d %H:%M:%S")"
           export TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')"
@@ -108,6 +110,17 @@ jobs:
             grep -oE "$what [0-9]+ ms" start.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w " over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no " w " line"}'
           done > out-start.txt
           grep -oE "room [0-9. ]+" start.log | sort | uniq -c >> out-start.txt || true
+          sleep 5
+          plain="$(date +"%Y-%m-%d %H:%M:%S")"
+          for n in 1 2 3 4 5 6 7 8 9 10; do
+            xcrun simctl launch --terminate-running-process "${{ steps.sim.outputs.udid }}" uy.vo.mobile -screen XHome > /dev/null || true
+            sleep 4
+          done
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$plain" --style compact \
+            --predicate 'subsystem == "uy.vo.mobile"' > plain.log || true
+          for what in "launched" "scene" "core ready" "start handled" "first frame"; do
+            grep -oE "$what [0-9]+ ms" plain.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print "Home opened " NR " times, " w ": fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms"}'
+          done >> out-start.txt
           cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
           echo "$(ls shots | wc -l) pictures, tests ended with $ran"

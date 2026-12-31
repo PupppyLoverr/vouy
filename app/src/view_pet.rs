@@ -202,6 +202,7 @@ pub struct Host {
     edit: Option<Edit>,
     name: Entity<TextInput>,
     line: Entity<TextInput>,
+    told: bool,
 }
 
 impl Host {
@@ -218,10 +219,21 @@ impl Host {
             }
         })
         .detach();
+        let mut heard = crate::pet_link::follow();
+        cx.spawn(async move |this, cx| {
+            while let Some(on) = futures::StreamExt::next(&mut heard).await {
+                if this.update(cx, |h, cx| h.show_as_told(on, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let den = Den::load();
         Self {
             app,
             main,
-            den: Den::load(),
+            told: den.on,
+            den,
             live: vec![],
             watch: Watch::default(),
             stopped: HashSet::new(),
@@ -235,6 +247,14 @@ impl Host {
             edit: None,
             name: cx.new(|cx| TextInput::new("Name", cx).translated()),
             line: cx.new(|cx| TextInput::new("Something it likes to say", cx).translated()),
+        }
+    }
+
+    fn show_as_told(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.told = on;
+        if self.den.on != on {
+            self.den.switch(on);
+            self.apply(cx);
         }
     }
 
@@ -256,6 +276,10 @@ impl Host {
     /// Saves, then opens and closes windows until the desktop matches.
     fn apply(&mut self, cx: &mut Context<Self>) {
         self.den.save();
+        if self.den.on != self.told {
+            self.told = self.den.on;
+            crate::pet_link::tell(self.told);
+        }
         self.screens = native::screens(cx);
         let out: Vec<Pet> = self.den.out().cloned().collect();
         let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.live).into_iter().partition(|l| {

@@ -15,6 +15,7 @@ import UserNotifications
             UNNotificationCategory(identifier: "ASK", actions: [deny, allow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "reply", actions: [reply], intentIdentifiers: [], options: []),
         ])
+        guard !Phone.preview else { return }
         center.getNotificationSettings { @Sendable settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
             Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }

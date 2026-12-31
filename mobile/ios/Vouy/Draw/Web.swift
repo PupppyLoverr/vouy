@@ -1,3 +1,4 @@
+import CryptoKit
 import Network
 import UIKit
 import WebKit
@@ -17,6 +18,8 @@ import WebKit
 final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var web: WKWebView?
     var net = ""
+    var pin: String?
+    var place: String?
     var loaded = ""
     var ready = false
     var waiting = false
@@ -32,19 +35,17 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     (function(){if(window.__vouyPick)return;window.__vouyPick=1;var box=document.createElement('div');box.style.cssText='position:fixed;pointer-events:none;border:2px solid #7aa2ff;border-radius:4px;z-index:2147483647;left:0;top:0;width:0;height:0';document.documentElement.appendChild(box);function path(el){var p=[];while(el&&el.nodeType===1&&p.length<8){var s=el.tagName.toLowerCase();if(el.id){p.unshift(s+'#'+el.id);break}var i=1,sib=el;while((sib=sib.previousElementSibling))if(sib.tagName===el.tagName)i++;p.unshift(s+':nth-of-type('+i+')');el=el.parentElement}return p.join(' > ')}function pick(e){e.preventDefault();e.stopPropagation();var el=e.target,r=el.getBoundingClientRect();box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';window.webkit.messageHandlers.vouy.postMessage({kind:'part',path:path(el),text:(el.innerText||el.alt||el.value||'').slice(0,800)});document.removeEventListener('click',pick,true);setTimeout(function(){box.remove();window.__vouyPick=0},700)}document.addEventListener('click',pick,true)})();
     """#
 
-    func make(proxy: String?, pass: String?) -> WKWebView {
+    func make(proxy: String?, pass: String?, pin: String?) -> WKWebView {
         let config = WKWebViewConfiguration()
         let content = WKUserContentController()
         content.add(Relay(self), name: "vouy")
         content.addUserScript(WKUserScript(source: WebItem.console, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController = content
         config.allowsInlineMediaPlayback = true
-        if let proxy, let endpoint = WebItem.endpoint(proxy) {
+        if let proxy, !Phone.preview, let endpoint = WebItem.endpoint(proxy) {
             let store = WKWebsiteDataStore.nonPersistent()
-            let p = ProxyConfiguration(httpCONNECTProxy: endpoint)
-            if let pass, let cut = pass.firstIndex(of: ":") {
-                p.applyCredential(username: String(pass[..<cut]), password: String(pass[pass.index(after: cut)...]))
-            }
+            let p = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: WebItem.tls(pin: pin))
+            if let pass, !pass.isEmpty { p.applyCredential(username: "vouy", password: pass) }
             store.proxyConfigurations = [p]
             config.websiteDataStore = store
         }
@@ -60,13 +61,45 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     }
 
     static func endpoint(_ proxy: String) -> NWEndpoint? {
+        guard let at = split(proxy), let port = NWEndpoint.Port(rawValue: at.1) else { return nil }
+        return .hostPort(host: NWEndpoint.Host(at.0), port: port)
+    }
+
+    nonisolated static func split(_ proxy: String) -> (String, UInt16)? {
         let text = proxy.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: "")
-        guard let cut = text.lastIndex(of: ":"), let port = NWEndpoint.Port(String(text[text.index(after: cut)...])) else { return nil }
-        return .hostPort(host: NWEndpoint.Host(String(text[..<cut])), port: port)
+        guard let cut = text.lastIndex(of: ":"), let port = UInt16(text[text.index(after: cut)...]) else { return nil }
+        let host = String(text[..<cut]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return host.isEmpty ? nil : (host, port)
+    }
+
+    nonisolated static func tls(pin: String?) -> NWProtocolTLS.Options {
+        let tls = NWProtocolTLS.Options()
+        guard let pin else { return tls }
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { @Sendable _, trust, done in
+            done(WebItem.matches(sec_trust_copy_ref(trust).takeRetainedValue(), pin))
+        }, DispatchQueue.global(qos: .userInitiated))
+        return tls
+    }
+
+    nonisolated static func matches(_ trust: SecTrust, _ pin: String) -> Bool {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return false }
+        let hash = Data(SHA256.hash(data: SecCertificateCopyData(leaf) as Data)).base64EncodedString()
+        return hash.replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") == pin
+    }
+
+    func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
+        let host = space.host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard let pin, let place, let at = WebItem.split(place), at.0.lowercased() == host, Int(at.1) == space.port else {
+            return (.performDefaultHandling, nil)
+        }
+        guard WebItem.matches(trust, pin) else { return (.cancelAuthenticationChallenge, nil) }
+        return (.useCredential, URLCredential(trust: trust))
     }
 
     override func show(_ kind: Kind, was: Kind?) {
-        guard case .web(let url, let html, let proxy, let pass, let padTop, let padBottom, let rev, let dark) = kind else { return }
+        guard case .web(let url, let html, let proxy, let pass, let padTop, let padBottom, let rev, let dark, let sure) = kind else { return }
         if !ready {
             guard !waiting else { return }
             waiting = true
@@ -79,10 +112,12 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
             }
             return
         }
-        let key = "\(proxy ?? "")|\(pass ?? "")"
+        let key = "\(proxy ?? "")|\(pass ?? "")|\(sure ?? "")"
         if web == nil || key != net {
             web?.removeFromSuperview()
-            let w = make(proxy: proxy, pass: pass)
+            pin = sure
+            place = proxy
+            let w = make(proxy: proxy, pass: pass, pin: sure)
             web = w
             net = key
             loaded = ""
@@ -103,7 +138,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
             w.loadHTMLString(html, baseURL: URL(string: url))
         } else if let u = URL(string: url) {
             var again = false
-            if case .web(_, _, _, _, _, _, let r, _) = was { again = r != rev }
+            if case .web(_, _, _, _, _, _, let r, _, _) = was { again = r != rev }
             if w.url == nil || w.url?.absoluteString != u.absoluteString || again { w.load(URLRequest(url: u)) }
         }
     }
@@ -195,5 +230,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         slots[3] = nil
         loaded = ""
         net = ""
+        pin = nil
+        place = nil
     }
 }

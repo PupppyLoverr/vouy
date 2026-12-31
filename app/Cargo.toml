@@ -14,6 +14,7 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 raw-window-handle = "0.6"
 rust-embed = "8.14.0"
+qrcode = { version = "0.14", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled"] }
 flate2 = "1"
 regex = "1"

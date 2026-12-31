@@ -4,7 +4,8 @@ Goal: a native Vouy app for iPhone and iPad, then Android, in the folder `mobile
 
 - **Design:** 111 screens on the [canvas](https://claude.ai/artifact/ScvNScN4kAfcNimGamPp1h) (private until shared).
 - **Phone and server:** the server's phone ops are described in [phone-api.md](phone-api.md).
-- **Stores:** section 14 covers the App Store, section 15 Android and everything else.
+- **Build, test and connect a phone:** [mobile/README.md](../mobile/README.md).
+- **Stores:** [app-store.md](app-store.md) has what to enter in App Store Connect and the steps left for the owner. Section 14 keeps the rules behind it, section 15 Android and everything else.
 - **Nothing is reused from the old mobile app.** It was removed in `f0627f67`.
 
 Points that still need proof are marked **Check**.
@@ -17,7 +18,7 @@ Points that still need proof are marked **Check**.
 | iPhone and iPad | Swift with UIKit, as thin as possible: it paints what Rust sends, scrolls, moves sheets and pages, and gives Rust the camera, keyboard, speech, photos, notifications and Keychain. Glass is the system's own on iOS 26 |
 | Widgets, Live Activity | SwiftUI, because iOS allows nothing else there |
 | Bridge | UniFFI 0.32. One call, `event`, takes what happened and returns what to do |
-| Network, tasks, storage | Rust: Tokio, WebSocket, rustls with the server's certificate pinned |
+| Network, tasks, storage | Rust: Tokio, WebSocket, rustls with the server's certificate pinned. Saved tasks and settings are JSON files in the app's folder |
 | Project | Plain `.xcodeproj` (format 77, folder-synced). A build phase runs `scripts/ios/build-core.sh` |
 | Swift packages | None |
 
@@ -27,13 +28,13 @@ Points that still need proof are marked **Check**.
 
 ## 2. Decide first
 
-| # | Decision | Recommendation | Why it blocks |
-| --- | --- | --- | --- |
-| 1 | `ROADMAP.md` says "Try Lynx on iOS and Android" | Replace that row with this stack | Two mobile stacks would split the work |
-| 2 | Licence. Vouy is AGPL-3.0. Its terms are widely seen as conflicting with the App Store's | License `mobile/` as AGPL-3.0 with a written App Store exception. Write it fresh, and copy no Vouy code by an outside contributor without their consent. Get legal advice before release | Can block distribution |
-| 3 | Who sends push. Apple's key cannot ship inside servers other people host | A small relay run by Vouy that receives only encrypted text (section 7) | Approvals are of little use without push |
-| 4 | Apple and Google accounts, app name, bundle ID | `uy.vo.mobile` on both. The desktop app is `uy.vo.app`. Use organization accounts if Vouy has a company | Signing, and Play's testing rule (section 15) |
-| 5 | The server change in section 4 | Do it first, in its own pull request | The phone cannot work well without it |
+| # | Decision | State |
+| --- | --- | --- |
+| 1 | `ROADMAP.md` said "Try Lynx on iOS and Android" | Done: the roadmap names this stack |
+| 2 | Licence. Vouy is AGPL. Its terms are widely seen as conflicting with the App Store's | **Open, owner.** `mobile/core/Cargo.toml` says AGPL-3.0-only, the repository AGPL-3.0-or-later, and the app's About screen says MIT. One answer is AGPL with a written App Store exception, with consent from every outside contributor to `mobile/`. Get legal advice before release |
+| 3 | Who sends push. Apple's key cannot ship inside servers other people host | Done in code: `mobile/relay` receives only sealed alerts (section 7). **Open, owner:** who hosts it, with which key |
+| 4 | Apple and Google accounts, app name, bundle ID | Bundle ID `uy.vo.mobile` in the project. The desktop app is `uy.vo.app`. **Open, owner:** the accounts |
+| 5 | The server change in section 4 | Done: `server/src/hub.rs` |
 
 ## 3. Scope
 
@@ -55,7 +56,9 @@ Everything on the canvas is in the first version:
 
 ## 4. Server change: tasks outlive the connection
 
-Today `server/src/main.rs` starts one engine per WebSocket. When the socket drops during a turn, the engine finishes alone, but:
+Done in `server/src/hub.rs`. This section is the design it follows; [phone-api.md](phone-api.md) is the contract as built.
+
+Before it, `server/src/main.rs` started one engine per WebSocket. When the socket drops during a turn, the engine finishes alone, but:
 
 - `heard_engine` answers `session/request_permission` with `cancelled`.
 - `session/load` for that task fails with `-32000` until it ends.
@@ -145,20 +148,23 @@ Approving from the phone while the computer is on is a main use, so `do:"engine"
 
 ```
 mobile/
-  core/                      the Rust library `vouy_core`
+  core/                      the Rust library `vouy_mobile` (Swift module `vouy_core`)
     src/ui/                  boxes, text, shapes, layout, the change list, the preview renderer
     src/app/                 navigation, events and commands, server questions, saved settings, theme
     src/kit.rs               shared parts: glass, bars, rows, sheets
-    src/screens/             one folder per feature
+    src/screens/             one folder per feature, each with its own demo answers
     src/core.rs …            servers, links, tasks, transcripts, demo day
     src/bin/look.rs          draws any screen to a web page
-    tests/walk.rs            opens every screen at three sizes and presses everything
+    tests/walk.rs            opens every screen small, in light and on an iPad, and presses everything
+    tests/every_screen.rs    the same walk against a real server
+    tests/live.rs            reconnects, certificates and approvals on a real server, by hand
     icons/                   icons only the phone uses
-  assets/pictures/           crew, waves and backgrounds
+  assets/pictures/           crew, waves, backgrounds and demo pictures
   preview/look.sh            draws screens and compares them with design pictures
-  ios/                       the Xcode project
+  ios/                       the Xcode project: Vouy, VouyWidgets, VouyNotify, Shots (UI test)
   relay/                     push
-scripts/ios/build-core.sh
+  licenses.ts                crates and licences
+scripts/ios/                 build-core.sh, screens.txt, pick-sim.py, size.sh
 .github/workflows/mobile.yml
 ```
 
@@ -180,6 +186,7 @@ impl Screen for Tasks {
 - `cx.get("files.list", …)` asks the server, keeps the answer and shows the old one while a new one loads. The server says `{"news":"files"}` when something changed. `cx.post` changes something and refreshes that area.
 - Tasks have their own live connection in `core.rs`. A prompt is kept until the server confirms it. An approval is **never** queued: with no connection, the app says so.
 - Keys live in the Keychain. They never appear in an error or a log. No panic may cross the bridge.
+- Without a server, "Look around first" on the start screen opens the demo day: every op is answered from built-in data (`src/demo.rs` and the screen groups' `demo.rs`).
 
 **Look at a screen without a Mac**
 
@@ -199,12 +206,12 @@ This draws the screens in Chromium and prints how many pixels differ from the de
 5. The relay signs with Apple's key and forwards it. It keeps no body and no token. It limits calls per token and per address.
 6. `VouyNotify` decrypts and shows the real text. If it cannot, the alert reads "Vouy needs you".
 
-- Lock Screen buttons: **Allow once** and **Deny**. Both use `.authenticationRequired`, so the phone must be unlocked. "Always allow" exists only in the app.
+- Lock Screen buttons: **Allow** and **Don't allow**. Allow uses `.authenticationRequired`, so the phone must be unlocked. "Always allow" exists only in the app.
 - The notification shows the command. If it was shortened, there is no Allow button, only **Open**.
-- Answering from the Lock Screen gets one short connection to the hub. If that fails, say "Not sent. Open Vouy to answer."
-- Reports go to the same relay at `/report`, and on to a mailbox. The app shows the exact text before sending. This is the only case where the relay receives readable text.
-- `VOUY_PUSH_URL` lets a self-hoster use another relay with their own app build. Empty turns push off.
-- Ask for permission after the first task is sent, not at launch.
+- Answering from the Lock Screen opens the task on the server and sends the answer. If that fails, a new alert says "Vouy couldn't send your answer" with the reason.
+- Not built: reports through the relay. "Report a problem" in About opens GitHub issues instead, and the relay takes only `/push`.
+- `VOUY_PUSH_RELAY` on the server names the relay. Without it the server says notifications are off. A self-hoster can run their own relay with their own app build.
+- Permission is asked only when the person taps Allow notifications in Settings, never at launch.
 
 ## 8. Screens
 
@@ -230,23 +237,28 @@ Behaviour that must be right:
 - Device keys live in the Keychain as `AfterFirstUnlockThisDeviceOnly`, never in SQLite, logs or backups.
 - A pinned server is checked on every connection. If the certificate changes, stop and explain. There is no "connect anyway".
 - A `vouy://` link opened from elsewhere always shows the server name and asks first.
-- "Remove server" also tells the server to forget the device. Today only `vouy-server remove` on the server can.
-- "Require Face ID to approve" also covers approvals from the Lock Screen: the system asks for the unlock there.
-- Model keys stay on the server. The app never asks for one.
+- "Remove" on a server also tells the server to forget the device (`machine.leave`) when it can reach it.
+- "Open with Face ID" locks the app behind Face ID or the passcode. Allow on the Lock Screen always needs the phone unlocked.
+- Model keys stay on the server. Settings, AI accounts can send a key to the server, but the phone does not keep it.
 - No analytics, no crash service.
-- The app switcher hides the transcript when "Hide in app switcher" is on.
+- The app switcher hides the transcript when "Hide in the app switcher" is on.
 
 ## 10. State
 
 | Work | State |
 | --- | --- |
-| Server hub, tasks a phone can leave and come back to | Done, both live checks pass |
-| Server ops for everything else the phone shows | Done. All 20 live checks and 130 tests pass. See [phone-api.md](phone-api.md) |
+| Server hub, tasks a phone can leave and come back to | Done (`server/src/hub.rs`). Checked by `smoke_hub.ts` and the `hub` area of `smoke_phone.sh` |
+| Server ops for everything else the phone shows | Done, in `server/src/phone`. `smoke_phone.sh` has a live check for each of its 20 areas. Contract in [phone-api.md](phone-api.md) |
 | Screen engine, app frame, previews | Done |
-| Screens | In progress |
-| iPhone host, widgets, Mac builds on GitHub Actions | In progress |
-| Push relay | Written with the server ops. Needs a host and Apple's key |
-| Real phone tests, TestFlight, store | Needs the Apple account |
+| Screens | All 111 app screens of the design are built and drawn by the real screens. On 31 December, 96 are under 1% different from their design, 11 between 1% and 6% (XAsk, XBrowser, XLive, XMention, XModel3, XPet, XQuestion, XSteps, XStudio, XTablet, XTalkWrite). XControl, XLock, XScan and XWidgets show system surfaces (Control Center, Lock Screen, camera, widgets) that the core does not draw, so their compare is not meaningful |
+| Demo mode | Done: "Look around first" on the start screen. Used by the previews, the walk tests and the screenshots |
+| iPhone and iPad host | Built: drawing, scrolling, sheets, keyboard, camera and code scanning, photos and files, speech, voice, Face ID, Keychain, notifications with Allow and Don't allow, Live Activity |
+| Widgets, Control Center buttons, notification extension | Built (`Widgets`, `Notify`) |
+| Mac builds | `mobile.yml` builds for the simulator, takes screenshots of every screen, reports size and start time, and builds for a phone without signing |
+| Push relay | Written (`mobile/relay`). Needs a host and Apple's key |
+| Store files | Privacy manifests, purpose strings, icon, launch screen and licence list in place. See [app-store.md](app-store.md) |
+| Real phone tests, TestFlight, store | Need the Apple account and signing. No TestFlight workflow yet |
+| Licence for the store build | Open, owner (section 2) |
 | Android | After the iPhone app |
 
 ## 11. Tests and targets
@@ -256,11 +268,12 @@ cargo test --manifest-path server/Cargo.toml --locked
 bun server/smoke.ts "$LINK"
 VOUY_ENGINE=/path/to/vouy server/smoke_phone.sh
 cargo test --manifest-path mobile/core/Cargo.toml --locked
+(cd mobile/core && VOUY_ENGINE=/path/to/vouy cargo test --test every_screen)
 xcodebuild -project mobile/ios/Vouy.xcodeproj -scheme Vouy \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
-A link works once, so make a new one for each command that pairs.
+A link works once, so make a new one for each command that pairs. `every_screen` needs `server/target/debug/vouy-server` and skips without it. [mobile/README.md](../mobile/README.md) has the details.
 
 | Target | Value |
 | --- | --- |
@@ -277,9 +290,9 @@ These are goals set by this plan, not measurements.
 
 ## 12. CI, release and risks
 
-**CI.** `mobile.yml`: Rust tests on Ubuntu, app build, screenshots of every screen, app size and start time on a macOS runner with Xcode 26 or later. `testflight.yml`: started by hand on `main`, takes the next build number from App Store Connect, signs, uploads and waits for processing. Secrets: `AC_API_KEY_P8`, `AC_API_KEY_ID`, `AC_API_ISSUER_ID`. The relay holds the push key, not CI.
+**CI.** `mobile.yml`: the core's unit tests and clippy on Ubuntu; on a macOS runner with Xcode 26 or later, the simulator build, screenshots of every screen, app size and start time, and an unsigned build for a phone. Not written yet: a TestFlight workflow, started by hand on `main`, that takes the next build number from App Store Connect, signs and uploads, with an App Store Connect API key in GitHub secrets. The relay holds the push key, not CI.
 
-**Info.plist.** Camera (scan a code, take a photo), photos, microphone and speech (voice calls and dictation), Face ID, local network ("Connect to your Vouy server on this network"), URL scheme `vouy`. Background audio only during a call. The network code is Rust, so Apple's transport rules for `URLSession` do not cover it. The pin does.
+**Info.plist.** Camera (scan a code, photos and page scans), saving a picture to the library from the share sheet, microphone and speech (voice and dictation), Face ID (open the app), local network, URL scheme `vouy`, Live Activities, background audio for voice calls. No Bonjour: the phone finds a server only by its link. The network code is Rust, so Apple's transport rules for `URLSession` do not cover it. The pin does. The browser's web view may load plain http pages (`NSAllowsArbitraryLoadsInWebContent`).
 
 | Risk | What to do |
 | --- | --- |
@@ -295,35 +308,35 @@ No plan can promise approval. This list removes the known reasons for rejection.
 
 | Rule | What it asks | What Vouy does |
 | --- | --- | --- |
-| 2.1(a) Completeness | A working login for the reviewer. A built-in demo can replace it only "with prior approval by Apple" | Host a review server with a sample project, a spending cap and nothing private. Give a link and QR code that work more than once, until review ends. Demo mode is an extra, not the main way in |
+| 2.1(a) Completeness | A working login for the reviewer. A built-in demo can replace it only "with prior approval by Apple" | Host a review server with a sample project, a spending cap and nothing private. Give a link and QR code that work more than once, until review ends. Demo mode ("Look around first") is built and works without a server |
 | 2.3.1, 2.5.19 | Describe new features in detail. No hidden features | Review notes list every screen. No remote switches that turn features on later |
 | 2.5.2 | The app may not download or run code that changes its features | The agent, its commands and its extensions run on the user's server. The app only shows text, images and diffs. No extensions on the phone |
-| 2.5.4 | Background modes only for their purpose | None in v1. Push does the work |
+| 2.5.4 | Background modes only for their purpose | Only `audio`, for voice calls. Push does the rest |
 | 3.1 | Digital goods use Apple's purchase system. No steering elsewhere | The app is free and sells nothing. No prices, upgrade text or links to paid plans, including inside server error messages |
 | 4.2 | More than a repackaged website | A native app with offline reading, Lock Screen approvals and iPad layout |
 | 4.2.7 | Limits on remote desktop apps. "Thin clients for cloud-based apps are not appropriate" | **Main risk.** Vouy mirrors no screen. Say so in the notes: native interface, own offline store, a server the user owns, paired from that server. Never call it a remote desktop or thin client in store text |
 | 4.5.4 | Push cannot be required or used for ads without consent | Everything works without push. No marketing alerts |
 | 4.8, 5.1.1(v) | Extra sign-in option, account deletion | No accounts in v1. If Google sign-in is added, add an equal private option and deletion with it |
 | 5.1.2(i) | Say where personal data goes, "including with third-party AI", and get permission first | The Confirm server screen, before the first prompt, and again if the provider changes |
-| 1.2 | AI content creation apps need filtering, reporting, blocking and contact details | Report this reply, support contact in Settings, content rules of the chosen model. There are no other users to block. Explain this in the notes |
-| 5.2 | No use of others' brands without permission | Provider names as plain text. No provider or Zeron logos. MIT and font notices under Licences |
+| 1.2 | AI content creation apps need filtering, reporting, blocking and contact details | "Report a problem" in About (GitHub issues), content rules of the chosen model. There are no other users to block. Not built yet: Report this reply on a reply |
+| 5.2 | No use of others' brands without permission | Provider and connector marks come from Lobe Icons and Simple Icons and belong to their owners. No Zeron logos. Licences listed in `app/assets/licenses/phone.txt` |
 
-**Build rule.** Uploads have needed Xcode 26 or later and the iOS 26 SDK [since 28 April 2026](https://developer.apple.com/news/upcoming-requirements/?id=04282026a). The iOS 27 SDK will probably be required in spring 2027, but Apple has not announced a date. Build with Xcode 27 from the start, with iOS 26 as the lowest version.
+**Build rule.** Uploads have needed Xcode 26 or later and the iOS 26 SDK [since 28 April 2026](https://developer.apple.com/news/upcoming-requirements/?id=04282026a). The iOS 27 SDK will probably be required in spring 2027, but Apple has not announced a date. The lowest version is iOS 26.0. CI picks the newest Xcode 26 on the macOS runner; move to Xcode 27 once the runner has it and before Apple requires it.
 
 **Before submitting**
 - [ ] Decision 2 is settled in writing. Without it, a contributor could ask Apple to remove the app.
-- [ ] `PrivacyInfo.xcprivacy` lists the [required reasons](https://developer.apple.com/news/upcoming-requirements/) for each API used, including by the Rust library and SQLite.
-- [ ] Privacy answers match reality: no tracking. The push token and report text reach the relay, so declare them.
+- [x] `PrivacyInfo.xcprivacy` lists the [required reasons](https://developer.apple.com/news/upcoming-requirements/) for each API used, including by the Rust library (file timestamps, user defaults, boot time). There is no SQLite.
+- [ ] Privacy answers match reality: no tracking. The push token reaches the relay, which keeps nothing. See [app-store.md](app-store.md).
 - [ ] Privacy policy and support pages are live, and linked in the app.
 - [ ] Encryption questions answered for TLS plus the app's own push encryption. Get advice if unsure.
 - [ ] Age rating questions answered for an app that shows AI text.
 - [ ] EU trader status and other account forms are complete in App Store Connect. **Check** what it asks for at that time.
-- [ ] Camera, photo and local network messages say why in one plain sentence. The app works if each is refused.
+- [x] Camera, photo and local network messages say why in one plain sentence. The app works if each is refused.
 - [ ] Screenshots come from the real app, not the mockups.
 - [ ] Tested on a clean phone, on IPv6-only Wi-Fi, with the review link, from the exact build being sent.
 - [ ] The review server is watched and stays up until the answer arrives.
 
-**Review notes, to adapt:** "Vouy is a native client for an AI agent that runs on a computer the user owns. It does not show or control a screen. Scan the attached code to reach our review server. It works repeatedly. Open 'aurora', send 'Run the tests', and approve the command when asked. Code runs only on the server. The app has no accounts, purchases or ads. Reply menu, Report this reply sends a report to us."
+**Review notes:** the current text is in [app-store.md](app-store.md).
 
 **Release order:** internal TestFlight, external TestFlight (which has its own review and finds problems early), then a phased App Store release.
 
@@ -353,7 +366,7 @@ No plan can promise approval. This list removes the known reasons for rejection.
 | --- | --- |
 | [Target version](https://support.google.com/googleplay/android-developer/answer/11926878): API 36 or higher since 31 August 2026 | Target 37 |
 | [Testing](https://support.google.com/googleplay/android-developer/answer/14151465): personal accounts made after 13 November 2023 need 12 testers opted in for 14 days in a row before release | Use an organization account if there is one. Otherwise start the closed test as soon as there is a usable Android build |
-| [AI content](https://support.google.com/googleplay/android-developer/answer/13985936): people must be able to report offensive output without leaving the app | The same Report this reply |
+| [AI content](https://support.google.com/googleplay/android-developer/answer/13985936): people must be able to report offensive output without leaving the app | A Report this reply action, not built yet on either platform |
 | Data safety form, privacy policy, access for reviewers | Same facts and review server as for Apple |
 
 The Google rules come from search summaries of those pages, because the pages could not be opened from where this was written. Read them before submitting.

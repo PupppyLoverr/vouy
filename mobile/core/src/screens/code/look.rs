@@ -182,13 +182,14 @@ pub fn join(a: &str, b: &str) -> String {
     }
 }
 
-pub fn web_page(url: &str, html: Option<String>, proxy: Option<(String, String)>, top: f32, bottom: f32, dark: bool) -> Node {
+pub fn web_page(url: &str, html: Option<String>, proxy: Option<(String, String, Option<String>)>, top: f32, bottom: f32, dark: bool) -> Node {
     let mut n = web(url);
-    if let Inside::Leaf(Kind::Web { html: h, proxy: p, pass, pad_top, pad_bottom, dark: d, .. }) = &mut n.inside {
+    if let Inside::Leaf(Kind::Web { html: h, proxy: p, pass, pad_top, pad_bottom, dark: d, pin, .. }) = &mut n.inside {
         *h = html;
-        if let Some((at, key)) = proxy {
+        if let Some((at, key, sure)) = proxy {
             *p = Some(at);
             *pass = Some(key);
+            *pin = sure;
         }
         (*pad_top, *pad_bottom, *d) = (top, bottom, dark);
     }
@@ -306,5 +307,15 @@ mod tests {
         assert_eq!(join("/work/aurora", "src/ui"), "/work/aurora/src/ui");
         assert_eq!(join("/work/aurora/", ""), "/work/aurora");
         assert_eq!(base("/work/aurora/"), "aurora");
+    }
+
+    #[test]
+    fn a_page_gets_the_proxy_key_and_pin_it_is_given() {
+        let n = web_page("http://localhost:3000/", None, Some(("10.0.0.2:7332".into(), "k".into(), Some("abc".into()))), 0., 0., true);
+        let Inside::Leaf(Kind::Web { proxy, pass, pin, .. }) = &n.inside else { panic!() };
+        assert_eq!((proxy.as_deref(), pass.as_deref(), pin.as_deref()), (Some("10.0.0.2:7332"), Some("k"), Some("abc")));
+        let n = web_page("https://a.example/", None, None, 0., 0., true);
+        let Inside::Leaf(Kind::Web { proxy, pass, pin, .. }) = &n.inside else { panic!() };
+        assert_eq!((proxy, pass, pin), (&None, &None, &None));
     }
 }

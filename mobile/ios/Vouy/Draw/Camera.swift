@@ -33,6 +33,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
     }
 
     func start() {
+        guard !Phone.preview else { return }
         if session == nil {
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized:

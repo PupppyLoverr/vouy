@@ -15,6 +15,12 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
         return self.point(inside: point, with: event) ? self : nil
     }
 
+    override func accessibilityPerformEscape() -> Bool {
+        guard let s = surface, s.how.over || (s.how == .push && s.swipe) else { return false }
+        s.dismissByUser()
+        return true
+    }
+
     @objc func backdropTapped() {
         surface?.dismissByUser()
     }

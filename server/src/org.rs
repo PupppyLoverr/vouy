@@ -1927,13 +1927,15 @@ input:focus{background:#262626}
         </div>
       </div>
       <div class="row">
-        <button class="btn" id="mkLink">New desktop link</button>
+        <button class="btn" id="mkLink">Connect link</button>
         <button class="btn" id="logout">Disconnect</button>
       </div>
     </header>
 
     <div id="linkBox" class="sec hidden">
-      <h2>One-time desktop connect link</h2>
+      <h2>One-time connect link</h2>
+      <div class="item-sub" style="margin-bottom:12px">Scan the code with Vouy on your phone, or paste the link in the desktop app. It works once, for one hour.</div>
+      <svg id="linkQr" width="180" height="180" style="background:#FFFFFF;border-radius:12px;display:block;margin-bottom:12px" shape-rendering="crispEdges" role="img" aria-label="Code to scan"><path fill="black"/></svg>
       <div class="item-sub" id="linkVal" style="word-break:break-all;color:#FFFFFF"></div>
     </div>
 
@@ -2134,6 +2136,9 @@ document.getElementById('mkLink').onclick=async()=>{
     const r=await api('/api/admin/link',{method:'POST'});
     document.getElementById('linkBox').classList.remove('hidden');
     document.getElementById('linkVal').textContent=r.link;
+    const qr=document.getElementById('linkQr');
+    qr.setAttribute('viewBox',`0 0 ${r.code.size} ${r.code.size}`);
+    qr.firstElementChild.setAttribute('d',r.code.path);
   }catch(e){showErr(e.message);}
 };
 document.getElementById('logout').onclick=async()=>{memToken=null;await fetch('/auth/logout',{method:'POST',credentials:'same-origin'});location.reload();};

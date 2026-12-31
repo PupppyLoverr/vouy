@@ -773,6 +773,13 @@ fn drive(mut app: App, w: &mut Watch, rig: &mut Rig, phone: &Arc<Phone>, dir: &P
     let said = w.good.join(", ");
     w.check(&mut app, flipped, &format!("a server setting flips from {before:?} (toasts: {said})"));
     w.wait(&mut app, Duration::from_secs(5), |a| a.asking().is_empty());
+    app.open(Route::Home);
+    app.open(Route::Pet);
+    w.see(&mut app, "is connected to this server", 10);
+    w.flip(&mut app, "Show on your computer");
+    let shown = w.wait(&mut app, Duration::from_secs(5), |a| toggle(a, "Show on your computer") == Some(true));
+    w.check(&mut app, shown, "the pet switch is kept on the server");
+    w.wait(&mut app, Duration::from_secs(5), |a| a.asking().is_empty());
 
     drop(app);
     let mut app = open_app(dir, phone);

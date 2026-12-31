@@ -403,7 +403,7 @@ pub fn spinner(size: f32, color: Color, width: f32) -> Node {
 }
 
 pub fn web(url: impl Into<String>) -> Node {
-    leaf(Kind::Web { url: url.into(), html: None, proxy: None, pass: None, pad_top: 0., pad_bottom: 0., rev: 0, dark: true })
+    leaf(Kind::Web { url: url.into(), html: None, proxy: None, pass: None, pad_top: 0., pad_bottom: 0., rev: 0, dark: true, pin: None })
 }
 
 pub fn camera(scan: bool, on: bool) -> Node {

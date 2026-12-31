@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::data::PetOne;
+use super::data::{PetComputer, PetOne};
 use super::sheets::{Confirm, Field};
 use crate::app::{App, Cx, How, Part, Screen, Theme};
 use crate::kit;
@@ -98,6 +98,17 @@ fn set(cx: &mut Cx, pet: &str, key: &str, value: Value) {
     cx.parts.set::<PetHere>(|h| h.change(pet, key, &value));
 }
 
+const AWAY: &str = "It shows there once Vouy on your computer is connected to this server.";
+
+fn computer(cx: &mut Cx, on: bool) {
+    cx.guess("pet.get", &json!({}), |v| v["computer"] = json!(on));
+    cx.post("pet.set", json!({"computer": on}), move |_: &mut Pet, cx, got| match got {
+        Ok(v) if on && v["computers"].as_u64() == Some(0) => cx.toast("Connect Vouy on your computer to this server to see it there"),
+        Ok(_) => {}
+        Err(why) => cx.sorry(why),
+    });
+}
+
 fn current(cx: &mut Cx) -> Option<PetOne> {
     let here = cx.parts.get::<PetHere>();
     here.pets.iter().find(|p| Some(&p.id) == here.pet.as_ref()).or(here.pets.first()).cloned()
@@ -129,6 +140,7 @@ impl Screen for Pet {
         let mut kids = vec![super::heading("Pet")];
         let mut id = String::new();
         let many = cx.parts.get::<PetHere>().pets.len();
+        let desk = cx.get::<PetComputer>("pet.get", json!({}));
         {
             {
                 match current(cx) {
@@ -168,10 +180,19 @@ impl Screen for Pet {
                                 kit::line("Show on the Lock Screen", "")
                                     .right(kit::tog(&t, lock).say("Show on the Lock Screen").switched(|_: &mut Pet, cx, on| cx.parts.set::<PetHere>(|h| h.lock = on)))
                                     .node(&t),
+                                kit::line("Show on your computer", "")
+                                    .right(kit::tog(&t, desk.data.as_ref().is_some_and(|d| d.computer)).say("Show on your computer").switched(|_: &mut Pet, cx, on| computer(cx, on)))
+                                    .node(&t),
                             ],
                         )
                         .mt(14.);
                         kids.extend([first, second]);
+                        let why = match (&desk.data, &desk.error) {
+                            (Some(d), _) if d.computers == 0 => Some(AWAY.to_string()),
+                            (None, Some(e)) => Some(e.clone()),
+                            _ => None,
+                        };
+                        kids.extend(why.map(|w| kit::note(&t, w)));
                     }
                 }
             }

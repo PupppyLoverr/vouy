@@ -45,6 +45,10 @@ In the Vouy app, open **Settings**, **General**, **Your servers**:
 - Click **Connect with Google** (launches `<server>/auth/google?client=desktop`), **or**
 - Paste a one-time link from the setup output or `docker compose exec vouy vouy-server link`.
 
+### Connect the phone app
+
+On a computer that is already connected, open **Settings**, **General**, **Your servers** and press **Pair mobile app** next to the server. In Vouy on the phone, tap **Scan the code**. `/admin` shows a code under **Connect link**, and so does `docker compose exec vouy vouy-server link` in a terminal once `VOUY_HOST` is set. Without a camera, paste the link under **Paste a link instead**. Each link works once, for one hour, and only an admin can make one. See [mobile/README.md](../mobile/README.md).
+
 ## Admin Panel & 10-Seat Organization Policy
 
 Open **`/admin`** on your server (or the **Admin** view inside `vo.uy/beta` while connected to your server):
@@ -97,6 +101,7 @@ If Caddy, Traefik, Nginx, or Cloudflare Tunnel already gives you `https`, set `V
 | `VOUY_LISTEN` | Address and port inside the container (`0.0.0.0:7332` default). |
 | `VOUY_NAME` | The name a phone shows for this server |
 | `VOUY_RUNS` | How many phone tasks may be open at once, 16 if not set |
+| `VOUY_PUSH_RELAY` | The push relay that sends phone notifications (see `mobile/relay`). Notifications are off without it |
 
 ## Build it yourself
 

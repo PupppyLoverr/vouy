@@ -36,7 +36,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Vouy uses the camera to scan a server code and to take photos you add to a task.</string>
+	<string>Vouy uses the camera to scan your server's code, and to take photos and scan pages you add to a task.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
@@ -49,11 +49,11 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Vouy uses the microphone when you talk to it or dictate a task.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Vouy turns what you say into text on this iPhone.</string>
+	<string>Vouy turns what you say into text when you dictate or talk to it. Apple does this on the device when it can, and on its own servers when it can't.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Vouy saves pictures you choose to your library.</string>
+	<string>Vouy saves a picture to your library only when you choose Save Image.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Vouy uses Face ID to open when you have locked it.</string>
+	<string>Vouy asks for Face ID when you open it, if you turned on Open with Face ID.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

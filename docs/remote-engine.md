@@ -26,4 +26,4 @@ The goal: your agent keeps working when your laptop is closed. You run the same 
 2. Hosts in the app, and the place picker in the composer.
 3. Tides running on the host.
 4. Webhook triggers.
-5. Phone app as a thin ACP client.
+5. The phone app, a native app that talks to the host (see [mobile-app-plan.md](mobile-app-plan.md)).

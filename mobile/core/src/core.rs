@@ -1200,10 +1200,10 @@ impl Task {
 }
 
 impl Core {
-    pub fn proxy(&self, server: &str) -> Option<(String, String)> {
+    pub fn proxy(&self, server: &str) -> Option<(String, String, Option<String>)> {
         let saved = lock(&self.inner.server(server)?.saved).clone();
         let to = Address::read(&saved.url).ok()?;
-        Some((to.place(), self.inner.vault.get(saved.id)?))
+        Some((to.place(), self.inner.vault.get(saved.id)?, to.pin))
     }
 
     pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
@@ -1493,6 +1493,31 @@ mod tests {
         fn tasks_changed(&self) {}
         fn task_changed(&self, _: String) {}
         fn news(&self, _: String, _: String) {}
+    }
+
+    struct Kept;
+
+    impl KeyVault for Kept {
+        fn get(&self, _: String) -> Option<String> {
+            Some("k".into())
+        }
+        fn set(&self, _: String, _: String) -> bool {
+            true
+        }
+        fn remove(&self, _: String) {}
+    }
+
+    #[test]
+    fn the_page_proxy_carries_the_pinned_certificate() {
+        let dir = std::env::temp_dir().join(format!("vouy-pin-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Kept), Arc::new(Nobody)).unwrap();
+        for (id, url) in [("mac", "vouy://10.0.0.2:7332/?pin=abc"), ("far", "https://far.example/#token=t")] {
+            let saved = Saved { id: id.into(), url: url.into(), name: "Mac".into(), provider: None, agreed: true };
+            lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        }
+        assert_eq!(core.proxy("mac"), Some(("10.0.0.2:7332".into(), "k".into(), Some("abc".into()))));
+        assert_eq!(core.proxy("far"), Some(("far.example:443".into(), "k".into(), None)));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

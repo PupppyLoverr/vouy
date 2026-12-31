@@ -141,7 +141,12 @@ extension ItemView {
             s.dismissByUser()
             return
         }
-        if n.acts & Acts.tap != 0 { s.did(n.id, .tap) }
+        guard n.acts & Acts.tap != 0 else { return }
+        if n.role == .link, case .text = n.kind, let p = press?.spot {
+            s.did(n.id, .tapAt(x: Float(p.x), y: Float(p.y)))
+        } else {
+            s.did(n.id, .tap)
+        }
     }
 
     @objc func held(_ g: UILongPressGestureRecognizer) {
