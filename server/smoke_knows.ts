@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync } from "node:fs";
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
 const [home, work] = [process.argv[3]!, process.argv[4]!];
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
@@ -36,6 +36,9 @@ put(`${path}/AGENTS.md`, "# Aurora\n- Use pnpm\n- Plain words\n");
 put(`${path}/scripts/check.sh`, "#!/bin/sh\necho checked\nexit 0\n");
 put(`${path}/.vouy/hooks.json`, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "shell", hooks: [{ type: "command", command: "./scripts/check.sh" }] }] } }));
 put(`${path}/tools/pack/release-notes/SKILL.md`, "---\nname: release-notes\ndescription: Plain notes from the last commits\n---\nWrite them.\n");
+put(`${path}/.mcp.json`, JSON.stringify({ mcpServers: { "aurora-db": { command: "python3", args: [process.argv[5]!] } } }));
+const { path: other } = await a.call("new_folder", { name: "umbrella" });
+symlinkSync(`${home}/.vouy/settings.json`, `${other}/AGENTS.md`);
 put(`${home}/.vouy/hooks.json`, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo done" }] }] } }));
 
 const m1 = (await a.call("knows.memory_add", { text: "Sam likes short answers" })).item;
@@ -81,10 +84,12 @@ await a.call("knows.rule_save", { rule: "everywhere/AGENTS.md", text: "Be brief.
 need(readFileSync(`${home}/.vouy/AGENTS.md`, "utf8") === "Be brief.\n", "a rules file is written");
 need((await a.call("knows.rule", { rule: "aurora/AGENTS.md" })).text.includes("pnpm"), "a rules file is read");
 need((await a.call("knows.rule", { rule: "aurora/../../etc/AGENTS.md" })).error, "a path outside is refused");
+need((await a.call("knows.rule", { rule: "umbrella/AGENTS.md" })).error && !rules.items.some((r: any) => r.place === "umbrella"), "a project's link to a file outside is never read");
 
 let hooks = await a.call("knows.hooks");
 const asked = hooks.asks?.find((h: any) => h.project === "aurora");
 need(asked?.script === "scripts/check.sh" && asked.when === "Before each command", "a project's hook asks, with its script");
+need(asked.servers?.includes("aurora-db"), "the ask says which project connectors trusting it lets in");
 need((await a.call("knows.hook_script", { project: "aurora", hook: asked.id })).text.includes("echo checked"), "the script can be read");
 await a.call("knows.hook_keep_off", { project: "aurora" });
 hooks = await a.call("knows.hooks");
@@ -114,7 +119,7 @@ need((await a.call("knows.connectors")).items.some((c: any) => c.name === "rain-
 need((await a.call("knows.connector_add", { title: "Weather", address: "http://weather.example.com/mcp" })).error, "a plain http address is refused");
 const notion = await a.call("knows.connect", { connector: "notion" });
 need(notion.url || notion.error, `connecting Notion answers (${notion.url ? "sign-in link" : notion.error})`);
-need((await a.call("knows.connectors")).items.some((c: any) => c.name === "notion"), "Notion is added for its sign-in");
+need((await a.call("knows.connectors")).items.some((c: any) => c.name === "notion") === Boolean(notion.url), "Notion stays only when its sign-in started");
 await a.call("knows.connector_remove", { name: "rain-data" });
 need(!(await a.call("knows.connectors")).items.some((c: any) => c.name === "rain-data"), "a connector is removed");
 need(!JSON.stringify(JSON.parse(readFileSync(`${home}/.vouy/settings.json`, "utf8")).permission ?? {}).includes("rain-data"), "its ask rule goes too");

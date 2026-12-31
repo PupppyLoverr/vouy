@@ -95,7 +95,6 @@ pub fn title(model: &str) -> String {
 
 #[derive(Default)]
 struct Model {
-    provider: String,
     tokens: u64,
     cost: f64,
 }
@@ -104,7 +103,7 @@ struct Tally {
     from: i64,
     tz: i64,
     days: HashMap<i64, (u64, f64)>,
-    models: HashMap<String, Model>,
+    models: HashMap<(String, String), Model>,
     input: u64,
     output: u64,
     cost: f64,
@@ -128,7 +127,7 @@ impl Tally {
         let model = d["served_model"].as_str().or(d["model"].as_str()).unwrap_or("unknown");
         let model = model.strip_prefix(&format!("{provider}/")).unwrap_or(model);
         let cost = d["cost_usd"].as_f64().unwrap_or_else(|| cost_of(provider, model, input, cache, output));
-        let m = self.models.entry(model.to_string()).or_insert_with(|| Model { provider: provider.to_string(), ..Model::default() });
+        let m = self.models.entry((provider.to_string(), model.to_string())).or_default();
         m.tokens += input + output;
         m.cost += cost;
         self.input += input;
@@ -167,6 +166,10 @@ fn get(at: &Place, ask: &Value) -> Value {
     let root = vouy(at).join("sessions/v2");
     for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
         let Ok(file) = std::fs::File::open(entry.path().join("log.jsonl")) else { continue };
+        let changed = file.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(i64::MAX, |d| d.as_secs() as i64);
+        if changed + DAY < from {
+            continue;
+        }
         let mut used = false;
         for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
             if !line.contains("\"model_call\"") {
@@ -188,9 +191,9 @@ fn get(at: &Place, ask: &Value) -> Value {
         json!({"day": day, "tokens": tokens, "cost": round(cost)})
     }).collect();
     let top = days.iter().enumerate().max_by_key(|(i, d)| (d["tokens"].as_u64().unwrap_or(0), *i)).map_or(0, |(i, _)| i);
-    let mut models: Vec<(String, Model)> = t.models.into_iter().collect();
+    let mut models: Vec<((String, String), Model)> = t.models.into_iter().collect();
     models.sort_by(|a, b| b.1.tokens.cmp(&a.1.tokens).then(a.0.cmp(&b.0)));
-    let models: Vec<Value> = models.into_iter().map(|(name, m)| json!({"model": name, "title": title(&name), "provider": m.provider, "tokens": m.tokens, "cost": round(m.cost), "free": free(&m.provider.to_ascii_lowercase(), &name.to_ascii_lowercase())})).collect();
+    let models: Vec<Value> = models.into_iter().map(|((provider, name), m)| json!({"model": name, "title": title(&name), "provider": provider, "tokens": m.tokens, "cost": round(m.cost), "free": free(&provider.to_ascii_lowercase(), &name.to_ascii_lowercase())})).collect();
     json!({"range": range, "tokens": t.input + t.output, "input": t.input, "output": t.output, "cost": round(t.cost), "calls": t.calls, "tasks": t.tasks, "days": days, "top": top, "models": models, "cut": cut})
 }
 
@@ -221,12 +224,13 @@ mod tests {
             call(now - 40 * DAY, "anthropic", "claude-opus-5-5", 10, 0, json!({})),
             call(now - 60, "anthropic", "claude-opus-5-5", 999, 0, json!({"outcome": "failed"})),
             call(now - 60, "anthropic", "claude-opus-5-5", 999, 0, json!({"purpose": "title"})),
+            call(now - 120, "ollama", "gpt-6", 1000, 0, json!({})),
             "not json".into(),
         ];
         std::fs::write(dir.join("log.jsonl"), lines.join("\n")).unwrap();
         let week = get(&at, &json!({"range": "7d", "tz": 0}));
         assert_eq!(week["days"].as_array().unwrap().len(), 7);
-        assert_eq!(week["tokens"], 1_100_000 + 500_000 + 300_000 + 1_100_000);
+        assert_eq!(week["tokens"], 1_100_000 + 500_000 + 300_000 + 1_100_000 + 1000);
         assert_eq!(week["top"], 6);
         assert_eq!(week["models"][0]["title"], "Opus 5.5");
         assert!((week["models"][0]["cost"].as_f64().unwrap() - 22.5).abs() < 1e-6);
@@ -234,13 +238,21 @@ mod tests {
         assert!((sonnet["cost"].as_f64().unwrap() - 2.34).abs() < 1e-6);
         let qwen = week["models"].as_array().unwrap().iter().find(|m| m["model"] == "qwen3-coder").unwrap();
         assert_eq!((qwen["free"].as_bool(), qwen["title"].as_str()), (Some(true), Some("Qwen 3 Coder")));
-        assert!(week["models"].as_array().unwrap().iter().any(|m| m["model"] == "gpt-6" && m["title"] == "GPT-6" && m["cost"] == 2.0));
+        assert!(week["models"].as_array().unwrap().iter().any(|m| m["model"] == "gpt-6" && m["provider"] == "openai" && m["title"] == "GPT-6" && m["cost"] == 2.0 && m["free"] == false));
+        assert!(week["models"].as_array().unwrap().iter().any(|m| m["model"] == "gpt-6" && m["provider"] == "ollama" && m["free"] == true && m["tokens"] == 1000));
         assert_eq!(get(&at, &json!({"range": "30d"}))["days"].as_array().unwrap().len(), 30);
         let all = get(&at, &json!({"range": "all", "tz": -480}));
         assert_eq!(all["days"].as_array().unwrap().len(), 41);
         assert_eq!(all["tasks"], 1);
         let first = all["days"][0]["day"].as_i64().unwrap();
         assert_eq!((first - 480 * 60).rem_euclid(DAY), 0);
+        let old = vouy(&at).join("sessions/v2/old");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("log.jsonl"), call(now - 60 * DAY, "anthropic", "claude-opus-5-5", 7, 0, json!({}))).unwrap();
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(59 * DAY as u64);
+        std::fs::File::options().write(true).open(old.join("log.jsonl")).unwrap().set_modified(back).unwrap();
+        assert_eq!(get(&at, &json!({"range": "7d"}))["tokens"], week["tokens"]);
+        assert_eq!(get(&at, &json!({"range": "all"}))["tasks"], 2);
     }
 
     #[test]

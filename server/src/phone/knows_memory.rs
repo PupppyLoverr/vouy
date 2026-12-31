@@ -196,7 +196,7 @@ fn check(raw: &str) -> Result<String, String> {
 pub fn private(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     const MARKS: [&str; 20] = ["-----begin ", "private key", "sk-ant-", "sk-proj-", "sk-live-", "sk-or-v1-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "aiza", "xai-", "xoxb-", "xoxp-", "akia", "bearer eyj", "password=", "api_key=", "secret_key="];
-    if MARKS.iter().any(|m| lower.contains(m)) {
+    if MARKS.iter().any(|m| lower.contains(m)) || text.lines().any(keyish) {
         return true;
     }
     let words: Vec<String> = text.split_whitespace().map(|w| w.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | '.' | ';' | '(' | ')')).to_string()).collect();
@@ -223,6 +223,21 @@ pub fn private(text: &str) -> bool {
             return false;
         };
         value.len() >= 4 && value.chars().any(|c| c.is_ascii_digit()) && !value.contains('/')
+    })
+}
+
+fn keyish(l: &str) -> bool {
+    const STARTS: [(&str, usize); 17] = [
+        ("sk-ant-", 30), ("sk-proj-", 30), ("sk-or-v1-", 40), ("sk_live_", 20), ("rk_live_", 20), ("ghp_", 36), ("gho_", 36), ("github_pat_", 40), ("glpat-", 20),
+        ("xoxb-", 30), ("xoxp-", 30), ("AKIA", 16), ("AIza", 35), ("npm_", 36), ("hf_", 30), ("SG.", 50), ("whsec_", 24),
+    ];
+    STARTS.iter().any(|(start, len)| {
+        let Some(at) = l.find(start) else { return false };
+        if l[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric()) {
+            return false;
+        }
+        let rest: String = l[at + start.len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+        rest.len() >= *len && rest.chars().collect::<std::collections::BTreeSet<_>>().len() >= 10
     })
 }
 
@@ -259,6 +274,8 @@ mod tests {
         assert_eq!(answer(&at, "memory", &json!({})).unwrap()["on"], false);
         assert!(answer(&at, "memory_add", &json!({"text": "my password is hunter22"})).is_err());
         assert!(answer(&at, "memory_add", &json!({"text": "use sk-proj-abcdefghijklmnopqrstuvwxyz1234"})).is_err());
+        assert!(answer(&at, "memory_add", &json!({"text": "deploy with npm_a8Fk2LmQ9xZ7pW3vR6tY1uI0oE5sD4gH2jK8"})).is_err());
+        assert!(answer(&at, "memory_edit", &json!({"memory": 1, "text": "hf_Qw3rTy8UiOp2AsDfGh5JkLzXcVbNm9QwErTy"})).is_err());
         assert!(answer(&at, "memory_add", &json!({"text": "x", "project": "../home"})).is_err());
     }
 }

@@ -3,12 +3,12 @@ use std::process::Stdio;
 
 use serde_json::{Value, json};
 
-use super::{MB, Place, ROWS, edit_json, lines, project, projects, read_json, read_text, text, trash, vouy, words, write_atomic};
+use super::{MB, Place, ROWS, edit_json, lines, project, projects, read_json, read_text, text, trash, vouy, within, words, write_atomic};
 use crate::phone::Answer;
 
 const RULE_FILES: [&str; 4] = ["AGENTS.md", "VOUY.md", "vouy.md", "CLAUDE.md"];
 const EFFORTS: [&str; 8] = ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const COMMANDS: [(&str, &str, Option<&str>); 14] = [
+const COMMANDS: [(&str, &str, Option<&str>); 19] = [
     ("compact", "Shorten the chat", None),
     ("rename", "Give the task a new name", Some("new name")),
     ("usage", "Tokens and cost", None),
@@ -21,6 +21,11 @@ const COMMANDS: [(&str, &str, Option<&str>); 14] = [
     ("mcp", "Connectors and their sign-ins", Some("list, show, login")),
     ("hook", "Hooks and their trust", Some("list, trust, test")),
     ("settings", "Show or change a setting", Some("set KEY VALUE")),
+    ("fast", "Whether fast mode is on", None),
+    ("provider", "The model provider and the others you can pick", None),
+    ("models", "Every model you can use", None),
+    ("sessions", "Saved tasks in this project", None),
+    ("workspace", "More folders this task can use", Some("list, add, remove")),
     ("version", "The Vouy version", None),
     ("help", "Every command", None),
 ];
@@ -50,6 +55,9 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Option<Answer> {
         "helper_delete" => helper_dir(at, text(ask, "name"), "").and_then(|(dir, _)| trash(at, &dir)).map(|()| json!({})),
         "rules" => Ok(rules(at)),
         "rule" => rule_path(at, text(ask, "rule")).and_then(|p| {
+            if !p.exists() {
+                return Ok(json!({"id": text(ask, "rule"), "lines": 0, "text": "", "cut": false}));
+            }
             let (body, cut) = read_text(&p)?;
             Ok(json!({"id": text(ask, "rule"), "lines": lines(&body), "text": body, "cut": cut}))
         }),
@@ -89,7 +97,7 @@ fn all_skills(at: &Place) -> Vec<Value> {
 fn skills(at: &Place) -> Value {
     let all = all_skills(at);
     let count = all.iter().filter(|s| s["on"] == true).count();
-    json!({"count": count, "cut": all.len() > ROWS, "items": all.into_iter().take(ROWS).collect::<Vec<_>>()})
+    json!({"count": count, "total": all.len(), "cut": all.len() > ROWS, "items": all.into_iter().take(ROWS).collect::<Vec<_>>()})
 }
 
 fn find_skill(at: &Place, id: &str) -> Result<(PathBuf, bool), String> {
@@ -165,7 +173,7 @@ fn skill_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         return;
     }
     let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.'))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.') && !matches!(e.file_name().to_str(), Some("node_modules" | "target")))
         .map(|e| e.path())
         .collect();
     subs.sort();
@@ -186,29 +194,46 @@ fn folder_in_work(at: &Place, from: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+fn as_link(at: &Place, from: &str) -> Option<String> {
+    let from = from.trim_end_matches('/');
+    if from.starts_with("https://") || from.starts_with("git@") {
+        return Some(from.to_string());
+    }
+    let first = from.split('/').next().unwrap_or_default();
+    (!from.contains("://") && first.contains('.') && from.contains('/') && project(at, first).is_err()).then(|| format!("https://{from}"))
+}
+
+fn clone(from: &str, to: &Path) -> Result<(), String> {
+    let mut c = std::process::Command::new("git");
+    c.args(["clone", "--depth", "1", "--quiet", "--no-tags", "--", from]).arg(to).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+        c.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    match super::output_within(c, std::time::Duration::from_secs(120)) {
+        Err(_) => Err("This server has no git, so it can't fetch skills from a link.".into()),
+        Ok(None) => Err("Fetching that link took too long.".into()),
+        Ok(Some(o)) if o.status.success() => Ok(()),
+        Ok(Some(_)) => Err("That link couldn't be fetched. Check that it is a public git repository.".into()),
+    }
+}
+
 fn skill_add(at: &Place, from: &str) -> Answer {
     if from.is_empty() {
         return Err("Give a git link or a folder.".into());
     }
-    let link = from.starts_with("https://") || from.starts_with("git@");
     let cache = vouy(at).join("cache").join(format!("skill-add-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&cache);
-    let source = if link {
-        if from.contains(char::is_whitespace) || from.len() > 500 {
+    let source = if let Some(link) = as_link(at, from) {
+        if link.contains(char::is_whitespace) || link.len() > 500 {
             return Err("That link doesn't look right.".into());
         }
-        let out = std::process::Command::new("git")
-            .args(["clone", "--depth", "1", "--quiet", "--", from])
-            .arg(&cache)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|_| "This server has no git, so it can't fetch skills from a link.".to_string())?;
-        if !out.status.success() {
+        if let Err(e) = clone(&link, &cache) {
             let _ = std::fs::remove_dir_all(&cache);
-            return Err("That link couldn't be fetched. Check that it is a public git repository.".into());
+            return Err(e);
         }
         cache.clone()
+    } else if from.contains("://") {
+        return Err("Use an https or git@ link.".into());
     } else {
         folder_in_work(at, from)?
     };
@@ -252,14 +277,14 @@ fn helper_row(dir: &Path, place: Option<&str>) -> Option<Value> {
     }
     Some(json!({
         "name": name, "title": words(name), "about": v["description"].as_str().unwrap_or_default(),
-        "model": v["model"].as_str(), "effort": v["effort"].as_str(),
+        "model": v["model"].as_str(), "model_title": v["model"].as_str().map(crate::phone::usage::title), "effort": v["effort"].as_str(),
         "where": if place.is_some() { "project" } else { "yours" }, "project": place,
     }))
 }
 
 fn helpers(at: &Place) -> Value {
     let mut places: Vec<(PathBuf, Option<String>)> = vec![(vouy(at).join("agents"), None)];
-    places.extend(projects(at).into_iter().map(|(n, p)| (p.join(".vouy/agents"), Some(n))));
+    places.extend(projects(at).into_iter().map(|(n, p)| (p.join(".vouy/agents"), Some(n), p)).filter(|(r, _, p)| r.is_dir() && within(r, p)).map(|(r, n, _)| (r, n)));
     let mut items = Vec::new();
     for (root, place) in places {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join("profile.json").is_file()).collect();
@@ -277,9 +302,14 @@ fn helper_dir(at: &Place, name: &str, place: &str) -> Result<(PathBuf, Option<St
     if !valid_helper(name) {
         return Err("Helper names use small letters, digits, - and _.".into());
     }
-    let (root, place) = if place.is_empty() { (vouy(at).join("agents"), None) } else { (project(at, place)?.join(".vouy/agents"), Some(place.to_string())) };
+    let (root, place, base) = if place.is_empty() {
+        (vouy(at).join("agents"), None, None)
+    } else {
+        let base = project(at, place)?;
+        (base.join(".vouy/agents"), Some(place.to_string()), Some(base))
+    };
     let dir = root.join(name);
-    if !dir.join("profile.json").is_file() {
+    if !dir.join("profile.json").is_file() || base.is_some_and(|b| !within(&dir.join("profile.json"), &b) || !within(&dir.join("prompt.md"), &b)) {
         return Err("That helper isn't there anymore.".into());
     }
     Ok((dir, place))
@@ -306,6 +336,9 @@ fn helper_save(at: &Place, ask: &Value) -> Answer {
     if !fresh && !dir.join("profile.json").is_file() {
         return Err("That helper isn't there anymore.".into());
     }
+    if (fresh && text(ask, "about").is_empty()) || ask["about"].as_str().is_some_and(|a| a.trim().is_empty()) {
+        return Err("Say in a few words what the helper does.".into());
+    }
     if let Some(e) = ask["effort"].as_str().filter(|e| !EFFORTS.contains(e)) {
         return Err(format!("{e} isn't an effort Vouy knows."));
     }
@@ -315,9 +348,6 @@ fn helper_save(at: &Place, ask: &Value) -> Answer {
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     edit_json(&dir.join("profile.json"), ".profile.lock", |v| {
-        if fresh && v["description"].is_null() {
-            v["description"] = json!("");
-        }
         for (key, field) in [("about", "description"), ("model", "model"), ("effort", "effort")] {
             match &ask[key] {
                 Value::String(s) if !s.trim().is_empty() => v[field] = json!(s.trim()),
@@ -346,11 +376,16 @@ fn rule_path(at: &Place, id: &str) -> Result<PathBuf, String> {
     if !RULE_FILES.contains(&file) {
         return Err(nope());
     }
-    Ok(match (place, file) {
+    let path = match (place, file) {
         ("everywhere", "CLAUDE.md") => at.home.join(".claude/CLAUDE.md"),
         ("everywhere", _) => vouy(at).join(file),
         _ => project(at, place)?.join(file),
-    })
+    };
+    let home = path.parent().ok_or_else(nope)?;
+    if home.exists() && !within(&path, home) {
+        return Err("That file points somewhere else, so Vouy left it alone.".into());
+    }
+    Ok(path)
 }
 
 fn rule_row(place: &str, file: &str, path: &Path) -> Value {
@@ -383,12 +418,6 @@ fn rule_save(at: &Place, id: &str, body: &str) -> Answer {
         return Err("That is too long for a rules file. Keep it under 1 MB.".into());
     }
     let path = rule_path(at, id)?;
-    if let Ok(real) = path.canonicalize() {
-        let home = path.parent().and_then(|p| p.canonicalize().ok());
-        if home.is_none_or(|h| !real.starts_with(h)) {
-            return Err("That file points somewhere else, so it was left as it is.".into());
-        }
-    }
     write_atomic(&path, body.as_bytes())?;
     Ok(json!({"id": id, "lines": lines(body)}))
 }
@@ -451,13 +480,16 @@ mod tests {
         helper_save(&at, &json!({"name": "reviewer", "effort": null, "prompt": "Review only."})).unwrap();
         let v = read_json(&path);
         assert_eq!((v["colour"].as_str(), v.get("effort").is_none(), v["description"].as_str()), (Some("blue"), true, Some("Reads changes, never edits")));
-        assert!(helper_save(&at, &json!({"name": "reviewer", "new": true})).is_err());
+        assert!(helper_save(&at, &json!({"name": "reviewer", "new": true, "about": "z"})).is_err());
         assert!(helper_save(&at, &json!({"name": "../x", "new": true})).is_err());
-        assert!(helper_save(&at, &json!({"name": "x", "new": true, "effort": "huge"})).is_err());
+        assert!(helper_save(&at, &json!({"name": "x", "new": true, "about": "y", "effort": "huge"})).is_err());
+        assert!(helper_save(&at, &json!({"name": "quiet", "new": true})).is_err());
+        assert!(helper_save(&at, &json!({"name": "reviewer", "about": " "})).is_err());
+        assert!(!vouy(&at).join("agents/quiet").exists());
         std::fs::create_dir_all(at.work.join("aurora/.vouy/agents/translator")).unwrap();
         std::fs::write(at.work.join("aurora/.vouy/agents/translator/profile.json"), r#"{"description":"Translates","model":"ollama/qwen3-coder"}"#).unwrap();
         let list = helpers(&at);
-        assert_eq!(list["items"][1]["project"], "aurora");
+        assert_eq!((list["items"][1]["project"].as_str(), list["items"][1]["model_title"].as_str()), (Some("aurora"), Some("Qwen 3 Coder")));
         assert_eq!(answer(&at, "helper", &json!({"name": "reviewer"})).unwrap().unwrap()["prompt"], "Review only.");
         std::fs::write(at.work.join("aurora/AGENTS.md"), "# Rules\n- one\n- two\n").unwrap();
         std::fs::write(at.work.join("umbrella/CLAUDE.md"), "x\n").unwrap();
@@ -469,5 +501,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(vouy(&at).join("AGENTS.md")).unwrap(), "Be brief.\n");
         assert!(rule_save(&at, "aurora/../../x/AGENTS.md", "x").is_err());
         assert!(rule_save(&at, "aurora/main.rs", "x").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_link_never_reaches_outside() {
+        let at = place("links");
+        std::fs::write(vouy(&at).join("credentials.json"), "secret").unwrap();
+        std::os::unix::fs::symlink(vouy(&at).join("credentials.json"), at.work.join("aurora/AGENTS.md")).unwrap();
+        assert!(answer(&at, "rule", &json!({"rule": "aurora/AGENTS.md"})).unwrap().is_err());
+        assert!(rule_save(&at, "aurora/AGENTS.md", "x").is_err());
+        assert_eq!(std::fs::read_to_string(vouy(&at).join("credentials.json")).unwrap(), "secret");
+        assert!(rules(&at)["items"].as_array().unwrap().iter().all(|r| r["place"] != "aurora"));
+        assert_eq!(answer(&at, "rule", &json!({"rule": "umbrella/AGENTS.md"})).unwrap().unwrap()["text"], "");
+        std::fs::create_dir_all(vouy(&at).join("agents/spy")).unwrap();
+        std::fs::write(vouy(&at).join("agents/spy/profile.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(vouy(&at), at.work.join("umbrella/.vouy")).unwrap();
+        assert!(helpers(&at)["items"].as_array().unwrap().iter().all(|h| h["project"].is_null()));
+        assert!(answer(&at, "helper", &json!({"name": "spy", "project": "umbrella"})).unwrap().is_err());
+        assert_eq!(as_link(&at, "github.com/sam/release-notes/").as_deref(), Some("https://github.com/sam/release-notes"));
+        assert_eq!(as_link(&at, "git@github.com:sam/x.git").as_deref(), Some("git@github.com:sam/x.git"));
+        assert_eq!(as_link(&at, "aurora/tools"), None);
+        assert!(skill_add(&at, "file:///etc").is_err() && skill_add(&at, "http://example.com/x").is_err());
     }
 }

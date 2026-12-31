@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::time::timeout;
 
-use super::{Place, edit_json, engine, plain_line, project, projects, read_json, run, text, vouy};
+use super::{Place, edit_json, edit_json_in, engine, plain_line, project, projects, read_json, run, text, vouy};
 use crate::WsIdentity;
 use crate::phone::{Answer, Live, helper};
 
@@ -89,8 +89,13 @@ fn mcp(at: &Place, cwd: &Path, args: &[&str]) -> Result<String, String> {
     run(c)
 }
 
+fn listing(at: &Place, cwd: &Path) -> Result<Vec<Value>, String> {
+    let said = mcp(at, cwd, &["list", "--json"])?;
+    serde_json::from_str::<Value>(said.trim()).ok().and_then(|v| v["servers"].as_array().cloned()).ok_or_else(|| "The connector list can't be read.".to_string())
+}
+
 fn listed(at: &Place, cwd: &Path) -> Vec<Value> {
-    mcp(at, cwd, &["list", "--json"]).ok().and_then(|t| serde_json::from_str::<Value>(t.trim()).ok()).and_then(|v| v["servers"].as_array().cloned()).unwrap_or_default()
+    listing(at, cwd).unwrap_or_default()
 }
 
 fn state(s: &Value) -> &'static str {
@@ -106,7 +111,8 @@ fn state(s: &Value) -> &'static str {
 }
 
 fn rule(name: &str) -> String {
-    format!("mcp_{name}_*")
+    let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') { c } else { '_' }).collect();
+    format!("mcp_{}_*", if clean.is_empty() { "server" } else { &clean })
 }
 
 fn shown(at: &Place, s: &Value, place: Option<&str>) -> Value {
@@ -125,14 +131,14 @@ fn shown(at: &Place, s: &Value, place: Option<&str>) -> Value {
     })
 }
 
-fn connectors(at: &Place) -> Value {
-    let mut items: Vec<Value> = listed(at, &at.work).iter().filter(|s| s["source"] != "project").map(|s| shown(at, s, None)).collect();
+fn connectors(at: &Place) -> Answer {
+    let mut items: Vec<Value> = listing(at, &at.work)?.iter().filter(|s| s["source"] != "project").map(|s| shown(at, s, None)).collect();
     for (name, dir) in projects(at).into_iter().filter(|(_, d)| d.join(".mcp.json").is_file()) {
         items.extend(listed(at, &dir).iter().filter(|s| s["source"] == "project").map(|s| shown(at, s, Some(&name))));
     }
     let have: Vec<&str> = items.iter().filter_map(|i| i["name"].as_str()).collect();
     let popular: Vec<Value> = CATALOGUE.iter().filter(|i| !have.contains(&i.id)).map(|i| json!({"id": i.id, "title": i.title, "about": i.about, "icon": i.id, "group": i.group, "can": !i.url.is_empty()})).collect();
-    json!({"count": CATALOGUE.len(), "items": items, "popular": popular})
+    Ok(json!({"count": CATALOGUE.len(), "items": items, "popular": popular}))
 }
 
 fn ask_rule(at: &Place, name: &str, on: bool) -> Result<(), String> {
@@ -193,7 +199,8 @@ fn add(at: &Place, ask: &Value) -> Answer {
         mcp(at, &dir, &["approve", &name])?;
     }
     ask_rule(at, &name, ask["ask"].as_bool().unwrap_or(false))?;
-    Ok(json!({"name": name, "needs_login": !address.is_empty()}))
+    let st = listed(at, &dir).iter().find(|s| s["name"] == name.as_str()).map(state).unwrap_or("idle");
+    Ok(json!({"name": name, "state": st, "needs_login": st == "needs_login" || (!address.is_empty() && st != "ready")}))
 }
 
 fn named(at: &Place, ask: &Value) -> Result<(String, PathBuf, Value), String> {
@@ -208,7 +215,7 @@ fn named(at: &Place, ask: &Value) -> Result<(String, PathBuf, Value), String> {
 
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
-        "connectors" => Ok(connectors(at)),
+        "connectors" => connectors(at),
         "connector_add" => add(at, ask),
         "connector_test" => {
             let (name, dir, _) = named(at, ask)?;
@@ -223,8 +230,10 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             let on = ask["on"].as_bool().ok_or("Say whether to turn it on or off.")?;
             let (name, _, s) = named(at, ask)?;
             let file = PathBuf::from(s["file"].as_str().unwrap_or_default());
-            let lock = if file.starts_with(vouy(at)) { "mcp.lock" } else { ".mcp.json.lock" };
-            edit_json(&file, lock, |v| {
+            if !file.is_absolute() || !file.is_file() {
+                return Err("That connector's settings can't be found.".into());
+            }
+            edit_json_in(&file, &vouy(at), "mcp.lock", |v| {
                 let entry = v["mcpServers"].get_mut(&name).and_then(Value::as_object_mut).ok_or("That connector isn't there anymore.")?;
                 if on {
                     entry.remove("enabled");
@@ -233,9 +242,6 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
                 }
                 Ok(())
             })?;
-            if lock != "mcp.lock" {
-                let _ = std::fs::remove_file(file.with_file_name(lock));
-            }
             Ok(json!({}))
         }
         "connector_ask" => {
@@ -275,6 +281,14 @@ fn take(key: &str) -> Option<Login> {
     all.remove(key)
 }
 
+fn keep(key: String, login: Login) {
+    LOGINS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, login);
+    tokio::spawn(async {
+        tokio::time::sleep(LOGIN_TIME + Duration::from_secs(1)).await;
+        LOGINS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, l| l.started.elapsed() < LOGIN_TIME);
+    });
+}
+
 fn no_login_needed(said: &str) -> bool {
     said.contains("couldn't find how to sign in") || said.contains("doesn't need") || said.contains("no login")
 }
@@ -285,7 +299,7 @@ async fn start(at: &Live, name: &str, place: &str) -> Answer {
     }
     let key = format!("{}/{name}", owner(&at.who));
     drop(take(&key));
-    let cwd = if place.is_empty() { at.server.config.work.clone() } else { at.server.config.work.join(place) };
+    let cwd = if place.is_empty() { at.server.config.work.clone() } else { project(&Place { home: at.server.config.home(), work: at.server.config.work.clone() }, place)? };
     let mut c = at.server.config.command(&at.server.config.engine);
     c.args(["mcp", "login", "--no-browser", name]).current_dir(cwd).env("NO_COLOR", "1").kill_on_drop(true);
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -311,7 +325,7 @@ async fn start(at: &Live, name: &str, place: &str) -> Answer {
     .ok()
     .flatten();
     if let Some(url) = found {
-        LOGINS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, Login { child, stdin, out, started: Instant::now() });
+        keep(key, Login { child, stdin, out, started: Instant::now() });
         return Ok(json!({"name": name, "url": url, "state": "needs_login"}));
     }
     let _ = child.start_kill();
@@ -346,7 +360,7 @@ async fn finish(at: &Live, ask: &Value) -> Answer {
     let Ok(status) = timeout(Duration::from_secs(60), login.child.wait()).await else {
         if address.is_empty() {
             login.started = Instant::now();
-            LOGINS.lock().unwrap_or_else(|e| e.into_inner()).insert(format!("{}/{name}", owner(&at.who)), login);
+            keep(format!("{}/{name}", owner(&at.who)), login);
             return Err("The sign-in hasn't come back yet.".into());
         }
         return Err("The sign-in didn't finish. Start it again.".into());
@@ -372,10 +386,15 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                 return Err(format!("{} can't be connected from here yet. Add it as your own connector if you have its address.", item.title));
             }
             let have = helper(at, "knows.connectors", &json!({})).await?;
-            if !have["items"].as_array().into_iter().flatten().any(|s| s["name"] == item.id) {
+            let fresh = !have["items"].as_array().into_iter().flatten().any(|s| s["name"] == item.id);
+            if fresh {
                 helper(at, "knows.connector_add", &json!({"title": item.id, "address": item.url})).await?;
             }
-            start(at, item.id, "").await
+            let done = start(at, item.id, "").await;
+            if fresh && done.is_err() {
+                let _ = helper(at, "knows.connector_remove", &json!({"name": item.id})).await;
+            }
+            done
         }
         "login" => start(at, text(ask, "name"), text(ask, "project")).await,
         "login_finish" => finish(at, ask).await,

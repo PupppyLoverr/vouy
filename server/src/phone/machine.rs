@@ -104,9 +104,9 @@ fn devices(at: &Live) -> Vec<Value> {
 }
 
 fn name(server: &Server) -> String {
-    crate::env("VOUY_NAME")
-        .or_else(|| server.config.host.clone())
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()))
+    let worded = |h: &&String| h.chars().any(|c| c.is_ascii_alphabetic()) && !h.starts_with('[') && *h != "localhost";
+    super::knows::server_name()
+        .or_else(|| server.config.host.as_ref().filter(worded).map(|h| h.split(':').next().unwrap_or_default().to_string()))
         .unwrap_or_else(|| "Vouy server".into())
 }
 

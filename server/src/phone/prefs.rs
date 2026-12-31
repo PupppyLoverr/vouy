@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::knows::memory::{db, pref, set_pref};
-use super::knows::{admin, edit_json, only_admin, read_json, vouy};
+use super::knows::{admin, edit_json, only_admin, read_json, server_name, vouy, words};
 use super::{Answer, Live, Place, helper, unknown};
 
 const ASK: [(&str, &str, &str); 3] = [
@@ -34,18 +34,9 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     }
 }
 
-fn here() -> String {
-    ["VOUY_NAME", "VOUY_HOST"].iter().find_map(|k| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()))
-        .unwrap_or_else(|| "this server".into())
-}
-
 fn speech() -> [(String, String); 2] {
-    [("local/kokoro".into(), format!("On {}", here())), ("openai/tts-1".into(), "OpenAI".into())]
-}
-
-fn title<'a>(list: &'a [(&str, &'a str)], id: &str) -> &'a str {
-    list.iter().find(|c| c.0 == id).map_or("", |c| c.1)
+    let here = server_name().map_or_else(|| "On this server".to_string(), |n| format!("On {n}"));
+    [("local/kokoro".into(), here), ("openai/tts-1".into(), "OpenAI".into())]
 }
 
 fn get(at: &Place) -> Answer {
@@ -56,7 +47,8 @@ fn get(at: &Place) -> Answer {
         Some(m) if ASK.iter().any(|a| a.0 == m) => m,
         _ => "ask",
     };
-    let effort = settings["effort"].as_str().filter(|e| EFFORT.iter().any(|c| c.0 == *e)).unwrap_or("auto");
+    let effort = settings["effort"].as_str().map(str::trim).filter(|e| !e.is_empty()).unwrap_or("auto");
+    let effort_title = EFFORT.iter().find(|c| c.0 == effort).map_or_else(|| words(effort), |c| c.1.to_string());
     let flag = |k: &str, d: bool| pref(&conn, k).and_then(|v| v.as_bool()).unwrap_or(d);
     let picture = pref(&conn, "image_model").and_then(|v| v.as_str().map(str::to_string)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| PICTURE[0].0.into());
     let sound = pref(&conn, "audio_model").and_then(|v| v.as_str().map(str::to_string)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "local/kokoro".into());
@@ -67,7 +59,7 @@ fn get(at: &Place) -> Answer {
         "can_set": true,
         "ask_before": ask, "ask_before_title": ASK.iter().find(|a| a.0 == ask).map_or("", |a| a.1),
         "ask_before_choices": ASK.iter().map(|(id, t, about)| json!({"id": id, "title": t, "about": about})).collect::<Vec<_>>(),
-        "effort": effort, "effort_title": title(&EFFORT, effort),
+        "effort": effort, "effort_title": effort_title,
         "effort_choices": EFFORT.iter().map(|(id, t)| json!({"id": id, "title": t})).collect::<Vec<_>>(),
         "helpers": pref(&conn, "max_concurrent_agents").and_then(|v| v.as_u64()).unwrap_or(8).clamp(1, 50), "helpers_choices": HELPERS,
         "keep_going": flag("persistent_mode", false),

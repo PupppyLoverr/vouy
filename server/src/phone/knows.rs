@@ -100,6 +100,21 @@ pub fn projects(at: &Place) -> Vec<(String, PathBuf)> {
     all
 }
 
+pub fn within(path: &Path, base: &Path) -> bool {
+    let Ok(base) = base.canonicalize() else { return false };
+    match path.canonicalize() {
+        Ok(real) => real.starts_with(&base),
+        Err(_) => std::fs::symlink_metadata(path).is_err() && path.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(&base)),
+    }
+}
+
+pub fn server_name() -> Option<String> {
+    let container = |h: &str| matches!(h.len(), 12 | 64) && h.bytes().all(|b| b.is_ascii_hexdigit());
+    crate::env("VOUY_NAME")
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()).filter(|h| !h.is_empty() && !container(h) && h != "localhost"))
+        .map(|n| n.chars().filter(|c| !c.is_control()).take(60).collect())
+}
+
 pub fn project_of(at: &Place, path: &str) -> Option<String> {
     let work = at.work.canonicalize().ok()?;
     let rest = Path::new(path).strip_prefix(&work).or_else(|_| Path::new(path).strip_prefix(&at.work)).ok()?;
@@ -169,7 +184,11 @@ pub fn locked<T>(dir: &Path, lock: &str, job: impl FnOnce() -> Result<T, String>
 
 pub fn edit_json(path: &Path, lock: &str, change: impl FnOnce(&mut Value) -> Result<(), String>) -> Result<(), String> {
     let dir = path.parent().ok_or("That place can't be written.")?.to_path_buf();
-    locked(&dir, lock, || {
+    edit_json_in(path, &dir, lock, change)
+}
+
+pub fn edit_json_in(path: &Path, dir: &Path, lock: &str, change: impl FnOnce(&mut Value) -> Result<(), String>) -> Result<(), String> {
+    locked(dir, lock, || {
         let mut v = match std::fs::read_to_string(path) {
             Ok(t) => serde_json::from_str(&t).map_err(|_| format!("{} can't be read, so it was left as it is.", path.file_name().and_then(|n| n.to_str()).unwrap_or("A settings file")))?,
             Err(_) => json!({}),
@@ -189,8 +208,42 @@ pub fn engine(at: &Place, cwd: &Path) -> Command {
     c
 }
 
-pub fn run(mut c: Command) -> Result<String, String> {
-    let out = c.output().map_err(|_| "The Vouy engine can't be started on this server.".to_string())?;
+pub fn output_within(mut c: Command, limit: Duration) -> Result<Option<std::process::Output>, std::io::Error> {
+    c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn()?;
+    let pipe = |r: Option<Box<dyn std::io::Read + Send>>| std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = r {
+            let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut r, 8 * MB), &mut buf);
+        }
+        buf
+    });
+    let out = pipe(child.stdout.take().map(|r| Box::new(r) as Box<dyn std::io::Read + Send>));
+    let err = pipe(child.stderr.take().map(|r| Box::new(r) as Box<dyn std::io::Read + Send>));
+    let until = Instant::now() + limit;
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let drained = Instant::now() + Duration::from_secs(2);
+    while !(out.is_finished() && err.is_finished()) && Instant::now() < drained {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let take = |h: std::thread::JoinHandle<Vec<u8>>| if h.is_finished() { h.join().unwrap_or_default() } else { Vec::new() };
+    Ok(Some(std::process::Output { status, stdout: take(out), stderr: take(err) }))
+}
+
+pub fn run(c: Command) -> Result<String, String> {
+    let out = output_within(c, Duration::from_secs(90))
+        .map_err(|_| "The Vouy engine can't be started on this server.".to_string())?
+        .ok_or_else(|| "The Vouy engine took too long to answer.".to_string())?;
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     if out.status.success() {
         return Ok(said);
@@ -220,7 +273,7 @@ pub fn trash(at: &Place, path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("item");
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    std::fs::rename(path, bin.join(format!("{name}.{stamp}"))).map_err(|e| e.to_string())
+    std::fs::rename(path, bin.join(format!("{name}.{stamp}"))).map_err(|_| format!("{name} couldn't be moved to Vouy's trash, so it was left where it is."))
 }
 
 #[cfg(test)]
@@ -272,5 +325,14 @@ pub mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
         assert_eq!(words("release-notes"), "Release notes");
         assert_eq!(plain_line("vouy: no such server"), "no such server.");
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "echo hi; sleep 5"]);
+        let t = Instant::now();
+        assert!(output_within(slow, Duration::from_millis(200)).unwrap().is_none() && t.elapsed() < Duration::from_secs(3));
+        let mut quick = Command::new("sh");
+        quick.args(["-c", "echo hi; (sleep 9 &) ; exit 3"]);
+        let t = Instant::now();
+        let o = output_within(quick, Duration::from_secs(5)).unwrap().unwrap();
+        assert!(o.status.code() == Some(3) && t.elapsed() < Duration::from_secs(4));
     }
 }

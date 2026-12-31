@@ -68,6 +68,16 @@ fn row(h: &Value, place: Option<&str>) -> Value {
     json!({"id": s("id"), "when": when(s("event"), s("matcher")), "event": s("event"), "command": s("command"), "project": place, "on": s("status") != "disabled", "state": s("status")})
 }
 
+fn waiting_servers(at: &Place, dir: &Path) -> Vec<String> {
+    if !dir.join(".mcp.json").is_file() {
+        return Vec::new();
+    }
+    let mut c = engine(at, dir);
+    c.args(["mcp", "list", "--json"]);
+    let v: Value = run(c).ok().and_then(|t| serde_json::from_str(t.trim()).ok()).unwrap_or_default();
+    v["servers"].as_array().into_iter().flatten().filter(|s| s["source"] == "project" && s["status"] == "waiting_for_approval").filter_map(|s| s["name"].as_str().map(str::to_string)).collect()
+}
+
 fn hooked(dir: &Path) -> bool {
     FILES.iter().any(|f| dir.join(f).is_file())
 }
@@ -85,13 +95,21 @@ fn hooks(at: &Place) -> Result<Value, String> {
     let mut asks = Vec::new();
     let mut trouble = problems(&mine);
     for (name, dir) in projects(at).into_iter().filter(|(_, d)| hooked(d)) {
-        let Ok(v) = listed(at, &dir) else { continue };
+        let v = match listed(at, &dir) {
+            Ok(v) => v,
+            Err(e) => {
+                trouble.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
         trouble.extend(problems(&v).into_iter().map(|p| format!("{name}, {p}")));
+        let mut servers: Option<Vec<String>> = None;
         for h in v["hooks"].as_array().into_iter().flatten().filter(|h| h["layer"] != "profile") {
             if h["status"] == "waiting" {
+                let also = servers.get_or_insert_with(|| waiting_servers(at, &dir)).clone();
                 let found = script(&dir, h["command"].as_str().unwrap_or_default());
                 let count = found.as_ref().and_then(|(_, p)| read_text(p).ok()).map(|(t, _)| lines(&t));
-                asks.push(json!({"project": name, "id": h["id"], "when": when(h["event"].as_str().unwrap_or_default(), h["matcher"].as_str().unwrap_or_default()), "event": h["event"], "command": h["command"], "script": found.map(|f| f.0), "lines": count}));
+                asks.push(json!({"project": name, "id": h["id"], "when": when(h["event"].as_str().unwrap_or_default(), h["matcher"].as_str().unwrap_or_default()), "event": h["event"], "command": h["command"], "script": found.map(|f| f.0), "lines": count, "servers": also}));
             } else {
                 items.push(row(h, Some(&name)));
             }
