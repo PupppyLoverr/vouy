@@ -45,11 +45,12 @@ pub struct Commit {
     editing: bool,
     skip: HashSet<String>,
     busy: bool,
+    tries: u8,
 }
 
 impl Commit {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, skip: HashSet::new(), busy: false }
+        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, skip: HashSet::new(), busy: false, tries: 0 }
     }
 
     fn files(&self, all: &Changed) -> Vec<String> {
@@ -65,6 +66,7 @@ impl Commit {
             ask["files"] = json!(self.files(d));
         }
         self.writing = true;
+        self.tries += 1;
         cx.post::<Self>("git.message", ask, |s, cx, got| {
             s.writing = false;
             match got.and_then(|v| serde_json::from_value::<Message>(v).map_err(|e| e.to_string())) {
@@ -72,7 +74,8 @@ impl Commit {
                     s.title = m.title;
                     s.body = m.body;
                 }
-                Err(why) => cx.sorry(why),
+                Err(why) if s.tries >= 3 => cx.sorry(why),
+                Err(_) => cx.again(1500),
             }
         });
     }
@@ -166,6 +169,9 @@ impl Screen for Commit {
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        if self.title.is_empty() && !self.writing && !self.editing && (1..3).contains(&self.tries) {
+            self.write(cx);
+        }
         let got = cx.get::<Changed>("git.changes", json!({"path": self.path}));
         let all = got.data.clone().unwrap_or_default();
         let branch = all.branch.clone().unwrap_or_default();
@@ -184,6 +190,7 @@ impl Screen for Commit {
             .tap(|s: &mut Self, cx| {
                 if !s.writing {
                     s.editing = false;
+                    s.tries = 0;
                     s.write(cx);
                 }
             });
@@ -210,7 +217,7 @@ impl Screen for Commit {
         });
         let mut kids = vec![col().px(18.).child(self.message(cx)).child(again)];
         kids.extend(rows);
-        kids.push(look::foot_buttons(&t, "Cancel", go));
+        kids.push(look::foot_buttons(&t, cx.room.w, "Cancel", go));
         kit::sheet(cx, "Commit", None, kids)
     }
 }

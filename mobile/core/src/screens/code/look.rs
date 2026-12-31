@@ -54,7 +54,7 @@ pub fn remote(name: &str, path: &str, size: u64) -> Attached {
 
 pub fn button(t: &Theme, words: impl Into<String>, main: bool) -> Node {
     let (bg, ink) = if main { (t.text, t.bg) } else { (t.fill2, t.text) };
-    center().flex1().h(44.).px(8.).bg(bg).round(14.).role(Role::Button).child(text(words.into()).text_size(16.).weight(500).color(ink).nowrap())
+    center().flex1().h(44.).px(8.).bg(bg).round(14.).role(Role::Button).child(text(words.into()).text_size(16.).weight(500).color(ink).one_line())
 }
 
 pub fn capsule(t: &Theme, words: impl Into<String>) -> Node {
@@ -226,14 +226,14 @@ impl Screen for Sure {
             None,
             [
                 text(self.words.clone()).font(16., 23.).color(t.muted).px(18.).when(self.words.is_empty(), |n| n.h(0.)),
-                foot_buttons(&t, "Cancel", yes),
+                foot_buttons(&t, cx.room.w, "Cancel", yes),
             ],
         )
     }
 }
 
-pub fn foot_buttons(t: &Theme, cancel: &str, yes: Node) -> Node {
-    let no = kit::bt(t, cancel, kit::Look::Fill).grow(0.).basis(140.).does(|cx| cx.back());
+pub fn foot_buttons(t: &Theme, wide: f32, cancel: &str, yes: Node) -> Node {
+    let no = kit::bt(t, cancel, kit::Look::Fill).grow(0.).basis(if wide < 360. { 100. } else { 140. }).does(|cx| cx.back());
     row().gap(8.).pad(14., 18., 0., 18.).child(no).child(yes)
 }
 
@@ -276,7 +276,7 @@ impl Screen for Name {
             .submit(|s: &mut Self, cx| s.done(cx));
         let ready = !self.text.trim().is_empty();
         let yes = kit::bt(&t, self.yes.clone(), kit::Look::Main).when(!ready, |n| n.opacity(0.45)).tap(|s: &mut Self, cx| s.done(cx));
-        kit::sheet(cx, &self.head, None, [col().mx(18.).px(16.).py(13.).bg(well(&t)).round(14.).child(field), foot_buttons(&t, "Cancel", yes)])
+        kit::sheet(cx, &self.head, None, [col().mx(18.).px(16.).py(13.).bg(well(&t)).round(14.).child(field), foot_buttons(&t, cx.room.w, "Cancel", yes)])
     }
 }
 

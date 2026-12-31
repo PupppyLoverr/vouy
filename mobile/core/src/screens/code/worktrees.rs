@@ -135,7 +135,8 @@ impl Worktrees {
                     .child(text(words.to_string()).font(15., 21.).color(t.muted).one_line()),
             )
             .kids(mood.map(|m| look::eyes(t, m)));
-        let right = col().flex1().child(top).when(!buttons.is_empty(), |n| n.child(row().gap(8.).mt(12.).kids(buttons)));
+        let line = if cx.room.w < 360. { col().items_stretch() } else { row() };
+        let right = col().flex1().child(top).when(!buttons.is_empty(), |n| n.child(line.gap(8.).mt(12.).kids(buttons)));
         let mark = center().wh(23., 44.).shrink0().child(icon("git-branch", 23.).color(t.muted));
         let inside = row().items_start().gap(16.).pad(14., 24., 16., 24.).child(mark).child(right);
         div().child(inside).when(!last, |n| n.child(kit::hair(t, 63., 24.)))
