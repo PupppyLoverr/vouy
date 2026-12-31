@@ -335,7 +335,10 @@ impl Run {
             let rx = run.engine.ask("session/prompt", params);
             drop(turn);
             let got = match rx { Ok(rx) => rx.await.unwrap_or_else(|_| Err("The engine stopped.".into())), Err(e) => Err(e) };
-            let got = got.and_then(|v| run.server.upgrade().and_then(|s| crate::phone::sessions::why_failed(&s, &session, &v)).map_or(Ok(v), Err));
+            let got = match (got, run.server.upgrade()) {
+                (Ok(v), Some(s)) => crate::phone::sessions::why_failed(s, session.clone(), v).await,
+                (got, _) => got,
+            };
             run.turn_over(n, got);
         });
         Ok(answer)
@@ -677,6 +680,45 @@ impl Hub {
         Ok(json!({"sessions": rows, "next": got["nextCursor"]}))
     }
 
+    async fn rename_saved(&self, server: &Arc<Server>, who: &WsIdentity, ask: &Value) -> Result<Value, String> {
+        let (session, title) = (text(ask, "session"), text(ask, "title").trim().to_string());
+        if title.is_empty() || title.contains(['\n', '\r']) {
+            return Err("Give the task a name on one line.".into());
+        }
+        let _one = self.opening.lock().await;
+        if !crate::phone::sessions::may_open(&server.config.data, &session, &owner(who)) {
+            return Err("This task is not there anymore.".into());
+        }
+        let found = lock(&self.runs).values().find(|r| lock(&r.inner).session == session).cloned();
+        if let Some(r) = found {
+            if r.owner != owner(who) {
+                return Err("Someone else is working on this task.".into());
+            }
+            r.engine.call("_vouy/session/rename", json!({"sessionId": session, "title": title})).await?;
+            let mut i = lock(&r.inner);
+            i.title = Some(title);
+            r.row(&i);
+            return Ok(json!({}));
+        }
+        if server.alone.lock().ok().is_some_and(|g| g.contains(&session)) {
+            return Err("Your server is still working on this task. Try again in a moment.".into());
+        }
+        let cwd = crate::phone::sessions::cwd_of(server, &session).ok_or("This task is not there anymore.")?;
+        let engine = Engine::start(server, |_, _| {})?;
+        let done = async {
+            engine.hello("").await?;
+            engine.call("session/load", json!({"sessionId": session, "cwd": cwd, "mcpServers": []})).await?;
+            engine.call("_vouy/session/rename", json!({"sessionId": session, "title": title})).await
+        }
+        .await;
+        engine.close();
+        done?;
+        for r in crate::phone::sessions::rows(server, &owner(who), &[session], &[]) {
+            self.tell(who, json!({"list": r}));
+        }
+        Ok(json!({}))
+    }
+
     pub(crate) async fn job(self: &Arc<Self>, server: &Arc<Server>, who: &WsIdentity, cwd: &str, model: &str, title: &str, text: &str) -> Result<(String, String, Value, broadcast::Receiver<Arc<str>>), String> {
         let run = self.start(server, who, None, cwd).await?;
         let (session, options) = { let i = lock(&run.inner); (i.session.clone(), i.options.clone()) };
@@ -879,6 +921,7 @@ impl Phone {
                 }
                 Err(e) => Err(e),
             },
+            "rename" if ask["run"].is_null() => hub.rename_saved(server, who, &ask).await,
             "rename" => match run() {
                 Ok(r) => {
                     let session = lock(&r.inner).session.clone();

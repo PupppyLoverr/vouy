@@ -287,7 +287,7 @@ fn payload(d: &Value, note: &Note, hush: bool) -> Result<Value, String> {
     let kind = if note.kind == "tide_failed" { "tide" } else { note.kind };
     let at = now();
     let mut plain = if a["hide"] == true {
-        json!({"kind": kind, "title": fallback(kind), "body": "", "at": at})
+        json!({"kind": kind, "title": "Vouy needs you", "body": "", "at": at})
     } else {
         let mut p = json!({"kind": kind, "title": note.title, "body": note.body, "at": at});
         for (k, v) in note.task.as_object().into_iter().flatten() {

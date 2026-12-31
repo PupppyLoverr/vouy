@@ -147,7 +147,9 @@ await nap(2500);
 const index = readFileSync(`${root}/data/home/.vouy/sessions/v2/index.jsonl`, "utf8");
 need(index.includes(`"op":"del"`) && index.includes(side.side), "a closed side chat leaves no task behind");
 
-await turn("RUN:echo Error: Cannot find module d3-scale FAIL-AFTER:END", (i) => i.choices.find((c: any) => c.kind === "allow_once").id);
+const sorry = await turn("RUN:echo Error: Cannot find module d3-scale FAIL-AFTER:END", (i) => i.choices.find((c: any) => c.kind === "allow_once").id);
+need(sorry.error, `the end of a failed turn says why ${JSON.stringify(sorry)}`);
+need(a.all.some((v: any) => v.list?.session === session && v.list.state === "failed"), "the list row turns to failed at once");
 await nap(800);
 let needs = await a.call("sessions.needs");
 const failed = needs.items.find((i: any) => i.kind === "failed" && i.session === session);
@@ -170,8 +172,17 @@ need(took < 1500 && Date.now() - t0 < 300, `ideas are fast (${took} ms, then ${D
 await a.call("sessions.dismiss", { session });
 need(!(await a.call("sessions.needs")).items.some((i: any) => i.kind === "failed"), "a failure can be dismissed");
 
+const other = await open({ do: "hub", key, v: 1 });
+await other.find((v) => "ok" in v, "hello");
 need((await a.call("sessions.pin", { session, on: true })).pinned, "a task can be pinned");
+await other.find((v) => v.list?.session === session && v.list.pinned === true && v.list.title, "a pin reaches the other phone as a row");
 need((await a.call("sessions.archive", { session, on: true })).archived, "a task can be archived");
+await other.find((v) => v.list?.session === session && v.list.archived === true, "an archive reaches the other phone as a row");
+other.all.length = 0;
+for (const n of [1, 2, 3, 4]) await a.call("files.write", { path: `aurora/burst-${n}.txt`, text: `${n}\n` });
+await nap(2500);
+const told = other.all.filter((v) => v.news === "git" && v.folder === "aurora").length;
+need(told >= 1 && told <= 2 && other.all.some((v) => v.news === "files"), `many writes in a row give few pushes (${told})`);
 row = (await a.call("list")).sessions.find((s: any) => s.session === session);
 need(row.pinned && row.archived, "the list shows pins and archives");
 const tasks = JSON.parse(readFileSync(`${root}/data/home/.vouy/tasks.json`, "utf8"));
@@ -189,6 +200,12 @@ need(shared.text.includes("**You:**") && shared.text.includes("**Vouy:**") && !s
 
 const copy = await a.call("sessions.fork", { session }, 60_000);
 need(copy.session && copy.session !== session && copy.cwd === path, "a task can be duplicated");
+other.all.length = 0;
+need(!(await a.call("rename", { session: copy.session, title: "Pricing copy" })).error, "a task can be renamed without opening it");
+await other.find((v) => v.list?.session === copy.session && v.list.title === "Pricing copy", "the new name reaches the other phone");
+need((await a.call("list")).sessions.find((s: any) => s.session === copy.session)?.title === "Pricing copy", "the list keeps the new name");
+need((await a.call("rename", { session: copy.session, title: " " })).error, "an empty name is refused");
+other.ws.close();
 const branch = await a.call("sessions.fork", { session, turn: 1 }, 60_000);
 need(branch.session, "a task can branch off at a message");
 const log = readFileSync(`${root}/data/home/.vouy/sessions/v2/${branch.session}/log.jsonl`, "utf8");
@@ -224,6 +241,16 @@ need((await a.call("sessions.delete", { sessions: [session] })).deleted === 1, "
 await nap(2500);
 need(!(await a.call("list")).sessions.some((s: any) => s.session === session), "it leaves the list even though it was open");
 need(!existsSync(`${root}/data/home/.vouy/sessions/v2/${session}`), "and its folder stays gone");
+
+const first = await a.call("new", { cwd: path });
+a.all.length = 0;
+await a.call("prompt", { run: first.run, key: "kf", prompt: say("FAIL-NOW make the pricing page") });
+const firstEnd = await a.find((v) => v.turn === "end" && v.run === first.run, "the end of a first turn that failed");
+need(firstEnd.error, "a first turn that failed says why");
+const named = (await a.call("list")).sessions.find((s: any) => s.session === first.session);
+need(named?.title === "FAIL-NOW make the pricing page" && named.state === "failed", `a task whose first turn failed keeps its first words as its name ${JSON.stringify(named)}`);
+await a.call("stop", { run: first.run });
+await a.call("sessions.delete", { sessions: [first.session] });
 
 console.log("all sessions checks passed");
 stop();

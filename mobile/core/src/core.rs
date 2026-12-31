@@ -542,7 +542,7 @@ impl Inner {
         if !v["list"].is_null() {
             if let Some(mut row) = listed(&v["list"]) {
                 let mut shelf = lock(&server.shelf);
-                row.updated = Some(now());
+                row.updated = row.updated.or(Some(now()));
                 if let Some(old) = shelf.rows.iter().find(|r| r.session == row.session) {
                     row.more.keep(&v["list"], &old.more);
                 }
@@ -1150,26 +1150,12 @@ impl Task {
     }
 
     pub async fn rename(self: Arc<Self>, title: String) -> CoreResult<()> {
-        let held = self.run().is_err();
-        if held {
-            self.clone().watch();
-        }
-        let mut run = self.run();
-        for _ in 0..100 {
-            if run.is_ok() || !self.server.online() {
-                break;
-            }
-            sleep(Duration::from_millis(100)).await;
-            run = self.run();
-        }
-        let got = match run {
-            Ok(run) => self.ask(json!({"op": "rename", "run": run, "title": title})).await,
-            Err(e) => Err(e.into()),
+        let ask = match (self.run(), self.session_id()) {
+            (Ok(run), _) => json!({"op": "rename", "run": run, "title": title}),
+            (Err(_), Some(sid)) => json!({"op": "rename", "session": sid, "title": title}),
+            (Err(e), None) => return Err(e.into()),
         };
-        if held {
-            self.clone().unwatch();
-        }
-        got?;
+        self.ask(ask).await?;
         let mut d = lock(&self.data);
         d.session.title = Some(title);
         d.session.touch();

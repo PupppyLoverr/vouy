@@ -76,11 +76,30 @@ pub fn placeholder(title: &str) -> bool {
     t.is_empty() || ["untitled", "untitled session", "untitled task", "new task", "new chat"].iter().any(|p| t.eq_ignore_ascii_case(p))
 }
 
-pub fn why_failed(server: &Server, session: &str, got: &Value) -> Option<String> {
-    if matches!(got["stopReason"].as_str(), Some("end_turn" | "cancelled") | None) {
-        return None;
+pub async fn why_failed(server: Arc<Server>, session: String, got: Value) -> Result<Value, String> {
+    if got["stopReason"] == "cancelled" {
+        return Ok(got);
     }
-    store::turn_of(&home(server), session).why
+    let why = tokio::task::spawn_blocking(move || store::turn_of(&home(&server), &session).why).await.ok().flatten();
+    why.map_or(Ok(got), Err)
+}
+
+pub fn cwd_of(server: &Server, session: &str) -> Option<String> {
+    store::tasks(&home(server)).into_iter().find(|t| t.id == session).map(|t| t.cwd)
+}
+
+pub fn rows(server: &Server, owner: &str, ids: &[String], live: &[Value]) -> Vec<Value> {
+    let tasks = store::tasks(&home(server));
+    let mut rows: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| {
+            live.iter().find(|r| r["session"] == id.as_str()).cloned().or_else(|| {
+                tasks.iter().find(|t| &t.id == id).map(|t| json!({"session": t.id, "cwd": t.cwd, "title": t.title, "state": "idle", "epoch": t.updated}))
+            })
+        })
+        .collect();
+    dress(server, owner, &mut rows);
+    rows
 }
 
 fn turn_cached(home: &Path, id: &str) -> store::Turn {
@@ -213,8 +232,15 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                     });
                 }
             }
-            if matches!(verb, "delete" | "archive" | "pin" | "fork") {
+            if matches!(verb, "delete" | "fork") {
                 at.tell("sessions");
+            }
+            if matches!(verb, "archive" | "pin") {
+                let ids: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(ask["session"].as_str()).map(str::to_string).collect();
+                let live: Vec<Value> = peek.into_iter().map(|p| p.0).collect();
+                for r in rows(&at.server, &owner, &ids, &live) {
+                    at.hub.tell(&at.who, json!({"list": r}));
+                }
             }
             Ok(got)
         }
