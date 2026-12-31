@@ -893,7 +893,7 @@ Request:
 
 #### crew.edit
 
-Request: `{"mate": "crew:scout", ...any of name, job, rules, fur, hats, look, model, access, first}`. Only the given fields change. The job of a ready teammate stays its own. Answer: a teammate.
+Request: `{"mate": "crew:scout", ...any of name, job, rules, fur, hats, look, model, access, first}`. Only the given fields change. The job of a ready teammate stays its own. Answer: a teammate. `first: false` keeps a teammate's own notes during a crew task out of the chat; the line that says the task ended still comes.
 
 #### crew.remove
 
