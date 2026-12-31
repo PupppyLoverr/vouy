@@ -463,7 +463,8 @@ impl Inner {
 
     fn save_shelf(&self, server: &Server) {
         let id = server.id();
-        if id != demo::ID {
+        let gone = lock(&server.gone);
+        if id != demo::ID && !*gone {
             write(&self.dir.join(format!("shelf-{id}.json")), &*lock(&server.shelf));
         }
     }
@@ -654,6 +655,9 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
         drop(core);
         let got = dial(&inner, &server).await;
         let Some(mut core) = inner.upgrade() else { return };
+        if *lock(&server.gone) {
+            return;
+        }
         let mut wait = RETRY[tries.min(RETRY.len() - 1)];
         match got {
             Ok(((to, mut from), hello)) => {
@@ -953,7 +957,8 @@ impl Task {
 
     fn save(&self) {
         let Some(inner) = self.inner.upgrade() else { return };
-        if self.server.id() == demo::ID {
+        let gone = lock(&self.server.gone);
+        if self.server.id() == demo::ID || *gone {
             return;
         }
         let d = lock(&self.data);
@@ -1408,6 +1413,57 @@ mod tests {
         let mut row = listed(&said).unwrap();
         row.more.keep(&said, &old);
         assert_eq!(row.more, RowMore { started: Some(5), ..RowMore::default() });
+    }
+
+    struct Nobody;
+
+    impl KeyVault for Nobody {
+        fn get(&self, _: String) -> Option<String> {
+            None
+        }
+        fn set(&self, _: String, _: String) -> bool {
+            true
+        }
+        fn remove(&self, _: String) {}
+    }
+
+    impl CoreListener for Nobody {
+        fn servers_changed(&self) {}
+        fn tasks_changed(&self) {}
+        fn task_changed(&self, _: String) {}
+        fn news(&self, _: String, _: String) {}
+    }
+
+    #[test]
+    fn a_removed_server_leaves_nothing_behind_on_the_phone() {
+        let dir = std::env::temp_dir().join(format!("vouy-gone-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        let server = Server::new(saved, Shelf::default());
+        lock(&core.inner.servers).push(server.clone());
+        lock(&server.shelf).rows.push(listed(&json!({"session": "s1", "cwd": "/w"})).unwrap());
+        let task = core.open_task("far/s1".into()).unwrap();
+        task.clone().watch();
+        lock(&task.data).session.queue("private words", 0, "k");
+        core.remove_server("far".into());
+        task.clone().unwatch();
+        core.on_background();
+        core.inner.save_shelf(&server);
+        let left: Vec<_> = walk(&dir).into_iter().filter(|f| std::fs::read_to_string(f).unwrap_or_default().contains("private words") || f.to_string_lossy().contains("shelf-far")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+        let mut all = Vec::new();
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                all.extend(walk(&e.path()));
+            } else {
+                all.push(e.path());
+            }
+        }
+        all
     }
 
     fn lone(sid: Option<&str>) -> Arc<Task> {
