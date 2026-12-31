@@ -83,6 +83,8 @@ need(readFileSync(p("budget-2027.csv"), "utf8") === "Item,Q1,Q2\r\nTravel,90,15\
 sheet = await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, delete_row: 2 });
 need(sheet.rows === 4 && sheet.text[3][2] === "=SUM(C2:C3)" && sheet.shown[3][2] === "810", "a row is deleted and the total shrinks");
 need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, delete_row: 9 })).error, "a row that is not there can't be deleted");
+need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, delete_row: 2, count: -3 })).error, "a wrong count of rows is refused");
+need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, cells: [] })).error, "an edit with no cells is refused");
 
 let doc = await a.call("studio.read", { path: p("release-notes.md") });
 const box = doc.blocks.find((b: any) => b.type === "check" && !b.done);

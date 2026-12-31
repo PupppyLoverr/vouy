@@ -1,7 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -42,15 +44,45 @@ fn secret(word: &str) -> bool {
     body.len() >= 32 && body.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/')) && body.chars().any(|c| c.is_ascii_digit()) && body.chars().any(|c| c.is_ascii_alphabetic())
 }
 
+fn named_secret(name: &str) -> bool {
+    let n: String = name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    !n.is_empty() && ["key", "token", "secret", "password", "passwd", "pwd", "auth", "authorization", "cookie", "credential", "credentials", "bearer"].iter().any(|k| n.ends_with(k))
+}
+
+fn userinfo(word: &str) -> Option<String> {
+    let at = word.find("://")? + 3;
+    let rest = &word[at..];
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let auth = rest[..host_end].rfind('@')?;
+    rest[..auth].contains(':').then(|| format!("{}[hidden]@{}", &word[..at], &rest[auth + 1..]))
+}
+
 pub fn clean(line: &str) -> String {
     let line: String = line.chars().filter(|c| !c.is_control() || *c == '\t').collect();
-    let mut out = Vec::new();
-    for word in line.split(' ') {
-        let lower = word.to_ascii_lowercase();
-        if matches!(lower.trim_end_matches(':'), "bearer" | "authorization" | "x-api-key" | "api-key" | "cookie") {
-            out.push(word.to_string());
-            out.push("[hidden]".to_string());
-            break;
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut out: Vec<String> = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let bare = word.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '{' | '[' | '(' | ','));
+        let next = words.get(i + 1).map(|w| w.trim()).unwrap_or_default();
+        let lower = bare.to_ascii_lowercase();
+        if let Some(cut) = bare.find([':', '=']).filter(|c| named_secret(&bare[..*c]) && !bare[..*c].contains('/')) {
+            let head = &word[..word.len() - bare.len() + cut + 1];
+            let value = bare[cut + 1..].trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '}' | ']'));
+            if !value.is_empty() {
+                out.push(if secret(word) { "[hidden]".to_string() } else { format!("{head}[hidden]") });
+                return out.join(" ");
+            }
+            if !next.is_empty() {
+                out.extend([head.to_string(), "[hidden]".to_string()]);
+                return out.join(" ");
+            }
+        } else if named_secret(bare) && !next.is_empty() && (next.starts_with([':', '=']) || lower.starts_with("--") || lower == "bearer" || lower == "basic") {
+            out.extend([word.to_string(), "[hidden]".to_string()]);
+            return out.join(" ");
+        }
+        if let Some(u) = userinfo(word) {
+            out.push(u);
+            continue;
         }
         out.push(if secret(word) { "[hidden]".to_string() } else { word.to_string() });
     }
@@ -185,12 +217,41 @@ pub async fn stop(at: &Live, ask: &Value) -> Answer {
     if !got.iter().any(|f| f.top.pid == pid) {
         return Err("That program isn't running anymore, or it isn't one of yours.".into());
     }
-    let done = tokio::task::spawn_blocking(move || procs::stop(&all, pid)).await.unwrap_or(false);
+    let done = tokio::task::spawn_blocking(move || end(&all, pid, Duration::from_secs(3))).await.unwrap_or(false);
     if !done {
         return Err("That program couldn't be stopped.".into());
     }
     at.tell("machine");
     Ok(json!({"stopped": true}))
+}
+
+fn left(tree: &[Proc]) -> Vec<Proc> {
+    let now = procs::all();
+    tree.iter().filter(|p| now.iter().any(|q| q.pid == p.pid && q.since.abs_diff(p.since) <= 2)).cloned().collect()
+}
+
+fn wait_gone(tree: &[Proc], most: Duration) -> Vec<Proc> {
+    let until = Instant::now() + most;
+    loop {
+        let still = left(tree);
+        if still.is_empty() || Instant::now() >= until {
+            return still;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+pub fn end(all: &[Proc], pid: u32, grace: Duration) -> bool {
+    let mut tree = procs::below(all, pid);
+    tree.extend(all.iter().find(|p| p.pid == pid).cloned());
+    procs::stop(all, pid);
+    let still = wait_gone(&tree, grace);
+    if still.is_empty() {
+        return true;
+    }
+    let ids: Vec<String> = still.iter().map(|p| p.pid.to_string()).collect();
+    let _ = Command::new("kill").arg("-KILL").arg("--").args(&ids).stdin(Stdio::null()).stderr(Stdio::null()).status();
+    wait_gone(&still, Duration::from_secs(2)).iter().all(|p| p.pid != pid)
 }
 
 fn lines_of(text: &str, cut: bool) -> (String, bool) {
@@ -325,6 +386,17 @@ mod tests {
         assert_eq!(clean("id 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"), "id [hidden]");
         assert_eq!(clean("VITE v6.2.0 ready in 412 ms"), "VITE v6.2.0 ready in 412 ms");
         assert_eq!(clean("  Local:   http://localhost:3000/"), "  Local:   http://localhost:3000/");
+        assert_eq!(clean(r#"config {"api_key": "sk-live-abcdefghijklmnop1234", "password": "hunter22"}"#), r#"config {"api_key": [hidden]"#);
+        assert_eq!(clean("password: hunter22"), "password: [hidden]");
+        assert_eq!(clean("\"password\" : \"hunter22\""), "\"password\" [hidden]");
+        assert_eq!(clean("Authorization=Bearer abcdefabcdef"), "Authorization=[hidden]");
+        assert_eq!(clean("mysql --password hunter22 -h db"), "mysql --password [hidden]");
+        assert_eq!(clean("curl -H 'Authorization: Bearer abc'"), "curl -H 'Authorization: [hidden]");
+        assert_eq!(clean("Bearer abc.def"), "Bearer [hidden]");
+        assert_eq!(clean("fetch https://sam:pa55word@example.com/x done"), "fetch https://[hidden]@example.com/x done");
+        assert_eq!(clean("export OPENAI_API_KEY='sk-proj-zzzz'"), "export [hidden]");
+        assert_eq!(clean("GET /api/key: 200"), "GET /api/key: 200");
+        assert_eq!(clean("12:27:28 Web Setup Wizard available at https://127.0.0.1:7591/setup"), "12:27:28 Web Setup Wizard available at https://127.0.0.1:7591/setup");
         said("Refused 10.0.0.9".into());
         assert!(SAID.lock().unwrap().back().unwrap().ends_with("Refused 10.0.0.9"));
     }
@@ -353,6 +425,21 @@ mod tests {
         std::fs::write(&log, long).unwrap();
         let (text, cut) = tail(&log).unwrap();
         assert!(cut && text.starts_with("line 100") && text.ends_with("line 299"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_that_ignores_stop_is_ended() {
+        let mut child = Command::new("sh").args(["-c", "trap '' TERM; sleep 30 & wait; sleep 30"]).spawn().unwrap();
+        let pid = child.id();
+        std::thread::sleep(Duration::from_millis(300));
+        let all = procs::all();
+        let kids: Vec<u32> = procs::below(&all, pid).iter().map(|p| p.pid).collect();
+        assert!(!kids.is_empty());
+        let reaper = std::thread::spawn(move || child.wait());
+        assert!(end(&all, pid, Duration::from_millis(400)));
+        assert!(reaper.join().is_ok());
+        assert!(left(&all.iter().filter(|p| kids.contains(&p.pid)).cloned().collect::<Vec<_>>()).is_empty());
     }
 
     #[test]

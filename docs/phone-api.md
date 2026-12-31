@@ -645,9 +645,9 @@ Models and HTML designs are not edited here; ask Vouy in the task.
 | field | what it does |
 |---|---|
 | `"insert_row": 4` | puts an empty row in as row 4 (rows count from 1; one past the last row adds at the end). Formulas pointing at row 4 or below move down with it, the way the desktop does it. |
-| `"delete_row": 4, "count": 2` | removes rows 4 and 5 (`count` is 1 when left out). Formulas move up; a reference to a removed cell becomes `#REF!`, a range shrinks. A sheet keeps at least one row. |
+| `"delete_row": 4, "count": 2` | removes rows 4 and 5 (`count` is 1 when left out, else a whole number from 1). Formulas move up; a reference to a removed cell becomes `#REF!`, a range shrinks. A sheet keeps at least one row. |
 | `"sort": {"col": "B", "down": false, "header": true}` | sorts whole rows by what column B works out to: numbers first, then words (any case), empty cells last in both directions. `header` (on unless false) keeps row 1 where it is; rows at the bottom that hold formulas (totals) stay at the bottom. A formula that reads its own row keeps reading its own row. Written to the file. |
-| `"cells": [{"cell": "A4", "text": "Travel"}, {"cell": "B4", "text": "90"}]` | changes up to 5,000 cells at once. |
+| `"cells": [{"cell": "A4", "text": "Travel"}, {"cell": "B4", "text": "90"}]` | changes up to 5,000 cells at once (at least one). |
 | `"cell": "C9", "text": "..."` | one cell, as before. |
 
 Adding a row before a total: `{"insert_row": 8, "cells": [{"cell": "B9", "text": "=SUM(B2:B8)"}]}` adds the row and points the total at it in one edit.
@@ -1836,6 +1836,7 @@ finds the same picks. Request: `{"tool":"codex","on":false}`. Answer: `{"tool":"
 Admin only in an organization, like `imports.bring`.
 
 - Kept in `~/.vouy/phone-import-picks.json` of the server's home.
+- Two phones switching at the same time both keep their switch (the file is changed under a lock).
 - `imports.scan` then gives the saved pick as `on`, and `"picked": true` on that tool
   (`"picked": false` when `on` is only the suggestion).
 - `imports.bring` saves its `tools` as the picks too, before it starts.
@@ -2163,7 +2164,8 @@ server a task left running in the background (Runtime, "Programs").
 
 #### machine.program_stop
 Ask: `{"pid": 4121}`. Answer: `{"stopped": true}`. Stops the program and everything it started.
-Only a pid from your own `machine.programs` list; anything else is
+A program that ignores the stop is ended for good after 3 seconds; when it still runs after that, the
+answer is `That program couldn't be stopped.` Only a pid from your own `machine.programs` list; anything else is
 `That program isn't running anymore, or it isn't one of yours.`
 
 #### machine.logs
@@ -2178,3 +2180,5 @@ Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own l
 - The server's log: what the server printed since it started (who connected, who was refused),
   each line with the time, last 200 lines. Only an admin can read it.
 - Keys, tokens, pairing links and anything that looks like one are replaced with `[hidden]` in both.
+  After a name like `password:`, `api_key=`, `"token":`, `--password` or `Authorization:` the rest
+  of the line is hidden, and so is a password inside a link (`https://[hidden]@example.com`).

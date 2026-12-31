@@ -84,20 +84,18 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             if picked.is_empty() {
                 return Err("Pick at least one tool.".into());
             }
-            let mut picks = picks(&at.home);
-            for t in TOOLS {
-                picks[t.id()] = json!(picked.contains(&t));
-            }
-            save_json(&picks_file(&at.home), &picks, true)?;
+            set_picks(&at.home, |all| {
+                for t in TOOLS {
+                    all[t.id()] = json!(picked.contains(&t));
+                }
+            })?;
             bring(&at.home, &at.work, &picked)
         }
         "pick" => {
             let id = ask["tool"].as_str().unwrap_or_default();
             let t = TOOLS.into_iter().find(|t| t.id() == id).ok_or("Vouy can't bring chats from that tool.")?;
             let on = ask["on"].as_bool().ok_or("Say whether to bring it.")?;
-            let mut all = picks(&at.home);
-            all[t.id()] = json!(on);
-            save_json(&picks_file(&at.home), &all, true)?;
+            set_picks(&at.home, |all| all[t.id()] = json!(on))?;
             Ok(json!({"tool": t.id(), "on": on}))
         }
         "progress" => Ok(progress(&at.home)),
@@ -510,6 +508,14 @@ fn picks(home: &Path) -> Value {
     if v.is_object() { v } else { json!({}) }
 }
 
+fn set_picks(home: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+    super::knows::locked(&vouy(home), ".import-picks.lock", || {
+        let mut all = picks(home);
+        change(&mut all);
+        save_json(&picks_file(home), &all, true)
+    })
+}
+
 fn progress_file(home: &Path) -> PathBuf {
     vouy(home).join("phone-import.json")
 }
@@ -654,6 +660,12 @@ mod tests {
         assert_eq!((again["tools"][0]["on"].as_bool(), again["tools"][0]["picked"].as_bool()), (Some(false), Some(true)));
         assert!(answer(&place, "pick", &json!({"tool": "zed", "on": true})).is_err());
         assert!(answer(&place, "pick", &json!({"tool": "claude"})).is_err());
+        let racers: Vec<_> = TOOLS.into_iter().map(|t| {
+            let place = Place { home: home.clone(), work: work.clone() };
+            std::thread::spawn(move || answer(&place, "pick", &json!({"tool": t.id(), "on": false})))
+        }).collect();
+        assert!(racers.into_iter().all(|r| r.join().is_ok_and(|a| a.is_ok())));
+        assert!(TOOLS.iter().all(|t| picks(&home)[t.id()] == false));
         let _ = answer(&place, "bring", &json!({"tools": ["claude"]}));
         assert_eq!(scan(&home, "box")["tools"][0]["on"], true);
     }

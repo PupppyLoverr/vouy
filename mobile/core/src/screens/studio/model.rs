@@ -439,6 +439,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_server_parts_pick_triangles() {
+        let f: ModelFile = serde_json::from_value(serde_json::json!({"format": "obj", "triangles": 3, "size": [1, 1, 1], "min": [0, 0, 0], "mime": "model/obj", "mesh": {"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], "indices": [0, 1, 2, 0, 1, 3, 1, 2, 3]}, "file": null, "parts": [{"name": "Base", "from": 0, "to": 2}, {"name": "Arm", "from": 2, "to": 3}], "path": "/home/sam/work/aurora/stand.obj", "kind": "model", "name": "Stand", "project": "aurora", "place": "aurora/stand.obj", "at": 1798720388u64, "stamp": "69-1798720388"})).unwrap();
+        assert_eq!((f.parts.len(), f.parts[1].name.as_str(), f.mesh.as_ref().map(|m| m.indices.len())), (2, "Arm", Some(9)));
+        assert_eq!(part_range(&f.parts, 0, 3), Some((0, 2)));
+        assert_eq!(part_range(&f.parts, 1, 3), Some((2, 3)));
+        assert_eq!(part_range(&f.parts, 2, 3), None);
+        assert_eq!(part_range(&[Piece { name: "x".into(), from: 5, to: 9 }], 0, 3), None);
+    }
+
+    #[test]
     fn bracket_faces_out() {
         let (p, i) = bracket();
         assert_eq!(i.len() / 3, 28);

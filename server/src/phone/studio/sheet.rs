@@ -286,7 +286,10 @@ pub fn edit(path: &Path, text: &str, ask: &Value) -> Result<String, String> {
         any = true;
     }
     if !ask["delete_row"].is_null() {
-        let n = ask["count"].as_u64().unwrap_or(1).clamp(1, MAX_ROWS as u64) as usize;
+        let n = match &ask["count"] {
+            Value::Null => 1,
+            v => v.as_u64().filter(|n| (1..=MAX_ROWS as u64).contains(n)).ok_or("Say how many rows, from 1.")? as usize,
+        };
         rows::delete(&mut s, row_number(&ask["delete_row"])?, n)?;
         any = true;
     }
@@ -294,7 +297,7 @@ pub fn edit(path: &Path, text: &str, ask: &Value) -> Result<String, String> {
         rows::sort(&mut s, column(&order["col"])?, order["down"].as_bool().unwrap_or(false), order["header"].as_bool().unwrap_or(true))?;
         any = true;
     }
-    if let Some(cells) = ask["cells"].as_array() {
+    if let Some(cells) = ask["cells"].as_array().filter(|c| !c.is_empty()) {
         if cells.len() > rows::MOST_CELLS {
             return Err(format!("Change at most {} cells at once.", rows::MOST_CELLS));
         }
@@ -377,6 +380,9 @@ mod tests {
         assert!(edit(path, "a", &json!({"delete_row": 1})).is_err());
         assert!(edit(path, "a", &json!({"insert_row": 0})).is_err());
         assert!(edit(path, "a", &json!({})).is_err());
+        assert!(edit(path, "a", &json!({"cells": []})).is_err());
+        assert!(edit(path, BUDGET, &json!({"delete_row": 2, "count": -3})).is_err());
+        assert!(edit(path, BUDGET, &json!({"delete_row": 2, "count": "2"})).is_err());
         let many: Vec<Value> = (0..5001).map(|i| json!({"cell": format!("A{}", i + 1), "text": "x"})).collect();
         assert!(edit(path, "a", &json!({"cells": many})).is_err());
         assert_eq!(rows::shift("=$B$2+\"B2\"+LOG10(B2)", 1, 1), "=$B$3+\"B2\"+LOG10(B3)");

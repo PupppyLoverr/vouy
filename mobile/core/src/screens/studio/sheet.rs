@@ -66,6 +66,12 @@ pub fn order(file: &SheetFile, sort: Option<(usize, bool)>) -> Vec<usize> {
     let mut middle: Vec<usize> = rows.iter().copied().filter(|r| !fixed(*r)).collect();
     middle.sort_by(|a, b| {
         let (x, y) = (file.seen(*a, c), file.seen(*b, c));
+        match (x.trim().is_empty(), y.trim().is_empty()) {
+            (true, true) => return std::cmp::Ordering::Equal,
+            (true, false) => return std::cmp::Ordering::Greater,
+            (false, true) => return std::cmp::Ordering::Less,
+            _ => {}
+        }
         let o = match (calc::number(x), calc::number(y)) {
             (Some(p), Some(q)) => p.partial_cmp(&q).unwrap_or(std::cmp::Ordering::Equal),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -509,5 +515,16 @@ mod tests {
         assert_eq!(order(&f, Some((1, true))), vec![0, 2, 1, 3]);
         assert_eq!(order(&f, Some((0, false))), vec![0, 1, 2, 3]);
         assert_eq!(order(&f, None), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn sort_matches_the_server_and_its_answer_fits() {
+        let text: Vec<Vec<String>> = [["n", "x"], ["10", "=A2*2"], ["9", "b"], ["", "c"], ["zed", "d"]].iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect();
+        let f = SheetFile { shown: calc::work(&text), rows: 5, cols: 2, text, ..Default::default() };
+        assert_eq!(order(&f, Some((0, true))), vec![0, 2, 1, 4, 3]);
+        assert_eq!(order(&f, Some((0, false))), vec![0, 4, 1, 2, 3]);
+        let real: SheetFile = serde_json::from_value(json!({"rows": 4, "cols": 2, "text": [["Item", "Q1"], ["Tools", "310"], ["Hosting", "420"], ["Total", "=SUM(B2:B3)"]], "shown": [["Item", "Q1"], ["Tools", "310"], ["Hosting", "420"], ["Total", "730"]], "cut": false, "path": "/home/sam/work/aurora/c.csv", "kind": "sheet", "name": "C", "project": "aurora", "place": "aurora/c.csv", "at": 1798720388u64, "stamp": "14de9b676921e002ba708e71"})).unwrap();
+        assert_eq!((real.rows, real.seen(3, 1), real.stamp.as_str()), (4, "730", "14de9b676921e002ba708e71"));
+        assert_eq!(order(&real, Some((1, true))), vec![0, 1, 2, 3]);
     }
 }
