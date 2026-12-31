@@ -122,10 +122,10 @@ impl Engine {
         }
     }
 
-    async fn hello(&self, words: &str) -> Result<(), String> {
+    async fn hello(&self, words: &str, tools: Vec<Value>) -> Result<(), String> {
         let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}});
-        if !words.is_empty() {
-            caps["libvouy"] = json!({"instructions": words});
+        if !words.is_empty() || !tools.is_empty() {
+            caps["libvouy"] = json!({"instructions": words, "tools": tools});
         }
         self.call("initialize", json!({
             "protocolVersion": 1,
@@ -253,6 +253,13 @@ impl Run {
                 self.say(json!({"run": self.id, "ask": name, "open": true, "msg": v["params"]}));
                 i.asks.insert(name, Ask { engine_id: id.clone(), msg: v["params"].clone() });
                 self.row(&i);
+            }
+            ("libvouy/tool_call", Some(id)) => {
+                let (to, id) = (lock(&self.engine.to).clone(), id.clone());
+                if let Some(server) = self.server.upgrade() {
+                    let call = crate::phone::tools::Call { run: self.id.clone(), cwd: i.cwd.clone(), said: crate::phone::tools::said(i.log.iter().map(|l| &*l.1)), who: i.by.clone() };
+                    crate::phone::tools::spawn(server, call, v["params"].clone(), move |result| drop(to.map(|t| t.send(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()))));
+                }
             }
             (_, Some(id)) => {
                 let _ = self.engine.write(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Not supported here"}}).to_string());
@@ -396,6 +403,7 @@ impl Run {
     }
 
     fn stop(&self) -> Result<Value, String> {
+        crate::phone::tools::stop(&self.id);
         let mut i = lock(&self.inner);
         for (name, ask) in std::mem::take(&mut i.asks) {
             let _ = self.engine.write(json!({"jsonrpc": "2.0", "id": ask.engine_id, "result": {"outcome": {"outcome": "cancelled"}}}).to_string());
@@ -506,6 +514,7 @@ impl Hub {
     }
 
     fn drop_run(&self, id: &str) {
+        crate::phone::tools::stop(id);
         if let Some(run) = lock(&self.runs).remove(id) {
             run.engine.close();
         }
@@ -523,6 +532,7 @@ impl Hub {
             })
             .min();
         let (_, id) = idle.ok_or("Too many tasks are open on this server. Wait for one to finish.")?;
+        crate::phone::tools::stop(&id);
         if let Some(run) = runs.remove(&id) {
             run.engine.close();
         }
@@ -587,7 +597,7 @@ impl Hub {
             run.heard(v);
         }
         let opened = async {
-            run.engine.hello(&crate::phone::hello(server, who)).await?;
+            run.engine.hello(&crate::phone::hello(server, who), crate::phone::tools::offered(server, who)).await?;
             match session {
                 None => run.engine.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await,
                 Some(s) => run.engine.call("session/load", json!({"sessionId": s, "cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true, "historyPages": true}}})).await,
@@ -648,7 +658,7 @@ impl Hub {
         let mut slot = self.lister.lock().await;
         if slot.as_ref().is_none_or(|l| lock(&l.engine.waiting).is_none()) {
             let engine = Arc::new(Engine::start(server, |_, _| {})?);
-            engine.hello("").await?;
+            engine.hello("", vec![]).await?;
             *slot = Some(Lister { engine, used: Instant::now() });
         }
         let lister = slot.as_mut().ok_or("no engine")?;
@@ -710,7 +720,7 @@ impl Hub {
         let cwd = crate::phone::sessions::cwd_of(server, &session).ok_or("This task is not there anymore.")?;
         let engine = Engine::start(server, |_, _| {})?;
         let done = async {
-            engine.hello("").await?;
+            engine.hello("", vec![]).await?;
             engine.call("session/load", json!({"sessionId": session, "cwd": cwd, "mcpServers": []})).await?;
             engine.call("_vouy/session/rename", json!({"sessionId": session, "title": title})).await
         }
