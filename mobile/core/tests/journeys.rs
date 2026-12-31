@@ -319,6 +319,7 @@ struct Person {
     toasts: Vec<String>,
     sorry: Vec<String>,
     said: Vec<String>,
+    shared: Vec<String>,
     cmds: Vec<Cmd>,
     step: String,
 }
@@ -342,7 +343,7 @@ impl Person {
 
     fn named(dir: &Path, phone: &Arc<Phone>, device: &str) -> Self {
         let app = open_app(dir, phone, device);
-        let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), cmds: Vec::new(), step: String::new() };
+        let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), shared: Vec::new(), cmds: Vec::new(), step: String::new() };
         p.settle(300);
         p
     }
@@ -353,6 +354,7 @@ impl Person {
                 Cmd::Toast { text, bad: true } => self.sorry.push(text.clone()),
                 Cmd::Toast { text, bad: false } => self.toasts.push(text.clone()),
                 Cmd::Speak { text, .. } => self.said.push(text.clone()),
+                Cmd::Share { path: Some(path), .. } => self.shared.push(path.clone()),
                 _ => {}
             }
             self.cmds.push(c);
@@ -1062,4 +1064,125 @@ fn j08_a_tide_on_weekdays() {
     p.check(saved["monitors"][0]["paused"] == true, &format!("the server keeps it off: {saved}"));
     p.check(saved["monitors"][0]["every"] == "weekdays 09:00", "it runs on weekdays");
     p.done("a tide on weekdays");
+}
+
+#[test]
+fn j09_studio() {
+    let Some((_l, rig, phone, dir)) = begin("studio") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("a sheet with a formula");
+    p.tap("More");
+    p.tap("Studio");
+    p.hold("Search");
+    p.tap("Sheet");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Sheet(_))));
+    p.check(opened, "a new sheet opens");
+    let sheet = match p.app.top_route() {
+        Some(Route::Sheet(path)) => PathBuf::from(path),
+        _ => PathBuf::new(),
+    };
+    for (cell, words) in [("A1", "5"), ("A2", "7"), ("A3", "=SUM(A1:A2)")] {
+        p.tap(cell);
+        p.tap(&format!(" {cell}  Empty "));
+        p.typ("Text, a number or", words);
+        p.submit("Text, a number or");
+    }
+    p.show("sheet filled");
+    let summed = p.until(Duration::from_secs(5), |p| p.words().contains("12"));
+    p.check(summed, "the formula adds up");
+    let file = fs::read_to_string(&sheet).unwrap_or_default();
+    p.check(file.contains("=SUM(A1:A2)"), &format!("the sheet is saved with its formula: {file:?}"));
+    p.step("change it");
+    p.tap("A1");
+    p.tap(" A1  5 ");
+    p.typ("Text, a number or", "8");
+    p.submit("Text, a number or");
+    p.see("15", 5);
+    p.step("export it");
+    p.tap("More");
+    p.show("sheet more");
+    p.tap("Export as CSV");
+    let shared = p.until(Duration::from_secs(5), |p| !p.shared.is_empty());
+    p.check(shared, "export hands a file to the share sheet");
+    let csv = p.shared.first().map(|f| fs::read_to_string(f).unwrap_or_default()).unwrap_or_default();
+    p.check(csv.starts_with("8\n7\n=SUM(A1:A2)"), &format!("the exported file holds the sheet: {csv:?}"));
+    p.swipe_away();
+    p.step("a page");
+    p.hold("Search");
+    p.tap("Document");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Doc(_))));
+    p.check(opened, "a new page opens");
+    let doc = match p.app.top_route() {
+        Some(Route::Doc(path)) => PathBuf::from(path),
+        _ => PathBuf::new(),
+    };
+    p.tap("Write more");
+    p.typ("Write here", "Open all night");
+    p.submit("Write here");
+    p.see("Open all night", 5);
+    let kept = p.until(Duration::from_secs(5), |_| fs::read_to_string(&doc).is_ok_and(|t| t.contains("Open all night")));
+    p.check(kept, "the page is saved");
+    p.step("change the page");
+    p.tap("Open all night");
+    p.show("doc edit");
+    p.typ("Write here", "Open until two");
+    p.submit("Write here");
+    let changed = p.until(Duration::from_secs(5), |_| fs::read_to_string(&doc).is_ok_and(|t| t.contains("Open until two") && !t.contains("all night")));
+    p.check(changed, "the change is saved");
+    p.swipe_away();
+    p.step("a board");
+    p.hold("Search");
+    p.tap("Whiteboard");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Board(_))));
+    p.check(opened, "a new board opens");
+    let board = match p.app.top_route() {
+        Some(Route::Board(path)) => PathBuf::from(path),
+        _ => PathBuf::new(),
+    };
+    p.tap("Note");
+    p.typ("Write a note", "Ship on Friday");
+    p.tap("Done");
+    let noted = p.until(Duration::from_secs(5), |_| fs::read_to_string(&board).is_ok_and(|t| t.contains("Ship on Friday")));
+    p.check(noted, "the note is saved on the board");
+    p.step("change the board and undo");
+    p.tap("Ship on Friday");
+    let before = fs::read_to_string(&board).unwrap_or_default();
+    p.tap("Colour");
+    let coloured = p.until(Duration::from_secs(5), |_| fs::read_to_string(&board).is_ok_and(|t| t != before));
+    p.check(coloured, "the new colour is saved");
+    p.tap("Undo");
+    let undone = p.until(Duration::from_secs(5), |_| fs::read_to_string(&board).is_ok_and(|t| t == before));
+    p.check(undone, "undo puts the colour back");
+    p.swipe_away();
+    p.step("a design");
+    p.hold("Search");
+    p.tap("Design");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Design(_))));
+    p.check(opened, "a new design opens");
+    let design = match p.app.top_route() {
+        Some(Route::Design(path)) => PathBuf::from(path),
+        _ => PathBuf::new(),
+    };
+    p.tap("Type");
+    p.typ("Words", "Night Market");
+    p.tap("Save");
+    let worded = p.until(Duration::from_secs(5), |_| fs::read_to_string(&design).is_ok_and(|t| t.contains("Night Market")));
+    p.check(worded, "the new words are saved in the design");
+    p.see("Night Market", 5);
+    p.tap("Night Market");
+    p.tap("Colours");
+    p.tap("Blue");
+    let painted = p.until(Duration::from_secs(5), |_| fs::read_to_string(&design).is_ok_and(|t| t.to_lowercase().contains("#2255ff")));
+    p.check(painted, "the new colour is saved in the design");
+    p.swipe_away();
+    p.step("all four show in Studio");
+    for word in ["Sheet", "Notes", "Sketch", "Night Market"] {
+        let shown = p.until(Duration::from_secs(5), |p| p.words().contains(word));
+        p.check(shown, &format!("{word} shows in Studio"));
+    }
+    p.done("studio");
+}
+#[cfg(any())]
+fn rest() {
+    p.done("studio");
 }

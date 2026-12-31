@@ -291,8 +291,8 @@ impl Screen for Doc {
             };
         }
         let n = f.blocks.len();
-        if self.edit.as_ref().is_some_and(|e| e.at >= n) {
-            kids.push(self.block(&t, n, &Block { kind: self.edit.as_ref().map_or("p".into(), |e| e.kind.clone()), line: usize::MAX, ..Default::default() }, above));
+        if let Some(at) = self.edit.as_ref().map(|e| e.at).filter(|at| *at >= n) {
+            kids.push(self.block(&t, at, &Block { kind: self.edit.as_ref().map_or("p".into(), |e| e.kind.clone()), line: usize::MAX, ..Default::default() }, above));
         }
         if f.blocks.is_empty() && self.edit.is_none() {
             kids.push(text("Tap to start writing").font(17., 27.).color(t.muted));

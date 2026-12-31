@@ -385,7 +385,20 @@ struct Colours {
     layer: usize,
 }
 
-const SWATCHES: [u32; 12] = [0xff5a36, 0xffd15c, 0xffe9d6, 0x1b1a16, 0xffffff, 0x2255ff, 0x7aa2ff, 0x34c759, 0xb9ecb0, 0xffb3cf, 0x8567e0, 0x141416];
+const SWATCHES: [(u32, &str); 12] = [
+    (0xff5a36, "Orange"),
+    (0xffd15c, "Yellow"),
+    (0xffe9d6, "Cream"),
+    (0x1b1a16, "Ink"),
+    (0xffffff, "White"),
+    (0x2255ff, "Blue"),
+    (0x7aa2ff, "Light blue"),
+    (0x34c759, "Green"),
+    (0xb9ecb0, "Mint"),
+    (0xffb3cf, "Pink"),
+    (0x8567e0, "Purple"),
+    (0x141416, "Black"),
+];
 
 impl Screen for Colours {
     fn view(&mut self, cx: &mut Cx) -> Node {
@@ -393,14 +406,14 @@ impl Screen for Colours {
         let layer = self.layer;
         let dots: Vec<Node> = SWATCHES
             .iter()
-            .map(|c| {
+            .map(|(c, name)| {
                 let code = format!("#{c:06x}");
                 center()
                     .size(48.)
                     .round(24.)
                     .bg(hex(*c))
                     .inner(0., 0., 0., 1., white(0.2))
-                    .say(code.clone())
+                    .say(*name)
                     .role(Role::Button)
                     .does(move |cx| {
                         let code = code.clone();
