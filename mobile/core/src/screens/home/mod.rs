@@ -67,8 +67,13 @@ pub fn before_sending(app: &mut crate::app::Cx, account: &str, then: impl Fn(&mu
     if name.is_empty() || app.demo() || told(app, &server, &name) {
         return then(app);
     }
-    let words = format!("What you type and the files you attach with this model go to {name} through your server, under {name}'s own terms.");
-    crate::screens::settings::confirm(app, &format!("Send your words to {name}?"), &words, "Agree", move |cx| {
+    let known = words::provider(Some(account)).is_some();
+    let (title, words) = if known {
+        (format!("Send your words to {name}?"), format!("What you type and the files you attach with this model go to {name} through your server, under {name}'s own terms."))
+    } else {
+        ("Send your words to this provider?".to_string(), format!("What you type and the files you attach with this model go to the AI service your server calls {name}, under that service's own terms."))
+    };
+    crate::screens::settings::confirm(app, &title, &words, "Agree", move |cx| {
         let server = cx.here();
         tell(cx, &server, vec![name.clone()]);
         then(cx);
