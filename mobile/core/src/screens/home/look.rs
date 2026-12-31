@@ -246,7 +246,7 @@ impl Screen for Adjust {
                 })))
         };
         let show_on = if chats { "Every screen" } else { "Home only" };
-        let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8.).pb(18.).color(t.text), &t, 34.)
+        let panel = kit::thick(col().abs().left(kit::sheet_side(cx)).right(kit::sheet_side(cx)).bottom(8.).pb(18.).color(t.text), &t, 34.)
             .key("panel")
             .child(div().h(18.))
             .child(bar("Darker", pct(wall.dim), wall.dim, "dim", |w, v| w.dim = (v * 100.).round() / 100.))

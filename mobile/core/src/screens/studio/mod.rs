@@ -222,7 +222,7 @@ pub fn bare_foot(cx: &App, hint: &str, ask: Do, above: Option<Node>) -> Node {
         .h(260.)
         .key("foot")
         .child(kit::wave(cx, "blue"))
-        .child(div().abs().left(kit::EDGE).right(kit::EDGE).bottom(kit::low(cx)).child(inside))
+        .child(div().abs().left(kit::EDGE + kit::read_side(cx)).right(kit::EDGE + kit::read_side(cx)).bottom(kit::low(cx)).child(inside))
 }
 
 pub fn tools(t: &Theme, kids: impl IntoIterator<Item = Node>) -> Node {

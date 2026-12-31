@@ -30,7 +30,7 @@ pub use draft::{Attached, Draft};
 pub use panes::{Pane, Panes};
 pub use part::{Part, Parts};
 pub use route::Route;
-pub use theme::{CrewStyle, DARK, LIGHT, Mode, Style, Theme, Wall};
+pub use theme::{CrewStyle, DARK, LIGHT, Mode, Style, Theme, Wall, dark_wall};
 
 pub trait Screen: Any + Send {
     fn view(&mut self, cx: &mut Cx) -> Node;

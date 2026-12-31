@@ -496,7 +496,7 @@ impl Screen for Chat {
         }
         let sub = format!("{} on {}", v.project, super::short(&v.server));
         if cx.pane {
-            let words = col().abs().left(24.).right(14.).top(22.).key("top").child(text(v.title.clone()).font(17., 21.).weight(600).one_line());
+            let words = col().abs().left(24.).right(14.).top(cx.room.top).key("top").child(text(v.title.clone()).font(17., 21.).weight(600).one_line());
             page = page.child(words.child(text(sub).font(14., 19.).color(t.muted).one_line()));
         } else {
             let tools = kit::clus(&t, [kit::part("todo", "Plan").go(Route::Plan(self.id.clone())), kit::part("more", "More").go(Route::TaskMenu(self.id.clone()))]);
@@ -544,6 +544,7 @@ impl Screen for Chat {
 
 fn chat_top(cx: &Cx) -> Node {
     let h = cx.room.top + 69.;
+    let shade = if cx.t.dark { rgba(8, 11, 30, 1.) } else { rgba(255, 255, 255, 1.) };
     div()
         .abs()
         .left(0.)
@@ -551,7 +552,7 @@ fn chat_top(cx: &Cx) -> Node {
         .top(0.)
         .h(180.)
         .child(div().abs().left(0.).right(0.).top(0.).h(h).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]))
-        .child(div().abs().left(0.).right(0.).top(0.).h(180.).gradient(180., &[(0., rgba(8, 11, 30, 0.42)), (84. / 180., rgba(8, 11, 30, 0.38)), (1., rgba(8, 11, 30, 0.))]))
+        .child(div().abs().left(0.).right(0.).top(0.).h(180.).gradient(180., &[(0., shade.alpha(0.42)), (84. / 180., shade.alpha(0.38)), (1., shade.alpha(0.))]))
 }
 
 #[cfg(test)]

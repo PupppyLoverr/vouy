@@ -367,7 +367,7 @@ impl Screen for Sheet {
         let r0 = (sy / ROW).floor() as usize;
         let r1 = ((sy + body_h) / ROW).ceil() as usize + 1;
 
-        let mut head = div().abs().left(0.).right(0.).top(top).h(HEAD).bg(k.head).color(t.muted).text_size(13.).clip().key("head");
+        let mut head = div().abs().left(0.).right(0.).top(top).h(HEAD).bg(k.head).color(t.muted).text_size(13.).clip().key("head").drag(|s: &mut Sheet, cx, d| s.pan(cx, d));
         head = head.child(div().abs().left(0.).top(0.).wh(NUM, HEAD).edge(0., 1., 0., 0., k.edge));
         for &c in &cols {
             let on = c == self.sel.1;

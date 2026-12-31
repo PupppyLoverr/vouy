@@ -77,7 +77,7 @@ impl Screen for Review {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let tools = kit::clus(&t, [kit::part("todo", "Plan").go(Route::Plan(self.id.clone())), kit::part("more", "More").go(Route::TaskMenu(self.id.clone()))]);
-        let root = div().child(row().abs().right(14.).top(20.).child(tools));
+        let root = div().child(row().abs().right(14.).top(cx.room.top).child(tools));
         let Some(task) = cx.task(&self.id) else { return root };
         let v = task.view(self.rev);
         self.rev = v.rev;
@@ -130,7 +130,7 @@ impl Screen for Review {
                 .abs()
                 .left(0.)
                 .right(14.)
-                .top(78.)
+                .top(cx.room.top + 54.)
                 .bottom(14.)
                 .bg(card)
                 .round(16.)

@@ -95,6 +95,21 @@ impl Theme {
     pub fn veil(&self, a: f32) -> Color {
         if self.dark { black(a) } else { white(a) }
     }
+
+    pub fn as_dark(self) -> Theme {
+        if self.dark {
+            return self;
+        }
+        let mut d = DARK;
+        if self.info != LIGHT.info {
+            d.info = self.info;
+        }
+        if self.bub != LIGHT.bub {
+            d.bub = self.bub;
+        }
+        (d.wave, d.solid, d.mono) = (self.wave, self.solid, self.mono);
+        d
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +220,10 @@ pub fn theme(style: &Style, system_dark: bool) -> Theme {
     t.solid = style.solid;
     t.mono = style.mono;
     t
+}
+
+pub fn dark_wall(wall: &Wall) -> bool {
+    wall.photo.is_some() || matches!(wall.name.as_str(), "peaks" | "arches")
 }
 
 pub fn wall_colour(wall: &Wall) -> Option<Color> {

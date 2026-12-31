@@ -295,7 +295,7 @@ impl Screen for Project {
         } else {
             body.extend(Self::rows(cx, rows));
         }
-        let list = scroll().inset(0.).key("list").child(col().pt(200.).pb(220.).kids(body));
+        let list = scroll().inset(0.).key("list").child(kit::column(col().pt(200.).pb(220.).kids(body)));
         let cover = Self::cover(cx, &self.path);
         let wall = Wall { name: cover, dim: if t.dark { 0.45 } else { 0.3 }, ..Default::default() };
         let back = div().inset(0.).kids(kit::wall(cx, &wall)).child(div().inset(0.).gradient(180., &[(0., t.bg.alpha(0.)), (80. / cx.room.h, t.bg.alpha(0.)), (244. / cx.room.h, t.bg)]));

@@ -346,7 +346,7 @@ impl Screen for NewTeam {
         let room = if cx.room.w < 360. { 2 } else { 4 };
         for m in others.iter().take(room) {
             let id = m.id.clone();
-            faces = faces.child(face(cx, m, 30., false).say(format!("Add {}", m.name)).tap(move |s: &mut NewTeam, _cx| s.add(&id)));
+            faces = faces.child(center().size(36.).mx(-3.).my(-3.).child(face(cx, m, 30., false)).say(format!("Add {}", m.name)).tap(move |s: &mut NewTeam, _cx| s.add(&id)));
         }
         let full = self.plan.people.len() >= MOST;
         kids.push(

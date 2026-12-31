@@ -15,7 +15,9 @@ pub struct Me {
 }
 
 #[derive(Default)]
-pub struct Home;
+pub struct Home {
+    on_dark: bool,
+}
 
 pub fn away(cx: &mut App) -> bool {
     let here = cx.here();
@@ -106,13 +108,14 @@ pub fn dock(cx: &App, on: Tab, hint: &str, wall: &Wall) -> Node {
         .key("foot")
         .child(kit::foot_soft(232., base))
         .child(kit::wave(cx, "blue"))
-        .child(div().abs().left(kit::EDGE).right(kit::EDGE).bottom(kit::low(cx)).child(kit::pill(t, p)).child(kit::tab_row(t, on)))
+        .child(div().abs().left(kit::EDGE + kit::read_side(cx)).right(kit::EDGE + kit::read_side(cx)).bottom(kit::low(cx)).child(kit::pill(t, p)).child(kit::tab_row(t, on)))
 }
 
 fn card(t: &Theme, r: &TaskRow, two: bool, wall: bool, ink: Color) -> Node {
     let line = if t.dark { white(0.08) } else { rgba(0, 0, 0, 0.06) };
     let (front, back) = match (wall, t.dark) {
-        (true, _) => (rgba(38, 38, 42, 0.72), rgba(38, 38, 42, 0.72)),
+        (true, true) => (rgba(38, 38, 42, 0.72), rgba(38, 38, 42, 0.72)),
+        (true, false) => (white(0.78), white(0.78)),
         (false, true) => (hex(0x1b1b1c), hex(0x151516)),
         (false, false) => (t.fill, t.bub),
     };
@@ -168,7 +171,26 @@ impl Screen for Home {
         }
     }
 
+    fn dark(&self, cx: &App) -> bool {
+        cx.t.dark || self.on_dark
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
+        let style = cx.style();
+        self.on_dark = crate::app::dark_wall(&style.wall);
+        if !self.on_dark || cx.t.dark {
+            return self.page(cx);
+        }
+        let was = cx.t;
+        cx.t = was.as_dark();
+        let page = self.page(cx);
+        cx.t = was;
+        page
+    }
+}
+
+impl Home {
+    fn page(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let style = cx.style();
         let wall = style.wall.clone();
@@ -215,6 +237,7 @@ impl Screen for Home {
             .child(circle("wave", "Talk").go(Route::Voice(None)));
         div()
             .bg(t.bg)
+            .color(t.text)
             .kids(backdrop(cx, &wall))
             .child(greet)
             .kids(stack)

@@ -141,7 +141,7 @@ impl Screen for SideChat {
         let key = self.key.clone();
         let bar = Bar { hint: "Ask on the side", key: &key, running: false, voice: None };
         let pill = div().px(18.).child(compose::pill::<SideChat>(cx, &self.writing, bar));
-        let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).clip().pb(22.), &t, 34.).key("panel").flag(act::PANEL).child(head).child(body).child(pill);
+        let panel = kit::thick(col().abs().left(kit::sheet_side(cx)).right(kit::sheet_side(cx)).bottom(8. + cx.keyboard).clip().pb(22.), &t, 34.).key("panel").flag(act::PANEL).child(head).child(body).child(pill);
         div().child(kit::scrim(0.45, 6.)).child(panel)
     }
 }

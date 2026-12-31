@@ -299,7 +299,7 @@ impl Screen for Browser {
             .h(260.)
             .key("foot")
             .child(kit::wave(cx, "blue"))
-            .child(div().abs().left(EDGE).right(EDGE).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
+            .child(div().abs().left(EDGE + kit::read_side(cx)).right(EDGE + kit::read_side(cx)).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
         div().bg(lt.bg).child(page).child(top).child(foot)
     }
 }

@@ -33,7 +33,7 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Welcome => Box::new(start::Welcome),
         Route::Scan => Box::new(start::Scan::default()),
         Route::Confirm(what) => Box::new(start::Confirm::new(what)),
-        Route::Home => Box::new(main::Home),
+        Route::Home => Box::new(main::Home::default()),
         Route::More => Box::new(more::More),
         Route::Side => Box::new(side::Side),
         Route::Backdrop => Box::new(look::Backdrop),

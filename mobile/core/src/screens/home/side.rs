@@ -211,7 +211,7 @@ impl Screen for Side {
             .child(text("Search").one_line())
             .go(Route::Search);
         let gear = center().size(50.).round(25.).bg(if t.dark { crate::ui::black(0.3) } else { t.fill2 }).color(t.text).say("Settings").role(Role::Button).child(icon("settings", 22.)).go(Route::Settings);
-        let foot = row().abs().left(10.).right(10.).bottom(10.).gap(8.).child(search).child(gear);
+        let foot = row().abs().left(10.).right(10.).bottom(10. + (cx.room.bottom - 31.).max(0.)).gap(8.).child(search).child(gear);
         let body = scroll().abs().left(0.).right(0.).top(0.).bottom(70.).key("side").child(col().pt(16.).pb(16.).kids(kids));
         if cx.pane {
             return div().inset(0.).child(div().abs().left(0.).right(0.).top(8.).bottom(0.).child(body).child(foot));
