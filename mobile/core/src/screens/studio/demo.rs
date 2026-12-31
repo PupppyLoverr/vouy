@@ -264,7 +264,7 @@ fn read(f: &File) -> Value {
         Body::Html => json!({"format": "html", "html": LOOP, "width": 600, "height": 600}),
         Body::Model => {
             let (positions, indices) = super::model::bracket();
-            json!({"format": "stl", "triangles": indices.len() / 3, "size": [80, 120, 30], "min": [0, 0, 0], "mesh": {"positions": positions, "indices": indices}, "mime": "model/stl"})
+            json!({"format": "stl", "triangles": indices.len() / 3, "size": [80, 120, 30], "min": [0, 0, 0], "mesh": {"positions": positions, "indices": indices}, "mime": "model/stl", "parts": [{"name": "the bracket", "from": 0, "to": 20}, {"name": "the gusset", "from": 20, "to": 28}]})
         }
     };
     if let Value::Object(o) = more {
@@ -336,9 +336,43 @@ fn grow(text: &mut Vec<Vec<String>>, r: usize, c: usize) {
 fn edit(f: &mut File, ask: &Value) -> Result<(), String> {
     match &mut f.body {
         Body::Sheet(text) => {
-            let cell = ask["cell"].as_str().and_then(calc::parse_cell).ok_or("Name a cell, like C9.")?;
-            grow(text, cell.0, cell.1);
-            text[cell.0][cell.1] = ask["text"].as_str().unwrap_or("").to_string();
+            let wide = text.iter().map(Vec::len).max().unwrap_or(0);
+            if let Some(n) = ask["insert_row"].as_u64().filter(|n| *n >= 1 && *n as usize <= text.len() + 1) {
+                text.insert(n as usize - 1, vec![String::new(); wide]);
+            }
+            if let Some(n) = ask["delete_row"].as_u64().filter(|n| *n >= 1 && (*n as usize) <= text.len() && text.len() > 1) {
+                text.remove(n as usize - 1);
+            }
+            if let Some(c) = ask["sort"]["col"].as_str().and_then(|c| calc::parse_cell(&format!("{c}1"))).map(|x| x.1) {
+                let shown = calc::work(text);
+                let mut tail = text.len();
+                while tail > 1 && text[tail - 1].iter().any(|t| t.starts_with('=')) {
+                    tail -= 1;
+                }
+                let mut middle: Vec<usize> = (1..tail).collect();
+                let key = |r: usize| shown.get(r).and_then(|x| x.get(c)).cloned().unwrap_or_default();
+                middle.sort_by(|a, b| match (calc::number(&key(*a)), calc::number(&key(*b))) {
+                    (Some(p), Some(q)) => p.total_cmp(&q),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => key(*a).to_lowercase().cmp(&key(*b).to_lowercase()),
+                });
+                if ask["sort"]["down"] == true {
+                    middle.reverse();
+                }
+                let old = text.clone();
+                let order = std::iter::once(0).chain(middle).chain(tail..old.len());
+                *text = order.map(|r| old[r].clone()).collect();
+            }
+            let mut cells: Vec<&Value> = ask["cells"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+            if !ask["cell"].is_null() {
+                cells.push(ask);
+            }
+            for one in cells {
+                let cell = one["cell"].as_str().and_then(calc::parse_cell).ok_or("Name a cell, like C9.")?;
+                grow(text, cell.0, cell.1);
+                text[cell.0][cell.1] = one["text"].as_str().unwrap_or("").to_string();
+            }
         }
         Body::Doc(text) => {
             if let (Some(line), None) = (ask["line"].as_u64(), ask["text"].as_str().filter(|_| ask["line"].is_null())) {

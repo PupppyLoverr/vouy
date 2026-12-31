@@ -640,6 +640,24 @@ Kinds: `box`, `ellipse`, `text`, `note` (x, y, w, h), `arrow` (from, to), `pen` 
 
 Models and HTML designs are not edited here; ask Vouy in the task.
 
+**Sheet rows and many cells in one edit.** A sheet edit may carry any of these; they are done in this order, then the answer is the sheet after all of them:
+
+| field | what it does |
+|---|---|
+| `"insert_row": 4` | puts an empty row in as row 4 (rows count from 1; one past the last row adds at the end). Formulas pointing at row 4 or below move down with it, the way the desktop does it. |
+| `"delete_row": 4, "count": 2` | removes rows 4 and 5 (`count` is 1 when left out). Formulas move up; a reference to a removed cell becomes `#REF!`, a range shrinks. A sheet keeps at least one row. |
+| `"sort": {"col": "B", "down": false, "header": true}` | sorts whole rows by what column B works out to: numbers first, then words (any case), empty cells last in both directions. `header` (on unless false) keeps row 1 where it is; rows at the bottom that hold formulas (totals) stay at the bottom. A formula that reads its own row keeps reading its own row. Written to the file. |
+| `"cells": [{"cell": "A4", "text": "Travel"}, {"cell": "B4", "text": "90"}]` | changes up to 5,000 cells at once. |
+| `"cell": "C9", "text": "..."` | one cell, as before. |
+
+Adding a row before a total: `{"insert_row": 8, "cells": [{"cell": "B9", "text": "=SUM(B2:B8)"}]}` adds the row and points the total at it in one edit.
+
+**Model parts.** A model sent as `mesh` also has `parts`: `[{"name": "Base", "from": 0, "to": 20}, {"name": "Arm", "from": 20, "to": 28}]`, its named pieces (`o` and `g` in OBJ, each `solid` in a text STL), as triangle ranges in `mesh.indices` (`from` included, `to` not). A piece without a name is called `Part 2` and so on. Empty when the model is one piece, when it comes as `file`, or for glTF. At most 500.
+
+**Board corners.** The desktop's board file has no corner size: boxes are drawn with 8 px corners (never more than half the shorter side), so `studio.read` sends no `r`. The phone draws 8 when `r` is missing.
+
+**Comments.** The desktop app keeps no comments for designs or documents, so there are no comment ops. "Comment" on the phone starts a task with Vouy about that design or part.
+
 ### Export and share
 
 `studio.export` `{"path":"...","as":"svg"}` → `{"name":"pricing.svg","mime":"image/svg+xml","data":"<base64>"}`. `as` is optional: by default the file itself. Boards can also go out `as:"svg"`, sheets `as:"csv"`. Up to 8 MB.

@@ -76,6 +76,13 @@ need(sheet.shown[3][2] === "810", "a cell change works the formulas out again");
 need(readFileSync(p("budget-2027.csv"), "utf8") === "Item,Q1,Q2\r\nHosting,420,500\r\n\"Tools, misc\",310,310\r\nTotal,=SUM(B2:B3),=SUM(C2:C3)\r\n", "the rest of the file is untouched");
 need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: stale, cell: "A1", text: "x" })).error === "This changed on the computer. Open it again.", "an old stamp is refused");
 need((await a.call("studio.edit", { path: p("budget-2027.csv"), cell: "A1", text: "x" })).error === "Open it again before you change it.", "an edit without a stamp is refused");
+sheet = await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, insert_row: 3, cells: [{ cell: "A3", text: "Travel" }, { cell: "B3", text: "90" }, { cell: "C3", text: "15" }] });
+need(sheet.rows === 5 && sheet.text[4][1] === "=SUM(B2:B4)" && sheet.shown[4][1] === "820", "a row is added with its cells in one edit, and the total follows");
+sheet = await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, sort: { col: "B" } });
+need(readFileSync(p("budget-2027.csv"), "utf8") === "Item,Q1,Q2\r\nTravel,90,15\r\n\"Tools, misc\",310,310\r\nHosting,420,500\r\nTotal,=SUM(B2:B4),=SUM(C2:C4)\r\n", "a sort is written to the file, the head and total stay");
+sheet = await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, delete_row: 2 });
+need(sheet.rows === 4 && sheet.text[3][2] === "=SUM(C2:C3)" && sheet.shown[3][2] === "810", "a row is deleted and the total shrinks");
+need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.stamp, delete_row: 9 })).error, "a row that is not there can't be deleted");
 
 let doc = await a.call("studio.read", { path: p("release-notes.md") });
 const box = doc.blocks.find((b: any) => b.type === "check" && !b.done);
@@ -99,6 +106,10 @@ need(design.layers[1].text === "Open late" && design.layers[1].fill === "#ffffff
 
 const m = await a.call("studio.read", { path: p("shelf_bracket.stl") });
 need(m.triangles === 1 && JSON.stringify(m.size) === "[120,80,30]" && m.mesh.indices.length === 3, "a model reads as triangles");
+need(Array.isArray(m.parts) && m.parts.length === 0, "a model of one piece has no parts to pick");
+writeFileSync(p("stand.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\no Base\nf 1 2 3\nf 1 2 4\no Arm\nf 2 3 4\n");
+const parts = (await a.call("studio.read", { path: p("stand.obj") })).parts;
+need(JSON.stringify(parts) === JSON.stringify([{ name: "Base", from: 0, to: 2 }, { name: "Arm", from: 2, to: 3 }]), `a model's named pieces are its parts ${JSON.stringify(parts)}`);
 const csv = await a.call("studio.export", { path: p("budget-2027.csv"), as: "csv" });
 need(Buffer.from(csv.data, "base64").toString().startsWith("Item,Q1,Q2"), "a sheet exports as csv");
 

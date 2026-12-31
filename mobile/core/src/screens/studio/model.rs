@@ -263,6 +263,15 @@ pub struct ModelFile {
     pub mesh: Option<Mesh3>,
     pub file: Option<String>,
     pub note: Option<String>,
+    pub parts: Vec<Piece>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Piece {
+    pub name: String,
+    pub from: usize,
+    pub to: usize,
 }
 
 pub fn sizes(size: &[f32]) -> String {
@@ -343,12 +352,8 @@ impl Model {
 }
 
 
-fn part_range(i: usize, total: usize) -> (usize, usize) {
-    match (i, total) {
-        (0, 28) => (0, 20),
-        (1, 28) => (20, 28),
-        _ => (0, total),
-    }
+fn part_range(parts: &[Piece], i: usize, total: usize) -> Option<(usize, usize)> {
+    parts.get(i).map(|p| (p.from.min(total), p.to.min(total))).filter(|(a, b)| a < b)
 }
 
 impl Screen for Model {
@@ -370,10 +375,10 @@ impl Screen for Model {
         let tris = f.mesh.as_ref().map_or(0, |m| m.indices.len() / 3);
         let mut can_part = false;
         if let Some(m) = f.mesh.as_ref().filter(|m| m.indices.len() / 3 <= 20_000 && !m.positions.is_empty()) {
-            can_part = tris == 28;
+            can_part = f.parts.len() > 1;
             let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
             let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
-            let pick = self.part.filter(|_| can_part).map(|i| part_range(i, tris));
+            let pick = self.part.filter(|_| can_part).and_then(|i| part_range(&f.parts, i, tris));
             let s = render(&t, &Mesh { p: &m.positions, i: &m.indices }, &self.cam, w, stage_h, pick);
             stage = stage
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: vec![grid] }).inset(0.).key("grid"))
@@ -409,8 +414,8 @@ impl Screen for Model {
             })),
         )];
         if can_part {
-            for (i, name) in ["Bracket", "Gusset"].iter().enumerate() {
-                menu.push(("layers", format!("Show the {}", name.to_lowercase()), act(move |cx| _ = cx.under::<Model>(move |s, cx| {
+            for (i, name) in f.parts.iter().map(|p| p.name.clone()).enumerate().take(40) {
+                menu.push(("layers", format!("Show {name}"), act(move |cx| _ = cx.under::<Model>(move |s, cx| {
                     s.part = if s.part == Some(i) { None } else { Some(i) };
                     cx.dirty();
                 }))));

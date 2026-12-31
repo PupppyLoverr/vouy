@@ -13,6 +13,7 @@ const BIG: u64 = 64 << 20;
 struct Mesh {
     points: Vec<[f32; 3]>,
     tris: Vec<[u32; 3]>,
+    parts: Vec<(String, usize)>,
 }
 
 impl Mesh {
@@ -64,8 +65,14 @@ fn stl(b: &[u8]) -> Result<Mesh, String> {
     let mut face = vec![];
     for line in text.lines() {
         let mut w = line.split_whitespace();
-        if w.next() != Some("vertex") {
-            continue;
+        match w.next() {
+            Some("vertex") => {}
+            Some("solid") => {
+                let name = line.trim_start().strip_prefix("solid").unwrap_or_default().trim().to_string();
+                pts.mesh.parts.push((name, pts.mesh.tris.len()));
+                continue;
+            }
+            _ => continue,
         }
         let xyz: Vec<f32> = w.filter_map(|n| n.parse().ok()).collect();
         if xyz.len() == 3 {
@@ -90,6 +97,14 @@ fn obj(text: &str) -> Result<Mesh, String> {
                     m.points.push([xyz[0], xyz[1], xyz[2]]);
                 }
             }
+            Some(k @ ("o" | "g")) => {
+                let name = line.trim_start()[k.len()..].trim().to_string();
+                if k == "o" || m.parts.last().is_none_or(|p| p.1 != m.tris.len()) {
+                    m.parts.push((name, m.tris.len()));
+                } else if let Some(last) = m.parts.last_mut().filter(|p| p.0.is_empty()) {
+                    last.0 = name;
+                }
+            }
             Some("f") => {
                 let n = m.points.len() as i64;
                 let idx: Vec<u32> = w
@@ -107,6 +122,25 @@ fn obj(text: &str) -> Result<Mesh, String> {
         }
     }
     if m.tris.is_empty() { Err("This OBJ file has no faces.".into()) } else { Ok(m) }
+}
+
+const MOST_PARTS: usize = 500;
+
+fn parts(m: &Mesh) -> Value {
+    let mut out = vec![];
+    for (i, (name, from)) in m.parts.iter().enumerate() {
+        let to = m.parts.get(i + 1).map_or(m.tris.len(), |n| n.1);
+        if to > *from {
+            let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+            let name = if name.is_empty() { format!("Part {}", out.len() + 1) } else { name };
+            out.push(json!({"name": name, "from": from, "to": to}));
+        }
+    }
+    if out.len() < 2 {
+        return json!([]);
+    }
+    out.truncate(MOST_PARTS);
+    json!(out)
 }
 
 fn gltf_doc(path: &Path, b: &[u8]) -> Option<Value> {
@@ -187,12 +221,13 @@ pub fn read(path: &Path, most_file: u64) -> Result<Value, String> {
         "glb" => "model/gltf-binary",
         _ => "model/gltf+json",
     };
-    let mut out = json!({"format": format, "triangles": f.tris, "size": (span(&f)), "min": f.lo.map(round), "mime": mime, "mesh": null, "file": null});
+    let mut out = json!({"format": format, "triangles": f.tris, "size": (span(&f)), "min": f.lo.map(round), "mime": mime, "mesh": null, "file": null, "parts": []});
     match f.mesh.filter(|m| m.tris.len() <= MESH) {
         Some(m) => {
             let positions: Vec<Value> = m.points.iter().flat_map(|p| p.map(|v| round(v as f64))).collect();
             let indices: Vec<u32> = m.tris.iter().flatten().copied().collect();
             out["mesh"] = json!({"positions": positions, "indices": indices});
+            out["parts"] = parts(&m);
         }
         None if (b.len() as u64) <= most_file => out["file"] = json!(base64::engine::general_purpose::STANDARD.encode(&b)),
         None => out["note"] = json!("This model is too big to send to the phone. Export it to share it."),
@@ -231,6 +266,17 @@ mod tests {
         let m = obj(quad).unwrap();
         assert_eq!(m.tris, vec![[0, 1, 2], [0, 2, 3]]);
         assert!(obj("v 0 0 0\n").is_err());
+    }
+
+    #[test]
+    fn named_groups_become_parts_to_tap() {
+        let o = obj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\no Bracket\ng\nf 1 2 3\nf 1 2 4\no Gusset\nf 2 3 4\n").unwrap();
+        assert_eq!(parts(&o), json!([{"name": "Bracket", "from": 0, "to": 2}, {"name": "Gusset", "from": 2, "to": 3}]));
+        let one = obj("v 0 0 0\nv 1 0 0\nv 0 1 0\ng only\nf 1 2 3\n").unwrap();
+        assert_eq!(parts(&one), json!([]));
+        let tri = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n";
+        let two = format!("solid base\n{tri}endsolid base\nsolid\n{tri}{tri}endsolid\n");
+        assert_eq!(parts(&stl(two.as_bytes()).unwrap()), json!([{"name": "base", "from": 0, "to": 1}, {"name": "Part 2", "from": 1, "to": 3}]));
     }
 
     #[test]

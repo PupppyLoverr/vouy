@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use super::ext;
 use super::formula::{Calc, Grid, Value as Cell, col_name, show};
 
+#[path = "sheet_rows.rs"]
+mod rows;
+
 const SEND_ROWS: usize = 5_000;
 const SEND_COLS: usize = 200;
 const MAX_ROWS: usize = 200_000;
@@ -242,7 +245,7 @@ pub fn cell_at(name: &str) -> Option<(usize, usize)> {
     (col == 0 || col_name(col).len() == letters).then_some((row - 1, col))
 }
 
-pub fn edit(path: &Path, text: &str, ask: &Value) -> Result<String, String> {
+fn spot(ask: &Value) -> Result<(usize, usize), String> {
     let (r, c) = match ask["cell"].as_str() {
         Some(name) => cell_at(name).ok_or("That is not a cell name like C9.")?,
         None => (ask["row"].as_u64().ok_or("Say which cell.")? as usize, ask["col"].as_u64().ok_or("Say which cell.")? as usize),
@@ -250,12 +253,68 @@ pub fn edit(path: &Path, text: &str, ask: &Value) -> Result<String, String> {
     if r >= MAX_ROWS || c >= MAX_COLS {
         return Err("That cell is too far out.".into());
     }
+    Ok((r, c))
+}
+
+fn words(ask: &Value) -> Result<&str, String> {
     let value = ask["text"].as_str().ok_or("Say what goes in the cell.")?;
     if value.len() > 32 << 10 {
         return Err("That is too much for one cell.".into());
     }
+    Ok(value)
+}
+
+fn row_number(v: &Value) -> Result<usize, String> {
+    match v.as_u64() {
+        Some(n) if n > 0 && (n as usize) <= MAX_ROWS + 1 => Ok(n as usize - 1),
+        _ => Err("Rows are counted from 1.".into()),
+    }
+}
+
+fn column(v: &Value) -> Result<usize, String> {
+    match v {
+        Value::String(name) => cell_at(&format!("{name}1")).map(|x| x.1).ok_or_else(|| "That is not a column like B.".to_string()),
+        _ => v.as_u64().map(|n| n as usize).filter(|n| *n < MAX_COLS).ok_or_else(|| "That is not a column like B.".to_string()),
+    }
+}
+
+pub fn edit(path: &Path, text: &str, ask: &Value) -> Result<String, String> {
     let mut s = parse(text, delim_for(path, text));
-    s.set(r, c, value);
+    let mut any = false;
+    if !ask["insert_row"].is_null() {
+        rows::insert(&mut s, row_number(&ask["insert_row"])?)?;
+        any = true;
+    }
+    if !ask["delete_row"].is_null() {
+        let n = ask["count"].as_u64().unwrap_or(1).clamp(1, MAX_ROWS as u64) as usize;
+        rows::delete(&mut s, row_number(&ask["delete_row"])?, n)?;
+        any = true;
+    }
+    if let Some(order) = ask.get("sort").filter(|v| !v.is_null()) {
+        rows::sort(&mut s, column(&order["col"])?, order["down"].as_bool().unwrap_or(false), order["header"].as_bool().unwrap_or(true))?;
+        any = true;
+    }
+    if let Some(cells) = ask["cells"].as_array() {
+        if cells.len() > rows::MOST_CELLS {
+            return Err(format!("Change at most {} cells at once.", rows::MOST_CELLS));
+        }
+        let mut set = Vec::with_capacity(cells.len());
+        for one in cells {
+            set.push((spot(one)?, words(one)?));
+        }
+        for ((r, c), value) in set {
+            s.set(r, c, value);
+        }
+        any = true;
+    }
+    if !ask["cell"].is_null() || !ask["row"].is_null() {
+        let (r, c) = spot(ask)?;
+        s.set(r, c, words(ask)?);
+        any = true;
+    }
+    if !any {
+        return Err("Say which cell.".into());
+    }
     let mut out = s.write();
     if text.starts_with('\u{feff}') {
         out.insert(0, '\u{feff}');
@@ -297,6 +356,30 @@ mod tests {
         assert_eq!(edit(path, "a", &json!({"cell": "B1", "text": "x,y"})).unwrap(), "a,\"x,y\"");
         assert!(edit(path, "a", &json!({"cell": "1A", "text": "x"})).is_err());
         assert_eq!(cell_at("aa10"), Some((9, 26)));
+    }
+
+    #[test]
+    fn rows_are_added_removed_and_sorted_with_their_formulas() {
+        let path = Path::new("b.csv");
+        let grown = edit(path, BUDGET, &json!({"insert_row": 3, "cells": [{"cell": "A3", "text": "Travel"}, {"cell": "B3", "text": "90"}]})).unwrap();
+        assert_eq!(grown, "Item,Q1,Q2\r\nHosting,420,440\r\nTravel,90,\r\n\"Tools, misc\",310,310\r\nTotal,=SUM(B2:B4),=SUM(C2:C4)\r\n");
+        let back = edit(path, &grown, &json!({"delete_row": 3})).unwrap();
+        assert_eq!(back, BUDGET);
+        assert_eq!(edit(path, BUDGET, &json!({"delete_row": 2, "count": 2})).unwrap(), "Item,Q1,Q2\r\nTotal,=SUM(#REF!),=SUM(#REF!)\r\n");
+        let sorted = edit(path, &grown, &json!({"sort": {"col": "B"}})).unwrap();
+        assert_eq!(sorted, "Item,Q1,Q2\r\nTravel,90,\r\n\"Tools, misc\",310,310\r\nHosting,420,440\r\nTotal,=SUM(B2:B4),=SUM(C2:C4)\r\n");
+        let down = edit(path, &grown, &json!({"sort": {"col": 1, "down": true}})).unwrap();
+        assert!(down.starts_with("Item,Q1,Q2\r\nHosting,420,440\r\n\"Tools"));
+        let own = edit(path, "n,x\n10,=A2*2\n9,b\n,c\nzed,d", &json!({"sort": {"col": "A"}})).unwrap();
+        assert_eq!(own, "n,x\n9,b\n10,=A3*2\nzed,d\n,c");
+        assert_eq!(edit(path, "a\nb", &json!({"insert_row": 3})).unwrap(), "a\nb\n");
+        assert!(edit(path, "a\nb", &json!({"insert_row": 9})).is_err());
+        assert!(edit(path, "a", &json!({"delete_row": 1})).is_err());
+        assert!(edit(path, "a", &json!({"insert_row": 0})).is_err());
+        assert!(edit(path, "a", &json!({})).is_err());
+        let many: Vec<Value> = (0..5001).map(|i| json!({"cell": format!("A{}", i + 1), "text": "x"})).collect();
+        assert!(edit(path, "a", &json!({"cells": many})).is_err());
+        assert_eq!(rows::shift("=$B$2+\"B2\"+LOG10(B2)", 1, 1), "=$B$3+\"B2\"+LOG10(B3)");
     }
 
     #[test]
