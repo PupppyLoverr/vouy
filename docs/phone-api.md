@@ -1455,6 +1455,12 @@ Names that start with the first word come first. `can`: it connects from the pho
 `knows.connect`. `added`: it is already one of your connectors. The phone uses this while
 you type in the search; with no search it shows `popular` from `knows.connectors`.
 
+#### Pets
+
+The desktop app keeps its pets in its own settings on its own computer, and the server
+runs with a home of its own, so the server has no pet ops. The phone keeps its pets itself
+(name, colour, how it talks, which one shows), and has no "Show on your computer" switch.
+
 ## accounts: AI accounts, models and the default
 
 Screens: XProviders, XOwn, XModel. All ops go over the hub socket as `{"id":1,"op":"accounts.<verb>", ...}`.
@@ -1804,6 +1810,17 @@ Request: `{}`
 ```
 
 When nothing runs: `{"running":false,"tool":null,"done":0,"total":0}`.
+
+### imports.pick
+
+The switches are kept on the server, so a phone that leaves in the middle (or another phone)
+finds the same picks. Request: `{"tool":"codex","on":false}`. Answer: `{"tool":"codex","on":false}`.
+Admin only in an organization, like `imports.bring`.
+
+- Kept in `~/.vouy/phone-import-picks.json` of the server's home.
+- `imports.scan` then gives the saved pick as `on`, and `"picked": true` on that tool
+  (`"picked": false` when `on` is only the suggestion).
+- `imports.bring` saves its `tools` as the picks too, before it starts.
 
 ## team: your organization and yourself
 

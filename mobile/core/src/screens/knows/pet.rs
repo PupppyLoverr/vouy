@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::data::{PetOne, Pets};
+use super::data::PetOne;
 use super::sheets::{Confirm, Field};
 use crate::app::{Cx, How, Part, Screen, Theme};
 use crate::kit;
@@ -12,11 +12,49 @@ use crate::ui::{Color, Node, Role, center, col, div, hex, row};
 pub struct PetHere {
     pub lock: bool,
     pub pet: Option<String>,
+    pub pets: Vec<PetOne>,
+    pub next: u32,
 }
 
 impl Default for PetHere {
     fn default() -> Self {
-        Self { lock: true, pet: None }
+        let first = PetOne { id: "vouy".into(), name: "Vouy".into(), look: "vouy".into(), colour: "white".into(), talk: String::new() };
+        Self { lock: true, pet: None, pets: vec![first], next: 1 }
+    }
+}
+
+pub const MOST: usize = 24;
+const LOOKS: [(&str, &str); 6] = [("scout", "Scout"), ("maker", "Maker"), ("critic", "Critic"), ("tester", "Tester"), ("writer", "Writer"), ("keeper", "Keeper")];
+
+impl PetHere {
+    pub fn add(&mut self) -> Result<String, String> {
+        if self.pets.len() >= MOST {
+            return Err("That's as many pets as fit.".into());
+        }
+        let (look, name) = LOOKS[self.pets.len() % LOOKS.len()];
+        self.next += 1;
+        let id = format!("pet-{}", self.next);
+        self.pets.push(PetOne { id: id.clone(), name: name.into(), look: look.into(), colour: "amber".into(), talk: String::new() });
+        self.pet = Some(id.clone());
+        Ok(id)
+    }
+
+    pub fn change(&mut self, pet: &str, key: &str, value: &Value) {
+        let Some(p) = self.pets.iter_mut().find(|p| p.id == pet) else { return };
+        let words = value.as_str().map(|w| w.trim().chars().take(60).collect::<String>()).unwrap_or_default();
+        match key {
+            "name" if !words.is_empty() => p.name = words,
+            "talk" => p.talk = words,
+            "colour" if COLOURS.iter().any(|c| c.0 == words) => p.colour = words,
+            _ => {}
+        }
+    }
+
+    pub fn remove(&mut self, pet: &str) {
+        self.pets.retain(|p| p.id != pet);
+        if self.pet.as_deref() == Some(pet) {
+            self.pet = None;
+        }
     }
 }
 
@@ -39,18 +77,12 @@ pub struct Pet {
 }
 
 fn set(cx: &mut Cx, pet: &str, key: &str, value: Value) {
-    let (p, k, v) = (pet.to_string(), key.to_string(), value.clone());
-    cx.guess("pet.get", &json!({}), |all| {
-        for x in all["pets"].as_array_mut().into_iter().flatten().filter(|x| x["id"].as_str() == Some(&p)) {
-            x[&k] = v.clone();
-        }
-    });
-    cx.save("pet.set", json!({"pet": pet, "key": key, "value": value}));
+    cx.parts.set::<PetHere>(|h| h.change(pet, key, &value));
 }
 
-fn current(cx: &mut Cx, all: &Pets) -> Option<PetOne> {
-    let want = cx.parts.get::<PetHere>().pet.clone();
-    all.pets.iter().find(|p| Some(&p.id) == want.as_ref()).or(all.pets.first()).cloned()
+fn current(cx: &mut Cx) -> Option<PetOne> {
+    let here = cx.parts.get::<PetHere>();
+    here.pets.iter().find(|p| Some(&p.id) == here.pet.as_ref()).or(here.pets.first()).cloned()
 }
 
 fn swatch(t: &Theme, c: Color, on: bool) -> Node {
@@ -75,17 +107,13 @@ impl Pet {
 impl Screen for Pet {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Pets>("pet.get", json!({}));
         let lock = cx.parts.get::<PetHere>().lock;
         let mut kids = vec![super::heading("Pet")];
         let mut id = String::new();
-        let mut many = 0;
-        match super::state(&t, &got, "pet") {
-            Some(n) => kids.push(n),
-            None => {
-                let all = got.data.unwrap_or_default();
-                many = all.pets.len();
-                match current(cx, &all) {
+        let many = cx.parts.get::<PetHere>().pets.len();
+        {
+            {
+                match current(cx) {
                     None => kids.push(super::nothing(&t, "No pet yet", "Add one with the plus button.")),
                     Some(p) => {
                         id = p.id.clone();
@@ -116,15 +144,11 @@ impl Screen for Pet {
                             ],
                         )
                         .mt(74.);
-                        let pid = p.id.clone();
                         let second = kit::grp(
                             &t,
                             [
                                 kit::line("Show on the Lock Screen", "")
                                     .right(kit::tog(&t, lock).say("Show on the Lock Screen").switched(|_: &mut Pet, cx, on| cx.parts.set::<PetHere>(|h| h.lock = on)))
-                                    .node(&t),
-                                kit::line("Show on your computer", "")
-                                    .right(kit::tog(&t, p.computer).say("Show on your computer").switched(move |_: &mut Pet, cx, on| set(cx, &pid, "computer", json!(on))))
                                     .node(&t),
                             ],
                         )
@@ -136,14 +160,12 @@ impl Screen for Pet {
         }
         let list = kit::list(cx, "", 200., [col().kids(kids)]);
         let add = kit::part("plus", "New pet").does(|cx| {
-            cx.post("pet.add", json!({}), |_: &mut Pet, cx, got| match got {
-                Ok(v) => {
-                    let new = v["pet"]["id"].as_str().map(str::to_string);
-                    cx.parts.set::<PetHere>(|h| h.pet = new);
-                    cx.toast("A new pet is here");
-                }
+            let mut made = Err(String::new());
+            cx.parts.set::<PetHere>(|h| made = h.add());
+            match made {
+                Ok(_) => cx.toast("A new pet is here"),
                 Err(why) => cx.sorry(why),
-            });
+            }
         });
         let (more_id, more_n) = (id.clone(), many);
         let more = kit::part("more", "More").does(move |cx| cx.present(PetMenu { id: more_id.clone(), many: more_n }, How::Menu));
@@ -167,24 +189,19 @@ struct PetMenu {
 impl Screen for PetMenu {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Pets>("pet.get", json!({}));
-        let mut kids: Vec<Node> = got
-            .data
-            .map(|all| {
-                all.pets
-                    .iter()
-                    .map(|p| {
-                        let id = p.id.clone();
-                        let mark = if p.id == self.id { "check" } else { "pet" };
-                        kit::menu_row(&t, mark, &p.name, false).does(move |cx| {
-                            let id = id.clone();
-                            cx.parts.set::<PetHere>(|h| h.pet = Some(id));
-                            cx.back();
-                        })
-                    })
-                    .collect()
+        let pets = cx.parts.get::<PetHere>().pets.clone();
+        let mut kids: Vec<Node> = pets
+            .iter()
+            .map(|p| {
+                let id = p.id.clone();
+                let mark = if p.id == self.id { "check" } else { "pet" };
+                kit::menu_row(&t, mark, &p.name, false).does(move |cx| {
+                    let id = id.clone();
+                    cx.parts.set::<PetHere>(|h| h.pet = Some(id));
+                    cx.back();
+                })
             })
-            .unwrap_or_default();
+            .collect();
         if !self.id.is_empty() {
             kids.push(kit::menu_line());
             let id = self.id.clone();
@@ -192,11 +209,10 @@ impl Screen for PetMenu {
             kids.push(kit::menu_row(&t, "trash", "Remove this pet", true).does(move |cx| {
                 let id = id.clone();
                 cx.back();
-                let words = if last { "It leaves your phone and your computer. You can add a new one later." } else { "It leaves your phone and your computer." };
+                let words = if last { "It leaves this phone. You can add a new one later." } else { "It leaves this phone." };
                 cx.present(
                     Confirm::new("Remove this pet?", words, "Remove", move |cx| {
-                        cx.save("pet.remove", json!({"pet": id}));
-                        cx.parts.set::<PetHere>(|h| h.pet = None);
+                        cx.parts.set::<PetHere>(|h| h.remove(&id));
                     }),
                     How::Sheet,
                 );
@@ -209,9 +225,30 @@ impl Screen for PetMenu {
 
 #[cfg(test)]
 mod tests {
-    use super::colour;
+    use super::{MOST, PetHere, colour};
     use crate::app::DARK;
     use crate::ui::hex;
+    use serde_json::json;
+
+    #[test]
+    fn pets_live_on_the_phone() {
+        let mut h = PetHere::default();
+        assert_eq!(h.pets[0].name, "Vouy");
+        let id = h.add().unwrap();
+        assert_eq!((h.pet.as_deref(), h.pets.len()), (Some(id.as_str()), 2));
+        h.change(&id, "name", &json!("  Pip  "));
+        h.change(&id, "colour", &json!("purple"));
+        h.change(&id, "name", &json!(""));
+        assert_eq!((h.pets[1].name.as_str(), h.pets[1].colour.as_str()), ("Pip", "amber"));
+        h.remove(&id);
+        assert!(h.pet.is_none() && h.pets.len() == 1);
+        while h.pets.len() < MOST {
+            h.add().unwrap();
+        }
+        assert!(h.add().is_err());
+        let old: PetHere = serde_json::from_value(json!({"lock": false, "pet": null})).unwrap();
+        assert!(!old.lock && old.pets.len() == 1);
+    }
 
     #[test]
     fn white_follows_the_theme() {

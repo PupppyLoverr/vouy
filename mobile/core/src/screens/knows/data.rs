@@ -391,7 +391,7 @@ pub struct Brought {
     pub projects: u32,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct PetOne {
     pub id: String,
@@ -399,14 +399,6 @@ pub struct PetOne {
     pub look: String,
     pub colour: String,
     pub talk: String,
-    pub computer: bool,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct Pets {
-    pub pets: Vec<PetOne>,
-    pub most: u32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

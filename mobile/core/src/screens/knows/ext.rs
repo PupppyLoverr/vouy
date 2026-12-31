@@ -39,7 +39,7 @@ impl Ext {
         let mine: Vec<&Connector> = all.items.iter().filter(|c| has(&format!("{} {}", c.title, c.about), &q)).collect();
         let found = if q.trim().is_empty() { None } else { cx.get::<Catalogue>("knows.catalogue", json!({"q": q.trim()})).data };
         let popular: Vec<Popular> = match found {
-            Some(c) => c.items.into_iter().filter(|p| !p.added).collect(),
+            Some(c) => c.items.iter().filter(|p| !p.added).cloned().collect(),
             None => all.popular.iter().filter(|p| has(&format!("{} {}", p.title, p.about), &q)).cloned().collect(),
         };
         if mine.is_empty() && popular.is_empty() {

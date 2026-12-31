@@ -47,6 +47,11 @@ const tool = (id: string) => scan.tools.find((t: any) => t.id === id);
 need(tool("claude")?.chats === 3 && tool("claude").new === 3 && tool("claude").projects === 1, "Claude Code chats are counted");
 need(tool("codex")?.chats === 1 && tool("cursor")?.projects === 1 && tool("cursor").chats === 0, "Codex chats and Cursor projects are counted");
 need(scan.none.includes("Aider") && scan.none.includes("Gemini CLI") && !scan.running, "tools with nothing say so");
+need((await p.call("imports.pick", { tool: "codex", on: false })).on === false, "a pick is kept on the server");
+const picked = (await p.call("imports.scan")).tools.find((t: any) => t.id === "codex");
+need(picked.on === false && picked.picked === true, "the scan remembers the pick, also for a phone that comes back");
+need((await p.call("imports.pick", { tool: "zed", on: true })).error, "an unknown tool can't be picked");
+await p.call("imports.pick", { tool: "codex", on: true });
 
 const [brought, prog] = await Promise.all([p.call("imports.bring", { tools: ["claude", "codex", "cursor"] }), p.call("imports.progress")]);
 need(brought.brought === 4 && brought.skipped === 0, "the chosen chats are brought");
