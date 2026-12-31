@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use vouy_mobile::app::{App, Cmd, Did, Event, Room, Route};
 use vouy_mobile::core::{Connection, TaskState};
-use vouy_mobile::ui::{Kind, act};
+use vouy_mobile::ui::{Drag, Kind, Phase, act};
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -499,6 +499,20 @@ impl Person {
         self.send(Event::Did { surface, item, what: Did::Hold });
         self.settle(200);
         self.check(true, &format!("holding {words:?}"))
+    }
+
+    fn slide(&mut self, words: &str, to: f32) -> bool {
+        let found = self.app.at_top().zip(self.app.top_canvas()).and_then(|(surface, c)| c.list().into_iter().find(|i| i.label == words).map(|i| (surface, i.id)));
+        let Some((surface, item)) = found else {
+            return self.check(false, &format!("no slider called {words:?}"));
+        };
+        let before = self.print_mark();
+        for phase in [Phase::Start, Phase::End] {
+            let drag = Drag { phase, x: 14. + to * 272., y: 14., dx: 0., dy: 0., w: 300., h: 28., zoom: 1., turn: 0. };
+            self.send(Event::Did { surface, item, what: Did::Drag { drag } });
+        }
+        let alive = self.until(Duration::from_secs(1), |p| p.print_mark() != before);
+        self.check(alive, &format!("sliding {words:?} changes something"))
     }
 
     fn tap_if(&mut self, words: &str) -> bool {
@@ -1483,4 +1497,37 @@ fn j14_a_second_server_comes_and_goes() {
     p.check(!p.words().contains("on Home"), "its tasks are not listed");
     p.done("a second server");
     drop(home);
+}
+
+#[test]
+fn j15_the_look_is_kept() {
+    let Some((_l, rig, phone, dir)) = begin("the look is kept") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("change the look");
+    p.tap("More");
+    p.tap("Settings");
+    p.tap("Colours and text");
+    p.tap("Pink");
+    p.tap("Plum");
+    p.slide("Text size", 1.);
+    p.flip("Less glass");
+    p.swipe_away();
+    p.tap("Background, Plain");
+    p.tap("Peaks");
+    p.flip("Drifting letters");
+    p.tap("critic");
+    let before = p.app.style();
+    p.check(before.accent.is_some() && before.bubble.is_some() && (before.scale - 1.2).abs() < 0.01 && before.solid && before.wall.name == "peaks" && before.letters && before.dots == "critic", &format!("every change took: {before:?}"));
+    p.step("close and open the app");
+    drop(p.done("the look is kept"));
+    let mut q = Person::new(&dir, &phone);
+    let after = q.app.style();
+    q.check(after == before, &format!("the look is the same after opening again: {after:?}"));
+    q.online(10);
+    q.check(q.app.top_route() == Some(Route::Home), "it opens on Home");
+    q.done("the look is kept, opened again");
+}
+#[cfg(any())]
+fn rest3() {
+    p.done("the look is kept");
 }
