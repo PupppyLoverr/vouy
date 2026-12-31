@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
 use vouy_mobile::app::{App, Cmd, Did, Event, Host, Mode, Room, Route};
@@ -23,6 +23,16 @@ impl Host for Quiet {
     }
 
     fn key_remove(&self, _: String) {}
+}
+
+static TURN: RwLock<()> = RwLock::new(());
+
+fn beside() -> RwLockReadGuard<'static, ()> {
+    TURN.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn alone() -> RwLockWriteGuard<'static, ()> {
+    TURN.write().unwrap_or_else(|e| e.into_inner())
 }
 
 fn start(name: &str, w: f32, h: f32) -> App {
@@ -120,6 +130,7 @@ fn words(app: &App) -> String {
 }
 
 fn walk(w: f32, h: f32, light: bool) {
+    let _turn = beside();
     let mut app = start(if light { "light" } else { "dark" }, w, h);
     if light {
         app.set_style(|s| s.mode = Mode::Light);
@@ -158,6 +169,7 @@ fn every_screen_opens_on_a_tablet() {
 
 #[test]
 fn everything_can_be_pressed() {
+    let _turn = beside();
     let mut app = start("press", 390., 844.);
     let mut silent = Vec::new();
     let end = Instant::now() + Duration::from_secs(50);
@@ -250,6 +262,7 @@ fn veiled(app: &App) -> bool {
 
 #[test]
 fn the_mention_list_keeps_the_same_text_field() {
+    let _turn = beside();
     let dir = std::env::temp_dir().join(format!("vouy-walk-{}-mention", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
@@ -270,6 +283,7 @@ fn the_mention_list_keeps_the_same_text_field() {
 
 #[test]
 fn a_sample_screen_stays_open_when_the_phone_comes_to_the_front() {
+    let _turn = beside();
     let dir = std::env::temp_dir().join(format!("vouy-walk-{}-front", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
@@ -284,6 +298,7 @@ fn a_sample_screen_stays_open_when_the_phone_comes_to_the_front() {
 
 #[test]
 fn the_sample_call_keeps_the_words_it_is_still_hearing() {
+    let _turn = alone();
     let dir = std::env::temp_dir().join(format!("vouy-walk-{}-call", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
@@ -305,6 +320,7 @@ fn the_sample_call_keeps_the_words_it_is_still_hearing() {
 
 #[test]
 fn chats_follow_the_text_size_of_the_phone() {
+    let _turn = alone();
     let size = |text: f32| {
         let dir = std::env::temp_dir().join(format!("vouy-walk-{}-size-{text}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -312,10 +328,20 @@ fn chats_follow_the_text_size_of_the_phone() {
         let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
         let room = Room { w: 390., h: 844., top: 47., bottom: 34., text, ..Default::default() };
         app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XTask".into()) });
-        let all = app.top_canvas().map(|c| c.list()).unwrap_or_default();
-        all.iter().filter(|i| matches!(&i.kind, vouy_mobile::ui::Kind::Text { runs, .. } if runs.len() > 3)).map(|i| i.h).fold(0., f32::max)
+        let tallest = |app: &App| {
+            let all = app.top_canvas().map(|c| c.list()).unwrap_or_default();
+            all.iter().filter(|i| matches!(&i.kind, vouy_mobile::ui::Kind::Text { runs, .. } if runs.len() > 3)).map(|i| i.h).fold(0., f32::max)
+        };
+        for _ in 0..50 {
+            if tallest(&app) > 0. {
+                break;
+            }
+            app.settle(Duration::from_millis(100));
+        }
+        tallest(&app)
     };
     let usual = size(0.);
+    assert!(usual > 0., "the chat stayed empty");
     assert_eq!(usual, size(1.));
     assert!(size(1.35) > usual * 1.3, "{} is not larger than {usual}", size(1.35));
     assert_eq!(size(3.1), size(1.6));
