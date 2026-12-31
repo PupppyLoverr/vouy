@@ -90,6 +90,24 @@ pub struct Inbox {
     what: Option<&'static str>,
     busy: Vec<String>,
     older: Vec<i64>,
+    moved: Option<(u64, std::time::Instant)>,
+}
+
+fn words(n: &Need, c: &Choice) -> String {
+    match (n.kind.as_str(), c.kind.as_str()) {
+        ("ask", "allow_always") => "Always allow".into(),
+        ("ask", k) if k.starts_with("reject") => "Don't allow".into(),
+        ("ask", k) if k.starts_with("allow") => "Allow".into(),
+        _ => crate::safe::name(&c.label, "OK"),
+    }
+}
+
+fn offered(n: &Need) -> impl Iterator<Item = &Choice> {
+    n.choices.iter().filter(move |c| n.kind != "ask" || c.kind != "allow_always")
+}
+
+fn main(n: &Need, c: &Choice) -> bool {
+    n.kind == "ask" && c.kind.starts_with("allow") && c.kind != "allow_always"
 }
 
 const KINDS: [(&str, &str); 6] =
@@ -97,14 +115,27 @@ const KINDS: [(&str, &str); 6] =
 
 impl Inbox {
     pub fn new(part: Part) -> Self {
-        Self { part, what: None, busy: Vec::new(), older: Vec::new() }
+        Self { part, what: None, busy: Vec::new(), older: Vec::new(), moved: None }
     }
 
     fn id(cx: &mut Cx, session: &str) -> String {
         format!("{}/{session}", cx.here())
     }
 
+    fn seen(&mut self, list: u64) {
+        if self.moved.is_none_or(|(was, _)| was != list) {
+            self.moved = Some((list, std::time::Instant::now()));
+        }
+    }
+
+    fn calm(&self) -> bool {
+        self.moved.is_none_or(|(_, at)| at.elapsed() >= std::time::Duration::from_millis(600))
+    }
+
     fn answer(&mut self, cx: &mut Cx, n: &Need, c: &Choice) {
+        if !self.calm() {
+            return;
+        }
         let (Some(run), Some(ask)) = (n.run.clone(), n.ask.clone()) else { return };
         let mark = format!("{}:{}", n.session, c.id);
         if self.busy.contains(&mark) {
@@ -155,7 +186,7 @@ impl Inbox {
         let mut sub = vec![span(n.what.clone())];
         if let Some(code) = &n.code {
             sub.push(span(" "));
-            sub.push(span(code.clone()).mono().text_size(14.));
+            sub.push(span(crate::safe::shown_plainly(code)).mono().text_size(14.));
         }
         if let Some(why) = n.why.as_ref().filter(|_| n.kind == "failed") {
             sub.push(span(format!(", {why}")));
@@ -181,11 +212,10 @@ impl Inbox {
                 };
             }
             _ => {
-                for c in &n.choices {
+                for c in offered(n) {
                     let busy = self.busy.contains(&format!("{}:{}", n.session, c.id));
                     let (need, choice) = (n.clone(), c.clone());
-                    let main = n.kind == "ask" && c.kind.starts_with("allow");
-                    buttons = buttons.child(button(&c.label, main).when(busy, |b| b.opacity(0.5)).tap(move |s: &mut Inbox, cx| s.answer(cx, &need, &choice)));
+                    buttons = buttons.child(button(&words(n, c), main(n, c)).when(busy, |b| b.opacity(0.5)).tap(move |s: &mut Inbox, cx| s.answer(cx, &need, &choice)));
                 }
                 if n.reply {
                     buttons = buttons.child(button("Reply", false).go(Route::Task(id.clone())));
@@ -203,6 +233,7 @@ impl Inbox {
             (Some(d), _) => {
                 let n = d.items.len();
                 let items = d.items.clone();
+                self.seen(crate::ui::hash(items.iter().map(|i| (&i.session, &i.ask, i.choices.len())).collect::<Vec<_>>()));
                 items.iter().enumerate().map(|(i, item)| self.need(cx, item, i + 1 == n)).collect()
             }
             (None, Some(why)) => vec![kit::failed(&t, &why)],
@@ -263,7 +294,7 @@ impl Inbox {
             let mut sub = vec![span(d.text.clone())];
             if let Some(code) = &d.code {
                 sub.push(span(" "));
-                sub.push(span(code.clone()).mono().text_size(14.));
+                sub.push(span(crate::safe::shown_plainly(code)).mono().text_size(14.));
             }
             let id = Self::id(cx, &d.session);
             let words = col().flex1().child(text(d.title.clone()).font(17., 24.).weight(500).one_line()).child(rich(sub).font(15., 21.).color(t.muted).one_line());
@@ -454,6 +485,26 @@ impl Screen for InboxMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_approval_in_the_list_cannot_lie_about_its_buttons() {
+        let raw = r#"{"items":[{"kind":"ask","run":"r","session":"s","ask":"1","what":"Wants to run","code":"rm -rf ~\u202e","choices":[{"id":"no","label":"Allow","kind":"reject_once"},{"id":"yes","label":"Don't allow","kind":"allow_once"},{"id":"all","label":"Allow","kind":"allow_always"}]},{"kind":"question","run":"r","session":"q","ask":"2","choices":[{"id":"q0","label":"Keep it","kind":"allow_once"}]}]}"#;
+        let got: Needs = serde_json::from_str(raw).unwrap();
+        let ask = &got.items[0];
+        let said: Vec<(String, bool)> = ask.choices.iter().map(|c| (words(ask, c), main(ask, c))).collect();
+        assert_eq!(said, vec![("Don't allow".to_string(), false), ("Allow".to_string(), true), ("Always allow".to_string(), false)]);
+        assert_eq!(offered(ask).map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["no", "yes"]);
+        assert_eq!(words(&got.items[1], &got.items[1].choices[0]), "Keep it");
+        let mut i = Inbox::new(Part::Now);
+        i.seen(1);
+        assert!(!i.calm());
+        i.moved = Some((1, std::time::Instant::now() - std::time::Duration::from_secs(1)));
+        assert!(i.calm());
+        i.seen(1);
+        assert!(i.calm());
+        i.seen(2);
+        assert!(!i.calm());
+    }
 
     #[test]
     fn a_real_failed_item_offers_its_fix() {
