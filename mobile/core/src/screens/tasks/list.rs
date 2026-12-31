@@ -5,7 +5,7 @@ use serde_json::json;
 use super::menu::{Delete, session};
 use super::server_of;
 use crate::app::{Cx, How, Route, Screen};
-use crate::core::{TaskRow, TaskState};
+use crate::core::{ServerView, TaskRow, TaskState};
 use crate::kit::{self, Tab};
 use crate::app::Theme;
 use crate::ui::{Mood, Node, On, Role, Row, act, center, col, hash, icon, one, row, stack, text};
@@ -62,8 +62,14 @@ fn lower(words: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
 }
 
-fn sub(r: &TaskRow) -> String {
+pub fn elsewhere(here: &str, servers: &[ServerView]) -> Vec<(String, String)> {
+    let clash = |s: &ServerView| servers.iter().any(|o| o.id != s.id && super::short(&o.name) == super::short(&s.name));
+    servers.iter().filter(|s| s.id != here).map(|s| (s.id.clone(), if clash(s) { s.name.clone() } else { super::short(&s.name).to_string() })).collect()
+}
+
+fn sub(r: &TaskRow, on: Option<&str>) -> String {
     let place = if r.more.from.as_deref() == Some("tide") { "Tide" } else { &r.project };
+    let place = on.map_or_else(|| place.to_string(), |on| format!("{place} on {on}"));
     let rest = match r.state {
         TaskState::Waiting if r.more.question => Some("has a question for you".into()),
         TaskState::Waiting => r.detail.as_ref().map(|d| format!("wants to run {}", d.split(' ').take(2).collect::<Vec<_>>().join(" "))),
@@ -71,7 +77,10 @@ fn sub(r: &TaskRow) -> String {
         TaskState::Failed => None,
         TaskState::Idle => r.more.files.filter(|n| *n > 0).map(|n| format!("{n} file{}", if n == 1 { "" } else { "s" })),
     };
-    rest.map_or_else(|| place.to_string(), |rest| format!("{place}, {rest}"))
+    match rest {
+        Some(rest) => format!("{place}, {rest}"),
+        None => place,
+    }
 }
 
 pub fn by_server(ids: &[String]) -> Vec<(String, Vec<String>)> {
@@ -116,14 +125,14 @@ fn set(cx: &mut Cx, ids: Vec<String>, op: &'static str, on: bool, done: &'static
     }
 }
 
-fn line(t: &Theme, now: i64, r: TaskRow, main: bool, last: bool, picked: Option<bool>) -> Node {
-    if let Some(on) = picked {
-        let mark = icon(if on { "check-circle" } else { "circle" }, 24.).color(if on { t.acc } else { t.faint }).shrink0();
+fn line(t: &Theme, now: i64, r: TaskRow, on: Option<&str>, (main, last): (bool, bool), picked: Option<bool>) -> Node {
+    if let Some(yes) = picked {
+        let mark = icon(if yes { "check-circle" } else { "circle" }, 24.).color(if yes { t.acc } else { t.faint }).shrink0();
         let id = r.id.clone();
-        return kit::task_row(t, mood(r.state), &r.title, &sub(&r), Some(mark), last)
+        return kit::task_row(t, mood(r.state), &r.title, &sub(&r, on), Some(mark), last)
             .key(&r.id)
             .role(Role::Button)
-            .picked(on)
+            .picked(yes)
             .say(r.title.clone())
             .tap(move |s: &mut Tasks, _| s.flip(&id));
     }
@@ -135,7 +144,7 @@ fn line(t: &Theme, now: i64, r: TaskRow, main: bool, last: bool, picked: Option<
     };
     let (pinned, archived) = (r.more.pinned, r.more.archived);
     let (a, b) = (r.id.clone(), r.id.clone());
-    kit::task_row(t, mood(r.state), &r.title, &sub(&r), right, last)
+    kit::task_row(t, mood(r.state), &r.title, &sub(&r, on), right, last)
         .key(&r.id)
         .swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
             set(cx, vec![a.clone()], "sessions.pin", !pinned, if pinned { "Unpinned" } else { "Pinned" });
@@ -147,14 +156,15 @@ fn line(t: &Theme, now: i64, r: TaskRow, main: bool, last: bool, picked: Option<
 }
 
 impl Tasks {
-    fn row(&self, cx: &Cx, look: u64, r: TaskRow, main: bool, last: bool) -> Row {
+    fn row(&self, cx: &Cx, (look, far): (u64, &[(String, String)]), r: TaskRow, main: bool, last: bool) -> Row {
         let t = cx.t;
+        let on = far.iter().find(|(id, _)| *id == r.server).map(|(_, name)| name.clone());
         let picked = self.picked.as_ref().map(|p| p.contains(&r.id));
         let now = if r.state == TaskState::Working && picked.is_none() { cx.now() } else { 0 };
         let m = &r.more;
         let more = (m.pinned, m.archived, m.question, m.started, m.files, m.added, m.removed, &m.why, &m.doing, &m.from);
-        let rev = hash((&r.id, &r.title, &r.cwd, &r.project, r.state as u8, &r.detail, r.updated, more, (main, last, picked, now, look)));
-        one(r.id.clone(), rev, move || line(&t, now, r.clone(), main, last, picked))
+        let rev = hash((&r.id, &r.title, &r.cwd, &r.project, r.state as u8, &r.detail, r.updated, more, &on, (main, last, picked, now, look)));
+        one(r.id.clone(), rev, move || line(&t, now, r.clone(), on.as_deref(), (main, last), picked))
     }
 
     fn head(cx: &Cx, look: u64, words: String) -> Row {
@@ -234,8 +244,9 @@ impl Screen for Tasks {
         }
         let mut kids = Vec::new();
         let look = hash(format!("{t:?}"));
+        let far = elsewhere(&cx.here(), &cx.servers());
         let n = open.len();
-        kids.extend(open.into_iter().enumerate().map(|(i, r)| self.row(cx, look, r, i == 0, i + 1 == n)));
+        kids.extend(open.into_iter().enumerate().map(|(i, r)| self.row(cx, (look, &far), r, i == 0, i + 1 == n)));
         let (pinned, mut rest): (Vec<TaskRow>, Vec<TaskRow>) = {
             rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
             rest.into_iter().partition(|r| r.more.pinned)
@@ -243,7 +254,7 @@ impl Screen for Tasks {
         if !pinned.is_empty() {
             kids.push(Self::head(cx, look, "Pinned".into()));
             let n = pinned.len();
-            kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, look, r, false, i + 1 == n)));
+            kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, (look, &far), r, false, i + 1 == n)));
         }
         let mut day = i64::MIN;
         rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
@@ -253,7 +264,7 @@ impl Screen for Tasks {
                 day = days[i];
                 kids.push(Self::head(cx, look, kit::day_name(cx, r.updated.unwrap_or(0))));
             }
-            kids.push(self.row(cx, look, r, false, days.get(i + 1) != Some(&day)));
+            kids.push(self.row(cx, (look, &far), r, false, days.get(i + 1) != Some(&day)));
         }
         let trouble = cx.servers().into_iter().find_map(|s| s.trouble);
         let body = if let (true, Show::All, Some(why)) = (kids.is_empty(), show, trouble) {
@@ -343,6 +354,31 @@ mod tests {
         assert_eq!(by.len(), 2);
         assert_eq!(by[0].1, vec!["a/1".to_string(), "a/3".to_string()]);
         assert_eq!(by[1].0, server_of("b/2"));
+    }
+
+    #[test]
+    fn a_task_on_another_server_says_where() {
+        let view = |id: &str, name: &str| ServerView {
+            id: id.into(),
+            name: name.into(),
+            place: String::new(),
+            provider: None,
+            line: crate::core::Connection::Online,
+            folders: Vec::new(),
+            demo: false,
+            agreed: true,
+            listed: true,
+            trouble: None,
+        };
+        let two = [view("s", "Office Mac mini"), view("h", "Home Linux box")];
+        assert_eq!(elsewhere("s", &two), vec![("h".to_string(), "Home".to_string())]);
+        assert!(elsewhere("s", &two[..1]).is_empty());
+        let same = [view("s", "Office Mac mini"), view("h", "Office Linux box")];
+        assert_eq!(elsewhere("s", &same)[0].1, "Office Linux box");
+        let mut r = row(TaskState::Idle, false);
+        assert_eq!(sub(&r, None), "a");
+        r.more.files = Some(2);
+        assert_eq!(sub(&r, Some("Home")), "a on Home, 2 files");
     }
 
     #[test]
