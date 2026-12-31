@@ -153,3 +153,47 @@ fn a_plain_allow_from_the_lock_screen_waits_for_the_unlock() {
     app.settle(Duration::from_millis(100));
     assert!(matches!(app.top_route(), Some(Route::Task(_) | Route::Tasks)), "{:?}", app.top_route());
 }
+
+struct Holder;
+
+impl Host for Holder {
+    fn wake(&self) {}
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size * 0.6
+    }
+
+    fn key_get(&self, _: String) -> Option<String> {
+        Some("vouy:very-secret-key".into())
+    }
+
+    fn key_set(&self, _: String, _: String) -> bool {
+        true
+    }
+
+    fn key_remove(&self, _: String) {}
+}
+
+#[test]
+fn a_local_site_never_gets_the_server_key() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("vouy-safety-{}-proxy", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("servers.json"), r#"[{"id":"office","url":"vouy://127.0.0.1:9/?pin=abc","name":"Office","provider":null,"agreed":true}]"#).expect("servers");
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Holder), &at, &format!("{at}/cache"), "Test phone").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+    assert_eq!(app.servers().len(), 1);
+    app.open(Route::Browser(Some("http://localhost:3000/".into())));
+    let mut cmds = app.settle(Duration::from_millis(200));
+    cmds.extend(app.settle(Duration::from_millis(100)));
+    let webs: Vec<String> = app
+        .top_canvas()
+        .map(|c| c.list().into_iter().filter_map(|i| if let vouy_mobile::ui::Kind::Web { pass, .. } = &i.kind { Some(format!("{pass:?}")) } else { None }).collect())
+        .unwrap_or_default();
+    assert!(!webs.is_empty(), "no page");
+    assert!(webs.iter().all(|p| !p.contains("very-secret-key")), "{webs:?}");
+    assert!(!format!("{cmds:?}").contains("very-secret-key"));
+}
