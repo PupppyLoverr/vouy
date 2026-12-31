@@ -175,12 +175,16 @@ jobs:
             mobile/core/target
           key: core-device-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
           restore-keys: core-device-
+      - name: Core for the device
+        run: scripts/ios/build-core.sh iphoneos
       - name: Build
         run: |
           set -o pipefail
           xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | { grep -E "error: |\*\* " || true; }
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO > device.log 2>&1 && ok=0 || ok=$?
+          grep -E "error: |\*\* " device.log | grep -v "/Core/vouy_core.swift" || true
+          if [ "$ok" != 0 ]; then tail -60 device.log; fi
+          exit "$ok"
       - name: Size
         run: |
           app=build/Build/Products/Release-iphoneos/Vouy.app
