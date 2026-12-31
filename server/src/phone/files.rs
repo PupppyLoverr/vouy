@@ -10,6 +10,8 @@ use super::{Answer, Place, unknown};
 
 #[path = "files_find.rs"]
 mod find;
+#[path = "files_upload.rs"]
+pub mod upload;
 
 pub const ROWS: usize = 500;
 pub const TEXT: u64 = 1 << 20;
@@ -26,6 +28,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "write" => write(at, &path, &text_of(ask, "text"), &text_of(ask, "hash")),
         "rename" => rename(at, &entry(at, &path)?, &text_of(ask, "name")),
         "mkdir" => mkdir(at, &reach(at, &path)?, &text_of(ask, "name")),
+        "upload" => upload::answer(at, &super::crew::kit::me()?, ask),
         "find" => find::find(at, &path, &text_of(ask, "q"), ask["text"].as_bool() != Some(false)),
         _ => Err(unknown()),
     }

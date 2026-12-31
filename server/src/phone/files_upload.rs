@@ -1,0 +1,195 @@
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use super::super::{Answer, Live, Place};
+
+pub const MOST: u64 = 64 << 20;
+pub const CHUNK: usize = 1 << 20;
+const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const PART_KEEP: Duration = Duration::from_secs(24 * 60 * 60);
+const TOO_BIG: &str = "This file is over 64 MB, too big to send from the phone.";
+
+pub async fn live(at: &Live, ask: &Value) -> Answer {
+    let owner = super::super::crew::kit::owner(&at.who);
+    super::super::crew::kit::child_as(&at.server, &owner, "files.upload", ask).await
+}
+
+pub fn folder(project: &Path) -> PathBuf {
+    project.join(".vouy").join("uploads")
+}
+
+pub fn clean_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let mut name: String = base.chars().filter(|c| !c.is_control()).map(|c| if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c }).collect();
+    name = name.trim().trim_start_matches(['.', '-']).to_string();
+    while name.len() > 120 {
+        name.pop();
+    }
+    if name.is_empty() { "file".into() } else { name }
+}
+
+fn fresh(dir: &Path, name: &str) -> PathBuf {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    let mut to = dir.join(name);
+    let mut n = 2;
+    while to.symlink_metadata().is_ok() {
+        to = dir.join(format!("{stem} {n}{ext}"));
+        n += 1;
+    }
+    to
+}
+
+fn old(path: &Path, keep: Duration, now: SystemTime) -> bool {
+    std::fs::symlink_metadata(path).and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d > keep))
+}
+
+pub fn sweep(dir: &Path, now: SystemTime) -> usize {
+    let mut gone = 0;
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name == ".gitignore" {
+            continue;
+        }
+        let keep = if name.starts_with(".part-") { PART_KEEP } else { KEEP };
+        let is_file = e.file_type().is_ok_and(|t| t.is_file() || t.is_symlink());
+        if is_file && old(&e.path(), keep, now) && std::fs::remove_file(e.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
+}
+
+fn ready(project: &Path) -> Result<PathBuf, String> {
+    let dir = folder(project);
+    std::fs::create_dir_all(&dir).map_err(|_| "The server could not make the uploads folder.".to_string())?;
+    let ignore = dir.join(".gitignore");
+    if !ignore.is_file() {
+        std::fs::write(&ignore, "*\n").map_err(|_| "The server could not make the uploads folder.".to_string())?;
+    }
+    let real = dir.canonicalize().map_err(|_| "The server could not make the uploads folder.".to_string())?;
+    if !real.starts_with(project) {
+        return Err("Only folders in your projects can take files.".into());
+    }
+    Ok(real)
+}
+
+fn good_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn new_id() -> Result<String, String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|_| "The server could not start the upload.".to_string())?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
+    let size = ask["size"].as_u64().ok_or("Say how big the file is.")?;
+    if size > MOST {
+        return Err(TOO_BIG.into());
+    }
+    let real = super::reach(at, ask["cwd"].as_str().unwrap_or_default())?;
+    let (_, project) = super::project_of(at, &real);
+    if project == at.work.canonicalize().unwrap_or_default() || !project.is_dir() {
+        return Err("Pick a project first.".into());
+    }
+    let dir = ready(&project)?;
+    let me = super::super::studio::stamp(format!("o:{owner}").as_bytes());
+    let id = match ask["id"].as_str() {
+        Some(id) if good_id(id) => id.to_string(),
+        Some(_) => return Err("That upload is not there anymore. Send the file again.".into()),
+        None => new_id()?,
+    };
+    let part = dir.join(format!(".part-{me}-{id}"));
+    if ask["id"].is_string() && !part.is_file() {
+        return Err("That upload is not there anymore. Send the file again.".into());
+    }
+    let data = base64::engine::general_purpose::STANDARD.decode(ask["data"].as_str().unwrap_or_default()).map_err(|_| "Part of the file came broken. Send it again.".to_string())?;
+    if data.len() > CHUNK {
+        return Err("Send the file in parts of at most 1 MB.".into());
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|_| "The server could not save the file.".to_string())?;
+    let have = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let from = ask["at"].as_u64().unwrap_or(0);
+    if from != have {
+        return Ok(json!({"id": id, "got": have, "size": size, "done": false, "path": null}));
+    }
+    if have + data.len() as u64 > size {
+        let _ = std::fs::remove_file(&part);
+        return Err("The file is bigger than the phone said. Send it again.".into());
+    }
+    f.write_all(&data).map_err(|_| "The server could not save the file. Its disk may be full.".to_string())?;
+    let got = have + data.len() as u64;
+    if got < size {
+        return Ok(json!({"id": id, "got": got, "size": size, "done": false, "path": null}));
+    }
+    drop(f);
+    let name = clean_name(ask["name"].as_str().unwrap_or_default());
+    let to = fresh(&dir, &name);
+    std::fs::rename(&part, &to).map_err(|_| "The server could not save the file.".to_string())?;
+    sweep(&dir, SystemTime::now());
+    let shown = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
+    Ok(json!({"id": id, "got": got, "size": size, "done": true, "path": to.to_string_lossy(), "name": shown}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(at: &Place, ask: Value) -> Answer {
+        answer(at, "u1", &ask)
+    }
+
+    #[test]
+    fn a_file_comes_in_parts_into_a_hidden_ignored_folder() {
+        let top = std::env::temp_dir().join(format!("vouy-upload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("work/aurora/src")).unwrap();
+        let at = Place { home: top.join("home"), work: top.join("work") };
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let first = put(&at, json!({"cwd": top.join("work/aurora/src").to_string_lossy(), "name": "../photo.jpg", "size": 6, "at": 0, "data": b64(b"abc")})).unwrap();
+        assert_eq!((first["got"].as_u64(), first["done"].as_bool()), (Some(3), Some(false)));
+        let id = first["id"].as_str().unwrap().to_string();
+        let again = put(&at, json!({"cwd": "aurora", "id": id, "size": 6, "at": 0, "data": b64(b"abc")})).unwrap();
+        assert_eq!(again["got"], 3);
+        assert!(answer(&at, "u2", &json!({"cwd": "aurora", "id": id, "size": 6, "at": 3, "data": b64(b"def")})).is_err());
+        let done = put(&at, json!({"cwd": "aurora", "id": id, "name": "../photo.jpg", "size": 6, "at": 3, "data": b64(b"def")})).unwrap();
+        assert_eq!(done["done"], true);
+        assert_eq!(done["name"], "photo.jpg");
+        let real = top.join("work/aurora").canonicalize().unwrap();
+        assert_eq!(done["path"].as_str(), Some(real.join(".vouy/uploads/photo.jpg").to_string_lossy().as_ref()));
+        assert_eq!(std::fs::read(real.join(".vouy/uploads/photo.jpg")).unwrap(), b"abcdef");
+        assert_eq!(std::fs::read_to_string(real.join(".vouy/uploads/.gitignore")).unwrap(), "*\n");
+        let second = put(&at, json!({"cwd": "aurora", "name": "photo.jpg", "size": 0, "at": 0, "data": ""})).unwrap();
+        assert_eq!(second["name"], "photo 2.jpg");
+        assert_eq!(put(&at, json!({"cwd": "aurora", "name": "big.mov", "size": MOST + 1, "at": 0, "data": ""})), Err(TOO_BIG.into()));
+        assert!(put(&at, json!({"cwd": "/etc", "name": "x", "size": 1, "at": 0, "data": b64(b"x")})).is_err());
+        assert!(put(&at, json!({"cwd": "", "name": "x", "size": 1, "at": 0, "data": b64(b"x")})).is_err());
+        assert!(put(&at, json!({"cwd": "aurora", "name": "x", "size": 1, "at": 0, "data": b64(b"xy")})).is_err());
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn old_uploads_are_cleaned() {
+        let dir = std::env::temp_dir().join(format!("vouy-upload-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in [".gitignore", "a.png", ".part-x-y"] {
+            std::fs::write(dir.join(n), "x").unwrap();
+        }
+        assert_eq!(sweep(&dir, SystemTime::now()), 0);
+        assert_eq!(sweep(&dir, SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60)), 1);
+        assert_eq!(sweep(&dir, SystemTime::now() + KEEP + Duration::from_secs(60)), 1);
+        assert!(dir.join(".gitignore").is_file());
+        assert_eq!(clean_name("a/b\\c:d.txt"), "c-d.txt");
+        assert_eq!(clean_name("..."), "file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

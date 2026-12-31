@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 
@@ -19,6 +19,8 @@ const NO_ANDROID: &str = "Android emulators need the Android tools on this compu
 
 static WATCHES: OnceLock<Mutex<HashMap<(String, String), tokio::task::AbortHandle>>> = OnceLock::new();
 static POINTS: OnceLock<Mutex<HashMap<String, (f64, f64)>>> = OnceLock::new();
+static PLACES: OnceLock<Mutex<HashMap<(String, String), PathBuf>>> = OnceLock::new();
+const NO_TURN: &str = "iPhone simulators can only be turned in the Simulator app on the Mac.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sim {
@@ -152,11 +154,17 @@ fn machine() -> String {
         .unwrap_or_else(|| "This computer".into())
 }
 
-async fn list() -> Answer {
+async fn list(who: &str, work: &Path) -> Answer {
     let (mut sims, android) = tokio::join!(ios_list(), android_list());
     let has_android = adb().is_ok() || tool("emulator", "emulator").is_some();
     sims.extend(android);
     sims.truncate(super::studio::MOST_ROWS);
+    for s in &mut sims {
+        let id = s["id"].as_str().unwrap_or_default().to_string();
+        let (project, cwd) = place_of(who, &id, work).map_or((Value::Null, Value::Null), |(p, c)| (json!(p), json!(c)));
+        s["project"] = project;
+        s["cwd"] = cwd;
+    }
     let note = match (xcrun().is_ok(), has_android) {
         (true, true) => None,
         (true, false) => Some(NO_ANDROID.to_string()),
@@ -356,6 +364,53 @@ async fn home(sim: &Sim) -> Answer {
     Ok(json!({}))
 }
 
+async fn swipe(sim: &Sim, ask: &Value) -> Answer {
+    let (x, y, x2, y2) = (ratio(&ask["x"])?, ratio(&ask["y"])?, ratio(&ask["x2"])?, ratio(&ask["y2"])?);
+    let at = |v: f64, size: f64| ((v * size).round() as i64).to_string();
+    match sim {
+        Sim::Ios(udid) => {
+            let i = idb()?;
+            let (w, h) = ios_points(udid).await;
+            run(&i, &["ui", "swipe", "--udid", udid, &at(x, w), &at(y, h), &at(x2, w), &at(y2, h)], SLOW).await?;
+        }
+        Sim::Android(serial) => {
+            let a = adb()?;
+            let raw = run(&a, &["-s", serial, "shell", "wm", "size"], SLOW).await?;
+            let (w, h) = android_size(&String::from_utf8_lossy(&raw)).ok_or("The emulator did not say its screen size.")?;
+            run(&a, &["-s", serial, "shell", "input", "swipe", &at(x, w), &at(y, h), &at(x2, w), &at(y2, h), "300"], SLOW).await?;
+        }
+        Sim::Avd(_) => return Err("Start this emulator first.".into()),
+    }
+    Ok(json!({}))
+}
+
+pub fn turn_of(turn: &str) -> Result<u8, String> {
+    match turn {
+        "up" => Ok(0),
+        "left" => Ok(1),
+        "down" => Ok(2),
+        "right" => Ok(3),
+        _ => Err("Turn it up, left, right or down.".into()),
+    }
+}
+
+async fn rotate(sim: &Sim, turn: &str) -> Answer {
+    let n = turn_of(turn)?;
+    match sim {
+        Sim::Ios(_) => {
+            xcrun()?;
+            return Err(NO_TURN.into());
+        }
+        Sim::Android(serial) => {
+            let a = adb()?;
+            run(&a, &["-s", serial, "shell", "settings", "put", "system", "accelerometer_rotation", "0"], SLOW).await?;
+            run(&a, &["-s", serial, "shell", "settings", "put", "system", "user_rotation", &n.to_string()], SLOW).await?;
+        }
+        Sim::Avd(_) => return Err("Start this emulator first.".into()),
+    }
+    Ok(json!({"turn": turn}))
+}
+
 pub fn good_url(url: &str) -> bool {
     (url.starts_with("http://") || url.starts_with("https://")) && url.len() <= 2_000 && url.chars().all(|c| c.is_ascii_graphic())
 }
@@ -372,12 +427,40 @@ async fn open(sim: &Sim, url: &str) -> Answer {
     Ok(json!({}))
 }
 
-fn watch(at: &Live, id: &str, sim: Sim, seconds: u64) -> Answer {
-    let who = match &at.who {
+fn who(at: &Live) -> String {
+    match &at.who {
         crate::WsIdentity::GateKey(k) => format!("k:{}", super::studio::stamp(k.as_bytes())),
         crate::WsIdentity::OrgUser(u) => format!("u:{}", u.id),
-    };
-    let key = (who, id.to_string());
+    }
+}
+
+pub fn project_root(work: &Path, cwd: &str) -> Result<PathBuf, String> {
+    let root = work.canonicalize().map_err(|_| "Only folders in your projects can be used.".to_string())?;
+    let real = Path::new(cwd).canonicalize().map_err(|_| "That project is not there anymore.".to_string())?;
+    let first = real.strip_prefix(&root).ok().and_then(|r| r.components().next()).ok_or("Only folders in your projects can be used.")?;
+    Ok(root.join(first))
+}
+
+fn remember(who: &str, id: &str, work: &Path, ask: &Value) -> Result<(), String> {
+    let Some(cwd) = ask["cwd"].as_str().filter(|c| !c.is_empty()) else { return Ok(()) };
+    let root = project_root(work, cwd)?;
+    let all = PLACES.get_or_init(Mutex::default);
+    let mut g = all.lock().unwrap_or_else(|e| e.into_inner());
+    if g.len() > 1_000 {
+        g.clear();
+    }
+    g.insert((who.to_string(), id.to_string()), root);
+    Ok(())
+}
+
+fn place_of(who: &str, id: &str, work: &Path) -> Option<(String, String)> {
+    let root = PLACES.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner()).get(&(who.to_string(), id.to_string())).cloned()?;
+    let real = project_root(work, &root.to_string_lossy()).ok().filter(|r| *r == root && r.is_dir())?;
+    Some((real.file_name()?.to_string_lossy().into_owned(), real.to_string_lossy().into_owned()))
+}
+
+fn watch(at: &Live, id: &str, sim: Sim, seconds: u64) -> Answer {
+    let key = (who(at), id.to_string());
     let all = WATCHES.get_or_init(Mutex::default);
     if let Some(old) = all.lock().unwrap_or_else(|e| e.into_inner()).remove(&key) {
         old.abort();
@@ -406,17 +489,29 @@ fn watch(at: &Live, id: &str, sim: Sim, seconds: u64) -> Answer {
 }
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
+    let work = at.server.config.work.clone();
     if verb == "list" {
-        return list().await;
+        return list(&who(at), &work).await;
     }
     let id = ask["sim"].as_str().unwrap_or_default();
     let sim = parse_id(id)?;
+    if matches!(verb, "start" | "watch" | "open") {
+        remember(&who(at), id, &work, ask)?;
+    }
     match verb {
-        "start" => start(&sim).await,
+        "start" => {
+            let got = start(&sim).await?;
+            if let Some(new) = got["id"].as_str() {
+                let _ = remember(&who(at), new, &work, ask);
+            }
+            Ok(got)
+        }
         "stop" => stop(&sim).await,
         "shot" => shot(&sim).await,
         "watch" => watch(at, id, sim, ask["seconds"].as_u64().unwrap_or(30)),
         "tap" => tap(&sim, ask).await,
+        "swipe" => swipe(&sim, ask).await,
+        "rotate" => rotate(&sim, ask["turn"].as_str().unwrap_or_default()).await,
         "type" => typed(&sim, ask["text"].as_str().unwrap_or_default()).await,
         "home" => home(&sim).await,
         "open" => open(&sim, ask["url"].as_str().unwrap_or_default()).await,
@@ -465,11 +560,31 @@ mod tests {
 
     #[tokio::test]
     async fn on_linux_the_list_says_a_mac_is_needed() {
-        let got = list().await.unwrap();
+        let got = list("k:x", Path::new("/nowhere")).await.unwrap();
         if !cfg!(target_os = "macos") {
             assert!(got["note"].as_str().unwrap().starts_with(NO_MAC));
             assert!(got["sims"].as_array().unwrap().iter().all(|s| s["kind"] == "android"));
         }
         assert!(start(&Sim::Avd("x".into())).await.is_err() || cfg!(target_os = "macos"));
+        assert!(rotate(&Sim::Ios("AB".into()), "left").await.is_err());
+        assert!(swipe(&Sim::Avd("x".into()), &json!({"x": 0.1, "y": 0.1, "x2": 0.9, "y2": 0.9})).await.is_err());
+        assert_eq!(swipe(&Sim::Android("e".into()), &json!({"x": 0.1})).await, Err("Say where to tap.".into()));
+    }
+
+    #[test]
+    fn turns_and_places_are_checked() {
+        assert_eq!(turn_of("left"), Ok(1));
+        assert_eq!(turn_of("up"), Ok(0));
+        assert!(turn_of("sideways").is_err());
+        let work = std::env::temp_dir().join(format!("vouy-sims-{}", std::process::id()));
+        std::fs::create_dir_all(work.join("umbrella/ios")).unwrap();
+        let real = work.canonicalize().unwrap();
+        remember("u:1", "ios:AB", &work, &json!({"cwd": work.join("umbrella/ios").to_string_lossy()})).unwrap();
+        assert_eq!(place_of("u:1", "ios:AB", &work), Some(("umbrella".into(), real.join("umbrella").to_string_lossy().into_owned())));
+        assert_eq!(place_of("u:2", "ios:AB", &work), None);
+        assert!(remember("u:1", "ios:AB", &work, &json!({"cwd": "/etc"})).is_err());
+        assert!(remember("u:1", "ios:AB", &work, &json!({})).is_ok());
+        std::fs::remove_dir_all(&work).unwrap();
+        assert_eq!(place_of("u:1", "ios:AB", &work), None);
     }
 }
