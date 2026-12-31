@@ -43,7 +43,9 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         let screen = UserDefaults.standard.string(forKey: "screen")
         let dark = scene.traitCollection.userInterfaceStyle != .light
-        core.send(.start(room: core.stage.room(), dark: dark, still: UIAccessibility.isReduceMotionEnabled, tablet: scene.traitCollection.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
+        let room = core.stage.room()
+        log.notice("room \(room.w, privacy: .public) \(room.h, privacy: .public) \(room.top, privacy: .public) \(room.bottom, privacy: .public)")
+        core.send(.start(room: room, dark: dark, still: UIAccessibility.isReduceMotionEnabled, tablet: scene.traitCollection.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
         Start.mark("start handled", log: log)
         Start.firstFrame(log: log)
         core.phone.watch()
