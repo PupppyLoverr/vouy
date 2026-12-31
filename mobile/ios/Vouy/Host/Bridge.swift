@@ -67,4 +67,15 @@ final class Bridge: Host, @unchecked Sendable {
     private func base(_ name: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
     }
+
+    static func register(_ files: [Data]) {
+        for data in files {
+            guard let descriptors = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor] else { continue }
+            for descriptor in descriptors {
+                let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String ?? ""
+                if CTFontCopyPostScriptName(CTFontCreateWithName(name as CFString, 12, nil)) as String == name { continue }
+                CTFontManagerRegisterFontDescriptors([descriptor] as CFArray, .process, true, nil)
+            }
+        }
+    }
 }
