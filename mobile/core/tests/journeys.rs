@@ -1318,6 +1318,19 @@ fn j12_a_memory_reaches_the_next_task() {
     p.done("a memory");
 }
 
+fn walk_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            out.extend(walk_files(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
 fn org_setup(rig: &Rig) {
     let body = r#"{"hosting_mode":"reverse-proxy","org_name":"Harbour Team","admin_email":"sam@harbour.test","admin_name":"Sam"}"#;
     let out = Command::new("curl")
@@ -1416,4 +1429,58 @@ fn j13_a_teammate_joins_sees_only_theirs_and_leaves() {
     p.see("Noor", 5);
     p.done("a teammate");
     q.done("a teammate, Noor");
+}
+
+#[test]
+fn j14_a_second_server_comes_and_goes() {
+    let Some((_l, rig, phone, dir)) = begin("a second server") else { return };
+    let Some(home) = Rig::named("Home iMac", "auto") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("a task on the office server");
+    start_task(&mut p, "Check the office printer");
+    p.see("done: hello", 15);
+    p.step("add a second server");
+    p.home();
+    p.tap("More");
+    p.tap("Settings");
+    p.tap("Servers, 1");
+    p.tap("Add a server");
+    p.tap("Paste a link instead");
+    p.typ("vouy://", &home.first_link());
+    p.tap("Connect");
+    p.see("Connect to Home iMac?", 10);
+    p.tap("Agree and connect");
+    let both = p.until(Duration::from_secs(15), |p| p.app.servers().len() == 2 && p.app.servers().iter().all(|s| s.line == Connection::Online));
+    p.check(both, "both servers are connected");
+    p.step("tasks from both show");
+    start_task(&mut p, "Water the plants at home");
+    p.see("aurora on Home", 10);
+    p.see("done: hello", 15);
+    p.home();
+    p.tap("Tasks");
+    let both = p.until(Duration::from_secs(10), |p| {
+        let servers: std::collections::HashSet<String> = p.app.tasks().iter().map(|t| t.server.clone()).collect();
+        servers.len() == 2
+    });
+    p.check(both, "tasks from both servers show");
+    p.step("remove the second server");
+    let gone_id = p.app.servers().iter().find(|s| s.name == "Home iMac").map(|s| s.id.clone()).unwrap_or_default();
+    p.home();
+    p.tap("More");
+    p.tap("Settings");
+    p.tap("Servers, 2");
+    p.tap("Home iMac");
+    p.tap("Remove");
+    p.see("Remove Home iMac?", 3);
+    p.tap("Remove");
+    let left = p.until(Duration::from_secs(5), |p| p.app.servers().len() == 1 && p.app.tasks().iter().all(|t| t.server != gone_id));
+    p.check(left, "the server and its tasks are gone");
+    let kept: Vec<String> = phone.keys.lock().unwrap().keys().filter(|k| k.contains(&gone_id)).cloned().collect();
+    p.check(kept.is_empty(), &format!("no key of the removed server stays: {kept:?}"));
+    let files: Vec<String> = walk_files(&dir).into_iter().filter(|f| fs::read_to_string(f).is_ok_and(|t| t.contains(&gone_id) || t.contains("Home iMac") || t.contains("Water the plants"))).map(|f| f.display().to_string()).collect();
+    p.check(files.is_empty(), &format!("nothing of the removed server stays in the app's files: {files:?}"));
+    p.tap("Tasks");
+    p.check(!p.words().contains("on Home"), "its tasks are not listed");
+    p.done("a second server");
+    drop(home);
 }
