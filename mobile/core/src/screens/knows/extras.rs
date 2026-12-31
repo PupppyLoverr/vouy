@@ -42,8 +42,8 @@ pub fn ask_card(t: &Theme, a: &HookAsk) -> Node {
             .does(move |cx| cx.present(ScriptPage { project: project.clone(), hook: hook.clone() }, How::Push));
     }
     let (p1, p2) = (a.project.clone(), a.project.clone());
-    let off = kit::bt(t, "Keep it off", Look::Fill).h(44.).text_size(16.).px(8.).does(move |cx| cx.save("knows.hook_keep_off", json!({"project": p1})));
-    let trust = kit::bt(t, "Trust it", Look::Main).h(44.).text_size(16.).px(8.).does(move |cx| {
+    let off = super::bt(t, "Keep it off", Look::Fill).does(move |cx| cx.save("knows.hook_keep_off", json!({"project": p1})));
+    let trust = super::bt(t, "Trust it", Look::Main).does(move |cx| {
         cx.save("knows.hook_trust", json!({"project": p2}));
         cx.toast("Trusted");
     });

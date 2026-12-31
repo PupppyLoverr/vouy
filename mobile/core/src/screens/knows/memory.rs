@@ -89,7 +89,7 @@ impl Screen for Memory {
             None => {
                 let all = got.data.unwrap_or_default();
                 if !all.on {
-                    let turn = kit::bt(&t, "Turn it on", Look::Main).h(44.).text_size(16.).does(|cx| {
+                    let turn = super::bt(&t, "Turn it on", Look::Main).does(|cx| {
                         cx.save("knows.memory_all", json!({"on": true}));
                     });
                     body.push(
@@ -146,9 +146,10 @@ impl Screen for Memory {
             s.q.clear();
             s.add(cx);
         });
+        let hint = if cx.room.w < 360. { "Tell Vouy to remember" } else { "Tell Vouy what to remember" };
         let pill = super::pill(
             cx,
-            super::Pill { hint: "Tell Vouy what to remember", text: &self.q, search: false, key: "remember" },
+            super::Pill { hint, text: &self.q, search: false, key: "remember" },
             |s: &mut Memory, _cx, w| s.q = w.into(),
             |s: &mut Memory, cx| s.add(cx),
         );

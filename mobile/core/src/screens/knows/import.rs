@@ -111,7 +111,7 @@ impl Screen for Import {
                     self.watch(cx);
                 }
                 let place = if scan.machine.is_empty() { "this server".to_string() } else { scan.machine.clone() };
-                kids.push(text(format!("Found on {place}. The originals stay where they are.")).font(16., 23.).color(t.muted).pad(4., 24., 18., 24.));
+                kids.push(div().pad(4., 24., 18., 24.).child(text(format!("Found on {place}. The originals stay where they are.")).font(16., 23.).color(t.muted)));
                 let picks = cx.parts.get::<Picks>().on.clone();
                 let tools: Vec<(&Tool, bool)> = scan.tools.iter().map(|x| (x, picks.get(&x.id).copied().unwrap_or(x.on))).collect();
                 if tools.is_empty() {

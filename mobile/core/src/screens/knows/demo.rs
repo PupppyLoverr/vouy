@@ -524,7 +524,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         "usage.get" => usage(ask["range"].as_str().unwrap_or("7d")),
         "usage.limits" => json!({"items": [
             {"title": "Claude", "icon": "claude", "used": 0.62, "window": "5-hour window", "resets": TODAY + 14 * 3600},
-            {"title": "ChatGPT", "icon": "chatgpt", "used": 0.18, "window": "This week", "resets": TODAY + 4 * DAY}
+            {"title": "ChatGPT", "icon": "openai", "used": 0.18, "window": "This week", "resets": TODAY + 4 * DAY}
         ]}),
         "sessions.archived" => archived(s, &text(ask, "q")),
         "prefs.get" => s.prefs.clone(),

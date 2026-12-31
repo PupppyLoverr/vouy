@@ -94,6 +94,15 @@ pub fn icon_box(t: &Theme, inside: Node) -> Node {
     center().size(42.).shrink0().round(13.).bg(t.fill).color(t.text).child(inside)
 }
 
+pub fn bt(t: &Theme, words: &str, look: kit::Look) -> Node {
+    let (bg, ink) = match look {
+        kit::Look::Main => (t.text, t.bg),
+        kit::Look::Fill => (t.fill2, t.text),
+        kit::Look::Bad => (t.bad_bg, t.bad),
+    };
+    center().flex1().h(44.).px(8.).bg(bg).round(14.).role(Role::Button).child(text(words.to_string()).font(16., 22.).weight(500).color(ink).nowrap())
+}
+
 pub fn small(t: &Theme, words: &str) -> Node {
     center().h(36.).px(15.).shrink0().bg(t.fill2).round(18.).role(Role::Button).child(text(words).text_size(15.).weight(500).color(t.text).nowrap())
 }

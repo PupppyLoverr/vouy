@@ -430,7 +430,7 @@ impl Screen for Detail {
         let rows = [kit::line("Use it", "").right(on).node(&t), kit::line("Ask before each use", "").right(ask).node(&t)];
         let (n1, n2, n3) = (c.name.clone(), c.name.clone(), c.name.clone());
         let title2 = title.clone();
-        let test = kit::bt(&t, "Test", Look::Fill).h(44.).text_size(16.).does(move |cx| {
+        let test = super::bt(&t, "Test", Look::Fill).does(move |cx| {
             let n = n1.clone();
             cx.post("knows.connector_test", json!({"name": n}), |_: &mut Detail, cx, got| match got {
                 Ok(v) if v["state"] == "ready" => cx.toast(format!("It works, {} tools", v["tools"].as_u64().unwrap_or(0))),
@@ -439,10 +439,10 @@ impl Screen for Detail {
             });
         });
         let login = (c.kind == "address").then(|| {
-            kit::bt(&t, if c.state == "needs_login" { "Sign in" } else { "Sign in again" }, Look::Fill).h(44.).text_size(16.).does(move |cx| connect(cx, "knows.login", json!({"name": n2}), &title2))
+            super::bt(&t, if c.state == "needs_login" { "Sign in" } else { "Sign in again" }, Look::Fill).does(move |cx| connect(cx, "knows.login", json!({"name": n2}), &title2))
         });
         let title3 = title.clone();
-        let remove = kit::bt(&t, "Remove", Look::Bad).h(44.).text_size(16.).does(move |cx| {
+        let remove = super::bt(&t, "Remove", Look::Bad).does(move |cx| {
             let n = n3.clone();
             cx.present(
                 Confirm::new(&format!("Remove {title3}?"), "Vouy forgets it and its sign-in.", "Remove", move |cx| {
