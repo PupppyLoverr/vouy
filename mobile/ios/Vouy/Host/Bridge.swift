@@ -47,11 +47,13 @@ final class Bridge: Host, @unchecked Sendable {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        if name == Seal.name { Seal.share(data) }
         return String(data: data, encoding: .utf8)
     }
 
     func keySet(name: String, value: String) -> Bool {
         let data = Data(value.utf8)
+        if name == Seal.name { Seal.share(data) }
         let change = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as [String: Any]
         let status = SecItemUpdate(base(name) as CFDictionary, change as CFDictionary)
         if status == errSecSuccess { return true }

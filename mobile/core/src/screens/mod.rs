@@ -2,6 +2,7 @@ mod code;
 mod crew;
 mod home;
 mod knows;
+pub mod outside;
 mod settings;
 mod studio;
 mod tasks;
@@ -58,6 +59,11 @@ pub fn heard(event: &Event, app: &mut App) {
 
 pub fn tick(app: &mut App) {
     voice::tick(app);
+}
+
+pub fn camera(app: &mut App) {
+    app.open(Route::Write);
+    app.cmd(crate::app::Cmd::Pick { source: crate::app::Source::Camera, many: false });
 }
 
 pub fn call_bar(app: &App) -> Option<Node> {

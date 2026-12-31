@@ -4,10 +4,11 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use x25519_dalek::{PublicKey, StaticSecret};
 
 use super::parts::Push;
 use super::sheets::choose;
-use super::{curve, nav, page, quiet, sw};
+use super::{nav, page, quiet, sw};
 use crate::app::{App, Asked, Cmd, Cx, Event, Need, Route, Screen};
 use crate::kit;
 use crate::ui::Node;
@@ -56,15 +57,9 @@ pub struct Alerts;
 const TOPIC: &str = "uy.vo.mobile";
 const KEY: &str = "push-key";
 
-fn random_bytes<const N: usize>() -> [u8; N] {
+fn random_bytes<const N: usize>() -> Option<[u8; N]> {
     let mut b = [0u8; N];
-    if getrandom::fill(&mut b).is_err() {
-        let seed = crate::ui::hash(std::time::SystemTime::now());
-        for (i, v) in b.iter_mut().enumerate() {
-            *v = (seed >> ((i % 8) * 8)) as u8 ^ (i as u8).wrapping_mul(31);
-        }
-    }
-    b
+    getrandom::fill(&mut b).ok().map(|()| b)
 }
 
 pub fn device(app: &mut App) -> String {
@@ -72,7 +67,8 @@ pub fn device(app: &mut App) -> String {
     if !id.is_empty() {
         return id;
     }
-    let id: String = random_bytes::<12>().iter().map(|b| format!("{b:02x}")).collect();
+    let Some(raw) = random_bytes::<12>() else { return id };
+    let id: String = raw.iter().map(|b| format!("{b:02x}")).collect();
     let keep = id.clone();
     app.parts.set::<Push>(|p| p.device = keep);
     id
@@ -82,14 +78,34 @@ fn public_key(app: &mut App) -> Option<String> {
     let secret = match app.secret(KEY).and_then(|s| STANDARD.decode(s).ok()).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
         Some(s) => s,
         None => {
-            let s = random_bytes::<32>();
+            let s = random_bytes::<32>()?;
             if !app.keep_secret(KEY, &STANDARD.encode(s)) {
                 return None;
             }
             s
         }
     };
-    Some(STANDARD.encode(curve::public(&secret)))
+    Some(STANDARD.encode(public(&secret)))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Choices {
+    pub ask: bool,
+    pub done: bool,
+    pub failed: bool,
+    pub progress: bool,
+    pub hide: bool,
+    pub quiet: bool,
+    pub pushed: bool,
+}
+
+pub fn alerts_now(app: &mut App) -> Option<Choices> {
+    let id = device(app);
+    let info = app.get::<Info>("push.get", json!({"device": id})).data?;
+    let a = &info.alerts;
+    let minute = ((app.now() + app.zone()).rem_euclid(86_400) / 60) as u32;
+    let quiet = a.quiet.on && if a.quiet.from <= a.quiet.to { (a.quiet.from..a.quiet.to).contains(&minute) } else { minute >= a.quiet.from || minute < a.quiet.to };
+    Some(Choices { ask: a.ask, done: a.done, failed: a.failed, progress: a.progress, hide: a.hide, quiet, pushed: info.relay && info.registered })
 }
 
 pub fn clock(minutes: u32) -> String {
@@ -153,6 +169,13 @@ pub fn heard(event: &Event, app: &mut App) {
             });
             register(app, true);
             app.dirty();
+        }
+        Event::LiveToken { task, token } => {
+            let Some((server, _)) = task.split_once('/') else { return };
+            let Some(run) = app.task(task).and_then(|t| t.run_id()) else { return };
+            let device = device(app);
+            let work = app.core.call(server, json!({"op": "push.activity", "device": device, "run": run, "token": token}));
+            app.spawn(work, |_, _| {});
         }
         Event::Allowed { need: Need::Notifications, yes } => {
             app.parts.set::<Push>(|p| p.asked = true);
@@ -294,15 +317,22 @@ fn bytes<const N: usize>(v: &Value) -> Option<[u8; N]> {
     v.as_str().and_then(|s| STANDARD.decode(s).ok()).and_then(|b| <[u8; N]>::try_from(b).ok())
 }
 
+fn public(secret: &[u8; 32]) -> [u8; 32] {
+    PublicKey::from(&StaticSecret::from(*secret)).to_bytes()
+}
+
 pub fn unseal(secret: &[u8; 32], sealed: &Value) -> Option<Value> {
     use ring::{aead, hkdf};
     let epk = bytes::<32>(&sealed["epk"])?;
     let nonce = bytes::<12>(&sealed["n"])?;
     let mut data = STANDARD.decode(sealed["box"].as_str()?).ok()?;
-    let shared = curve::x25519(secret, &epk);
+    let shared = StaticSecret::from(*secret).diffie_hellman(&PublicKey::from(epk));
+    if !shared.was_contributory() {
+        return None;
+    }
     let mut salt = epk.to_vec();
-    salt.extend_from_slice(&curve::public(secret));
-    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(&shared);
+    salt.extend_from_slice(&public(secret));
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(shared.as_bytes());
     let okm = prk.expand(&[b"vouy push v1"], &aead::AES_256_GCM).ok()?;
     let key = aead::LessSafeKey::new(aead::UnboundKey::from(okm));
     let plain = key.open_in_place(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::empty(), &mut data).ok()?;
@@ -410,11 +440,11 @@ mod tests {
         use ring::{aead, hkdf};
         let phone = [7u8; 32];
         let server = [42u8; 32];
-        let epk = curve::public(&server);
-        let shared = curve::x25519(&server, &curve::public(&phone));
+        let epk = public(&server);
+        let shared = StaticSecret::from(server).diffie_hellman(&PublicKey::from(public(&phone)));
         let mut salt = epk.to_vec();
-        salt.extend_from_slice(&curve::public(&phone));
-        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(&shared);
+        salt.extend_from_slice(&public(&phone));
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(shared.as_bytes());
         let okm = prk.expand(&[b"vouy push v1"], &aead::AES_256_GCM).unwrap();
         let key = aead::LessSafeKey::new(aead::UnboundKey::from(okm));
         let nonce = [3u8; 12];
@@ -424,5 +454,6 @@ mod tests {
         let open = unseal(&phone, &sealed).unwrap();
         assert_eq!(open["ask"], "hub-17");
         assert!(unseal(&[8u8; 32], &sealed).is_none());
+        assert_eq!(sealed["box"], "WSnP0HkBZhGo72Xneh7tjhDyqP1kRw1I2yKZHgfH8JD0TTIrZscpirjqMWDMynRWqsDDnKEPRKZ47ampVZWRpefkmGqolVyERrDw830=");
     }
 }

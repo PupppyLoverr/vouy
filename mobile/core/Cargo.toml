@@ -40,6 +40,7 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = ["h
 unicode-linebreak = "0.1.5"
 uniffi = "0.32"
 webpki-roots = "1"
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [profile.release]
 opt-level = "s"
