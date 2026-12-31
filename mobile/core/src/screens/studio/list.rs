@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use super::{board, calc, design, model};
 use crate::app::{Asked, Cx, How, Route, Screen, Theme};
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, Role, col, div, hex, row, scroll, text, white};
+use crate::ui::{Mood, Node, Role, Row, col, div, hash, hex, one, row, scroll, stack, text, white};
 
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
@@ -91,23 +91,24 @@ fn face(t: &Theme, item: &Item, w: f32) -> Node {
     }
 }
 
-impl Studio {
-    fn tile(&self, cx: &Cx, item: &Item, w: f32) -> Node {
-        let t = &cx.t;
-        let day = kit::day_name(cx, item.at);
-        let day = if kit::days_ago(cx, item.at) < 2 { day.to_lowercase() } else { day };
-        let sub = format!("{}, {day}", super::kind_word(&item.kind, &item.path));
-        let name = if item.name.is_empty() { super::stem(&item.path) } else { item.name.clone() };
-        col()
-            .min_w(0.)
-            .role(Role::Button)
-            .key(&item.path)
-            .say(name.clone())
-            .child(card(t).child(face(t, item, w)))
-            .child(text(name).font(16., 21.).weight(500).pad(9., 4., 0., 4.).one_line())
-            .child(text(sub).font(14., 19.).color(t.muted).px(4.).one_line())
-            .go(super::route_for(&item.kind, &item.path))
-    }
+fn tile(t: &Theme, item: &Item, sub: &str, w: f32) -> Node {
+    let name = if item.name.is_empty() { super::stem(&item.path) } else { item.name.clone() };
+    col()
+        .w(w)
+        .min_w(0.)
+        .role(Role::Button)
+        .key(&item.path)
+        .say(name.clone())
+        .child(card(t).child(face(t, item, w)))
+        .child(text(name).font(16., 21.).weight(500).pad(9., 4., 0., 4.).one_line())
+        .child(text(sub.to_string()).font(14., 19.).color(t.muted).px(4.).one_line())
+        .go(super::route_for(&item.kind, &item.path))
+}
+
+fn when(cx: &Cx, item: &Item) -> String {
+    let day = kit::day_name(cx, item.at);
+    let day = if kit::days_ago(cx, item.at) < 2 { day.to_lowercase() } else { day };
+    format!("{}, {day}", super::kind_word(&item.kind, &item.path))
 }
 
 pub struct New;
@@ -158,6 +159,7 @@ impl Screen for Studio {
                     .color(ink)
                     .font(15., 38.)
                     .weight(500)
+                    .track(0.)
                     .nowrap()
                     .role(Role::Tab)
                     .picked(on)
@@ -179,8 +181,18 @@ impl Screen for Studio {
                     .child(row().middle().mt(16.).child(kit::cap(&t, "New", false).does(|cx| cx.present(New, How::Menu))))
             }
             (Some(list), _) => {
-                let tiles: Vec<Node> = list.items.iter().map(|i| self.tile(cx, i, w)).collect();
-                div().grid(cols, 16.).gap_y(28.).px(20.).kids(tiles)
+                let rows: Vec<Row> = list
+                    .items
+                    .chunks(usize::from(cols))
+                    .map(|items| {
+                        let items: Vec<(Item, String)> = items.iter().map(|i| (i.clone(), when(cx, i))).collect();
+                        let rev = hash((items.iter().map(|(i, sub)| (&i.path, &i.name, i.at, i.size, sub)).collect::<Vec<_>>(), w.to_bits(), t.dark));
+                        let key = items[0].0.path.clone();
+                        one(key, rev, move || row().items_start().gap(16.).kids(items.iter().map(|(i, sub)| tile(&t, i, sub, w)).collect::<Vec<_>>()))
+                    })
+                    .collect();
+                let cut = list.cut.then(|| kit::note(&t, "Showing the newest 500.").pt(20.));
+                col().px(20.).child(stack(28., rows)).kids(cut)
             }
             (None, Some(why)) => col().child(kit::failed(&t, why)).child(row().middle().mt(16.).child(kit::cap(&t, "Try again", false).w(110.).does(|cx| cx.forget("studio")))),
             (None, None) => kit::loading(&t),

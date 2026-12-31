@@ -302,7 +302,7 @@ impl Screen for Doc {
                     .round(18.)
                     .say(label.to_string())
                     .picked(on)
-                    .when(on, |n| n.bg(crate::ui::white(0.16)))
+                    .when(on, |n| n.bg(super::lit(&t)))
                     .child(face)
                     .tap(move |s: &mut Doc, cx| {
                         if let Some(e) = s.edit.as_mut() {

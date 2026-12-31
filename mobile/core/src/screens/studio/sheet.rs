@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde::Deserialize;
@@ -92,6 +93,8 @@ fn colors(t: &Theme) -> Colors {
     }
 }
 
+type Order = (usize, Option<(usize, bool)>, Arc<Vec<usize>>);
+
 pub struct Sheet {
     path: String,
     sel: (usize, usize),
@@ -103,6 +106,7 @@ pub struct Sheet {
     fling: u32,
     editing: Option<String>,
     sort: Option<(usize, bool)>,
+    sorted: Option<Order>,
     saves: Saves,
 }
 
@@ -119,6 +123,7 @@ impl Sheet {
             fling: 0,
             editing: None,
             sort: None,
+            sorted: None,
             saves: Saves::default(),
         }
     }
@@ -178,15 +183,28 @@ impl Sheet {
         cx.after(16, move |s: &mut Sheet, cx| s.glide(cx, n));
     }
 
+    fn rows(&mut self, f: &Arc<SheetFile>) -> Arc<Vec<usize>> {
+        let at = Arc::as_ptr(f) as usize;
+        if let Some((was, sort, rows)) = &self.sorted
+            && *was == at
+            && *sort == self.sort
+        {
+            return rows.clone();
+        }
+        let rows = Arc::new(order(f, self.sort));
+        self.sorted = Some((at, self.sort, rows.clone()));
+        rows
+    }
+
     fn pick(&mut self, cx: &mut Cx, r: usize, c: usize) {
         if self.sel == (r, c) && self.editing.is_none() {
             let raw = Self::data(cx, &self.path).data.map(|f| f.raw(r, c).to_string()).unwrap_or_default();
             self.editing = Some(raw);
         } else {
-            self.sel = (r, c);
             if self.editing.is_some() {
                 self.commit(cx);
             }
+            self.sel = (r, c);
         }
         cx.dirty();
     }
@@ -291,8 +309,7 @@ impl Screen for Sheet {
         let t = cx.t;
         let got = Self::data(cx, &self.path);
         let Some(f) = got.data.clone() else {
-            let p = self.path.clone();
-            return super::waiting(cx, &super::stem(&self.path), got.error, act(move |cx| cx.forget(&format!("studio {p}"))));
+            return super::waiting(cx, &super::stem(&self.path), got.error, act(|cx| cx.forget("studio")));
         };
         self.saves.sync(&f.stamp);
         let k = colors(&t);
@@ -304,7 +321,7 @@ impl Screen for Sheet {
         let c1 = col_at(sx + w - NUM) + 1;
         let max_c = f.cols.max(1) + 6;
         let cols: Vec<usize> = (c0..c1.min(max_c)).collect();
-        let order = order(&f, self.sort);
+        let order = self.rows(&f);
         let r0 = (sy / ROW).floor() as usize;
         let r1 = ((sy + body_h) / ROW).ceil() as usize + 1;
 
@@ -320,6 +337,7 @@ impl Screen for Sheet {
                     .left(x)
                     .top(0.)
                     .wh(width(c), HEAD)
+                    .pr(1.)
                     .edge(0., 1., 0., 0., k.edge)
                     .when(on, |n| n.bg(k.pick).color(k.pick_ink))
                     .child(text(format!("{}{mark}", col_name(c))).leading(HEAD))
@@ -353,7 +371,7 @@ impl Screen for Sheet {
                     .left(x)
                     .top(0.)
                     .wh(width(c), ROW)
-                    .px(10.)
+                    .pad(0., 11., 1., 10.)
                     .edge(0., 1., 1., 0., k.grid)
                     .weight(if bold { 600 } else { 400 })
                     .key(("c", c))
@@ -382,6 +400,7 @@ impl Screen for Sheet {
                     .bg(if on { k.pick } else { k.head })
                     .color(if on { k.pick_ink } else { t.muted })
                     .text_size(13.)
+                    .pb(1.)
                     .edge(0., 0., 1., 0., k.edge)
                     .child(text(format!("{}", r + 1)))
                     .key("n"),
@@ -410,7 +429,7 @@ impl Screen for Sheet {
                 kit::tinted(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500), &t, kit::pill_tint(&t), 10., 19.)
                     .role(Role::Button)
                     .say(format!(" {}  {} ", cell_name(r, c), shown))
-                    .child(text(cell_name(r, c)).weight(400).color(t.muted).nowrap())
+                    .child(text(cell_name(r, c)).weight(400).track(0.).color(t.muted).nowrap())
                     .child(text(shown).mono().track(0.).weight(400).nowrap().one_line().color(if raw.is_empty() { t.muted } else { t.text }))
                     .tap(move |s: &mut Sheet, cx| {
                         s.editing = Some(raw.clone());
@@ -428,7 +447,11 @@ impl Screen for Sheet {
             }))),
             ("download", "Export as CSV".into(), super::export::<Sheet>(&path, Some("csv"))),
         ];
-        let sub = if f.place.is_empty() { String::new() } else { format!("Saved to {}", f.place) };
+        let sub = match (f.cut, f.place.is_empty()) {
+            (true, _) => format!("Only the first {} rows shown", f.text.len()),
+            (false, true) => String::new(),
+            (false, false) => format!("Saved to {}", f.place),
+        };
         let name = if f.name.is_empty() { super::stem(&self.path) } else { f.name.clone() };
         let ask = super::ask_vouy(&self.path, &format!("In {}, ", if f.place.is_empty() { name.clone() } else { f.place.clone() }));
         div()
