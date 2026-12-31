@@ -41,8 +41,9 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
         }
         AppDelegate.core = core
         Start.mark("core ready", log: log)
-        window.makeKeyAndVisible()
         let screen = UserDefaults.standard.string(forKey: "screen")
+        Phone.preview = screen != nil
+        window.makeKeyAndVisible()
         let dark = scene.traitCollection.userInterfaceStyle != .light
         let room = core.stage.room()
         log.notice("room \(room.w, privacy: .public) \(room.h, privacy: .public) \(room.top, privacy: .public) \(room.bottom, privacy: .public)")

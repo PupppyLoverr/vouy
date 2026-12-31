@@ -84,6 +84,8 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             configure(f, keys: keys, ret: r)
             if text != (f.text ?? "") && !said.contains(text) { f.text = text }
         }
+        let named = item?.label ?? ""
+        editor?.accessibilityLabel = named.isEmpty ? (hintText.isEmpty ? nil : hintText) : named
         if focus && !typing && editor?.isFirstResponder == false {
             editor?.becomeFirstResponder()
         } else if !focus && typing && editor?.isFirstResponder == true {

@@ -787,6 +787,43 @@ final class ToggleItem: ItemView {
         accessibilityTraits.formUnion([.button, .toggleButton])
         if case .toggle(let o, _, _) = n.kind { accessibilityValue = o ? "On" : "Off" }
     }
+
+    override var accessibilityLabel: String? {
+        get {
+            if let own = super.accessibilityLabel, !own.isEmpty { return own }
+            return rowWords()
+        }
+        set { super.accessibilityLabel = newValue }
+    }
+
+    func rowWords() -> String? {
+        var up = superview
+        var steps = 0
+        while let v = up, !(v is SurfaceView), steps < 3 {
+            if let row = v as? ItemView {
+                steps += 1
+                var words: [String] = []
+                row.gather(&words, skipping: self)
+                if !words.isEmpty { return words.joined(separator: ", ") }
+            }
+            up = v.superview
+        }
+        return nil
+    }
+}
+
+extension ItemView {
+    func gather(_ words: inout [String], skipping: ItemView) {
+        for case let kid as ItemView in host.subviews where kid !== skipping && !kid.isHidden {
+            if let n = kid.item, !n.label.isEmpty {
+                words.append(n.label)
+            } else if let said = kid.spoken {
+                words.append(said)
+            } else {
+                kid.gather(&words, skipping: skipping)
+            }
+        }
+    }
 }
 
 final class SpinnerItem: ItemView {

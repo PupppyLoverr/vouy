@@ -2,6 +2,7 @@ import SafariServices
 import UIKit
 
 @MainActor final class Phone: NSObject {
+    static var preview = false
     let window: UIWindow
     let cache: URL
     var send: (Event) -> Void = { _ in }
@@ -35,6 +36,7 @@ import UIKit
 
     func run(_ cmd: Cmd) -> Bool {
         guard owns(cmd) else { return false }
+        if Phone.preview && asks(cmd) { return true }
         switch cmd {
         case .haptic(let tap): haptic(tap)
         case .toast(let text, let bad): toast(text, bad: bad)
@@ -61,6 +63,15 @@ import UIKit
         default: break
         }
         return true
+    }
+
+    func asks(_ cmd: Cmd) -> Bool {
+        switch cmd {
+        case .ask, .pick, .unlock, .notify, .signIn: true
+        case .listen(let on): on
+        case .call(let on, _): on
+        default: false
+        }
     }
 
     func watch() {

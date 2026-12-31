@@ -594,12 +594,13 @@ final class Deck: UIViewController {
                 for u in list { u.view.transform = .identity }
                 self.shade.removeFromSuperview()
                 if go {
+                    let mine = self.stack.contains(s.id)
                     self.stack.removeAll { $0 == s.id }
                     self.drop(s)
                     self.updateHidden()
                     self.deck.setNeedsStatusBarAppearanceUpdate()
                     self.topScrolls()
-                    self.tell(.gone(surface: s.id))
+                    if mine { self.tell(.gone(surface: s.id)) }
                 } else {
                     self.updateHidden()
                 }
