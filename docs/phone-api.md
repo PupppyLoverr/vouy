@@ -119,7 +119,7 @@ Unarchive button: `sessions.archive` with `on:false`. Select and delete: `sessio
   {"title":"Do the TODO in login.rs","sub":"aurora, keep the place after login","kind":"todo","project":"aurora","prompt":"In src/auth/login.rs in aurora there is a TODO: \"keep the place after login\". Do it."}
 ]}
 ```
-- At most four, mixed by kind, only from what the server can see without asking a model: a task of yours that failed in the last two days (not dismissed), uncommitted changes in a git project, a tide run of the last day whose answer says something (not "nothing new" and the like), and a TODO or FIXME in a changed file. Empty `ideas` when there is nothing.
+- At most four, mixed by kind, only from what the server can see without asking a model: a task of yours that failed in the last two days (not dismissed), uncommitted changes in a git project, a tide run of the last day whose answer says something (not "nothing new" and the like), and a TODO or FIXME in a changed file (links are not followed). Empty `ideas` when there is nothing.
 - Projects looked at: the ones your tasks ran in, newest first, at most six. Without an organization (one owner) every project in the work folder counts.
 - `project` is a folder name in the work folder, or `""` when the idea has none (a tide that runs in the home folder): then the phone leaves the project as it was. Tapping an idea fills the composer with `prompt`.
 - Fast: git is given about 200 ms in all and the answer is kept for a minute per person.
@@ -305,7 +305,7 @@ Search by file name and by text. Respects `.gitignore`. Request: `{"q": "login",
 
 ### files.upload
 
-Pictures and files picked on the phone, sent in parts into a hidden folder of a project: `<project>/.vouy/uploads/`. That folder holds a `.gitignore` with `*`, so git never sees it, and files older than 30 days are deleted there whenever something new arrives. The composer uses it for every file that is not a small text file (text up to 200 KB still goes inside the message); pictures up to 8 MB also still go to the model as pictures. Teammates get the paths with `crew.send` `files`.
+Pictures and files picked on the phone, sent in parts into a hidden folder of a project: `<project>/.vouy/uploads/`. That folder holds a `.gitignore` with `*`, so git never sees it, and files older than 30 days are deleted from every project's uploads folder whenever an upload finishes. The composer uses it for every file that is not a small text file (text up to 200 KB still goes inside the message); pictures up to 8 MB also still go to the model as pictures. Teammates get the paths with `crew.send` `files`.
 
 First part (no `upload` yet):
 
@@ -328,6 +328,8 @@ Next parts send `upload` and `at` = the `got` they were given; the last answer i
 - At most 64 MB a file: a bigger `size` is refused at once with "This file is over 64 MB, too big to send from the phone." Parts of at most 1 MB (the phone sends 512 KB).
 - The name keeps only its last part; a name already there becomes `IMG_2041 2.heic`.
 - In an organization, an upload can only be finished by the person who began it. Unfinished uploads are deleted after a day.
+- The same part sent twice at once is written once. Two files with the same name never cover each other.
+- If the project's `.vouy` or `uploads` folder is a link that points outside the project, nothing is written and the answer is "Only folders in your projects can take files." A part over 1 MB is refused before it is read: "Send the file in parts of at most 1 MB."
 
 ## git
 
@@ -576,7 +578,7 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
   {"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false,"project":null,"cwd":null}],
  "note":null}
 ```
-`project` and `cwd`: the project this person opened the simulator from, or null. The server can't see which project an app on a simulator was built from, so it only knows what the phone told it: send `"cwd"` (any folder in a project) with `sims.start`, `sims.watch` or `sims.open` and the row keeps that project until the server restarts. Each person has their own. A folder outside the work folder is refused with "Only folders in your projects can be used." When `project` is null the phone shows the simulator's name instead.
+`project` and `cwd`: the project this person opened the simulator from, or null. The server can't see which project an app on a simulator was built from, so it only knows what the phone told it: send `"cwd"` (any folder in a project) with `sims.start`, `sims.watch` or `sims.open` and the row keeps that project until the server restarts. Each person has their own. A folder outside the work folder is refused with "Only folders in your projects can be used." A folder that is not there anymore (a deleted project) is ignored, so the op still works. A `cwd` without a leading slash is read inside the work folder. When `project` is null the phone shows the simulator's name instead.
 `note` says plainly what is missing, for example on Linux: "iPhone simulators need a Mac with Xcode. Android emulators need the Android tools on this computer." The list is then empty or Android only.
 
 ### Use one
