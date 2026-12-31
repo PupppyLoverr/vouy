@@ -168,6 +168,7 @@ pub struct App {
     sent: HashSet<u32>,
     cmds: Vec<Cmd>,
     waiting: usize,
+    pub outside: crate::screens::outside::Outside,
 }
 
 pub struct Cx<'a> {
@@ -223,6 +224,7 @@ impl App {
             sent: HashSet::new(),
             cmds: Vec::new(),
             waiting: 0,
+            outside: Default::default(),
         };
         app.restyle();
         Ok(app)
@@ -586,6 +588,7 @@ impl App {
                             self.open(Route::Home);
                         }
                         crate::screens::heard(&Event::Start { room, dark, still, tablet, zone, screen: None }, self);
+                        crate::screens::outside::start(self);
                     }
                 }
             }
@@ -612,14 +615,16 @@ impl App {
                 self.dirty();
                 self.surfaces.values_mut().for_each(|s| s.ease = Ease::Keyboard);
             }
-            Event::Woke => {}
+            Event::Woke => crate::screens::outside::woke(self),
             Event::Front => {
                 self.core.on_foreground();
                 crate::screens::heard(&Event::Front, self);
+                crate::screens::outside::front(self, true);
                 self.each(&Event::Front);
             }
             Event::Back => {
                 crate::screens::heard(&Event::Back, self);
+                crate::screens::outside::front(self, false);
                 self.each(&Event::Back);
                 self.core.on_background();
             }
@@ -639,7 +644,7 @@ impl App {
                 }
                 self.dirty();
             }
-            event @ (Event::Token { .. } | Event::Allowed { .. } | Event::Unlocked { .. }) => {
+            event @ (Event::Token { .. } | Event::LiveToken { .. } | Event::Allowed { .. } | Event::Unlocked { .. }) => {
                 crate::screens::heard(&event, self);
                 self.each(&event);
             }

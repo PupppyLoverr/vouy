@@ -1,7 +1,6 @@
 mod about;
 mod accounts;
 mod alerts;
-mod curve;
 mod demo;
 mod guard;
 mod main;
@@ -13,7 +12,7 @@ mod texts;
 
 use serde_json::Value;
 
-pub use alerts::note;
+pub use alerts::{Choices, alerts_now, note};
 
 use super::Answer;
 use crate::app::{App, Cx, Event, How, Route, Screen, Theme};

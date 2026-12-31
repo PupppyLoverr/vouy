@@ -124,6 +124,7 @@ pub enum Event {
     Url { url: String },
     Note { id: String, action: String, text: String },
     Token { token: String, sandbox: bool },
+    LiveToken { task: String, token: String },
     Allowed { need: Need, yes: bool },
     Files { files: Vec<Picked> },
     Signed { url: String },

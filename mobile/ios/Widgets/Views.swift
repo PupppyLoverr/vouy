@@ -39,7 +39,7 @@ struct NeedsView: View {
 
     private var lines: String {
         if board.need.isEmpty {
-            let running = board.rows.filter { $0.mood == "work" }.count
+            let running = board.busy
             return running == 0 ? "Nothing running" : running == 1 ? "1 task running" : "\(running) tasks running"
         }
         return board.need.prefix(2).map(\.title).joined(separator: "\n")
@@ -98,7 +98,7 @@ struct TasksView: View {
                         Eyes(mood: row.mood).frame(width: 30, height: 12)
                         Text(row.title).font(Ink.font(16, .medium)).tracking(-0.16).lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(row.right).font(Ink.font(15)).tracking(-0.15).foregroundStyle(Ink.muted).lineLimit(1)
+                        side(row).font(Ink.font(15)).tracking(-0.15).foregroundStyle(Ink.muted).lineLimit(1)
                     }
                     .frame(height: 48)
                     .overlay(alignment: .bottom) {
@@ -112,6 +112,15 @@ struct TasksView: View {
         .foregroundStyle(.white)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private func side(_ row: Board.Row) -> some View {
+        if row.right.isEmpty, row.since > 0 {
+            Text(timerInterval: Date(timeIntervalSince1970: row.since)...Date.distantFuture, countsDown: false)
+                .monospacedDigit().multilineTextAlignment(.trailing).frame(maxWidth: 72, alignment: .trailing)
+        } else {
+            Text(row.right)
+        }
     }
 }
 
@@ -177,7 +186,9 @@ struct Clock: View {
     var body: some View {
         let start = Date(timeIntervalSince1970: state.started > 0 ? state.started : Date().timeIntervalSince1970)
         Group {
-            if state.ended > 0 {
+            if state.ended < 0 {
+                EmptyView()
+            } else if state.ended > 0 {
                 Text(Duration.seconds(max(0, state.ended - state.started)).formatted(.time(pattern: .minuteSecond)))
             } else {
                 Text(timerInterval: start...Date.distantFuture, countsDown: false)

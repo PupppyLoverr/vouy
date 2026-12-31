@@ -34,7 +34,7 @@ import UserNotifications
 
     nonisolated static func sealed(_ info: [AnyHashable: Any]) -> String? {
         var out: [String: Any] = [:]
-        for key in ["v", "epk", "n", "box"] {
+        for key in Seal.fields {
             if let value = info[key] { out[key] = value }
         }
         guard out["box"] != nil, let data = try? JSONSerialization.data(withJSONObject: out) else { return nil }

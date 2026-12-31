@@ -16,6 +16,7 @@ pub use demo::spare;
 #[allow(unused_imports)]
 pub use main::chat_wall;
 pub use states::tasks_state;
+pub use words::{open_first, wants};
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -142,15 +143,40 @@ pub fn preview(name: &str, app: &mut App) -> bool {
     true
 }
 
+fn plain(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 pub fn url(url: &str, app: &mut App) {
     let url = url.trim();
     if let Some(id) = url.strip_prefix("vouy://task/") {
-        let id = id.trim_end_matches('/');
-        if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            let here = app.here();
-            app.open(Route::Task(format!("{here}/{id}")));
+        let (server, id) = match id.trim_end_matches('/').split_once('/') {
+            Some((server, id)) => (server.to_string(), id),
+            None => (app.here(), id.trim_end_matches('/')),
+        };
+        if plain(&server) && plain(id) {
+            app.go_to_server(&server);
+            app.open(Route::Task(format!("{server}/{id}")));
         }
         return;
+    }
+    if let Some(place) = url.strip_prefix("vouy://").filter(|_| !app.servers().is_empty()) {
+        let place = place.trim_end_matches('/');
+        let to = match place {
+            "home" | "" => Some(Route::Home),
+            "tasks" => Some(Route::Tasks),
+            "needs" => Some(Route::Needs),
+            "crew" => Some(Route::Crew),
+            "new" => Some(Route::Write),
+            "voice" => Some(Route::Voice(None)),
+            _ => place.strip_prefix("crew/").filter(|id| plain(id)).map(|id| Route::Chat(format!("crew:{id}"))),
+        };
+        if let Some(to) = to {
+            return app.open(to);
+        }
+        if place == "camera" {
+            return super::camera(app);
+        }
     }
     match app.core.read_link(url.into()) {
         Ok(_) => app.open(Route::Confirm(url.into())),

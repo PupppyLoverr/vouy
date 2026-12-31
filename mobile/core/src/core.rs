@@ -1328,6 +1328,10 @@ impl Core {
         Ok(task)
     }
 
+    pub fn loaded(&self, id: &str) -> Option<Arc<Task>> {
+        lock(&self.inner.tasks).get(id).cloned()
+    }
+
     pub fn open_task(&self, id: String) -> CoreResult<Arc<Task>> {
         if let Some(t) = lock(&self.inner.tasks).get(&id) {
             return Ok(t.clone());

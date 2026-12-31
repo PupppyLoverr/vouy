@@ -92,37 +92,38 @@ struct TellWidget: Widget {
 struct TaskLive: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TaskActivity.self) { context in
-            LiveCard(state: context.state)
+            LiveCard(state: context.state.shown)
                 .activityBackgroundTint(Color(red: 60 / 255, green: 60 / 255, blue: 70 / 255).opacity(0.34))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(Board.link(context.attributes.link, or: "vouy://task/\(context.attributes.task)"))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = context.state.shown
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Eyes(mood: context.state.mood).frame(width: 36, height: 14).padding(.leading, 6).frame(maxHeight: .infinity)
+                    Eyes(mood: state.mood).frame(width: 36, height: 14).padding(.leading, 6).frame(maxHeight: .infinity)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Clock(state: context.state).font(Ink.font(17, .semibold)).padding(.trailing, 6).frame(maxHeight: .infinity)
+                    Clock(state: state).font(Ink.font(17, .semibold)).padding(.trailing, 6).frame(maxHeight: .infinity)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.state.title).font(Ink.font(16, .semibold)).lineLimit(1)
+                    Text(state.title).font(Ink.font(16, .semibold)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(context.state.line).font(Ink.font(15)).foregroundStyle(Ink.muted).lineLimit(1)
-                        Steps(state: context.state)
+                        Text(state.line).font(Ink.font(15)).foregroundStyle(Ink.muted).lineLimit(1)
+                        if state.steps > 0 { Steps(state: state) }
                     }
                     .padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Eyes(mood: context.state.mood).frame(width: 22, height: 9)
+                Eyes(mood: state.mood).frame(width: 22, height: 9)
             } compactTrailing: {
-                Clock(state: context.state).font(Ink.font(14, .semibold)).frame(maxWidth: 44)
+                Clock(state: state).font(Ink.font(14, .semibold)).frame(maxWidth: 44)
             } minimal: {
-                Eyes(mood: context.state.mood).frame(width: 20, height: 8)
+                Eyes(mood: state.mood).frame(width: 20, height: 8)
             }
             .widgetURL(Board.link(context.attributes.link, or: "vouy://task/\(context.attributes.task)"))
-            .keylineTint(Ink.mood(context.state.mood))
+            .keylineTint(Ink.mood(state.mood))
         }
     }
 }
