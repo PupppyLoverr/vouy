@@ -182,7 +182,12 @@ impl Screen for Home {
         cx.again(60_000);
         let shown_wall = on_wall(&wall);
         let ink = photo_ink(&wall).unwrap_or(t.muted);
-        let (sub, to) = if need.is_empty() { (words::working(open.len()), Route::Tasks) } else { (words::waiting(need.len()), Route::Needs) };
+        let lost = cx.servers().into_iter().any(|s| s.id == here && s.trouble.is_some()) && cx.tasks().iter().all(|r| r.server != here);
+        let (sub, to) = match (need.is_empty(), lost) {
+            (true, true) => (words::LOST.to_string(), Route::Tasks),
+            (true, false) => (words::working(open.len()), Route::Tasks),
+            (false, _) => (words::waiting(need.len()), Route::Needs),
+        };
         let top = ((cx.room.h - 844.) * 0.5 + 268.).max(cx.room.top + 80.);
         let greet = col()
             .abs()

@@ -27,6 +27,8 @@ const CACHED: usize = 100;
 const LIST_PAGES: usize = 4;
 const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
+const SLOW: &str = "Your server is taking too long to answer.";
+const LIST_PATIENCE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -85,6 +87,8 @@ pub struct ServerView {
     pub folders: Vec<String>,
     pub demo: bool,
     pub agreed: bool,
+    pub listed: bool,
+    pub trouble: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -198,6 +202,10 @@ struct Shelf {
     folders: Vec<String>,
     work: String,
     options: Value,
+    #[serde(skip)]
+    listed: bool,
+    #[serde(skip)]
+    trouble: Option<String>,
 }
 
 enum Waits {
@@ -404,6 +412,8 @@ impl Server {
             folders: shelf.folders.iter().map(|f| format!("{}/{f}", shelf.work.trim_end_matches('/'))).collect(),
             demo: saved.id == demo::ID,
             agreed: saved.agreed,
+            listed: shelf.listed || !shelf.rows.is_empty(),
+            trouble: shelf.trouble.clone(),
         }
     }
 }
@@ -508,7 +518,18 @@ impl Inner {
         self.listener.servers_changed();
     }
 
-    async fn refresh(&self, server: &Arc<Server>) -> Result<(), String> {
+    async fn refresh(&self, server: &Arc<Server>) {
+        let got = timeout(LIST_PATIENCE, self.gather(server)).await.unwrap_or_else(|_| Err(SLOW.into()));
+        {
+            let mut shelf = lock(&server.shelf);
+            shelf.listed |= got.is_ok();
+            shelf.trouble = got.err();
+        }
+        self.listener.tasks_changed();
+        self.listener.servers_changed();
+    }
+
+    async fn gather(&self, server: &Arc<Server>) -> Result<(), String> {
         let folders = server.call(json!({"op": "folders"})).await?;
         {
             let mut shelf = lock(&server.shelf);
@@ -536,8 +557,6 @@ impl Inner {
             told.1.retain(|_, at| *at > since);
         }
         self.save_shelf(server);
-        self.listener.tasks_changed();
-        self.listener.servers_changed();
         Ok(())
     }
 
@@ -1258,7 +1277,7 @@ impl Core {
         let server = self.inner.server(server);
         async move {
             match server {
-                Some(s) => timeout(PATIENCE, patient(|| s.call(ask.clone()))).await.unwrap_or_else(|_| Err("Your server is taking too long to answer.".into())),
+                Some(s) => timeout(PATIENCE, patient(|| s.call(ask.clone()))).await.unwrap_or_else(|_| Err(SLOW.into())),
                 None => Err("That server was removed.".into()),
             }
         }

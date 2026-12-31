@@ -22,6 +22,8 @@ pub fn waiting(n: usize) -> String {
     }
 }
 
+pub const LOST: &str = "Your tasks could not be loaded";
+
 pub fn working(n: usize) -> String {
     match n {
         0 => "Nothing needs you right now".into(),
