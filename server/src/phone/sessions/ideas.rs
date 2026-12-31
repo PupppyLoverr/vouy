@@ -10,6 +10,7 @@ use super::store::{self, now};
 const MOST: usize = 4;
 const KEEP: Duration = Duration::from_secs(60);
 const WAIT: Duration = Duration::from_millis(220);
+const GIT_MOST: Duration = Duration::from_secs(3);
 const PROJECTS: usize = 6;
 const TIDE_AGE: u64 = 24 * 60 * 60;
 const SCAN: u64 = 256 << 10;
@@ -91,12 +92,33 @@ pub fn projects(seen: &Seen) -> Vec<PathBuf> {
     out.into_iter().take(PROJECTS).map(|(_, p)| p).collect()
 }
 
-pub fn changed(dir: &Path) -> Vec<String> {
-    let Ok(out) = std::process::Command::new("git").arg("-C").arg(dir).args(["status", "--porcelain=v1", "-z", "--untracked-files=normal"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { return vec![] };
-    if !out.status.success() {
-        return vec![];
+pub fn run_for(cmd: &mut std::process::Command, most: Duration) -> Option<Vec<u8>> {
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut pipe = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = vec![];
+        let _ = std::io::Read::read_to_end(&mut pipe, &mut out);
+        out
+    });
+    let until = Instant::now() + most;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success().then(|| reader.join().ok()).flatten(),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+}
+
+pub fn changed(dir: &Path) -> Vec<String> {
+    let mut git = std::process::Command::new("git");
+    git.arg("-C").arg(dir).args(["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
+    let Some(out) = run_for(&mut git, GIT_MOST) else { return vec![] };
+    let text = String::from_utf8_lossy(&out);
     let mut files = vec![];
     let mut parts = text.split('\0');
     while let Some(p) = parts.next() {
@@ -261,6 +283,15 @@ mod tests {
         let member = Seen { owner: "u1".into(), home: home.clone(), root: home.clone(), work: work.clone(), failed: vec![], mine: vec![] };
         assert_eq!(make(&member)["ideas"], json!([]));
         let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn a_stuck_program_is_stopped() {
+        let t = Instant::now();
+        assert_eq!(run_for(std::process::Command::new("sleep").arg("30"), Duration::from_millis(200)), None);
+        assert!(t.elapsed() < Duration::from_secs(5));
+        assert_eq!(run_for(std::process::Command::new("echo").arg("hi"), Duration::from_secs(5)), Some(b"hi\n".to_vec()));
+        assert_eq!(run_for(&mut std::process::Command::new("false"), Duration::from_secs(5)), None);
     }
 
     #[test]
