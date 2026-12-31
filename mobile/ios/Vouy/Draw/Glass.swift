@@ -32,6 +32,9 @@ final class GlassView: UIView {
             let base: UIColor = light ? UIColor(white: 0.97, alpha: 1) : UIColor(white: 0.11, alpha: 1)
             wash.backgroundColor = alphaOf(tint) > 0 ? uiColor(tint | 0xff).withAlphaComponent(0.92) : base
             wash.isHidden = false
+        } else if alphaOf(tint) == 0 && !rim {
+            effect.effect = blur > 0 ? UIBlurEffect(style: light ? .light : .dark) : nil
+            wash.isHidden = true
         } else if GlassView.liquid && blur > 0 {
             let g = UIGlassEffect(style: .regular)
             g.tintColor = alphaOf(tint) > 0 ? uiColor(tint) : nil
