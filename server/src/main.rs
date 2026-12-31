@@ -347,6 +347,7 @@ async fn serve(config: Config) -> Result<(), String> {
         hub: Arc::new(Hub::new()),
     });
     tokio::spawn(server.hub.clone().sweep(server.clone()));
+    tokio::spawn(phone::tides_tick(server.clone()));
     let free = Arc::new(tokio::sync::Semaphore::new(CONNECTIONS));
     let mut stop = std::pin::pin!(stopped());
     loop {

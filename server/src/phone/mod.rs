@@ -26,6 +26,8 @@ mod texts;
 mod tides;
 mod usage;
 
+pub use tides::tick as tides_tick;
+
 pub type Answer = Result<Value, String>;
 
 const LONGEST: Duration = Duration::from_secs(180);

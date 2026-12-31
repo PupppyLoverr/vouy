@@ -568,6 +568,31 @@ impl Hub {
         Ok(json!({"sessions": rows, "next": got["nextCursor"]}))
     }
 
+    pub(crate) async fn job(self: &Arc<Self>, server: &Arc<Server>, who: &WsIdentity, cwd: &str, model: &str, title: &str, text: &str) -> Result<(String, String, Value, broadcast::Receiver<Arc<str>>), String> {
+        let run = self.start(server, who, None, cwd).await?;
+        let (session, options) = { let i = lock(&run.inner); (i.session.clone(), i.options.clone()) };
+        if let Some(c) = options.as_array().into_iter().flatten().find(|c| c["category"] == "model").filter(|_| !model.is_empty()) {
+            let _ = run.engine.call("session/set_config_option", json!({"sessionId": session, "configId": c["id"], "value": model})).await;
+        }
+        let _ = run.engine.call("_vouy/session/rename", json!({"sessionId": session, "title": title})).await;
+        lock(&run.inner).title = Some(title.into());
+        let rx = run.out.subscribe();
+        run.prompt("", &json!([{"type": "text", "text": text}]), who.clone())?;
+        Ok((run.id.clone(), session, options, rx))
+    }
+
+    pub(crate) fn decide(&self, run: &str, who: &WsIdentity, ask: &str, option: &str) -> Result<Value, String> {
+        self.get(run, &owner(who))?.answer(ask, option, "Vouy")
+    }
+
+    pub(crate) fn halt(&self, run: &str, who: &WsIdentity) -> Result<Value, String> {
+        self.get(run, &owner(who))?.stop()
+    }
+
+    pub(crate) fn tell_owner(&self, owner: &str, news: Value) {
+        let _ = self.news.send((owner.to_string(), news.to_string().into()));
+    }
+
     pub async fn sweep(self: Arc<Self>, server: Arc<Server>) {
         let mut tick = tokio::time::interval(SWEEP);
         loop {
