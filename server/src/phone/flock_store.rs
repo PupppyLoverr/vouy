@@ -263,7 +263,7 @@ fn new_flock(store: &Store, ask: &Value) -> Result<Value, String> {
         members.push(json!({"id": format!("part-{}", i + 1), "name": format!("Part {}", i + 1), "role": "worker", "provider": "vouy", "model": m, "character_idx": (i + 1) % 20, "state": "waiting", "brief": "", "tokens_used": 0, "last_seq": 0, "current_task": "Waiting for the plan"}));
     }
     let mut session = json!({"id": id, "title": title, "goal": goal, "status": "running", "members": members, "board": [], "threads": [], "total_tokens": 0, "created_at": kit::now_s().to_string(), "chat_session_id": null});
-    let mut side = json!({"cwd": cwd.to_string_lossy(), "git": tracked, "lead": lead, "names": {}, "parts": {}, "result": null, "started": kit::now_s()});
+    let mut side = json!({"cwd": cwd.to_string_lossy(), "git": tracked, "lead": lead, "names": {}, "parts": {}, "result": null, "started": kit::now_s(), "started_ms": kit::now_ms()});
     set_status(&mut session, &mut side, "planning");
     store.put(&session, &side)?;
     let mut out = row(store, &session, &side, true);
@@ -647,13 +647,14 @@ fn delete(store: &Store, id: &str) -> Result<Value, String> {
 
 fn list(store: &Store) -> Value {
     let side = store.side();
-    let mut rows: Vec<Value> = store.all()["sessions"].as_array().into_iter().flatten().filter(|s| side["flocks"][s["id"].as_str().unwrap_or_default()].is_object()).map(|s| {
+    let mut rows: Vec<(u64, Value)> = store.all()["sessions"].as_array().into_iter().flatten().filter(|s| side["flocks"][s["id"].as_str().unwrap_or_default()].is_object()).map(|s| {
         let sd = &side["flocks"][s["id"].as_str().unwrap_or_default()];
         let lead = sd["lead"].as_str().unwrap_or_default();
-        json!({"id": s["id"], "title": s["title"], "status": status(sd), "started": sd["started"], "parts": s["members"].as_array().map_or(0, |m| m.len().saturating_sub(1)), "project": kit::project_name(&store.work, sd["cwd"].as_str().unwrap_or_default()), "lead_name": sd["names"][lead].as_str().unwrap_or(if lead.is_empty() { "Default model" } else { lead })})
+        let order = sd["started_ms"].as_u64().unwrap_or(sd["started"].as_u64().unwrap_or(0) * 1000);
+        (order, json!({"id": s["id"], "title": s["title"], "status": status(sd), "started": sd["started"], "parts": s["members"].as_array().map_or(0, |m| m.len().saturating_sub(1)), "project": kit::project_name(&store.work, sd["cwd"].as_str().unwrap_or_default()), "lead_name": sd["names"][lead].as_str().unwrap_or(if lead.is_empty() { "Default model" } else { lead })}))
     }).collect();
-    rows.sort_by_key(|r| std::cmp::Reverse(r["started"].as_u64().unwrap_or(0)));
-    json!({"flocks": rows})
+    rows.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
+    json!({"flocks": rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>()})
 }
 
 fn name_models(store: &Store, ask: &Value) -> Result<Value, String> {
@@ -667,9 +668,27 @@ fn name_models(store: &Store, ask: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
+fn settle(store: &Store, live: &Value) {
+    let live: Vec<&str> = live.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let side = store.side();
+    for (id, sd) in side["flocks"].as_object().into_iter().flatten() {
+        let old = sd["started"].as_u64().unwrap_or(0) + 60 < kit::now_s();
+        if old && matches!(status(sd).as_str(), "planning" | "running") && !live.contains(&id.as_str()) {
+            if let Ok((mut s, side)) = store.get(id) {
+                post(&mut s, "lead", "Lead", "Vouy stopped while this Flock ran. Start it again if you still need it.", vec![]);
+                let _ = store.put(&s, &side);
+            }
+            let _ = halt(store, id, "stopped");
+        }
+    }
+}
+
 pub fn work(root: &Path, work_dir: &Path, verb: &str, ask: &Value) -> Result<Value, String> {
     let store = Store::open(root, work_dir);
     let id = text(ask, "id");
+    if ask["live"].is_array() {
+        settle(&store, &ask["live"]);
+    }
     match verb {
         "list" => Ok(list(&store)),
         "get" => flock(&store, &id),
@@ -757,6 +776,27 @@ mod tests {
         assert_eq!(kit::read_json(&home.join(".vouy/flocks.json"))["sessions"][0]["status"], "done");
         w("delete", json!({"id": id})).unwrap();
         assert!(w("list", json!({})).unwrap()["flocks"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_flock_nobody_runs_any_more_shows_as_stopped() {
+        let dir = std::env::temp_dir().join(format!("vouy-flock-s-{}-{}", std::process::id(), kit::now_ms()));
+        std::fs::create_dir_all(dir.join("work/notes")).unwrap();
+        let (home, work_dir) = (dir.join("home"), dir.join("work"));
+        let w = |verb: &str, ask: Value| work(&home, &work_dir, verb, &ask);
+        let id = w("new", json!({"goal": "Write notes", "project": "notes", "models": [""]})).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(w("get", json!({"id": id, "live": []})).unwrap()["status"], "planning");
+        let store = Store::open(&home, &work_dir);
+        let mut side = store.side();
+        side["flocks"][&id]["started"] = json!(kit::now_s() - 120);
+        kit::write_atomic(&store.side_file(), &side.to_string()).unwrap();
+        drop(store);
+        assert_eq!(w("get", json!({"id": id, "live": [id]})).unwrap()["status"], "planning");
+        let got = w("get", json!({"id": id, "live": []})).unwrap();
+        assert_eq!(got["status"], "stopped");
+        assert_eq!(got["parts"][0]["state"], "stopped");
+        assert!(w("delete", json!({"id": id})).is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 

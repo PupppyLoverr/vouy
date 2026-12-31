@@ -80,7 +80,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             Ok(task(&c, &r))
         }
         "task_resume" => {
-            let r = store::task_resume(&mut c, &id)?;
+            let r = store::task_resume(&mut c, &id, &live)?;
             Ok(task(&c, &r))
         }
         "task_tell" => store::task_tell(&mut c, &id, ask["text"].as_str().unwrap_or_default()),

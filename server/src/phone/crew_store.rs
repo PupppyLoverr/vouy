@@ -173,8 +173,21 @@ impl Crew {
         cast.iter().find(|m| m.id == id).map(|m| m.name.clone()).or_else(|| nonempty(&self.settings["characters"][id]["name"])).or_else(|| Kind::from_id(id).map(|k| k.name().into())).unwrap_or_else(|| id.to_string())
     }
 
+    fn legacy(&self) -> Vec<Value> {
+        let mut files: Vec<PathBuf> = vec![];
+        for id in self.bots().iter().filter_map(|b| b["id"].as_str()).map(str::trim).chain([""]) {
+            let f = self.dir().join(format!("{}.json", safe_id(id)));
+            if !files.contains(&f) {
+                files.push(f);
+            }
+        }
+        let mut out: Vec<Value> = files.iter().flat_map(|f| kit::read_json(f).as_array().cloned().unwrap_or_default()).filter(|m| m["id"].as_str().is_some_and(|i| !i.trim().is_empty())).collect();
+        out.sort_by_key(|m| m["ts_ms"].as_u64().unwrap_or(0));
+        out
+    }
+
     pub fn talk(&self) -> (Vec<Value>, Vec<Value>) {
-        let Ok(mut f) = File::open(self.talk_file()) else { return (vec![], vec![]) };
+        let Ok(mut f) = File::open(self.talk_file()) else { return (self.legacy(), vec![]) };
         use std::io::{Read, Seek, SeekFrom};
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         if len > TALK_BYTES {
@@ -198,13 +211,14 @@ impl Crew {
     pub fn append(&self, lines: &[Value]) -> Result<(), String> {
         use std::io::{Read, Seek, SeekFrom, Write};
         let path = self.talk_file();
+        let old = if path.exists() { vec![] } else { self.legacy() };
         let mut file = std::fs::OpenOptions::new().create(true).read(true).append(true).open(path).map_err(|e| e.to_string())?;
         let mut last = [b'\n'];
         if file.seek(SeekFrom::End(-1)).is_ok() {
             file.read_exact(&mut last).map_err(|e| e.to_string())?;
         }
         let mut text = String::from(if last[0] == b'\n' { "" } else { "\n" });
-        for row in lines {
+        for row in old.iter().chain(lines) {
             text.push_str(&format!("{row}\n"));
         }
         file.write_all(text.as_bytes()).map_err(|e| e.to_string())
@@ -373,6 +387,7 @@ pub fn system(mate: &Mate, cast: &[Mate], alone: bool) -> String {
          If the user should pick between a few short options, end with one line [[choice:first option|second option]].\n\
          When you checked several things, you may add one line per thing like [[check:what|detail|yes]] or with no at the end.\n\
          When the user settles something worth keeping, you may add one line [[note:the decision in a few words]].\n\
+         To show a picture that is in the project folder, add one line [[picture:its/path.png|a short label]].\n\
          You may tap a reaction by starting with the line [[react:love]], or like, laugh, wow, party, thanks or question in place of love. Do it when you'd really feel it, and rarely otherwise. When nothing needs saying, the reaction alone is a full answer.",
     );
     s
@@ -413,6 +428,7 @@ pub struct Reply {
     pub choices: Vec<String>,
     pub checks: Vec<Value>,
     pub note: Option<String>,
+    pub pictures: Vec<(String, String)>,
 }
 
 const FEELS: [&str; 7] = ["love", "like", "laugh", "wow", "party", "thanks", "question"];
@@ -463,6 +479,12 @@ pub fn parse_reply(raw: &str, name: &str) -> Reply {
                     }
                 }
                 "note" if blank && !value.is_empty() => reply.note = Some(clip(&value, 120)),
+                "picture" if blank && reply.pictures.len() < 4 => {
+                    let (path, label) = value.split_once('|').unwrap_or((value.as_str(), ""));
+                    if let Some(path) = relay::safe_file(path.trim()) {
+                        reply.pictures.push((path, clip(label.trim(), 40)));
+                    }
+                }
                 _ => {}
             }
         }
@@ -736,6 +758,10 @@ pub fn reply(c: &Crew, ask: &Value) -> Result<Value, String> {
             if let Some(note) = &parsed.note {
                 m["note"] = json!(note);
             }
+            let shown = pictures(c, &parsed.pictures);
+            if !shown.is_empty() {
+                m["pictures"] = json!(shown);
+            }
         }
         if i == 0 && !answered.is_empty() && with == "everyone" {
             m["reply_to"] = json!(answered);
@@ -744,6 +770,15 @@ pub fn reply(c: &Crew, ask: &Value) -> Result<Value, String> {
     }
     c.append(&lines)?;
     Ok(json!({"messages": n}))
+}
+
+fn pictures(c: &Crew, asked: &[(String, String)]) -> Vec<Value> {
+    let Some(base) = c.project() else { return vec![] };
+    asked.iter().filter(|(p, _)| {
+        let ext = Path::new(p).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let real = std::fs::canonicalize(base.join(p)).ok();
+        matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") && real.is_some_and(|r| r.starts_with(&base) && r.metadata().is_ok_and(|m| m.is_file() && m.len() <= 8 << 20))
+    }).map(|(p, l)| json!({"path": p, "label": l})).collect()
 }
 
 pub fn pick(c: &Crew, ask: &Value) -> Result<Value, String> {
@@ -967,8 +1002,10 @@ pub fn task_next(c: &mut Crew, id: &str) -> Result<Value, String> {
     let mate = r.mates[step.mate].clone();
     let access = if mate.kind.can_write() { cast.iter().find(|m| m.id == mate.id).map(|m| m.access).unwrap_or("edit") } else { "read" };
     let cwd = Path::new(&r.cwd);
-    if !cwd.is_dir() || kit::project_name(&c.work, &r.cwd).is_none() && std::fs::canonicalize(&c.work).ok().as_deref() != Some(cwd) {
-        return Ok(json!({"go": true, "missing": format!("The folder {} isn't there any more.", r.cwd), "name": mate.name, "mate": mate.id}));
+    let inside = kit::project_name(&c.work, &r.cwd).is_some() || std::fs::canonicalize(&c.work).ok() == std::fs::canonicalize(cwd).ok();
+    if !cwd.is_dir() || !inside {
+        let why = if cwd.is_dir() { "That folder is not in your projects.".to_string() } else { format!("The folder {} isn't there any more.", r.cwd) };
+        return Ok(json!({"go": true, "missing": why, "name": mate.name, "mate": mate.id}));
     }
     let told = relay::strings(&r.extra["told"]);
     let prompt = r.prompt(&told, relay::tracked(cwd)).ok_or("This crew task has nobody left to run.")?;
@@ -1032,8 +1069,12 @@ pub fn task_halt(c: &mut Crew, id: &str, why: &str) -> Result<Relay, String> {
     Ok(r)
 }
 
-pub fn task_resume(c: &mut Crew, id: &str) -> Result<Relay, String> {
+pub fn task_resume(c: &mut Crew, id: &str, live: &[String]) -> Result<Relay, String> {
     let mut r = c.relay(id)?;
+    let mtime = c.relays().into_iter().find(|(x, _)| x.id == r.id).map_or(0, |(_, t)| t);
+    if r.running() && task_state(&r, mtime, live).0 == "running" {
+        return Err("This crew task is already running.".into());
+    }
     if r.running() {
         r.stop(relay::CLOSED);
     }
@@ -1152,7 +1193,51 @@ mod tests {
         assert_eq!(d["people"][0]["state"], "done");
         assert_eq!(d["people"][1]["state"], "unsure");
         assert_eq!(chat(&mut c, &json!({"with": "crew:maker"})).unwrap()["messages"][1]["card"]["started"], json!(r.id));
-        assert!(task_resume(&mut c, &r.id).is_err());
+        assert!(task_resume(&mut c, &r.id, &[]).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_per_teammate_chats_are_kept_when_the_log_starts() {
+        let (c, dir) = crew("legacy");
+        std::fs::write(c.crew_file(), r#"[{"id":"infra","name":"Infra"}]"#).unwrap();
+        std::fs::write(c.dir().join("infra.json"), r#"[{"id":"msg-2","from_bot":"infra","text":"later","ts_ms":2},{"id":"msg-1","from_bot":null,"text":"first","ts_ms":1}]"#).unwrap();
+        assert_eq!(c.talk().0.len(), 2);
+        post(&c, "everyone", "hello", None).unwrap();
+        let (talk, _) = c.talk();
+        let texts: Vec<&str> = talk.iter().filter_map(|m| m["text"].as_str()).collect();
+        assert_eq!(texts, vec!["first", "later", "hello"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_task_the_desktop_runs_is_not_started_twice() {
+        let (mut c, dir) = crew("desk");
+        let mut r = task_new(&mut c, &json!({"goal": "Fix it", "people": ["crew:maker"]})).unwrap();
+        r.extra["phone"] = json!(false);
+        c.save_relay(&r).unwrap();
+        assert_eq!(task_resume(&mut c, &r.id, &[]).unwrap_err(), "This crew task is already running.");
+        r.extra["phone"] = json!(true);
+        c.save_relay(&r).unwrap();
+        assert!(task_resume(&mut c, &r.id, &[]).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_picture_card_only_shows_pictures_in_the_project() {
+        let (mut c, dir) = crew("pic");
+        std::fs::create_dir_all(dir.join("work/site/shots")).unwrap();
+        std::fs::write(dir.join("work/site/shots/now.png"), b"png").unwrap();
+        std::fs::write(dir.join("secret.png"), b"png").unwrap();
+        c.settings["project"] = json!(dir.join("work/site").to_string_lossy());
+        let sent = post(&c, "crew:scout", "show me", None).unwrap();
+        let mid = sent["message"]["id"].as_str().unwrap().to_string();
+        reply(&c, &json!({"with": "crew:scout", "mate": "crew:scout", "reply_to": mid, "text": "Here.\n[[picture:shots/now.png|Now]]\n[[picture:../../secret.png|No]]\n[[picture:shots/gone.png|Gone]]"})).unwrap();
+        let got = chat(&mut c, &json!({"with": "crew:scout"})).unwrap();
+        let card = &got["messages"][1]["card"];
+        assert_eq!(card["kind"], "pictures");
+        assert_eq!(card["pictures"], json!([{"path": "shots/now.png", "label": "Now"}]));
+        assert_eq!(got["messages"][1]["text"], "Here.");
         let _ = std::fs::remove_dir_all(dir);
     }
 

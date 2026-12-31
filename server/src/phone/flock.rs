@@ -80,7 +80,13 @@ async fn turn(at: &Live, key: &(String, String), cwd: &str, model: &str, title: 
 
 async fn part(at: Live, key: (String, String), pid: String) {
     let id = key.1.clone();
-    let Ok(p) = call(&at, "part_start", json!({"id": id, "part": pid})).await else { return };
+    let p = match call(&at, "part_start", json!({"id": id, "part": pid})).await {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = call(&at, "fail", json!({"id": id, "why": format!("A part could not start: {e}")})).await;
+            return;
+        }
+    };
     news(&at, &id);
     let model = p["model"].as_str().unwrap_or_default().to_string();
     let mut last = Instant::now() - DOING_GAP;
@@ -168,6 +174,13 @@ async fn run(at: Live, id: String) {
                 None => active.clear(),
             }
         }
+        let left = busy(|b| b.get_mut(&key).map(|r| {
+            r.stop = true;
+            r.runs.iter().cloned().collect::<Vec<_>>()
+        }));
+        for r in left.unwrap_or_default() {
+            let _ = at.hub.halt(&r, &at.who);
+        }
         while parts.join_next().await.is_some() {}
     }
     busy(|b| b.remove(&key));
@@ -180,9 +193,12 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     ask["id"] = ask["flock"].clone();
     let ask = &ask;
     let id = text(ask, "id");
+    let live: Vec<String> = busy(|b| b.keys().filter(|(o, _)| *o == owner).map(|(_, i)| i.clone()).collect());
     match verb {
         "list" | "get" | "say" | "delete" => {
-            let got = call(at, verb, ask.clone()).await?;
+            let mut ask = ask.clone();
+            ask["live"] = json!(live);
+            let got = call(at, verb, ask).await?;
             if verb != "list" && verb != "get" {
                 news(at, &id);
             }

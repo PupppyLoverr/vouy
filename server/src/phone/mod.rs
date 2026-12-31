@@ -82,7 +82,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
 pub async fn helper(at: &Live, op: &str, ask: &Value) -> Answer {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = at.server.config.command(&me);
-    c.args(["phone", op]).env("VOUY_WORK", &at.server.config.work).kill_on_drop(true);
+    c.args(["phone", op]).env("VOUY_WORK", &at.server.config.work).env_remove("VOUY_OWNER").kill_on_drop(true);
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     let mut stdin = child.stdin.take().ok_or("no stdin")?;

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -188,7 +188,7 @@ struct Fields {
     notify: Option<bool>,
 }
 
-fn fields(at: &Place, ask: &Value, fresh: bool) -> Result<Fields, String> {
+fn fields(at: &Place, ask: &Value, fresh: bool, home: &Path) -> Result<Fields, String> {
     let has = |k: &str| !ask[k].is_null();
     let prompt = has("prompt").then(|| text(ask, "prompt").trim_start_matches('-').trim().to_string());
     if prompt.as_deref().is_some_and(str::is_empty) || (fresh && prompt.is_none()) {
@@ -206,9 +206,9 @@ fn fields(at: &Place, ask: &Value, fresh: bool) -> Result<Fields, String> {
     };
     let workspace = if has("project") || has("cwd") {
         let name = ask["project"].as_str().or(ask["cwd"].as_str()).unwrap_or_default();
-        Some(if name.is_empty() { at.home.to_string_lossy().to_string() } else { kit::project(&at.work, name)?.to_string_lossy().to_string() })
+        Some(if name.is_empty() { home.to_string_lossy().to_string() } else { kit::project(&at.work, name)?.to_string_lossy().to_string() })
     } else if fresh {
-        Some(at.home.to_string_lossy().to_string())
+        Some(home.to_string_lossy().to_string())
     } else {
         None
     };
@@ -295,7 +295,11 @@ fn start_run(root: &Path, t: &mut Value, by: &str, now: u64) -> Result<Value, St
     Ok(json!({"id": t["id"], "name": t["label"], "prompt": t["prompt"], "workspace": t["workspace"], "model": t["model"], "access": kit::access_of(t["access"].as_str().unwrap_or("read")), "started": now / 1000}))
 }
 
-fn due(root: &Path, standard: bool, days: bool) -> Answer {
+fn relay_strings(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
+}
+
+fn due(root: &Path, standard: bool, days: bool, busy: &[String]) -> Answer {
     let mut store = Store::open(root);
     let now = kit::now_ms() as i64;
     let offset = when::offset();
@@ -319,6 +323,10 @@ fn due(root: &Path, standard: bool, days: bool) -> Answer {
             continue;
         }
         t["next_run_ms"] = json!(w.after(now, next, offset));
+        changed = true;
+        if t["id"].as_str().is_some_and(|id| busy.iter().any(|b| b == id)) {
+            continue;
+        }
         let mut t = t.clone();
         out.push(start_run(root, &mut t, "server", now as u64)?);
         store.list_mut()[i] = t;
@@ -355,12 +363,13 @@ fn finish(root: &Path, ask: &Value) -> Answer {
     Ok(json!({"notify": notify}))
 }
 
-fn settle(root: &Path, standard: bool, days: bool) -> Answer {
+fn settle(root: &Path, standard: bool, days: bool, busy: &[String]) -> Answer {
     let mut store = Store::open(root);
     let mut gone = vec![];
     for t in store.list_mut() {
         let engine = When::parse(t["every"].as_str().unwrap_or_default()).is_none_or(|w| w.engine_knows());
-        if t["last_status"] == "running" && ((engine && standard) || (!engine && days)) {
+        let mine = t["id"].as_str().is_some_and(|id| busy.iter().any(|b| b == id));
+        if t["last_status"] == "running" && !mine && ((engine && standard) || (!engine && days)) {
             t["last_status"] = json!("failed");
             gone.push(t["id"].clone());
         }
@@ -377,9 +386,15 @@ fn settle(root: &Path, standard: bool, days: bool) -> Answer {
     Ok(json!({"settled": gone.len()}))
 }
 
+fn home_of(at: &Place, owner: &str) -> PathBuf {
+    if owner.is_empty() { at.home.clone() } else { std::fs::canonicalize(&at.work).unwrap_or_else(|_| at.work.clone()) }
+}
+
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     let owner = kit::me()?;
     let root = kit::root(&at.home, &owner);
+    let home = home_of(at, &owner);
+    let busy = relay_strings(&ask["busy"]);
     let id = text(ask, "id");
     match verb {
         "list" => {
@@ -389,7 +404,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             let (runs, cut) = all_runs(&store, &root);
             Ok(json!({"tides": tides, "runs": runs, "zone": when::offset(), "cut": cut}))
         }
-        "new" => create(at, &root, fields(at, ask, true)?),
+        "new" => create(at, &root, fields(at, ask, true, &home)?),
         "ask" => {
             let heard = when::understand(&text(ask, "text"))?;
             let mut a = json!({"prompt": heard.prompt, "project": ask["project"]});
@@ -398,12 +413,12 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             a["at"] = json!(time);
             a["days"] = json!(days);
             a["every"] = json!(every);
-            let mut got = create(at, &root, fields(at, &a, true)?)?;
+            let mut got = create(at, &root, fields(at, &a, true, &home)?)?;
             got["heard"] = json!(heard.when.words());
             Ok(got)
         }
         "edit" => {
-            let f = fields(at, ask, false)?;
+            let f = fields(at, ask, false, &home)?;
             let notify = f.notify;
             let mut got = change(at, &root, &id, |t| apply(t, f, kit::now_ms() as i64, when::offset()))?;
             if let Some(on) = notify {
@@ -444,9 +459,9 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             store.save()?;
             Ok(due)
         }
-        "due" => due(&root, ask["standard"] == true, ask["days"] == true),
+        "due" => due(&root, ask["standard"] == true, ask["days"] == true, &busy),
         "finish" => finish(&root, ask),
-        "settle" => settle(&root, ask["standard"] == true, ask["days"] == true),
+        "settle" => settle(&root, ask["standard"] == true, ask["days"] == true, &busy),
         "touch" => {
             let path = root.join(".vouy").join(text(ask, "name"));
             if !matches!(text(ask, "name").as_str(), "tides.lock" | "tides-days.lock") {
@@ -466,6 +481,20 @@ fn held(path: &Path) -> bool {
     HELD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.contains_key(path))
 }
 
+fn free(path: &Path) -> bool {
+    std::fs::OpenOptions::new().write(true).open(path).ok().is_none_or(|f| f.try_lock().is_ok())
+}
+
+static RUNNING: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
+
+fn running<T>(f: impl FnOnce(&mut HashSet<(String, String)>) -> T) -> T {
+    f(RUNNING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new))
+}
+
+fn busy_of(owner: &str) -> Vec<String> {
+    running(|r| r.iter().filter(|(o, _)| o == owner).map(|(_, id)| id.clone()).collect())
+}
+
 async fn take(server: &Server, owner: &str, root: &Path, name: &str) -> Option<bool> {
     let path = root.join(".vouy").join(name);
     if held(&path) {
@@ -480,12 +509,13 @@ async fn take(server: &Server, owner: &str, root: &Path, name: &str) -> Option<b
     Some(true)
 }
 
-fn roots(home: &Path) -> Vec<(String, PathBuf)> {
-    let mut out = vec![(String::new(), home.to_path_buf())];
-    for e in std::fs::read_dir(home.join(".vouy/people")).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        if e.path().is_dir() && kit::safe(&name) == name {
-            out.push((name, e.path()));
+fn roots(server: &Server) -> Vec<(String, PathBuf)> {
+    let home = server.config.home();
+    let mut out = vec![(String::new(), home.clone())];
+    for m in server.org.snapshot().members.iter().filter(|m| m.enabled && !m.id.is_empty()) {
+        let root = kit::root(&home, &m.id);
+        if root.is_dir() {
+            out.push((m.id.clone(), root));
         }
     }
     out
@@ -495,7 +525,7 @@ pub async fn tick(server: Arc<Server>) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        for (owner, root) in roots(&server.config.home()) {
+        for (owner, root) in roots(&server) {
             if !tides_file(&root).exists() {
                 continue;
             }
@@ -505,7 +535,7 @@ pub async fn tick(server: Arc<Server>) {
                     Some(fresh) => {
                         ask[key] = json!(true);
                         if fresh {
-                            let mut s = json!({"standard": false, "days": false});
+                            let mut s = json!({"standard": false, "days": false, "busy": busy_of(&owner)});
                             s[key] = json!(true);
                             let _ = kit::child_as(&server, &owner, "tides.settle", &s).await;
                         }
@@ -516,8 +546,10 @@ pub async fn tick(server: Arc<Server>) {
             if ask["standard"] != true && ask["days"] != true {
                 continue;
             }
+            ask["busy"] = json!(busy_of(&owner));
             let Ok(got) = kit::child_as(&server, &owner, "tides.due", &ask).await else { continue };
             for t in got["due"].as_array().cloned().unwrap_or_default() {
+                running(|r| r.insert((owner.clone(), text(&t, "id"))));
                 server.hub.tell_owner(&owner, json!({"news": "tides"}));
                 tokio::spawn(execute(server.clone(), owner.clone(), t));
             }
@@ -527,6 +559,7 @@ pub async fn tick(server: Arc<Server>) {
 
 async fn execute(server: Arc<Server>, owner: String, t: Value) {
     let (session, result) = run::turn(&server, &t).await;
+    running(|r| r.remove(&(owner.clone(), text(&t, "id"))));
     let mut ask = json!({"id": t["id"], "session": session, "ok": result.is_ok(), "started": t["started"]});
     if let Err(e) = &result {
         ask["error"] = json!(e);
@@ -547,7 +580,13 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     let ask = &ask;
     match verb {
         "run" => {
-            let t = kit::child(at, "tides.begin", ask).await?;
+            let key = (owner.clone(), text(ask, "id"));
+            if !running(|r| r.insert(key.clone())) {
+                return Err("This Tide is running now.".into());
+            }
+            let t = kit::child(at, "tides.begin", ask).await.inspect_err(|_| {
+                running(|r| r.remove(&key));
+            })?;
             tokio::spawn(execute(at.server.clone(), owner, t.clone()));
             at.tell("tides");
             Ok(json!({"run": {"tide": t["id"], "name": t["name"], "state": "running", "started": t["started"], "ended": null, "seconds": null, "session": null, "by": "server"}}))
@@ -555,7 +594,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "list" => {
             let mut got = kit::child(at, "tides.list", ask).await?;
             let lock = kit::root(&at.server.config.home(), &owner).join(".vouy/tides.lock");
-            got["runner"] = json!(if held(&lock) { "server" } else { "desktop" });
+            got["runner"] = json!(if held(&lock) || free(&lock) { "server" } else { "desktop" });
             Ok(got)
         }
         _ if LIVE.contains(&verb) => {
@@ -587,7 +626,7 @@ mod tests {
         let dir = temp("store");
         let at = place(&dir);
         let root = at.home.clone();
-        let made = create(&at, &root, fields(&at, &json!({"prompt": "Check the open pull requests", "repeat": "weekdays", "at": "09:00", "project": "site"}), true).unwrap()).unwrap();
+        let made = create(&at, &root, fields(&at, &json!({"prompt": "Check the open pull requests", "repeat": "weekdays", "at": "09:00", "project": "site"}), true, &at.home).unwrap()).unwrap();
         assert_eq!(made["tide"]["id"], "tide-1");
         assert_eq!(made["tide"]["when"], "Weekdays at 9:00");
         assert_eq!(made["tide"]["project"], "site");
@@ -599,15 +638,15 @@ mod tests {
         raw["monitors"][0]["kept"] = json!("yes");
         raw["monitors"].as_array_mut().unwrap().push(json!({"id": "tide-7", "label": "Desk", "every": "2h", "prompt": "x", "paused": true}));
         kit::write_atomic(&tides_file(&root), &raw.to_string()).unwrap();
-        let edited = change(&at, &root, "tide-1", |t| apply(t, fields(&at, &json!({"repeat": "every", "every": 7200}), false).unwrap(), 0, 0)).unwrap();
+        let edited = change(&at, &root, "tide-1", |t| apply(t, fields(&at, &json!({"repeat": "every", "every": 7200}), false, &at.home).unwrap(), 0, 0)).unwrap();
         assert_eq!(edited["tide"]["when"], "Every 2 hours");
         let saved = kit::read_json(&tides_file(&root));
         assert_eq!(saved["monitors"][0]["kept"], "yes");
         assert_eq!(saved["monitors"][1]["label"], "Desk");
-        let next = create(&at, &root, fields(&at, &json!({"prompt": "again"}), true).unwrap()).unwrap();
+        let next = create(&at, &root, fields(&at, &json!({"prompt": "again"}), true, &at.home).unwrap()).unwrap();
         assert_eq!(next["tide"]["id"], "tide-8");
-        assert!(fields(&at, &json!({"prompt": "x", "project": "../.."}), true).is_err());
-        assert!(fields(&at, &json!({"prompt": "  "}), true).is_err());
+        assert!(fields(&at, &json!({"prompt": "x", "project": "../.."}), true, &at.home).is_err());
+        assert!(fields(&at, &json!({"prompt": "  "}), true, &at.home).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -623,11 +662,11 @@ mod tests {
             {"id": "tide-3", "label": "C", "every": "1h", "prompt": "c", "next_run_ms": now - 1000, "paused": true}
         ]});
         kit::write_atomic(&tides_file(&root), &all.to_string()).unwrap();
-        let got = due(&root, true, false).unwrap();
+        let got = due(&root, true, false, &[]).unwrap();
         assert_eq!(got["due"].as_array().unwrap().len(), 1);
         assert_eq!(got["due"][0]["id"], "tide-1");
-        assert!(due(&root, true, false).unwrap()["due"].as_array().unwrap().is_empty());
-        let got = due(&root, false, true).unwrap();
+        assert!(due(&root, true, false, &[]).unwrap()["due"].as_array().unwrap().is_empty());
+        let got = due(&root, false, true, &[]).unwrap();
         assert_eq!(got["due"][0]["id"], "tide-2");
         let saved = kit::read_json(&tides_file(&root));
         assert_eq!(saved["monitors"][0]["last_status"], "running");
@@ -639,8 +678,30 @@ mod tests {
         assert_eq!(run["state"], "ok");
         assert_eq!(run["session"], "s1");
         assert!(run["seconds"].is_u64());
-        settle(&root, true, false).unwrap();
+        settle(&root, true, false, &[]).unwrap();
         assert_eq!(kit::read_json(&tides_file(&root))["monitors"][0]["last_status"], "failed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_tide_the_server_runs_is_not_settled_or_started_twice() {
+        let dir = temp("busy");
+        let at = place(&dir);
+        let root = at.home.clone();
+        let now = kit::now_ms() as i64;
+        let all = json!({"next_id": 2, "monitors": [{"id": "tide-1", "label": "A", "every": "1m", "prompt": "a", "next_run_ms": now - 1000, "last_status": "running"}]});
+        kit::write_atomic(&tides_file(&root), &all.to_string()).unwrap();
+        let busy = vec!["tide-1".to_string()];
+        assert!(due(&root, true, false, &busy).unwrap()["due"].as_array().unwrap().is_empty());
+        let saved = kit::read_json(&tides_file(&root));
+        assert!(saved["monitors"][0]["next_run_ms"].as_i64().unwrap() > now);
+        assert_eq!(settle(&root, true, false, &busy).unwrap()["settled"], 0);
+        assert_eq!(kit::read_json(&tides_file(&root))["monitors"][0]["last_status"], "running");
+        assert_eq!(settle(&root, true, false, &[]).unwrap()["settled"], 1);
+        let member = home_of(&at, "mem_1");
+        let made = create(&at, &root, fields(&at, &json!({"prompt": "x"}), true, &member).unwrap()).unwrap();
+        assert_eq!(made["tide"]["project"], Value::Null);
+        assert_eq!(kit::read_json(&tides_file(&root))["monitors"][1]["workspace"], json!(std::fs::canonicalize(&at.work).unwrap().to_string_lossy()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
