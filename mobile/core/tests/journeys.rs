@@ -1220,3 +1220,81 @@ fn j10_save_over_a_change() {
     p.check(p.labels().iter().any(|l| l == "Edit"), "the editor closes after saving");
     p.done("save over a change");
 }
+
+#[test]
+fn j11_search_and_keep_tasks_tidy() {
+    let Some((_l, rig, phone, dir)) = begin("search and tidy") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("two tasks");
+    let one = start_task(&mut p, "Look at the lighthouse picture");
+    p.see("done: hello", 15);
+    let _two = start_task(&mut p, "Tidy the harbour notes");
+    p.see("done: hello", 15);
+    p.step("search tasks and files");
+    p.home();
+    p.tap("More");
+    p.tap("Search");
+    p.show("search");
+    p.typ("Search", "lighthouse");
+    let found = p.until(Duration::from_secs(5), |p| p.labels().iter().any(|l| l.starts_with("Look at the lighthouse picture")));
+    p.check(found, "the task is found by its words");
+    p.typ("Search", "card");
+    let file = p.until(Duration::from_secs(5), |p| p.labels().iter().any(|l| l == "card.rs, aurora/src/ui"));
+    p.check(file, "the file is found by its name");
+    p.typ("Search", "lighthouse");
+    p.until(Duration::from_secs(5), |p| p.labels().iter().any(|l| l.starts_with("Look at the lighthouse picture")));
+    p.tap("Look at the lighthouse picture");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Task(_))));
+    p.check(opened, "a found task opens");
+    p.check(p.words().contains("Look at the lighthouse picture") && !p.words().contains("harbour"), "it is the right task");
+    let _ = one;
+    p.step("pin it");
+    p.tap("More");
+    p.tap("Pin");
+    let pinned = p.until(Duration::from_secs(5), |p| p.app.tasks().iter().any(|r| r.more.pinned));
+    p.check(pinned, "the task is pinned");
+    p.step("rename it");
+    p.tap("More");
+    p.tap("Rename");
+    p.typ("Task name", "Lighthouse photo");
+    p.tap("Save");
+    p.see("Lighthouse photo", 5);
+    p.step("archive it");
+    p.tap("More");
+    p.tap("Archive");
+    p.tap("Tasks");
+    let hidden = p.until(Duration::from_secs(5), |p| !p.words().contains("Lighthouse photo"));
+    p.check(hidden, "an archived task leaves the list");
+    p.home();
+    p.tap("More");
+    p.tap("Archive");
+    p.see("Lighthouse photo", 5);
+    p.step("bring it back");
+    p.tap("Restore");
+    let gone = p.until(Duration::from_secs(5), |p| !p.words().contains("Lighthouse photo"));
+    p.check(gone, "a restored task leaves the archive");
+    p.tap("Tasks");
+    p.see("Lighthouse photo", 5);
+    p.step("delete it");
+    p.tap("Lighthouse photo");
+    p.tap("More");
+    p.tap("Delete");
+    p.see("Delete this task?", 3);
+    p.tap("Delete");
+    let left = p.until(Duration::from_secs(5), |p| !matches!(p.app.top_route(), Some(Route::Task(_) | Route::TaskMenu(_))));
+    p.check(left, "a deleted task closes");
+    p.tap_if("Tasks");
+    let gone = p.until(Duration::from_secs(5), |p| !p.words().contains("Lighthouse photo") && p.app.tasks().len() == 1);
+    p.check(gone, "the deleted task is gone from the list");
+    p.home();
+    p.tap("More");
+    p.tap("Search");
+    p.typ("Search", "lighthouse");
+    p.until(Duration::from_secs(3), |_| false);
+    p.check(!p.labels().iter().any(|l| l.contains("lighthouse")), "search no longer finds the deleted task");
+    p.done("search and tidy");
+}
+#[cfg(any())]
+fn rest2() {
+    p.done("search and tidy");
+}
