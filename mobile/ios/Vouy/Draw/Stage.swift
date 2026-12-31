@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 final class Deck: UIViewController {
@@ -110,6 +111,15 @@ final class Deck: UIViewController {
         shade.backgroundColor = .black
         shade.isUserInteractionEnabled = false
         shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    static func fonts(_ files: [Data]) {
+        for data in files {
+            guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider) else { continue }
+            if let name = font.postScriptName as String?, UIFont(name: name, size: 12) != nil { continue }
+            CTFontManagerRegisterGraphicsFont(font, nil)
+        }
+        Fonts.kept.removeAll()
     }
 
     func measure() -> Room {
