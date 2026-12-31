@@ -41,6 +41,10 @@ final class GlassView: UIView {
             g.isInteractive = lively
             effect.effect = g
             wash.isHidden = true
+            if rim && !light {
+                layer.borderWidth = 0.5
+                layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+            }
         } else {
             effect.effect = blur > 0 ? UIBlurEffect(style: light ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark) : nil
             wash.backgroundColor = uiColor(tint)
