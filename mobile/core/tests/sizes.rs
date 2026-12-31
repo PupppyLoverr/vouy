@@ -57,6 +57,8 @@ const SIZES: [Size; 9] = [
 const KEYBOARD: f32 = 336.;
 const SMALLEST: f32 = 32.;
 const ROOM: f32 = 44.;
+const WIDEST: f32 = 760.;
+const SHEET: f32 = 600.;
 
 #[derive(Clone, Copy, Default)]
 struct Rect {
@@ -254,6 +256,27 @@ impl Check<'_> {
         }
         self.hidden(spots);
         self.overlaps(spots);
+        self.wide(spots);
+    }
+
+    fn wide(&mut self, spots: &[Spot]) {
+        if self.w <= WIDEST {
+            return;
+        }
+        for s in spots.iter().filter(|s| !s.seen.empty() && !s.sideways) {
+            let i = &s.item;
+            if i.acts & act::PANEL != 0 && s.at.w() > SHEET + 0.6 {
+                self.bad(format!("a sheet is {:.0} wide, more than {SHEET:.0}", s.at.w()));
+            }
+            if is_control(i) && s.roll.is_some() && i.acts & act::DRAG == 0 && s.at.w() > WIDEST + 0.6 && !self.backdrop(s) {
+                self.bad(format!("the control \"{}\" is {:.0} wide, wider than a page should be", words(i), s.at.w()));
+            }
+            if let Kind::Text { runs, .. } = &i.kind
+                && let Some(r) = runs.iter().find(|r| r.w > WIDEST + 0.6)
+            {
+                self.bad(format!("the line \"{}\" is {:.0} wide, too long to read", words(i), r.w));
+            }
+        }
     }
 
     fn scroll(&mut self, spots: &[Spot], id: u64) {
@@ -265,7 +288,7 @@ impl Check<'_> {
             if s.at.y < -0.6 || s.at.b > self.h + 0.6 {
                 self.bad(format!("a scroll from {:.0} to {:.0} does not fit the screen", s.at.y, s.at.b));
             }
-            let inner: Vec<&Spot> = spots.iter().filter(|o| o.line.contains(&s.item.id) && o.roll == Some(s.item.id) && (is_text(&o.item) || is_control(&o.item))).collect();
+            let inner: Vec<&Spot> = spots.iter().filter(|o| o.line.contains(&s.item.id) && o.roll == Some(s.item.id) && (is_text(&o.item) || is_control(&o.item)) && (!o.seen.empty() || o.at.cut(s.seen).empty())).collect();
             let Some(last) = inner.iter().max_by(|a, b| a.at.b.total_cmp(&b.at.b)) else { continue };
             let most = (ch - s.item.h).max(0.);
             let end = last.at.b + s.shift - most;
@@ -346,7 +369,7 @@ impl Check<'_> {
         let focused: Vec<&&Spot> = inputs.iter().filter(|s| matches!(s.item.kind, Kind::Input { focus: true, .. })).collect();
         let pick: Vec<&Spot> = if focused.is_empty() { inputs.iter().filter(|s| s.roll.is_none()).copied().collect() } else { focused.into_iter().copied().collect() };
         for s in pick {
-            if s.roll.is_none() && s.at.b > floor + 0.6 {
+            if s.at.b > floor + 0.6 {
                 self.bad(format!("the field \"{}\" ends at {:.0}, under the keyboard at {floor:.0}", words(&s.item), s.at.b));
             }
         }
@@ -407,12 +430,17 @@ fn look(app: &mut App, name: &str, size: &Size, keyboard: f32) -> (Vec<String>, 
     (check.wrong, check.small, typing)
 }
 
-fn part(k: usize, of: usize) -> (Vec<String>, Vec<String>) {
+fn jobs() -> Vec<(String, Size)> {
+    let plain = Size { name: "phone", w: 390., h: 844., top: 47., bottom: 34., tablet: false, light: false, big: false };
+    names().into_iter().flat_map(|n| SIZES.iter().chain([&plain]).map(move |s| (n.clone(), *s))).filter(|(n, _)| wanted(n)).collect()
+}
+
+fn part(k: usize, of: usize) -> (Vec<String>, Vec<String>, usize) {
     let mut wrong = Vec::new();
     let mut small = Vec::new();
-    let plain = Size { name: "phone", w: 390., h: 844., top: 47., bottom: 34., tablet: false, light: false, big: false };
-    let jobs: Vec<(String, Size)> = names().into_iter().flat_map(|n| SIZES.iter().chain([&plain]).map(move |s| (n.clone(), *s))).collect();
-    for (name, size) in jobs.into_iter().filter(|(n, _)| wanted(n)).skip(k).step_by(of) {
+    let mut done = 0;
+    for (name, size) in jobs().into_iter().skip(k).step_by(of) {
+        done += 1;
         let (mut app, dir) = open(&name, &size, &k.to_string());
         let kb = app.keyboard;
         let (w, s, typing) = look(&mut app, &name, &size, kb);
@@ -427,7 +455,7 @@ fn part(k: usize, of: usize) -> (Vec<String>, Vec<String>) {
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
-    (wrong, small)
+    (wrong, small, done)
 }
 
 #[test]
@@ -436,7 +464,9 @@ fn every_screen_fits_every_phone_and_tablet() {
     assert_eq!(names.len(), 111);
     if let Ok(k) = std::env::var("VOUY_SIZES_PART") {
         let (k, of) = k.split_once('/').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).expect("a part like 1/4");
-        let (wrong, small) = part(k, of);
+        let (wrong, small, done) = part(k, of);
+        println!();
+        println!("DONE {done}");
         for w in wrong {
             println!("WRONG {w}");
         }
@@ -461,17 +491,43 @@ fn every_screen_fits_every_phone_and_tablet() {
     let kids: Vec<_> = kids.into_iter().map(|k| k.wait_with_output().expect("a part ends")).collect();
     let mut wrong = Vec::new();
     let mut small = Vec::new();
+    let mut done = 0;
     for out in kids {
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "a part failed: {}", String::from_utf8_lossy(&out.stderr));
         wrong.extend(text.lines().filter_map(|l| l.strip_prefix("WRONG ")).map(str::to_string));
         small.extend(text.lines().filter_map(|l| l.strip_prefix("SMALL ")).map(str::to_string));
+        done += text.lines().filter_map(|l| l.strip_prefix("DONE ")?.parse::<usize>().ok()).sum::<usize>();
         text.lines().filter(|l| l.starts_with("SAY ")).for_each(|l| println!("{l}"));
     }
+    assert_eq!(done, jobs().len(), "every screen at every size was opened");
     wrong.sort();
     small.sort();
     if std::env::var("VOUY_SIZES_SMALL").is_ok() {
         println!("{}", small.join("\n"));
     }
     assert!(wrong.is_empty(), "{} problems:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn home_on_a_dark_wall_stays_readable_in_light_mode() {
+    let light = Size { name: "light-wall", w: 393., h: 852., top: 59., bottom: 34., tablet: false, light: true, big: false };
+    let (app, dir) = open("XPhoto", &light, "ink");
+    let canvas = app.top_canvas().expect("home is drawn");
+    let mut seen = 0;
+    for item in canvas.list().iter() {
+        let Kind::Text { runs, inks, .. } = &item.kind else { continue };
+        for r in runs.iter().filter(|r| !r.text.trim().is_empty()) {
+            let Some(ink) = inks.get(usize::from(r.ink)) else { continue };
+            let (red, green, blue) = ink.color.parts();
+            let light = red.min(green).min(blue);
+            if ink.color.a() > 0.3 {
+                seen += 1;
+                assert!(light >= 150, "\"{}\" is drawn dark ({red},{green},{blue}) on a dark wall", r.text);
+            }
+        }
+    }
+    drop(app);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(seen >= 3, "home shows its words");
 }

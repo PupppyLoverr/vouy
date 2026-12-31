@@ -59,7 +59,7 @@ fn chart(cx: &Cx, s: &Spent) -> Node {
     let t = cx.t;
     let n = s.days.len().max(1);
     let max = s.days.iter().map(|d| d.tokens).max().unwrap_or(0).max(1) as f64;
-    let room = (cx.room.w - 48.).max(100.);
+    let room = (cx.room.w.min(kit::READ) - 48.).max(100.);
     let w = (room / n as f32 * 0.6).clamp(2., 24.);
     let cols: Vec<Node> = s
         .days
