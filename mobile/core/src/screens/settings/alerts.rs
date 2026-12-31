@@ -100,14 +100,21 @@ pub fn quiet_words(q: &Quiet) -> String {
     if q.on { format!("{} to {}", clock(q.from), clock(q.to)) } else { "Off".into() }
 }
 
-fn register(app: &mut App) {
+fn register(app: &mut App, all: bool) {
     let p = app.parts.get::<Push>().clone();
     let Some(token) = p.token.clone() else { return };
     let Some(key) = public_key(app) else { return };
     let id = device(app);
+    let tz = app.zone() / 60;
+    if all {
+        app.parts.set::<Push>(|p| {
+            p.said.clear();
+            p.tz = tz;
+        });
+    }
     let ask = json!({"op": "push.register", "device": id, "token": token, "key": key, "env": if p.sandbox { "sandbox" } else { "production" },
-        "topic": TOPIC, "tz": app.zone() / 60, "name": app.device.clone()});
-    for s in app.servers().into_iter().filter(|s| !s.demo) {
+        "topic": TOPIC, "tz": tz, "name": app.device.clone()});
+    for s in app.servers().into_iter().filter(|s| !s.demo && (all || !p.said.contains(&s.id))) {
         let work = app.core.call(&s.id, ask.clone());
         let server = s.id.clone();
         app.spawn(work, move |app, got| {
@@ -117,20 +124,34 @@ fn register(app: &mut App) {
                         p.said.push(server);
                     }
                 });
+                app.forget("push");
             }
         });
     }
 }
 
+pub fn forget(app: &mut App, server: &str) {
+    let device = device(app);
+    let work = app.core.call(server, json!({"op": "push.forget", "device": device}));
+    app.spawn(work, |_, _| {});
+    let gone = server.to_string();
+    app.parts.set::<Push>(|p| p.said.retain(|s| *s != gone));
+}
+
 pub fn heard(event: &Event, app: &mut App) {
     match event {
+        Event::Start { screen: None, .. } => register(app, true),
+        Event::Front => {
+            let changed = app.parts.get::<Push>().tz != app.zone() / 60;
+            register(app, changed);
+        }
         Event::Token { token, sandbox } => {
             let (token, sandbox) = (token.clone(), *sandbox);
             app.parts.set::<Push>(|p| {
                 p.token = Some(token);
                 p.sandbox = sandbox;
             });
-            register(app);
+            register(app, true);
             app.dirty();
         }
         Event::Allowed { need: Need::Notifications, yes } => {
@@ -166,8 +187,14 @@ impl Screen for Alerts {
         let a = d.alerts.clone();
         let mut kids = Vec::new();
         if !allowed {
+            let asked = cx.parts.get::<Push>().asked;
             kids.push(kit::grp(&t, [nav(&t, "Allow notifications", "").does(|cx| cx.cmd(Cmd::Ask { need: Need::Notifications }))]));
-            kids.push(kit::note(&t, "Vouy can tell you when a task needs you, even when the app is closed."));
+            let words = if asked {
+                "Notifications are off for Vouy. Turn them on in the Settings app."
+            } else {
+                "Vouy can tell you when a task needs you, even when the app is closed."
+            };
+            kids.push(kit::note(&t, words));
         }
         let labels = d.tides_labels.clone();
         let tides = labels.get(&a.tides).cloned().unwrap_or_else(|| a.tides.clone());
@@ -250,16 +277,36 @@ impl Screen for Alerts {
 }
 
 fn option(data: &Value, kind: &str, fallback: &str) -> String {
-    data["options"]
-        .as_array()
-        .and_then(|l| l.iter().find(|o| o["kind"] == kind))
-        .and_then(|o| o["id"].as_str())
-        .unwrap_or(fallback)
-        .to_string()
+    data["options"].as_array().and_then(|l| l.iter().find(|o| o["kind"] == kind)).and_then(|o| o["id"].as_str()).unwrap_or(fallback).to_string()
 }
 
 fn failed(app: &mut App, why: &str) {
-    app.cmd(Cmd::Notify { id: format!("vouy-answer-{}", app.now()), title: "Vouy couldn't send your answer".into(), body: why.into(), thread: String::new(), actions: false });
+    app.cmd(Cmd::Notify {
+        id: format!("vouy-answer-{}", app.now()),
+        title: "Vouy couldn't send your answer".into(),
+        body: why.into(),
+        thread: String::new(),
+        actions: false,
+    });
+}
+
+fn bytes<const N: usize>(v: &Value) -> Option<[u8; N]> {
+    v.as_str().and_then(|s| STANDARD.decode(s).ok()).and_then(|b| <[u8; N]>::try_from(b).ok())
+}
+
+pub fn unseal(secret: &[u8; 32], sealed: &Value) -> Option<Value> {
+    use ring::{aead, hkdf};
+    let epk = bytes::<32>(&sealed["epk"])?;
+    let nonce = bytes::<12>(&sealed["n"])?;
+    let mut data = STANDARD.decode(sealed["box"].as_str()?).ok()?;
+    let shared = curve::x25519(secret, &epk);
+    let mut salt = epk.to_vec();
+    salt.extend_from_slice(&curve::public(secret));
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(&shared);
+    let okm = prk.expand(&[b"vouy push v1"], &aead::AES_256_GCM).ok()?;
+    let key = aead::LessSafeKey::new(aead::UnboundKey::from(okm));
+    let plain = key.open_in_place(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::empty(), &mut data).ok()?;
+    serde_json::from_slice::<Value>(plain).ok().filter(Value::is_object)
 }
 
 pub fn read_note(id: &str) -> Value {
@@ -272,26 +319,43 @@ pub fn read_note(id: &str) -> Value {
     })
 }
 
-pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
+fn open_note(app: &App, id: &str) -> Value {
     let data = read_note(id);
-    let server = data["server"].as_str().map_or_else(|| app.here(), String::from);
+    if data.get("box").is_none() {
+        return data;
+    }
+    let secret = app.secret(KEY).and_then(|s| STANDARD.decode(s).ok()).and_then(|b| <[u8; 32]>::try_from(b).ok());
+    secret.and_then(|s| unseal(&s, &data)).unwrap_or_else(|| json!({}))
+}
+
+fn note_server(app: &mut App, data: &Value, session: &str) -> String {
+    if let Some(s) = data["server"].as_str() {
+        return s.to_string();
+    }
+    let here = app.here();
+    if session.is_empty() || app.task(&format!("{here}/{session}")).is_some() {
+        return here;
+    }
+    app.servers().into_iter().map(|s| s.id).find(|s| app.task(&format!("{s}/{session}")).is_some()).unwrap_or(here)
+}
+
+pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
+    let data = open_note(app, id);
     let session = data["session"].as_str().unwrap_or_default().to_string();
+    let server = note_server(app, &data, &session);
     let task = (!session.is_empty()).then(|| format!("{server}/{session}"));
     match action {
         "dismiss" => {}
         "allow" | "deny" => {
             let (Some(run), Some(ask)) = (data["run"].as_str(), data["ask"].as_str()) else {
-                match task {
-                    Some(t) => app.open(Route::Task(t)),
-                    None => app.open(Route::Home),
-                }
+                open_task(app, &server, &data, task);
                 return;
             };
             let choice = if action == "allow" { option(&data, "allow_once", "allow_once") } else { option(&data, "reject_once", "reject_once") };
             let open = app.core.call(&server, json!({"op": "open", "session": session, "cwd": data["cwd"], "run": run}));
             let answer = app.core.call(&server, json!({"op": "answer", "run": run, "ask": ask, "option": choice}));
             let work = async move {
-                let _ = open.await;
+                open.await?;
                 answer.await
             };
             app.spawn(work, |app, got| {
@@ -300,20 +364,23 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
                 }
             });
         }
-        "reply" if !text.trim().is_empty() => match task.and_then(|t| app.task(&t)) {
-            Some(t) => t.send(text.trim().to_string(), Vec::new()),
-            None => failed(app, "That task is gone."),
+        "reply" => match task.and_then(|t| app.task(&t)) {
+            Some(t) if !text.trim().is_empty() => t.send(text.trim().to_string(), Vec::new()),
+            Some(_) => {}
+            None => failed(app, "That task is not on this phone any more."),
         },
-        _ => {
-            if app.servers().iter().any(|s| s.id == server) {
-                app.go_to_server(&server);
-            }
-            match (data["kind"].as_str(), task) {
-                (Some("tide"), _) => app.open(Route::Tides),
-                (_, Some(t)) => app.open(Route::Task(t)),
-                _ => app.open(Route::Tasks),
-            }
-        }
+        _ => open_task(app, &server, &data, task),
+    }
+}
+
+fn open_task(app: &mut App, server: &str, data: &Value, task: Option<String>) {
+    if app.servers().iter().any(|s| s.id == server) {
+        app.go_to_server(server);
+    }
+    match (data["kind"].as_str(), task) {
+        (Some("tide"), _) => app.open(Route::Tides),
+        (_, Some(t)) if app.task(&t).is_some() => app.open(Route::Task(t)),
+        _ => app.open(Route::Tasks),
     }
 }
 
@@ -336,5 +403,26 @@ mod tests {
         assert_eq!(v["server"], "office");
         assert_eq!(v["session"], "s_81fa");
         assert!(read_note("plain").as_object().is_some_and(|o| o.is_empty()));
+    }
+
+    #[test]
+    fn sealed_pushes_open_with_the_phone_key() {
+        use ring::{aead, hkdf};
+        let phone = [7u8; 32];
+        let server = [42u8; 32];
+        let epk = curve::public(&server);
+        let shared = curve::x25519(&server, &curve::public(&phone));
+        let mut salt = epk.to_vec();
+        salt.extend_from_slice(&curve::public(&phone));
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt).extract(&shared);
+        let okm = prk.expand(&[b"vouy push v1"], &aead::AES_256_GCM).unwrap();
+        let key = aead::LessSafeKey::new(aead::UnboundKey::from(okm));
+        let nonce = [3u8; 12];
+        let mut data = br#"{"kind":"ask","session":"s_81fa","run":"9c0e","ask":"hub-17"}"#.to_vec();
+        key.seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::empty(), &mut data).unwrap();
+        let sealed = json!({"v": 1, "epk": STANDARD.encode(epk), "n": STANDARD.encode(nonce), "box": STANDARD.encode(&data)});
+        let open = unseal(&phone, &sealed).unwrap();
+        assert_eq!(open["ask"], "hub-17");
+        assert!(unseal(&[8u8; 32], &sealed).is_none());
     }
 }

@@ -39,19 +39,19 @@ fn fresh() -> State {
         me: json!({"name": "Sam", "initial": "S", "color": "#31518a", "picture": null, "does": "Developer", "use_name": true,
             "team": "Woodlands studio", "role": "admin", "role_label": "Admin", "signin": "Signed in with Google"}),
         team: json!({"org": true, "name": "Woodlands studio", "me": "mem_k2a9", "admin": true,
-            "members": [
-                member("mem_k2a9", "Sam", "sam@example.com", "#31518a", "You, admin", NOW - 60),
-                member("mem_p1x7", "Noor", "noor@example.com", "#7a3f5c", "Member", NOW - 120),
-                member("mem_q8c3", "Ines", "ines@example.com", "#3f6b4a", "Member", NOW - 86_400),
-                member("mem_t4b0", "Theo", "theo@example.com", "#7a5a2c", "Member", NOW - 8 * 86_400)
-            ],
-            "seats": 10, "used": 4, "left": 6,
-            "features": [
-                {"id": "mobile", "name": "The phone app", "on": true},
-                {"id": "crew", "name": "Crew", "on": true},
-                {"id": "flock", "name": "Flock", "on": false},
-                {"id": "tides", "name": "Tides", "on": true}
-            ]}),
+        "members": [
+            member("mem_k2a9", "Sam", "sam@example.com", "#31518a", "You, admin", NOW - 60),
+            member("mem_p1x7", "Noor", "noor@example.com", "#7a3f5c", "Member", NOW - 120),
+            member("mem_q8c3", "Ines", "ines@example.com", "#3f6b4a", "Member", NOW - 86_400),
+            member("mem_t4b0", "Theo", "theo@example.com", "#7a5a2c", "Member", NOW - 8 * 86_400)
+        ],
+        "seats": 10, "used": 4, "left": 6,
+        "features": [
+            {"id": "mobile", "name": "The phone app", "on": true},
+            {"id": "crew", "name": "Crew", "on": true},
+            {"id": "flock", "name": "Flock", "on": false},
+            {"id": "tides", "name": "Tides", "on": true}
+        ]}),
         accounts: json!({"accounts": [
                 acct("anthropic", "Claude", "claude", "signin", "Signed in", None, &["claude-opus-5-5", "claude-sonnet-5-6"]),
                 acct("codex", "ChatGPT", "chatgpt", "signin", "Signed in", None, &[]),
@@ -254,7 +254,9 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             }
             json!({"account": add_account(st, &id, "signin", "Signed in", None)})
         }
-        "accounts.signin_state" => json!({"state": "done", "account": add_account(st, "copilot", "signin", "Signed in", None)}),
+        "accounts.signin_state" => {
+            json!({"state": "done", "account": add_account(st, "copilot", "signin", "Signed in", None)})
+        }
         "accounts.signin_cancel" => json!({}),
         "accounts.remove" => {
             let id = s(ask, "account");
@@ -332,14 +334,11 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             json!({})
         }
         "texts.email_on" => {
-            set_bridge(st, "email", true);
-            json!({})
+            return Some(Err("Vouy can email you from the app on a Mac, but it can't take tasks by email yet.".into()));
         }
-        "texts.email_off" => {
-            set_bridge(st, "email", false);
-            json!({})
+        "texts.imessage_on" => {
+            return Some(Err("iMessage works only in the Vouy app on a Mac. This server can't use it.".into()));
         }
-        "texts.imessage_on" => return Some(Err("iMessage works only in the Vouy app on a Mac. This server can't use it.".into())),
         "texts.pair" => json!({"code": "118204"}),
         "texts.senders_clear" => json!({}),
         "texts.may" => {
@@ -363,9 +362,11 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         }
         "push.test" => json!({"sent": true}),
         "push.forget" | "push.activity" => json!({}),
-        "machine.info" => json!({"name": "Office Mac mini", "address": "office.example.com:7332", "version": "0.1.51", "server": "0.1.51", "engine": "0.1.51",
+        "machine.info" => {
+            json!({"name": "Office Mac mini", "address": "office.example.com:7332", "version": "0.1.51", "server": "0.1.51", "engine": "0.1.51",
             "latest": "0.1.52", "update_ready": true, "can_update": true, "how": null,
-            "devices": st.devices["items"].as_array().map_or(0, Vec::len), "online": 2, "admin": true, "now": NOW}),
+            "devices": st.devices["items"].as_array().map_or(0, Vec::len), "online": 2, "admin": true, "now": NOW})
+        }
         "machine.devices" => st.devices.clone(),
         "machine.remove" => {
             let id = s(ask, "device");

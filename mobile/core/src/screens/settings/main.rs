@@ -71,7 +71,9 @@ impl Screen for Settings {
             .go(Route::Profile);
         let crew = if cx.style().crew == CrewStyle::Simple { "Simple" } else { "Characters" };
         let wall = wall_name(cx);
-        let line = |name: &str, title: &str, value: &str, to: Route| kit::line(title, "").left(ico(&t, name, 22.)).right(super::more(&t, value)).node(&t).role(Role::Button).go(to);
+        let line = |name: &str, title: &str, value: &str, to: Route| {
+            kit::line(title, "").left(ico(&t, name, 22.)).right(super::more(&t, value)).node(&t).role(Role::Button).go(to)
+        };
         let servers = super::servers::count(cx).to_string();
         let n = accounts.data.as_ref().map(|a| a.accounts.len().to_string()).unwrap_or_default();
         let look = kit::grp(
@@ -94,7 +96,8 @@ impl Screen for Settings {
             ],
         )
         .mt(14.);
-        let rest = kit::grp(&t, [line("lock", "Privacy and security", "", Route::Security), line("info", "About", super::about::VERSION, Route::About)]).mt(38.);
+        let rest =
+            kit::grp(&t, [line("lock", "Privacy and security", "", Route::Security), line("info", "About", super::about::VERSION, Route::About)]).mt(38.);
         let search = kit::circ(&t, "search", "Search").go(Route::Search);
         page(cx, kit::close(&t), "Settings", Some(search), vec![you, look, work, rest])
     }
@@ -139,7 +142,8 @@ impl Screen for General {
         let p = cx.parts.get::<Phone>().clone();
         let texts: crate::app::Asked<Bridges> = cx.get("texts.get", json!({}));
         let bridges = texts.data.as_ref().map(|d| d.on_names()).unwrap_or_default();
-        let (lang, start, tabs, steps, voice, answers) = (p.language.clone(), p.start.clone(), p.tabs.clone(), p.steps.clone(), p.voice.clone(), p.answers.clone());
+        let (lang, start, tabs, steps, voice, answers) =
+            (p.language.clone(), p.start.clone(), p.tabs.clone(), p.steps.clone(), p.voice.clone(), p.answers.clone());
         let first = kit::grp(
             &t,
             [
@@ -208,12 +212,31 @@ pub struct Bridges {
 
 impl Bridges {
     fn on_names(&self) -> String {
-        let on: Vec<&str> = self.bridges.iter().filter(|b| b.on).map(|b| b.name.as_str()).collect();
+        let on: Vec<String> = self
+            .bridges
+            .iter()
+            .filter(|b| b.on)
+            .enumerate()
+            .map(|(i, b)| if i > 0 && b.id == "email" { "email".to_string() } else { b.name.clone() })
+            .collect();
         match on.as_slice() {
             [] => "Off".into(),
-            [one] => (*one).into(),
-            [rest @ .., last] => format!("{} and {}", rest.join(", "), last.to_lowercase()),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
         }
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_names_read_as_a_list() {
+        let b = |id: &str, name: &str, on: bool| Bridge { id: id.into(), name: name.into(), on, ..Default::default() };
+        let all = |l: Vec<Bridge>| Bridges { bridges: l, ..Default::default() }.on_names();
+        assert_eq!(all(vec![b("telegram", "Telegram", false)]), "Off");
+        assert_eq!(all(vec![b("telegram", "Telegram", true), b("email", "Email", true)]), "Telegram and email");
+        assert_eq!(all(vec![b("telegram", "Telegram", true), b("imessage", "iMessage", true), b("email", "Email", true)]), "Telegram, iMessage and email");
+    }
+}

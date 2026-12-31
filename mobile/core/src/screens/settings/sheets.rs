@@ -54,6 +54,7 @@ pub enum Save {
 }
 
 type Saver = Arc<dyn Fn(&mut Cx, &str) -> Save + Send + Sync>;
+type After = Arc<dyn Fn(&mut App, &Value) + Send + Sync>;
 
 pub struct Typed {
     pub head: String,
@@ -66,6 +67,7 @@ pub struct Typed {
     pub why: Option<String>,
     pub busy: bool,
     save: Saver,
+    after: Option<After>,
 }
 
 impl Typed {
@@ -81,6 +83,7 @@ impl Typed {
             why: None,
             busy: false,
             save: Arc::new(save),
+            after: None,
         }
     }
 
@@ -104,6 +107,11 @@ impl Typed {
         self
     }
 
+    pub fn then(mut self, f: impl Fn(&mut App, &Value) + Send + Sync + 'static) -> Self {
+        self.after = Some(Arc::new(f));
+        self
+    }
+
     pub fn open(self, cx: &mut App) {
         cx.present(self, How::Sheet);
     }
@@ -122,7 +130,13 @@ impl Typed {
                 cx.post(op, args, |s: &mut Typed, cx, got| {
                     s.busy = false;
                     match got {
-                        Ok(_) => cx.back(),
+                        Ok(v) => {
+                            let after = s.after.clone();
+                            cx.back();
+                            if let Some(f) = after {
+                                f(cx, &v);
+                            }
+                        }
                         Err(why) => s.why = Some(why),
                     }
                 });
@@ -162,7 +176,7 @@ impl Screen for Typed {
             None,
             [
                 row().px(18.).child(field.flex1()),
-                note.map_or_else(col, |n| n.font(15., 21.).px(18.).pt(10.)),
+                note.map_or_else(col, |n| col().px(18.).pt(10.).child(n.font(15., 21.))),
                 row().px(18.).pt(18.).child(kit::bt(&t, word, Look::Main).when(self.busy, |n| n.opacity(0.6)).tap(|s: &mut Typed, cx| s.go(cx))),
             ],
         )
@@ -195,7 +209,7 @@ impl Screen for Confirm {
             &self.head,
             None,
             [
-                text(self.words.clone()).font(16., 23.).color(t.muted).px(18.),
+                col().px(18.).child(text(self.words.clone()).font(16., 23.).color(t.muted)),
                 row().px(18.).pt(20.).gap(10.).child(kit::bt(&t, "Cancel", Look::Fill).does(|cx| cx.back())).child(yes),
             ],
         )

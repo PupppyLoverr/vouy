@@ -20,8 +20,9 @@ fn guess_bridge(cx: &mut Cx, id: &str, on: bool) {
     });
 }
 
-fn paired(cx: &mut App, got: &Value) {
-    if let (Some(code), Some(bot)) = (got["code"].as_str(), got["bot"].as_str()) {
+fn paired(cx: &mut App, got: &Value, bot: &str) {
+    let bot = got["bot"].as_str().unwrap_or(bot);
+    if let Some(code) = got["code"].as_str() {
         let line = format!("Send /start {code} to @{bot} in Telegram. The first account that does may use the bot.");
         words(cx, "Pair Telegram", &[&line]);
     }
@@ -43,35 +44,35 @@ fn telegram(cx: &mut Cx, b: &Bridge, on: bool) {
         .note("Make a bot with @BotFather in Telegram, then paste its token here.")
         .word("Turn on")
         .secure()
+        .then(|cx, got| paired(cx, got, "your bot"))
         .open(cx);
         return;
     }
+    let bot = b.bot.clone().unwrap_or_default();
     guess_bridge(cx, "telegram", true);
-    cx.post("texts.telegram_on", json!({}), |_: &mut Texts, cx, got| match got {
-        Ok(v) => paired(cx, &v),
+    cx.post("texts.telegram_on", json!({}), move |_: &mut Texts, cx, got| match got {
+        Ok(v) => paired(cx, &v, &bot),
         Err(why) => cx.sorry(why),
     });
 }
 
 fn switch(cx: &mut Cx, b: &Bridge, on: bool) {
-    if !b.ready && on {
-        words(cx, &b.name, &[b.why.as_deref().unwrap_or("This server can't use it.")]);
+    if b.id == "telegram" && (b.ready || !on) {
+        telegram(cx, b, on);
         return;
     }
-    match b.id.as_str() {
-        "telegram" => telegram(cx, b, on),
-        id => {
-            guess_bridge(cx, id, on);
-            let op = if on { format!("texts.{id}_on") } else { format!("texts.{id}_off") };
-            let op: &'static str = match op.as_str() {
-                "texts.email_on" => "texts.email_on",
-                "texts.email_off" => "texts.email_off",
-                "texts.imessage_on" => "texts.imessage_on",
-                _ => "texts.imessage_off",
-            };
-            cx.save(op, json!({}));
-        }
+    if on {
+        let op = if b.id == "imessage" { "texts.imessage_on" } else { "texts.email_on" };
+        let why = b.why.clone().unwrap_or_else(|| "This server can't use it.".into());
+        let name = b.name.clone();
+        cx.post(op, json!({}), move |_: &mut Texts, cx, got| {
+            if let Err(e) = got {
+                words(cx, &name, &[if e.is_empty() { &why } else { &e }]);
+            }
+        });
+        return;
     }
+    words(cx, &b.name, &["Turn this off in the Vouy app on your Mac."]);
 }
 
 fn more(cx: &mut Cx, b: &Bridge, all: &Bridges) {
@@ -88,17 +89,16 @@ fn more(cx: &mut Cx, b: &Bridge, all: &Bridges) {
     if all.projects.len() > 1 {
         items.push(("project".into(), format!("Start tasks in {}", all.project)));
     }
-    let (projects, project) = (all.projects.clone(), all.project.clone());
+    let (projects, project, bot) = (all.projects.clone(), all.project.clone(), b.bot.clone().unwrap_or_default());
     let head = b.bot.as_ref().map_or_else(|| "Telegram".to_string(), |bot| format!("@{bot}"));
     choose(cx, &head, items, "", move |cx, id| match id {
-        "pair" => super::ask(cx, "texts.pair", json!({}), |cx, got| match got {
-            Ok(v) => {
-                let mut v = v;
-                v["bot"] = json!("your bot");
-                paired(cx, &v);
-            }
-            Err(why) => cx.sorry(why),
-        }),
+        "pair" => {
+            let bot = bot.clone();
+            super::ask(cx, "texts.pair", json!({}), move |cx, got| match got {
+                Ok(v) => paired(cx, &v, &bot),
+                Err(why) => cx.sorry(why),
+            });
+        }
         "clear" => confirm(cx, "Let nobody in?", "Nobody can text the bot until you pair again.", "Clear", |cx| cx.save("texts.senders_clear", json!({}))),
         "project" => {
             let items = projects.iter().map(|p| (p.clone(), p.clone())).collect();

@@ -12,6 +12,7 @@ import UserNotifications
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Answer", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Answer")
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "ask", actions: [deny, allow], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "ASK", actions: [deny, allow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "reply", actions: [reply], intentIdentifiers: [], options: []),
         ])
         center.getNotificationSettings { @Sendable settings in
@@ -31,6 +32,15 @@ import UserNotifications
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
+    nonisolated static func sealed(_ info: [AnyHashable: Any]) -> String? {
+        var out: [String: Any] = [:]
+        for key in ["v", "epk", "n", "box"] {
+            if let value = info[key] { out[key] = value }
+        }
+        guard out["box"] != nil, let data = try? JSONSerialization.data(withJSONObject: out) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     func forget(_ id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
         center.removePendingNotificationRequests(withIdentifiers: [id])
@@ -46,7 +56,7 @@ import UserNotifications
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
-        let id = content.userInfo["id"] as? String ?? response.notification.request.identifier
+        let id = content.userInfo["id"] as? String ?? Notes.sealed(content.userInfo) ?? response.notification.request.identifier
         let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
         let action: String = switch response.actionIdentifier {
         case UNNotificationDefaultActionIdentifier: "open"
