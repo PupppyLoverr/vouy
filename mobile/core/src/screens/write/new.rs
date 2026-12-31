@@ -161,6 +161,10 @@ impl Write {
             });
         }
         let server = server_of(cx, &d);
+        if server.is_empty() {
+            put_back(cx, &d);
+            return cx.sorry("Connect a server first.");
+        }
         let Some(cwd) = project_of(cx, &d) else {
             put_back(cx, &d);
             return cx.sorry("Pick a project first.");
