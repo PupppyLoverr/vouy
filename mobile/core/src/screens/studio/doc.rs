@@ -243,7 +243,23 @@ impl Doc {
             "quote" => row().items_stretch().child(div().w(3.).round(2.).bg(t.line).mr(14.)).child(words.flex1()),
             "code" => div().bg(t.code).round(10.).p(12.).child(words.mono().track(0.)),
             "rule" => div().h(1.).bg(t.line).my(14.),
-            "image" => image(b.src.clone()).w_full().h(200.).round(12.),
+            "image" if crate::safe::local_picture(&b.src) => image(b.src.clone()).w_full().h(200.).round(12.),
+            "image" => {
+                let open = b.src.clone();
+                let words = format!("Picture from {}", crate::safe::host_of(&b.src));
+                row()
+                    .gap(10.)
+                    .h(48.)
+                    .px(14.)
+                    .round(12.)
+                    .bg(t.fill)
+                    .color(t.muted)
+                    .role(Role::Link)
+                    .say(words.clone())
+                    .child(icon("image", 20.))
+                    .child(text(words).text_size(15.).one_line().flex1())
+                    .does(move |cx| cx.cmd(crate::app::Cmd::Visit { url: open.clone() }))
+            }
             _ => words,
         };
         div().mt(top.max(above)).key(("b", b.line, i)).child(body)

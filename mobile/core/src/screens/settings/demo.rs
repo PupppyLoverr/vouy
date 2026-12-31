@@ -232,7 +232,8 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 return Some(Err("The key has a space or special character in it. Copy it again.".into()));
             }
             let id = s(ask, "account");
-            let hint = format!("{}…{}", &key[..key.len().min(4)], &key[key.len().saturating_sub(4)..]);
+            let chars: Vec<char> = key.chars().collect();
+            let hint = format!("{}…{}", chars.iter().take(4).collect::<String>(), chars[chars.len().saturating_sub(4)..].iter().collect::<String>());
             let row = add_account(st, &id, "key", "Your key", Some(&hint));
             json!({"account": row})
         }
@@ -406,4 +407,13 @@ fn add_account(st: &mut State, id: &str, how: &str, status: &str, hint: Option<&
         }
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_key_with_odd_letters_is_kept() {
+        let got = super::answer("accounts.add_key", &serde_json::json!({"account": "anthropic", "key": "aéééé-b"}));
+        assert!(matches!(got, Some(Ok(_))));
+    }
 }

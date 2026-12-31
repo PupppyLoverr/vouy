@@ -1257,31 +1257,17 @@ impl Core {
         self.inner.rt.spawn(async move {
             let work = async {
                 let key = link::pair(&to, &device).await.map_err(Refused::text)?;
-                let old = lock(&inner.servers).iter().find(|s| Address::read(&lock(&s.saved).url).is_ok_and(|a| a.place() == to.place())).cloned();
-                let id = old.as_ref().map_or_else(random, |s| s.id());
-                if !inner.vault.set(id.clone(), key.clone()) {
+                let (_, hello) = link::open(&to, json!({"do": "hub", "v": 1, "key": key})).await.map_err(Refused::text)?;
+                let id = random();
+                if !inner.vault.set(id.clone(), key) {
                     return Err("This phone could not save the key.".to_string());
                 }
-                let (_, hello) = link::open(&to, json!({"do": "hub", "v": 1, "key": key})).await.map_err(|e| {
-                    if old.is_none() {
-                        inner.vault.remove(id.clone());
-                    }
-                    e.text()
-                })?;
-                let saved = Saved { id, url: to.url(), name: hello["name"].as_str().unwrap_or(&to.host).into(), provider: hello["provider"].as_str().map(str::to_string), agreed: false };
-                let server = match old {
-                    Some(s) => {
-                        *lock(&s.saved) = saved;
-                        s.wake.notify_one();
-                        s
-                    }
-                    None => {
-                        let s = Server::new(saved, Shelf::default());
-                        lock(&inner.servers).push(s.clone());
-                        inner.start(s.clone());
-                        s
-                    }
-                };
+                let name = crate::safe::name(hello["name"].as_str().unwrap_or_default(), &to.host);
+                let provider = hello["provider"].as_str().map(|p| crate::safe::name(p, "")).filter(|p| !p.is_empty());
+                let saved = Saved { id, url: to.url(), name, provider, agreed: false };
+                let server = Server::new(saved, Shelf::default());
+                lock(&inner.servers).push(server.clone());
+                inner.start(server.clone());
                 inner.save_servers();
                 inner.listener.servers_changed();
                 Ok(server.view())
@@ -1292,11 +1278,22 @@ impl Core {
     }
 
     pub fn agree(&self, server: String) {
-        if let Some(s) = self.inner.server(&server) {
-            lock(&s.saved).agreed = true;
-            self.inner.save_servers();
-            self.inner.listener.servers_changed();
+        let Some(s) = self.inner.server(&server) else { return };
+        let place = {
+            let mut saved = lock(&s.saved);
+            saved.agreed = true;
+            Address::read(&saved.url).map(|a| a.place()).ok()
+        };
+        let older: Vec<String> = lock(&self.inner.servers)
+            .iter()
+            .filter(|o| !Arc::ptr_eq(o, &s) && place.is_some() && Address::read(&lock(&o.saved).url).ok().map(|a| a.place()) == place)
+            .map(|o| o.id())
+            .collect();
+        for id in older {
+            self.remove_server(id);
         }
+        self.inner.save_servers();
+        self.inner.listener.servers_changed();
     }
 
     pub fn rename_server(&self, id: String, name: String) {

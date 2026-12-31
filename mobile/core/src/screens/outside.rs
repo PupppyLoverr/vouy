@@ -55,10 +55,11 @@ fn look(app: &mut App, now: bool) {
     app.outside.looked = Some(Instant::now());
     let mut rows: Vec<TaskRow> = app.tasks().into_iter().filter(|r| !r.more.archived).collect();
     home::open_first(&mut rows);
-    board(app, &rows);
-    badge(app, &rows);
     let alerts = if app.demo() || app.servers().is_empty() { None } else { settings::alerts_now(app) };
     let alerts = alerts.unwrap_or_default();
+    let hide = alerts.hide || settings::locks(app);
+    board(app, &rows, hide);
+    badge(app, &rows);
     live(app, &rows, &alerts);
     notices(app, &rows, &alerts);
 }
@@ -88,16 +89,18 @@ fn right(r: &TaskRow) -> String {
     }
 }
 
-fn row(r: &TaskRow) -> Value {
+fn row(r: &TaskRow, hide: bool) -> Value {
     let since = if r.state == TaskState::Working { r.more.started.unwrap_or(0) } else { 0 };
-    json!({"id": r.id, "title": r.title, "mood": mood(r.state), "right": right(r), "link": link(&r.id), "since": since})
+    let title = if hide { "A task" } else { r.title.as_str() };
+    json!({"id": r.id, "title": title, "mood": mood(r.state), "right": right(r), "link": link(&r.id), "since": since})
 }
 
-fn board(app: &mut App, rows: &[TaskRow]) {
-    let need: Vec<Value> = rows.iter().filter(|r| r.state == TaskState::Waiting).take(20).map(row).collect();
-    let first: Vec<Value> = rows.iter().take(3).map(row).collect();
+fn board(app: &mut App, rows: &[TaskRow], hide: bool) {
+    let need: Vec<Value> = rows.iter().filter(|r| r.state == TaskState::Waiting).take(20).map(|r| row(r, hide)).collect();
+    let first: Vec<Value> = rows.iter().take(3).map(|r| row(r, hide)).collect();
     let busy = rows.iter().filter(|r| r.state == TaskState::Working).count();
-    let json = json!({"need": need, "rows": first, "busy": busy, "mate": crew::busiest(app), "at": 0}).to_string();
+    let mate = if hide { Value::Null } else { crew::busiest(app) };
+    let json = json!({"need": need, "rows": first, "busy": busy, "mate": mate, "at": 0}).to_string();
     let h = hash(&json);
     if app.outside.board != h {
         app.outside.board = h;
@@ -223,7 +226,7 @@ mod tests {
 
     #[test]
     fn widget_rows_are_complete() {
-        let v = row(&task(TaskState::Working, RowMore { started: Some(100), ..Default::default() }));
+        let v = row(&task(TaskState::Working, RowMore { started: Some(100), ..Default::default() }), false);
         for key in ["id", "title", "mood", "right", "link", "since"] {
             assert!(!v[key].is_null(), "{key}");
         }

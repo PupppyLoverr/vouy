@@ -1,0 +1,127 @@
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::time::Duration;
+
+use vouy_mobile::app::{App, Cmd, Event, Host, Room, Route};
+
+struct Quiet;
+
+impl Host for Quiet {
+    fn wake(&self) {}
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size * 0.6
+    }
+
+    fn key_get(&self, _: String) -> Option<String> {
+        None
+    }
+
+    fn key_set(&self, _: String, _: String) -> bool {
+        true
+    }
+
+    fn key_remove(&self, _: String) {}
+}
+
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn start(name: &str, state: &str) -> App {
+    let dir = std::env::temp_dir().join(format!("vouy-safety-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("app.json"), state).expect("the state file");
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test phone").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+    app.settle(Duration::from_millis(200));
+    app
+}
+
+fn words(app: &App) -> String {
+    app.top_canvas().map(|c| c.words()).unwrap_or_default()
+}
+
+#[test]
+fn a_locked_app_opens_nothing_until_unlocked() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("lock", r#"{"guard":{"face":true,"after":0}}"#);
+    assert!(words(&app).contains("Vouy is locked"), "{}", words(&app));
+    app.event(Event::Url { url: "vouy://task/office/s1".into() });
+    app.event(Event::Note { id: r#"{"server":"office","session":"s1"}"#.into(), action: "open".into(), text: String::new() });
+    app.settle(Duration::from_millis(100));
+    assert!(words(&app).contains("Vouy is locked"), "a link opened over the lock: {}", words(&app));
+    app.event(Event::Unlocked { yes: true });
+    app.settle(Duration::from_millis(100));
+    assert!(!words(&app).contains("Vouy is locked"));
+    assert!(matches!(app.top_route(), Some(Route::Task(_) | Route::Tasks)), "{:?}", app.top_route());
+}
+
+#[test]
+fn a_link_from_another_app_pairs_only_after_a_yes() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let ear = TcpListener::bind("127.0.0.1:0").expect("a port");
+    ear.set_nonblocking(true).expect("nonblocking");
+    let port = ear.local_addr().expect("an address").port();
+    let mut app = start("pair", "{}");
+    app.event(Event::Url { url: format!("vouy://127.0.0.1:{port}/?code=123456&pin=abc") });
+    app.settle(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(ear.accept().is_err(), "the phone called the server before the person said yes");
+    let shown = words(&app);
+    assert!(shown.contains(&format!("127.0.0.1:{port}")), "{shown}");
+    assert!(app.press("Continue"), "{shown}");
+    app.settle(Duration::from_millis(400));
+    let mut called = false;
+    for _ in 0..40 {
+        if ear.accept().is_ok() {
+            called = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(called, "a yes did not connect");
+}
+
+#[test]
+fn links_inside_the_app_do_not_ask_twice() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let ear = TcpListener::bind("127.0.0.1:0").expect("a port");
+    ear.set_nonblocking(true).expect("nonblocking");
+    let port = ear.local_addr().expect("an address").port();
+    let mut app = start("scan", "{}");
+    app.open(Route::Confirm(format!("vouy://127.0.0.1:{port}/?code=123456&pin=abc")));
+    let mut called = false;
+    for _ in 0..40 {
+        app.settle(Duration::from_millis(20));
+        if ear.accept().is_ok() {
+            called = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(called, "a scanned code should connect at once");
+}
+
+#[test]
+fn widgets_hide_titles_when_the_app_is_locked() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("widgets", r#"{"guard":{"face":true,"after":0}}"#);
+    app.core.start_demo();
+    app.event(Event::Back);
+    let cmds = app.settle(Duration::from_millis(300));
+    let mut all: Vec<Cmd> = cmds;
+    all.extend(app.event(Event::Front));
+    all.extend(app.settle(Duration::from_millis(300)));
+    let titles: Vec<String> = app.tasks().into_iter().map(|t| t.title).filter(|t| t.len() > 3).collect();
+    assert!(!titles.is_empty());
+    for c in &all {
+        if let Cmd::Widgets { json } = c {
+            for t in &titles {
+                assert!(!json.contains(t.as_str()), "{t} shows on the widget: {json}");
+            }
+        }
+    }
+    app.event(Event::Unlocked { yes: true });
+}

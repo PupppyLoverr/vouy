@@ -3,6 +3,7 @@ pub mod core;
 pub mod demo;
 pub mod kit;
 mod link;
+mod safe;
 pub mod markdown;
 pub mod screens;
 mod session;

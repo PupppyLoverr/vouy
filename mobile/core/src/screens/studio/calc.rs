@@ -21,11 +21,11 @@ pub fn parse_cell(name: &str) -> Option<(usize, usize)> {
     let name = name.trim().replace('$', "").to_ascii_uppercase();
     let split = name.find(|c: char| c.is_ascii_digit())?;
     let (letters, digits) = name.split_at(split);
-    if letters.is_empty() || !letters.chars().all(|c| c.is_ascii_uppercase()) {
+    if letters.is_empty() || letters.len() > 3 || !letters.chars().all(|c| c.is_ascii_uppercase()) {
         return None;
     }
     let col = letters.bytes().fold(0usize, |n, b| n * 26 + (b - b'A' + 1) as usize) - 1;
-    let row = digits.parse::<usize>().ok()?.checked_sub(1)?;
+    let row = digits.parse::<usize>().ok()?.checked_sub(1).filter(|r| *r < 1 << 20)?;
     Some((row, col))
 }
 
@@ -129,6 +129,7 @@ pub struct Book<'a> {
     text: &'a [Vec<String>],
     done: HashMap<(usize, usize), Result<f64, &'static str>>,
     busy: Vec<(usize, usize)>,
+    deep: usize,
 }
 
 enum Val {
@@ -138,7 +139,7 @@ enum Val {
 
 impl<'a> Book<'a> {
     pub fn new(text: &'a [Vec<String>]) -> Self {
-        Self { text, done: HashMap::new(), busy: Vec::new() }
+        Self { text, done: HashMap::new(), busy: Vec::new(), deep: 0 }
     }
 
     fn raw(&self, r: usize, c: usize) -> &str {
@@ -153,6 +154,9 @@ impl<'a> Book<'a> {
             }
             if self.busy.contains(&(r, c)) {
                 return Err("#CYCLE");
+            }
+            if self.busy.len() >= 128 {
+                return Err("#REF!");
             }
             self.busy.push((r, c));
             let v = self.formula(f);
@@ -179,7 +183,10 @@ impl<'a> Book<'a> {
     fn formula(&mut self, src: &str) -> Result<f64, &'static str> {
         let toks = lex(src)?;
         let mut at = 0;
-        let v = self.sum(&toks, &mut at)?;
+        let was = std::mem::take(&mut self.deep);
+        let v = self.sum(&toks, &mut at);
+        self.deep = was;
+        let v = v?;
         if at != toks.len() {
             return Err("#ERROR");
         }
@@ -217,6 +224,16 @@ impl<'a> Book<'a> {
     }
 
     fn unit(&mut self, t: &[Tok], at: &mut usize) -> Result<Val, &'static str> {
+        if self.deep >= 64 {
+            return Err("#ERROR");
+        }
+        self.deep += 1;
+        let v = self.unit_in(t, at);
+        self.deep -= 1;
+        v
+    }
+
+    fn unit_in(&mut self, t: &[Tok], at: &mut usize) -> Result<Val, &'static str> {
         let tok = t.get(*at).cloned().ok_or("#ERROR")?;
         *at += 1;
         match tok {
@@ -234,8 +251,10 @@ impl<'a> Book<'a> {
             Tok::Ref(r, c) => Ok(Val::One(self.value(r, c)?.unwrap_or(0.))),
             Tok::Range(a, b) => {
                 let mut all = Vec::new();
-                for r in a.0.min(b.0)..=a.0.max(b.0) {
-                    for c in a.1.min(b.1)..=a.1.max(b.1) {
+                let rows = a.0.min(b.0)..=a.0.max(b.0).min(self.text.len().saturating_sub(1));
+                for r in rows {
+                    let wide = self.text.get(r).map_or(0, Vec::len);
+                    for c in a.1.min(b.1)..=a.1.max(b.1).min(wide.saturating_sub(1)) {
                         if let Some(n) = self.value(r, c)? {
                             all.push(n);
                         }
@@ -334,5 +353,22 @@ mod tests {
         assert_eq!(pretty("-1000000"), "-1,000,000");
         assert_eq!(pretty("Q1"), "Q1");
         assert_eq!(pretty("150"), "150");
+    }
+
+    #[test]
+    fn hostile_sheets_do_not_hang_or_crash() {
+        let started = std::time::Instant::now();
+        let g = grid(&[&["=SUM(A1:XFD1048576)", "=SUM(A2:ZZZZZZZZZZZZZZZ9)", "=COUNT(B1:B999999999)"]]);
+        let s = work(&g);
+        assert_eq!(s[0][1], "#REF!");
+        assert!(started.elapsed() < std::time::Duration::from_millis(300), "{:?}", started.elapsed());
+        let deep = format!("={}1{}", "(".repeat(50_000), ")".repeat(50_000));
+        let minus = format!("={}1", "-".repeat(50_000));
+        let s = work(&grid(&[&[deep.as_str(), minus.as_str()]]));
+        assert_eq!((s[0][0].as_str(), s[0][1].as_str()), ("#ERROR", "#ERROR"));
+        let chain: Vec<Vec<String>> = (0..20_000).map(|r| vec![format!("=A{}", r + 2)]).collect();
+        let s = std::thread::Builder::new().stack_size(512 << 10).spawn(move || work(&chain)).unwrap().join().unwrap();
+        assert_eq!(s[0][0], "#REF!");
+        assert_eq!(parse_cell(&"Z".repeat(40)), None);
     }
 }

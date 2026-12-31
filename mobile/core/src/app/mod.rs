@@ -268,6 +268,11 @@ impl App {
     }
 
     pub fn cmd(&mut self, cmd: Cmd) {
+        if let Cmd::Visit { url } = &cmd
+            && !crate::safe::may_visit(url)
+        {
+            return self.sorry("Vouy opens only web and mail links.");
+        }
         self.cmds.push(cmd);
     }
 
@@ -320,6 +325,8 @@ impl App {
     pub fn remove_server(&mut self, id: &str) {
         self.core.remove_server(id.into());
         self.answers.drop_server(id);
+        let mine = format!("{id}/");
+        self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
         self.dirty();
     }
 
@@ -1054,6 +1061,41 @@ mod tests {
         let again = vouy.event(Event::Room { room });
         assert!(!again.iter().any(|c| matches!(c, Cmd::Toast { .. })));
         assert_eq!(vouy.app().depth(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_web_links_leave_the_app() {
+        let dir = std::env::temp_dir().join(format!("vouy-visit-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let mut app = vouy.app();
+        for url in ["vouy://evil.example/?code=1&pin=2", "file:///etc/hosts", "javascript:alert(1)", "tel:1"] {
+            app.cmd(Cmd::Visit { url: url.into() });
+        }
+        app.cmd(Cmd::Visit { url: "https://example.com".into() });
+        let cmds = std::mem::take(&mut app.cmds);
+        let visits: Vec<&Cmd> = cmds.iter().filter(|c| matches!(c, Cmd::Visit { .. })).collect();
+        assert!(matches!(visits.as_slice(), [Cmd::Visit { url }] if url == "https://example.com"), "{visits:?}");
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn drafts_go_with_their_server() {
+        let dir = std::env::temp_dir().join(format!("vouy-drafts-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let mut app = vouy.app();
+        app.draft("office/s1").text = "secret plan".into();
+        app.draft("kept:office/s2").text = "more".into();
+        app.draft("new").server = Some("office".into());
+        app.draft("home/s1").text = "stays".into();
+        app.remove_server("office");
+        let mut left: Vec<&String> = app.drafts.keys().collect();
+        left.sort();
+        assert_eq!(left, vec!["home/s1"]);
+        drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

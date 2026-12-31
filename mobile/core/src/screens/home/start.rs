@@ -252,18 +252,24 @@ pub struct Confirm {
     what: String,
     step: Step,
     pinned: bool,
+    asked: bool,
 }
 
 impl Confirm {
     pub fn new(what: &str) -> Self {
-        Self { what: what.into(), step: Step::Wait, pinned: true }
+        Self { what: what.into(), step: Step::Wait, pinned: true, asked: true }
+    }
+
+    pub fn outside(what: &str) -> Self {
+        Self { asked: false, ..Self::new(what) }
     }
 
     pub fn shown(found: Found) -> Self {
-        Self { what: found.id.clone(), pinned: found.pinned, step: Step::Ready(found) }
+        Self { what: found.id.clone(), pinned: found.pinned, step: Step::Ready(found), asked: true }
     }
 
     fn start(&mut self, cx: &mut Cx) {
+        self.asked = true;
         if let Some(s) = cx.servers().into_iter().find(|s| s.id == self.what) {
             let pinned = !s.place.ends_with(":443");
             self.step = Step::Ready(Found { id: s.id, name: s.name, place: s.place, provider: s.provider, pinned });
@@ -331,7 +337,7 @@ fn fact(t: &crate::app::Theme, label: &str, value: &str, last: bool) -> Node {
 
 impl Screen for Confirm {
     fn open(&mut self, cx: &mut Cx) {
-        if matches!(self.step, Step::Wait) {
+        if matches!(self.step, Step::Wait) && self.asked {
             self.start(cx);
         }
     }
@@ -342,6 +348,18 @@ impl Screen for Confirm {
         let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).child(back).child(space());
         let body = col().px(side(cx) + 4.).pt(cx.room.top + 69.).pb(cx.room.bottom + 140.);
         let (body, main) = match &self.step {
+            Step::Wait if !self.asked => {
+                let link = cx.core.read_link(self.what.clone()).ok();
+                let place = link.as_ref().map(|v| v.place.clone()).unwrap_or_default();
+                let cert = if link.is_some_and(|v| v.pinned) { "Must match the link" } else { "Checked by a trusted authority" };
+                let body = body
+                    .child(kit::title(format!("Connect to {place}?")))
+                    .child(div().h(14.))
+                    .child(fact(&t, "Address", &place, false))
+                    .child(fact(&t, "Certificate", cert, true))
+                    .child(text("Another app opened this link. Vouy contacts the server only after you continue.").font(16., 24.).color(t.muted).mt(18.));
+                (body, Some(kit::bt(&t, "Continue", Look::Main).tap(|s: &mut Confirm, cx| s.start(cx))))
+            }
             Step::Wait => {
                 let place = cx.core.read_link(self.what.clone()).map(|v| v.place).unwrap_or_default();
                 let body = body

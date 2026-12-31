@@ -78,6 +78,14 @@ pub fn preview(name: &str, app: &mut App) -> bool {
     true
 }
 
+pub fn locks(app: &mut App) -> bool {
+    app.parts.get::<parts::Guard>().face
+}
+
+pub fn hold(then: impl FnOnce(&mut App) + Send + 'static) -> bool {
+    guard::hold(then)
+}
+
 pub fn heard(event: &Event, app: &mut App) {
     match event {
         Event::Start { .. } => {

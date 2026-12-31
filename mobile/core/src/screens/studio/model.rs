@@ -196,7 +196,7 @@ fn behind(a: &Flat, b: &Flat, f: V3) -> Option<bool> {
 fn paint_order(tris: &[Flat], f: V3) -> Vec<usize> {
     let n = tris.len();
     let mut by_depth: Vec<usize> = (0..n).collect();
-    by_depth.sort_by(|a, b| tris[*a].depth.partial_cmp(&tris[*b].depth).unwrap_or(std::cmp::Ordering::Equal));
+    by_depth.sort_by(|a, b| tris[*a].depth.total_cmp(&tris[*b].depth));
     if n > 700 {
         return by_depth;
     }
@@ -442,7 +442,7 @@ pub fn split(p: &[f32], i: &[u32]) -> usize {
 
 pub fn sizes(size: &[f32], unit: &str) -> String {
     let mut s: Vec<f32> = size.to_vec();
-    s.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    s.sort_by(|a, b| b.total_cmp(a));
     let words: Vec<String> = s.iter().map(|v| if v.fract().abs() < 0.05 { format!("{}", v.round()) } else { format!("{v:.1}") }).collect();
     match (words.is_empty(), unit.is_empty()) {
         (true, _) => String::new(),

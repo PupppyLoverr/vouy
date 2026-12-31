@@ -7,6 +7,8 @@ mod start;
 mod states;
 mod tint;
 mod words;
+#[cfg(test)]
+mod fuzz;
 
 use serde_json::Value;
 
@@ -180,7 +182,7 @@ pub fn url(url: &str, app: &mut App) {
         }
     }
     match app.core.read_link(url.into()) {
-        Ok(_) => app.open(Route::Confirm(url.into())),
+        Ok(_) => app.present(start::Confirm::outside(url), How::Push),
         Err(why) => {
             app.open(if app.servers().is_empty() { Route::Welcome } else { Route::Home });
             app.sorry(why.to_string());
