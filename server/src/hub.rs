@@ -532,6 +532,9 @@ impl Hub {
 
     async fn open(self: &Arc<Self>, server: &Arc<Server>, who: &WsIdentity, session: &str, cwd: &str) -> Result<Arc<Run>, String> {
         let _one = self.opening.lock().await;
+        if !crate::phone::sessions::may_open(&server.config.data, session, &owner(who)) {
+            return Err("This task is not there anymore.".into());
+        }
         let found = lock(&self.runs).values().find(|r| lock(&r.inner).session == session).cloned();
         if let Some(run) = found {
             if run.owner != owner(who) {

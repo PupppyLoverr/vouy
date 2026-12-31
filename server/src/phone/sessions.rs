@@ -47,6 +47,10 @@ pub fn opened(data: &Path, session: &str, owner: &str) {
     inbox::change(data, "owners.json", |v| v[session] = json!(owner));
 }
 
+pub fn may_open(data: &Path, session: &str, owner: &str) -> bool {
+    inbox::owner_of(&inbox::state(data, "owners.json"), session) == owner
+}
+
 pub fn answered(owner: &str, session: &str, cwd: &str, title: Option<&str>, msg: &Value, option: &str, by: &str) {
     if let Some(data) = DATA.get() {
         inbox::record(data, inbox::answered_line(owner, session, cwd, title, msg, option, by));
@@ -412,6 +416,19 @@ mod tests {
         assert_eq!(helper_state(&json!({"state": "awaiting_answer"})), "waiting");
         assert_eq!(helper_state(&json!({"state": "idle", "lastOutcome": "failed"})), "failed");
         assert_eq!(helper_state(&json!({"state": "finished"})), "idle");
+    }
+
+    #[test]
+    fn members_open_only_their_own_tasks() {
+        let data = std::env::temp_dir().join(format!("vouy-owners-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        opened(&data, "s1", "u1");
+        opened(&data, "s1", "u2");
+        assert!(may_open(&data, "s1", "u1"));
+        assert!(!may_open(&data, "s1", "u2"));
+        assert!(!may_open(&data, "desk", "u1"));
+        assert!(may_open(&data, "desk", ""));
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

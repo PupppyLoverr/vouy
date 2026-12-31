@@ -409,7 +409,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     if verb == "list" {
         return list().await;
     }
-    let id = ask["id"].as_str().unwrap_or_default();
+    let id = ask["sim"].as_str().unwrap_or_default();
     let sim = parse_id(id)?;
     match verb {
         "start" => start(&sim).await,
