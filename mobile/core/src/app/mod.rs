@@ -964,6 +964,11 @@ impl Cx<'_> {
         self.cmd(Cmd::Blur);
     }
 
+    pub fn pulled(&mut self) {
+        let surface = self.at;
+        self.cmd(Cmd::Pulled { surface });
+    }
+
     pub fn web(&mut self, step: WebStep) {
         let surface = self.at;
         let found = self.surfaces.get(&surface).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));

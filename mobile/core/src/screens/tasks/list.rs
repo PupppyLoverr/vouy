@@ -7,7 +7,7 @@ use super::server_of;
 use crate::app::{Cx, How, Route, Screen};
 use crate::core::{TaskRow, TaskState};
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, Role, center, col, icon, row, text};
+use crate::ui::{Mood, Node, On, Role, act, center, col, icon, row, text};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Show {
@@ -249,7 +249,13 @@ impl Screen for Tasks {
             kids.push(kit::empty(&t, Mood::Idle, title, words));
         }
         let heading = if show == Show::All { "Tasks" } else { show.name() };
-        let list = kit::list(cx, heading, 180., [col().kids(kids)]);
+        let list = kit::list(cx, heading, 180., [col().kids(kids)]).act(
+            On::Pull,
+            act(|_: &mut Tasks, cx, _| {
+                let core = cx.core.clone();
+                cx.wait(async move { core.refresh().await }, |_: &mut Tasks, cx, ()| cx.pulled());
+            }),
+        );
         if let Some(p) = &self.picked {
             let label = if p.is_empty() { "Select tasks".to_string() } else { format!("{} selected", p.len()) };
             let done = kit::clus(&t, [center().h(44.).px(14.).role(Role::Button).say("Done").child(text("Done").text_size(16.).weight(500)).tap(|s: &mut Tasks, _| s.picked = None)]);

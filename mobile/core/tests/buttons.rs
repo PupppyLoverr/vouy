@@ -231,7 +231,7 @@ fn effects(cmds: &[Cmd], calls: &[String], asks: &[String], moved: bool) -> Vec<
     let mut out = Vec::new();
     for c in cmds {
         let line = match c {
-            Cmd::Haptic { .. } | Cmd::Draw { .. } | Cmd::Bars { .. } | Cmd::Blur | Cmd::Focus { .. } => continue,
+            Cmd::Haptic { .. } | Cmd::Draw { .. } | Cmd::Bars { .. } | Cmd::Blur => continue,
             Cmd::Open { how, .. } => format!("opens a {how:?}"),
             Cmd::Close { .. } => "closes".into(),
             Cmd::Root { .. } => "goes to a tab".into(),
@@ -354,7 +354,8 @@ fn screen(name: &str, chevrons: &HashSet<u32>, path: Option<(u64, Try, String)>,
     for (item, t, label, role, picked) in todo {
         out.tries += 1;
         let n = out.tries * 10 + 2;
-        let one = catch_unwind(AssertUnwindSafe(|| attempt(name, n, step.as_ref(), item, &t, busy, &words0)));
+        let case = Case { name, n, step: step.as_ref(), item, busy, words0: &words0 };
+        let one = catch_unwind(AssertUnwindSafe(|| attempt(&case, &t)));
         match one {
             Ok(Attempt::Gone) => out.lines.push(format!("{at} | {label} | {t:?} | moved away")),
             Ok(Attempt::Panic(w)) => out.bad.push(format!("{at}: \"{label}\" ({t:?}) panics: {w}")),
@@ -381,11 +382,21 @@ enum Attempt {
     Done { did: Vec<String>, unbuilt: Vec<String>, opened: bool },
 }
 
-fn attempt(name: &str, n: usize, step: Option<&(u64, Try)>, item: u64, t: &Try, busy: bool, words0: &str) -> Attempt {
-    let first = attempt_once(name, n, step, item, t, busy, words0, false);
+struct Case<'a> {
+    name: &'a str,
+    n: usize,
+    step: Option<&'a (u64, Try)>,
+    item: u64,
+    busy: bool,
+    words0: &'a str,
+}
+
+fn attempt(c: &Case, t: &Try) -> Attempt {
+    let first = attempt_once(c, t, false);
+    let again = Case { n: c.n + 5, ..*c };
     match first {
-        Attempt::Done { ref did, .. } if did.is_empty() && matches!(t, Try::Drag(_)) => attempt_once(name, n + 5, step, item, &Try::Drag(-1.), busy, words0, false),
-        Attempt::Done { ref did, .. } if did.is_empty() && matches!(t, Try::Tap) => match attempt_once(name, n + 5, step, item, t, busy, words0, true) {
+        Attempt::Done { ref did, .. } if did.is_empty() && matches!(t, Try::Drag(_)) => attempt_once(&again, &Try::Drag(-1.), false),
+        Attempt::Done { ref did, .. } if did.is_empty() && matches!(t, Try::Tap) => match attempt_once(&again, t, true) {
             Attempt::Done { did, unbuilt, opened } if !did.is_empty() => {
                 Attempt::Done { did: did.into_iter().map(|d| format!("{d} once typed into")).collect(), unbuilt, opened }
             }
@@ -395,8 +406,8 @@ fn attempt(name: &str, n: usize, step: Option<&(u64, Try)>, item: u64, t: &Try, 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attempt_once(name: &str, n: usize, step: Option<&(u64, Try)>, item: u64, t: &Try, busy: bool, words0: &str, typed: bool) -> Attempt {
+fn attempt_once(c: &Case, t: &Try, typed: bool) -> Attempt {
+    let (name, n, step, item, busy, words0) = (c.name, c.n, c.step, c.item, c.busy, c.words0);
     let mut r = open(name, n, step);
     if !r.ok || !r.app.top_canvas().is_some_and(|c| c.list().iter().any(|i| i.id == item)) {
         return Attempt::Gone;
