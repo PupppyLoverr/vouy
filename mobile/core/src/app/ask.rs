@@ -28,6 +28,7 @@ struct Entry {
     at: i64,
     stale: bool,
     busy: bool,
+    bent: bool,
 }
 
 #[derive(Default)]
@@ -89,6 +90,10 @@ impl Answers {
     pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
         let e = self.all.entry(key.into()).or_default();
         (e.busy, e.stale, e.at) = (false, false, now);
+        if std::mem::take(&mut e.bent) && got.is_ok() {
+            e.stale = true;
+            return false;
+        }
         match got {
             Ok(v) => {
                 let same = e.raw.as_ref() == Some(&v) && e.error.is_none();
@@ -113,6 +118,7 @@ impl Answers {
         {
             f(raw);
             e.typed.clear();
+            e.bent |= e.busy;
         }
     }
 
@@ -137,5 +143,29 @@ impl Answers {
 
     pub fn drop_server(&mut self, server: &str) {
         self.all.retain(|k, _| k.split(' ').next() != Some(server));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_asked_before_a_change_does_not_undo_it() {
+        let mut a = Answers::default();
+        let key = "s studio.read {}";
+        let _ = a.read::<Value>(key, 0);
+        a.store(key, Ok(serde_json::json!({"words": "old"})), 0);
+        a.all.get_mut(key).unwrap().stale = true;
+        let (_, wants) = a.read::<Value>(key, 1);
+        assert!(wants);
+        a.change(key, |v| v["words"] = serde_json::json!("new"));
+        a.store(key, Ok(serde_json::json!({"words": "old"})), 2);
+        let (got, wants) = a.read::<Value>(key, 2);
+        assert_eq!(got.data.unwrap()["words"], "new");
+        assert!(wants, "it asks again for what the server has now");
+        a.store(key, Ok(serde_json::json!({"words": "new"})), 3);
+        let (got, wants) = a.read::<Value>(key, 3);
+        assert_eq!((got.data.unwrap()["words"].as_str(), wants), (Some("new"), false));
     }
 }
