@@ -628,6 +628,10 @@ pub fn pet_line(id: &str, local: impl Fn() -> bool, heard: impl Fn(bool), told: 
                     Some(Ok(_)) => seen = Instant::now(),
                 },
                 _ = ping.tick() => {
+                    if server(id).is_none() {
+                        let _ = timeout(Duration::from_secs(1), ws.close(None)).await;
+                        return Ok(());
+                    }
                     if seen.elapsed() > SILENT || ws.send(Message::Ping(Bytes::new())).await.is_err() {
                         return Err(lost());
                     }
