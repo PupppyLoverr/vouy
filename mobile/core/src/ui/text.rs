@@ -115,6 +115,7 @@ pub struct Set {
 pub struct Shaper {
     shaped: HashMap<u64, Shaped>,
     held: usize,
+    plans: HashMap<(usize, rustybuzz::Direction, rustybuzz::Script, bool), rustybuzz::ShapePlan>,
 }
 
 fn features(ink: &Ink) -> Vec<rustybuzz::Feature> {
@@ -137,7 +138,12 @@ impl Shaper {
         let mut buffer = rustybuzz::UnicodeBuffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
-        let done = rustybuzz::shape(face, &features(ink), buffer);
+        let (direction, script) = (buffer.direction(), buffer.script());
+        let plan = self.plans.entry((ink.face as usize, direction, script, ink.tabular)).or_insert_with(|| {
+            let known = (script != rustybuzz::script::UNKNOWN).then_some(script);
+            rustybuzz::ShapePlan::new(face, direction, known, None, &features(ink))
+        });
+        let done = rustybuzz::shape_with_plan(face, plan, buffer);
         let mut glyphs: Vec<Glyph> = Vec::with_capacity(text.len());
         for (info, pos) in done.glyph_infos().iter().zip(done.glyph_positions()) {
             let at = info.cluster as usize;
