@@ -26,6 +26,8 @@ mod texts;
 mod tides;
 mod usage;
 
+pub use git::undo::{mark_begin, mark_end};
+
 pub type Answer = Result<Value, String>;
 
 const LONGEST: Duration = Duration::from_secs(180);
@@ -72,15 +74,20 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
         "team" => team::live(at, verb, ask).await,
         "crew" if crew::LIVE.contains(&verb) => crew::live(at, verb, ask).await,
         "tides" if tides::LIVE.contains(&verb) => tides::live(at, verb, ask).await,
+        "git" if git::LIVE.contains(&verb) => git::live(at, verb, ask).await,
         _ if AREAS.iter().any(|(n, _)| *n == area) => helper(at, op, ask).await,
         _ => Err(unknown()),
     }
 }
 
 pub async fn helper(at: &Live, op: &str, ask: &Value) -> Answer {
+    helper_on(&at.server, op, ask).await
+}
+
+pub async fn helper_on(server: &Server, op: &str, ask: &Value) -> Answer {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut c = at.server.config.command(&me);
-    c.args(["phone", op]).env("VOUY_WORK", &at.server.config.work).kill_on_drop(true);
+    let mut c = server.config.command(&me);
+    c.args(["phone", op]).env("VOUY_WORK", &server.config.work).kill_on_drop(true);
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
