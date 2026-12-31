@@ -72,6 +72,9 @@ pub struct OrgFeatures {
     pub allow_terminal: bool,
     pub allow_browser_preview: bool,
     pub allow_glide: bool,
+    pub allow_crew: bool,
+    pub allow_flock: bool,
+    pub allow_tides: bool,
 }
 
 impl Default for OrgFeatures {
@@ -83,6 +86,9 @@ impl Default for OrgFeatures {
             allow_terminal: true,
             allow_browser_preview: true,
             allow_glide: true,
+            allow_crew: true,
+            allow_flock: true,
+            allow_tides: true,
         }
     }
 }
@@ -96,6 +102,9 @@ impl OrgFeatures {
             "allow_terminal": self.allow_terminal,
             "allow_browser_preview": self.allow_browser_preview,
             "allow_glide": self.allow_glide,
+            "allow_crew": self.allow_crew,
+            "allow_flock": self.allow_flock,
+            "allow_tides": self.allow_tides,
         })
     }
 
@@ -108,6 +117,9 @@ impl OrgFeatures {
             allow_terminal: v["allow_terminal"].as_bool().unwrap_or(d.allow_terminal),
             allow_browser_preview: v["allow_browser_preview"].as_bool().unwrap_or(d.allow_browser_preview),
             allow_glide: v["allow_glide"].as_bool().unwrap_or(d.allow_glide),
+            allow_crew: v["allow_crew"].as_bool().unwrap_or(d.allow_crew),
+            allow_flock: v["allow_flock"].as_bool().unwrap_or(d.allow_flock),
+            allow_tides: v["allow_tides"].as_bool().unwrap_or(d.allow_tides),
         }
     }
 }
@@ -1383,6 +1395,10 @@ impl OrgStore {
             }
             if let Some(v) = f.get("allow_glide").and_then(Value::as_bool) {
                 guard.features.allow_glide = v;
+            }
+            let more = &mut guard.features;
+            for (k, slot) in [("allow_crew", &mut more.allow_crew), ("allow_flock", &mut more.allow_flock), ("allow_tides", &mut more.allow_tides)] {
+                *slot = f.get(k).and_then(Value::as_bool).unwrap_or(*slot);
             }
         }
         if let Some(p) = patch.get("providers").and_then(Value::as_object) {
