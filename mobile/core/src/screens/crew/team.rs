@@ -345,7 +345,8 @@ impl Screen for NewTeam {
         }
         let others: Vec<Mate> = mates.iter().filter(|m| !self.plan.people.contains(&m.id)).cloned().collect();
         let mut faces = row().gap(6.).opacity(0.5);
-        for m in others.iter().take(4) {
+        let room = if cx.room.w < 360. { 2 } else { 4 };
+        for m in others.iter().take(room) {
             let id = m.id.clone();
             faces = faces.child(face(cx, m, 30., false).say(format!("Add {}", m.name)).tap(move |s: &mut NewTeam, _cx| s.add(&id)));
         }
@@ -356,7 +357,7 @@ impl Screen for NewTeam {
                 .h(58.)
                 .px(18.)
                 .child(center().w(44.).shrink0().child(center().size(42.).round(21.).bg(t.fill2).child(icon("plus", 22.))))
-                .child(text("Add someone").font(17., 23.).flex1().role(Role::Button).does(move |cx| {
+                .child(text("Add someone").font(17., 23.).one_line().flex1().role(Role::Button).does(move |cx| {
                     if full {
                         cx.sorry(format!("A crew task has at most {MOST} people."));
                     } else {

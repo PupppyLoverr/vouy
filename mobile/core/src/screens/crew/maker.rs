@@ -171,10 +171,11 @@ impl Screen for Maker {
             let part = self.part;
             let picked = self.hats.get(part).cloned().unwrap_or_default();
             let options = things(looks.as_ref(), part);
-            if part == 0 {
+            let (drawn, named): (Vec<Thing>, Vec<Thing>) = options.into_iter().partition(|th| part == 0 && (th.id.is_empty() || HEADS.contains(&th.id.as_str())));
+            if !drawn.is_empty() {
                 let cell = ((cx.room.w.min(560.) - 52.) / 6.).min(52.);
                 let mut pics = Vec::new();
-                for th in options.into_iter().take(6) {
+                for th in drawn {
                     let on = th.id == picked;
                     let d = if on { cell - 9. } else { cell - 4. };
                     let hat = (!th.id.is_empty()).then(|| th.id.clone());
@@ -185,9 +186,10 @@ impl Screen for Maker {
                             .tap(move |s: &mut Maker, _cx| s.hats.set(0, hat.clone())),
                     );
                 }
-                kids.push(row().between().pad(12., 18., 18., 18.).kids(pics));
-            } else {
-                let chips: Vec<Node> = options
+                kids.push(row().between().wrap_kids().pad(12., 18., 18., 18.).kids(pics));
+            }
+            if !named.is_empty() {
+                let chips: Vec<Node> = named
                     .into_iter()
                     .map(|th| {
                         let on = th.id == picked;
@@ -204,7 +206,8 @@ impl Screen for Maker {
                             .tap(move |s: &mut Maker, _cx| s.hats.set(part, id.clone()))
                     })
                     .collect();
-                kids.push(row().wrap_kids().gap(8.).pad(12., 18., 18., 18.).min_h(82.).kids(chips));
+                let top = if part == 0 { 0. } else { 12. };
+                kids.push(row().wrap_kids().gap(8.).pad(top, 18., 18., 18.).when(part > 0, |n| n.min_h(82.)).kids(chips));
             }
         }
         let line = || div().h(1.).mx(18.).bg(t.line);
@@ -216,7 +219,11 @@ impl Screen for Maker {
         rows.push(line());
         rows.push(field(&t, "Rules", &self.rules, "Keep the shapes simple", |s, w| s.rules = w.into()));
         kids.push(col().mx(18.).py(4.).round(16.).clip().bg(t.veil(0.34)).kids(rows));
-        let words = if self.edit.is_some() { "Save" } else { "Add to the crew" };
+        let words = match (&self.edit, cx.room.w < 360.) {
+            (Some(_), _) => "Save",
+            (None, true) => "Add",
+            (None, false) => "Add to the crew",
+        };
         let go = kit::bt(&t, words, Look::Main).when(self.busy, |n| n.opacity(0.6)).tap(|s: &mut Maker, cx| {
             if !s.busy {
                 s.save(cx);

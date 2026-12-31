@@ -41,8 +41,7 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-#[cfg(test)]
-fn reset() {
+pub fn reset() {
     *state() = fresh();
 }
 

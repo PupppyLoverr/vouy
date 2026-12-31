@@ -47,6 +47,9 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
 
 pub fn preview(name: &str, app: &mut App) -> bool {
     let chat = |id: &str| Route::Chat(format!("crew:{id}"));
+    if name.starts_with('X') {
+        demo::reset();
+    }
     match name {
         "XCrew" => app.open(Route::Crew),
         "XCrewSimple" => {
