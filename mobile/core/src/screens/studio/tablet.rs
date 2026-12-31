@@ -20,9 +20,14 @@ fn widths(app: &App) -> Vec<f32> {
     vec![SIDE, TASK, w - SIDE - TASK - GAP]
 }
 
-fn place(_: &App, route: &Route) -> Vec<(usize, Route)> {
+pub fn folder(app: &App, id: &str) -> Route {
+    let cwd = app.tasks().into_iter().find(|r| r.id == id).map(|r| r.cwd).filter(|c| !c.is_empty()).or_else(|| app.task(id).map(|t| t.cwd()).filter(|c| !c.is_empty()));
+    Route::Changes(cwd.unwrap_or_else(|| id.to_string()))
+}
+
+fn place(app: &App, route: &Route) -> Vec<(usize, Route)> {
     match route {
-        Route::Task(id) => vec![(1, Route::Task(id.clone())), (2, Route::Changes(id.clone()))],
+        Route::Task(id) => vec![(1, Route::Task(id.clone())), (2, folder(app, id))],
         Route::Changes(id) => vec![(2, Route::Changes(id.clone()))],
         _ => Vec::new(),
     }
@@ -59,11 +64,12 @@ pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
     }
     let id = match route {
         Route::Tasks => chosen(app),
-        Route::Task(id) | Route::Changes(id) => Some(id.clone()),
+        Route::Task(id) => Some(id.clone()),
+        Route::Changes(id) if !id.starts_with('/') => Some(id.clone()),
         _ => return None,
     };
     let (task, changes) = match &id {
-        Some(id) => (Pane::new(Route::Task(id.clone())), Pane::new(Route::Changes(id.clone()))),
+        Some(id) => (Pane::new(Route::Task(id.clone())), Pane::new(folder(app, id))),
         None => (Pane::new(Route::Tasks), Pane::of(Blank)),
     };
     Some(Box::new(Panes { panes: vec![Pane::new(Route::Side), task, changes], widths, place, frame }))

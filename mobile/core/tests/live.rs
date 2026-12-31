@@ -563,11 +563,20 @@ fn every_screen_works_against_a_real_server() {
     let list = routes(&server, &aurora, &ids, &extra);
     let named: BTreeSet<String> = list.iter().map(variant).collect();
     let mut faults = Vec::new();
-    for route in &list {
+    let mut wide: Vec<Route> = vec![Route::Tasks, Route::Changes(aurora.clone())];
+    for k in ["done", "failed", "asks", "running"] {
+        wide.extend([Route::Task(ids[k].clone()), Route::Changes(ids[k].clone())]);
+    }
+    let phone_room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    let tablet_room = Room { w: 1194., h: 834., top: 24., bottom: 20., ..Default::default() };
+    for (route, tablet) in list.iter().map(|r| (r, false)).chain(wide.iter().map(|r| (r, true))) {
+        if tablet != app.wide() {
+            w.take(app.event(Event::Room { room: if tablet { tablet_room } else { phone_room } }));
+        }
         app.open(Route::Home);
         w.take(app.settle(Duration::from_millis(50)));
         app.open(route.clone());
-        let live = matches!(route, Route::Task(id) | Route::Steps(id, _) if *id == ids["asks"] || *id == ids["running"]);
+        let live = matches!(route, Route::Task(id) | Route::Steps(id, _) | Route::Changes(id) if *id == ids["asks"] || *id == ids["running"]);
         let settled = w.wait(&mut app, Duration::from_secs(6), |a| a.asking().is_empty());
         w.wait(&mut app, Duration::from_secs(6), |a| live || !spinning(a));
         if !settled {
@@ -604,7 +613,8 @@ fn every_screen_works_against_a_real_server() {
             faults.push(format!("{route:?} draws nothing"));
         }
     }
-    eprintln!("walked {} screens of {} kinds in {:?}", list.len(), named.len(), started.elapsed());
+    w.take(app.event(Event::Room { room: phone_room }));
+    eprintln!("walked {} screens of {} kinds, and {} on a tablet, in {:?}", list.len(), named.len(), wide.len(), started.elapsed());
     if all_routes_named() != named.len() + 1 {
         faults.push(format!("not every kind of route was walked, only {named:?}"));
     }
