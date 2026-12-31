@@ -146,6 +146,7 @@ impl Span {
 
     pub fn mono(mut self) -> Self {
         self.font.mono = Some(true);
+        self.font.track.get_or_insert(0.);
         self
     }
 
@@ -682,6 +683,7 @@ impl Node {
 
     pub fn mono(mut self) -> Self {
         self.font.mono = Some(true);
+        self.font.track.get_or_insert(0.);
         self
     }
 

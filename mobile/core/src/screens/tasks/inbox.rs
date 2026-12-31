@@ -155,7 +155,7 @@ impl Inbox {
         let mut sub = vec![span(n.what.clone())];
         if let Some(code) = &n.code {
             sub.push(span(" "));
-            sub.push(span(code.clone()).mono().text_size(14.));
+            sub.push(span(code.clone()).mono().track(-0.16).text_size(14.));
         }
         if let Some(why) = n.why.as_ref().filter(|_| n.kind == "failed") {
             sub.push(span(format!(", {why}")));
@@ -164,13 +164,13 @@ impl Inbox {
             .role(Role::Button)
             .say(n.title.clone())
             .child(row().between().child(text(n.title.clone()).font(17., 22.).weight(600).one_line().flex1()).child(kit::face(&t, mood, 28.)))
-            .child(rich(sub).font(15., 21.).color(t.muted).mt(1.))
+            .child(rich(sub).font(15., 21.).color(t.muted).mt(1.).when(n.code.is_some(), |r| r.pb(1.)))
             .go(Route::Task(id.clone()));
         let button = |words: &str, main: bool| {
             let (bg, ink) = if main { (t.text, t.on) } else { (t.fill2, t.text) };
             center().flex1().h(44.).px(8.).round(14.).bg(bg).role(Role::Button).say(words).child(text(words.to_string()).font(16., 22.).weight(500).color(ink).nowrap())
         };
-        let mut buttons = row().gap(8.).mt(15.);
+        let mut buttons = row().gap(8.).mt(14.);
         match n.kind.as_str() {
             "failed" => {
                 buttons = buttons.child(button("Open", false).go(Route::Task(id.clone())));
@@ -192,7 +192,7 @@ impl Inbox {
                 }
             }
         }
-        col().mx(24.).pad(16., 0., 18., 0.).when(!last, |c| c.edge(0., 0., 1., 0., t.line)).child(head).child(buttons)
+        col().mx(24.).pad(16., 0., if last { 18. } else { 19. }, 0.).when(!last, |c| c.edge(0., 0., 1., 0., t.line)).child(head).child(buttons)
     }
 
     fn now(&mut self, cx: &mut Cx) -> Vec<Node> {
@@ -263,7 +263,7 @@ impl Inbox {
             let mut sub = vec![span(d.text.clone())];
             if let Some(code) = &d.code {
                 sub.push(span(" "));
-                sub.push(span(code.clone()).mono().text_size(14.));
+                sub.push(span(code.clone()).mono().track(-0.16).text_size(14.));
             }
             let id = Self::id(cx, &d.session);
             let words = col().flex1().child(text(d.title.clone()).font(17., 24.).weight(500).one_line()).child(rich(sub).font(15., 21.).color(t.muted).one_line());
