@@ -35,13 +35,20 @@ impl Refused {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Address {
     pub host: String,
     pub port: u16,
     pub pin: Option<String>,
     pub code: Option<String>,
     pub token: Option<String>,
+}
+
+impl std::fmt::Debug for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hidden = |v: &Option<String>| v.as_ref().map(|_| "hidden");
+        f.debug_struct("Address").field("host", &self.host).field("port", &self.port).field("pin", &self.pin).field("code", &hidden(&self.code)).field("token", &hidden(&self.token)).finish()
+    }
 }
 
 const BAD: &str = "This is not a link from a Vouy server.";
@@ -189,5 +196,12 @@ mod tests {
         for bad in ["", "vouy://", "vouy://pair?code=1", "https://a.example/", "http://a.example/#token=t", "vouy://u@h/?code=1", "vouy://YOUR-SERVER:7332/?code=c&pin=p"] {
             assert!(Address::read(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn keys_in_a_link_never_show_in_debug_output() {
+        let a = Address::read("https://a.example/#token=sekret-token&code=sekret-code").unwrap();
+        let shown = format!("{a:?}");
+        assert!(!shown.contains("sekret") && shown.contains("a.example"), "{shown}");
     }
 }
