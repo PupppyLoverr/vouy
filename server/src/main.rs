@@ -151,6 +151,7 @@ enum Incoming {
         raw_head: Vec<u8>,
     },
     Http(HttpRequest),
+    Connect(String, HashMap<String, String>, Vec<u8>),
     BadRequest(u16, &'static str),
 }
 
@@ -402,6 +403,7 @@ async fn dispatch_connection<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Serv
             let resp = handle_http(server, req).await;
             let _ = write_http_response(&mut stream, resp, origin.as_deref(), &public_url).await;
         }
+        Incoming::Connect(target, headers, rest) => phone::tunnel(server, stream, &target, &headers, rest).await,
         Incoming::BadRequest(status, msg) => {
             let resp = HttpResponse::json(status, json!({"ok": false, "error": msg}));
             let _ = write_http_response(&mut stream, resp, None, "").await;
@@ -488,6 +490,10 @@ async fn read_incoming<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Incoming,
         } else {
             headers.insert(key, val);
         }
+    }
+
+    if method == "CONNECT" {
+        return Ok(Incoming::Connect(path, headers, buf[head_end + 4..].to_vec()));
     }
 
     let is_ws = headers

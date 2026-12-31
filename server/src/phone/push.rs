@@ -419,7 +419,7 @@ fn note_for(server: &Server, row: &Value, kind: &'static str) -> Note {
     let mut task = json!({"session": row["session"], "run": run, "cwd": cwd, "project": project(cwd), "cut": false});
     let (title, body) = match kind {
         "ask" => {
-            let peek = server.hub.peek(run).map(|p| p.1).unwrap_or(Value::Null);
+            let peek = server.hub.asking(run).map(|p| p.1).unwrap_or(Value::Null);
             let (words, cut) = ask_words(if peek["tool"].is_object() { &peek["tool"] } else { &row["ask"] });
             task["ask"] = peek["ask"].clone();
             task["cut"] = json!(cut);
@@ -497,7 +497,7 @@ pub async fn watch(server: Arc<Server>, mut news: broadcast::Receiver<(String, A
             (_, "failed") => "failed",
             _ => continue,
         };
-        if server.hub.peek(run).is_some_and(|p| p.0) {
+        if server.hub.asking(run).is_some_and(|p| p.0) {
             continue;
         }
         let note = note_for(&server, row, kind);
