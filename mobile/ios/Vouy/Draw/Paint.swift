@@ -77,33 +77,24 @@ func cg(_ v: Float) -> CGFloat {
         kept[key] = f
         return f
     }
-
-    static func register(_ files: [Data]) {
-        for data in files {
-            guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider) else { continue }
-            if let name = font.postScriptName as String?, UIFont(name: name, size: 12) != nil { continue }
-            CTFontManagerRegisterGraphicsFont(font, nil)
-        }
-        kept.removeAll()
-    }
 }
 
 @MainActor enum Shapes {
     static var all: [UInt32: Shape] = [:]
-    static var paths: [UInt32: [CGPath]] = [:]
+    static var made: [UInt32: [CGPath]] = [:]
 
     static func keep(_ list: [Shape]) {
         for s in list {
             all[s.id] = s
-            paths[s.id] = nil
+            made[s.id] = nil
         }
     }
 
     static func paths(_ s: Shape) -> [CGPath] {
-        if let found = paths[s.id], all[s.id] == s { return found }
-        let made = s.strokes.map { makePath($0.points) }
-        if all[s.id] == s { paths[s.id] = made }
-        return made
+        if let found = made[s.id], all[s.id] == s { return found }
+        let list = s.strokes.map { makePath($0.points) }
+        if all[s.id] == s { made[s.id] = list }
+        return list
     }
 }
 
