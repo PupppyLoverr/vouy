@@ -270,16 +270,11 @@ mod tests {
         let mut text = para.repeat(800);
         let mut was = Grown::default();
         grow(&text, &mut was);
-        let began = std::time::Instant::now();
         for n in 0..50 {
             text.push_str(&format!("more {n} "));
-            grow(&text, &mut was);
+            let before = was.cut;
+            assert_eq!(grow(&text, &mut was), blocks(&text));
+            assert!(was.cut >= before && text.len() - was.cut < 1000, "{} of {}", was.cut, text.len());
         }
-        let grown = began.elapsed();
-        let began = std::time::Instant::now();
-        for _ in 0..50 {
-            blocks(&text);
-        }
-        assert!(grown * 3 < began.elapsed(), "{grown:?} against {:?}", began.elapsed());
     }
 }
