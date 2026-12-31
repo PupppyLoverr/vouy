@@ -20,8 +20,8 @@ pub fn long_tokens(n: u64) -> String {
         s.strip_suffix(".0").map_or(s.clone(), str::to_string)
     };
     match n {
-        1_000_000_000.. => format!("{} billion tokens", one(f / 1e9)),
-        1_000_000.. => format!("{} million tokens", one(f / 1e6)),
+        999_950_000.. => format!("{} billion tokens", one(f / 1e9)),
+        999_500.. => format!("{} million tokens", one(f / 1e6)),
         1_000.. => format!("{} thousand tokens", (f / 1e3).round()),
         1 => "1 token".into(),
         _ => format!("{n} tokens"),
@@ -30,7 +30,7 @@ pub fn long_tokens(n: u64) -> String {
 
 pub fn short_tokens(n: u64) -> String {
     match n {
-        50_000.. => format!("{:.1} M", n as f64 / 1e6),
+        95_000.. => format!("{:.1} M", n as f64 / 1e6),
         1_000.. => format!("{} K", (n as f64 / 1e3).round()),
         _ => n.to_string(),
     }
@@ -198,5 +198,10 @@ mod tests {
         assert_eq!(short_tokens(2_900_000), "2.9 M");
         assert_eq!(short_tokens(300_000), "0.3 M");
         assert_eq!(money(11.8), "$11.80");
+        assert_eq!(short_tokens(50_000), "50 K");
+        assert_eq!(short_tokens(95_000), "0.1 M");
+        assert_eq!(long_tokens(999_700), "1 million tokens");
+        assert_eq!(long_tokens(999_960_000), "1 billion tokens");
+        assert_eq!(long_tokens(999_400), "999 thousand tokens");
     }
 }
