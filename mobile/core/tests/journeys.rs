@@ -1,0 +1,738 @@
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use vouy_mobile::app::{App, Cmd, Did, Event, Room, Route};
+use vouy_mobile::core::Connection;
+use vouy_mobile::ui::{Kind, act};
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+#[derive(Default)]
+struct Phone {
+    keys: Mutex<HashMap<String, String>>,
+}
+
+impl vouy_mobile::app::Host for Phone {
+    fn wake(&self) {}
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size * 0.5
+    }
+
+    fn key_get(&self, name: String) -> Option<String> {
+        self.keys.lock().ok()?.get(&name).cloned()
+    }
+
+    fn key_set(&self, name: String, value: String) -> bool {
+        self.keys.lock().map(|mut k| k.insert(name, value)).is_ok()
+    }
+
+    fn key_remove(&self, name: String) {
+        if let Ok(mut k) = self.keys.lock() {
+            k.remove(&name);
+        }
+    }
+}
+
+struct Net {
+    up: Arc<AtomicBool>,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+    port: u16,
+}
+
+impl Net {
+    fn new(to: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port for the network");
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        let up = Arc::new(AtomicBool::new(true));
+        let open = Arc::new(Mutex::new(Vec::new()));
+        let (u, o) = (up.clone(), open.clone());
+        std::thread::spawn(move || {
+            for phone in listener.incoming().flatten() {
+                if !u.load(Ordering::SeqCst) {
+                    let _ = phone.shutdown(Shutdown::Both);
+                    continue;
+                }
+                let Ok(server) = TcpStream::connect(("127.0.0.1", to)) else {
+                    let _ = phone.shutdown(Shutdown::Both);
+                    continue;
+                };
+                if let Ok(mut all) = o.lock() {
+                    all.extend(phone.try_clone().ok());
+                    all.extend(server.try_clone().ok());
+                }
+                pump(phone.try_clone(), server.try_clone());
+                pump(server.try_clone(), phone.try_clone());
+            }
+        });
+        Self { up, open, port }
+    }
+
+    fn down(&self) {
+        self.up.store(false, Ordering::SeqCst);
+        if let Ok(mut all) = self.open.lock() {
+            for s in all.drain(..) {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+        }
+    }
+
+    fn back(&self) {
+        self.up.store(true, Ordering::SeqCst);
+    }
+}
+
+fn pump(from: std::io::Result<TcpStream>, to: std::io::Result<TcpStream>) {
+    let (Ok(mut from), Ok(mut to)) = (from, to) else { return };
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16384];
+        loop {
+            match from.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if to.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = to.shutdown(Shutdown::Both);
+    });
+}
+
+struct Rig {
+    top: PathBuf,
+    work: PathBuf,
+    name: String,
+    server_bin: PathBuf,
+    engine: PathBuf,
+    port: u16,
+    model_port: u16,
+    server: Option<Child>,
+    model: Option<Child>,
+    net: Net,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.net.down();
+        for child in [self.server.take(), self.model.take()].into_iter().flatten() {
+            stop(child);
+        }
+        if std::env::var_os("JOURNEY_KEEP").is_none() {
+            let _ = fs::remove_dir_all(&self.top);
+        }
+    }
+}
+
+fn stop(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap_or(0)
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|all| std::env::split_paths(&all).map(|d| d.join(name)).find(|p| p.is_file()))
+}
+
+fn found() -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let server_dir = here.join("../../server");
+    let server = std::env::var_os("VOUY_SERVER").map(PathBuf::from).unwrap_or_else(|| server_dir.join("target/debug/vouy-server"));
+    let engine = std::env::var_os("VOUY_ENGINE").map(PathBuf::from).or_else(|| on_path("vouy"))?;
+    let model = server_dir.join("smoke_model.py");
+    (server.is_file() && engine.is_file() && model.is_file() && on_path("python3").is_some() && on_path("git").is_some()).then_some((server, engine, model))
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(["-c", "user.name=Noor", "-c", "user.email=noor@example.com", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .current_dir(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok, "git {args:?}");
+}
+
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    Command::new("git").args(args).current_dir(dir).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+}
+
+fn put(path: PathBuf, body: impl AsRef<[u8]>) {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).expect("a folder");
+    }
+    fs::write(path, body).expect("a file");
+}
+
+fn prepare(work: &Path) {
+    let a = work.join("aurora");
+    put(a.join("README.md"), "# Aurora\n\nA small app.\n");
+    put(a.join("src/ui/card.rs"), "pub fn card() -> u32 {\n    1\n}\n");
+    put(a.join("src/main.rs"), "fn main() {\n    println!(\"hi\");\n}\n");
+    put(a.join("notes.txt"), "Buy milk\n");
+    git(&a, &["init", "-q"]);
+    git(&a, &["config", "user.name", "Noor"]);
+    git(&a, &["config", "user.email", "noor@example.com"]);
+    git(&a, &["add", "-A"]);
+    git(&a, &["commit", "-q", "-m", "First version"]);
+    let site = work.join("site");
+    put(site.join("index.html"), "<!doctype html><title>Site</title><h1>Hello</h1>\n");
+    git(&site, &["init", "-q"]);
+    git(&site, &["add", "-A"]);
+    git(&site, &["commit", "-q", "-m", "Site"]);
+}
+
+impl Rig {
+    fn new() -> Option<Self> {
+        Self::named("Office Mac mini", "auto")
+    }
+
+    fn named(name: &str, mode: &str) -> Option<Self> {
+        let Some((server_bin, engine, model)) = found() else {
+            eprintln!("skipped: the journeys need server/target/debug/vouy-server (or VOUY_SERVER), the engine (VOUY_ENGINE or vouy on PATH), python3 and git");
+            return None;
+        };
+        let top = std::env::temp_dir().join(format!("vouy-journey-{}-{}", std::process::id(), free_port()));
+        let _ = fs::remove_dir_all(&top);
+        let work = top.join("work");
+        put(top.join("data/home/.vouy/settings.json"), format!("{{\"permission_mode\": \"{mode}\"}}\n"));
+        fs::create_dir_all(&work).expect("a work folder");
+        prepare(&work);
+        let model_port = free_port();
+        let log = fs::File::create(top.join("model.err")).expect("a model log");
+        let model = Command::new("python3")
+            .arg(&model)
+            .arg(model_port.to_string())
+            .arg(top.join("model.log"))
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .expect("the fake model starts");
+        let port = free_port();
+        let net = Net::new(port);
+        let mut rig = Rig { top, work, name: name.into(), server_bin, engine, port, model_port, server: None, model: Some(model), net };
+        rig.start();
+        Some(rig)
+    }
+
+    fn start(&mut self) {
+        let log_path = self.top.join("server.log");
+        let log = fs::OpenOptions::new().create(true).append(true).open(&log_path).expect("a server log");
+        let err = log.try_clone().expect("a server log");
+        let mut cmd = Command::new(&self.server_bin);
+        cmd.current_dir(&self.top)
+            .env("VOUY_DATA", self.top.join("data"))
+            .env("VOUY_WORK", &self.work)
+            .env("VOUY_LISTEN", format!("127.0.0.1:{}", self.port))
+            .env("VOUY_HOST", "127.0.0.1")
+            .env("VOUY_NO_WIZARD", "1")
+            .env("VOUY_NAME", &self.name)
+            .env("VOUY_ENGINE", &self.engine)
+            .env("VOUY_PROVIDER_URL", format!("http://127.0.0.1:{}/v1", self.model_port))
+            .env("VOUY_PROVIDER_KEY", "test")
+            .env("VOUY_MODEL", "fake-1")
+            .env("VOUY_TELEGRAM_API", format!("http://127.0.0.1:{}", free_port()))
+            .env("VOUY_PUSH_RELAY", format!("http://127.0.0.1:{}", free_port()))
+            .stdout(log)
+            .stderr(err);
+        if Command::new("id").arg("-u").output().is_ok_and(|o| o.stdout.starts_with(b"0\n")) {
+            cmd.env("VOUY_USER", "0");
+        }
+        self.server = Some(cmd.spawn().expect("the server starts"));
+    }
+
+    fn first_link(&self) -> String {
+        let end = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < end {
+            let log = fs::read_to_string(self.top.join("server.log")).unwrap_or_default();
+            if let Some(at) = log.find("vouy://") {
+                let link = log[at..].split_whitespace().next().unwrap_or_default().to_string();
+                return link.replacen(&format!(":{}", self.port), &format!(":{}", self.net.port), 1);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the server printed no link:\n{}", fs::read_to_string(self.top.join("server.log")).unwrap_or_default());
+    }
+
+    fn kill_server(&mut self) {
+        if let Some(child) = self.server.take() {
+            stop(child);
+        }
+    }
+
+    fn aurora(&self) -> PathBuf {
+        self.work.join("aurora")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.top.join("data/home")
+    }
+
+    fn model_log(&self) -> String {
+        fs::read_to_string(self.top.join("model.log")).unwrap_or_default()
+    }
+}
+
+struct Person {
+    app: App,
+    faults: Vec<String>,
+    toasts: Vec<String>,
+    sorry: Vec<String>,
+    said: Vec<String>,
+    cmds: Vec<Cmd>,
+    step: String,
+}
+
+fn room() -> Room {
+    Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() }
+}
+
+fn open_app(dir: &Path, phone: &Arc<Phone>) -> App {
+    let at = dir.display().to_string();
+    let host: Arc<dyn vouy_mobile::app::Host> = phone.clone();
+    let mut app = App::new(host, &at, &format!("{at}/cache"), "Test phone").expect("the app opens");
+    app.event(Event::Start { room: room(), dark: true, still: true, tablet: false, zone: 0, screen: None });
+    app
+}
+
+impl Person {
+    fn new(dir: &Path, phone: &Arc<Phone>) -> Self {
+        let app = open_app(dir, phone);
+        let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), cmds: Vec::new(), step: String::new() };
+        p.settle(300);
+        p
+    }
+
+    fn take(&mut self, cmds: Vec<Cmd>) {
+        for c in cmds {
+            match &c {
+                Cmd::Toast { text, bad: true } => self.sorry.push(text.clone()),
+                Cmd::Toast { text, bad: false } => self.toasts.push(text.clone()),
+                Cmd::Speak { text, .. } => self.said.push(text.clone()),
+                _ => {}
+            }
+            self.cmds.push(c);
+        }
+    }
+
+    fn settle(&mut self, ms: u64) {
+        let cmds = self.app.settle(Duration::from_millis(ms));
+        self.take(cmds);
+    }
+
+    fn send(&mut self, e: Event) {
+        let cmds = self.app.event(e);
+        self.take(cmds);
+    }
+
+    fn words(&self) -> String {
+        let typed: Vec<String> = self.app.top_canvas().into_iter().flat_map(|c| c.list()).filter_map(|i| if let Kind::Input { text, .. } = &i.kind { Some(text.clone()) } else { None }).collect();
+        format!("{}{}", self.app.top_canvas().map(|c| c.words()).unwrap_or_default(), typed.join("\n"))
+    }
+
+    fn labels(&self) -> Vec<String> {
+        self.app
+            .top_canvas()
+            .into_iter()
+            .flat_map(|c| c.list())
+            .filter(|i| i.acts & (act::TAP | act::HOLD) != 0 || matches!(i.kind, Kind::Toggle { .. } | Kind::Input { .. }))
+            .map(|i| i.label.clone())
+            .filter(|l| !l.is_empty())
+            .collect()
+    }
+
+    fn print(&self) -> String {
+        format!("on {:?}\n  words: {}\n  buttons: {:?}", self.app.top_route(), self.words().replace('\n', " | "), self.labels())
+    }
+
+    fn fault(&mut self, what: impl Into<String>) {
+        let what = what.into();
+        let at = self.print();
+        self.faults.push(format!("[{}] {what}\n  {at}", self.step));
+    }
+
+    fn check(&mut self, ok: bool, what: &str) -> bool {
+        if !ok {
+            self.fault(what);
+        }
+        for r in self.app.refused() {
+            if !r.ends_with("Not connected to your server.") {
+                self.fault(format!("{what}: refused {r}"));
+            }
+        }
+        for f in self.app.faults() {
+            self.fault(format!("{what}: can't read {f}"));
+        }
+        for s in std::mem::take(&mut self.sorry) {
+            self.fault(format!("{what}: said sorry: {s}"));
+        }
+        ok
+    }
+
+    fn show(&self, tag: &str) {
+        if std::env::var_os("JOURNEY_SHOW").is_some() {
+            eprintln!("--- {tag}: {}", self.print());
+        }
+    }
+
+    fn step(&mut self, name: &str) {
+        self.step = name.into();
+        eprintln!("  {name}");
+    }
+
+    fn print_mark(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        format!("{:?}", self.app.top_route()).hash(&mut h);
+        self.app.depth().hash(&mut h);
+        for i in self.app.top_canvas().into_iter().flat_map(|c| c.list()) {
+            format!("{:?}{:?}{}{}{}", i.kind, i.look, i.label, i.value, i.on).hash(&mut h);
+        }
+        h.finish()
+    }
+
+    fn until(&mut self, most: Duration, done: impl Fn(&mut Self) -> bool) -> bool {
+        let end = Instant::now() + most;
+        loop {
+            self.settle(100);
+            if done(self) {
+                return true;
+            }
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn read(&mut self) {
+        self.until(Duration::from_millis(800), |_| false);
+    }
+
+    fn see(&mut self, words: &str, secs: u64) -> bool {
+        let ok = self.until(Duration::from_secs(secs), |p| p.words().contains(words));
+        self.check(ok, &format!("expected to see {words:?}"))
+    }
+
+    fn gone(&mut self, words: &str, secs: u64) -> bool {
+        let ok = self.until(Duration::from_secs(secs), |p| !p.words().contains(words));
+        self.check(ok, &format!("expected {words:?} to go away"))
+    }
+
+    fn find(&self, words: &str) -> Option<(u32, u64, bool)> {
+        let surface = self.app.at_top()?;
+        let c = self.app.top_canvas()?;
+        let id = c.find(words)?;
+        let item = c.list().into_iter().find(|i| i.id == id)?;
+        Some((surface, id, item.acts & act::TAP != 0))
+    }
+
+    fn tap(&mut self, words: &str) -> bool {
+        let Some((surface, item, taps)) = self.find(words) else {
+            return self.check(false, &format!("nothing to press called {words:?}"));
+        };
+        let before = self.print_mark();
+        let started = Instant::now();
+        self.send(Event::Did { surface, item, what: if taps { Did::Tap } else { Did::Toggle { on: true } } });
+        let alive = self.until(Duration::from_secs(1), |p| p.print_mark() != before || p.cmds.iter().any(|c| matches!(c, Cmd::Toast { .. } | Cmd::Haptic { .. })));
+        self.cmds.clear();
+        if !alive {
+            self.fault(format!("no sign of life within a second of pressing {words:?}"));
+        }
+        let _ = started;
+        self.settle(150);
+        self.check(true, &format!("pressing {words:?}"))
+    }
+
+    fn hold(&mut self, words: &str) -> bool {
+        let Some((surface, item, _)) = self.find(words) else {
+            return self.check(false, &format!("nothing to hold called {words:?}"));
+        };
+        self.send(Event::Did { surface, item, what: Did::Hold });
+        self.settle(200);
+        self.check(true, &format!("holding {words:?}"))
+    }
+
+    fn tap_if(&mut self, words: &str) -> bool {
+        self.find(words).is_some() && self.tap(words)
+    }
+
+    fn field(&self, hint: &str) -> Option<(u32, u64)> {
+        let surface = self.app.at_top()?;
+        let c = self.app.top_canvas()?;
+        c.list().iter().find(|i| matches!(&i.kind, Kind::Input { hint: h, .. } if h.contains(hint)) || (matches!(i.kind, Kind::Input { .. }) && i.label.contains(hint))).map(|i| (surface, i.id))
+    }
+
+    fn typ(&mut self, hint: &str, words: &str) -> bool {
+        let mut found = self.field(hint);
+        if found.is_none() && self.find(hint).is_some() {
+            self.tap(hint);
+            found = self.field(hint);
+        }
+        if let Some((surface, item)) = found {
+            self.send(Event::Did { surface, item, what: Did::Focus { on: true } });
+            self.send(Event::Did { surface, item, what: Did::Text { text: words.into() } });
+            self.settle(100);
+        }
+        self.check(found.is_some(), &format!("no field {hint:?} to type in"))
+    }
+
+    fn submit(&mut self, hint: &str) -> bool {
+        let found = self.field(hint);
+        if let Some((surface, item)) = found {
+            self.send(Event::Did { surface, item, what: Did::Submit });
+            self.settle(150);
+        }
+        self.check(found.is_some(), &format!("no field {hint:?} to submit"))
+    }
+
+    fn swipe_away(&mut self) {
+        if matches!(self.app.top_route(), Some(Route::Home | Route::Tasks | Route::Crew | Route::More | Route::Welcome)) {
+            return self.fault("there is nothing to swipe away");
+        }
+        if let Some(surface) = self.app.at_top() {
+            self.send(Event::Gone { surface });
+            self.settle(150);
+        }
+    }
+
+    fn back_to(&mut self, route: Route, most: usize) -> bool {
+        for _ in 0..most {
+            if self.app.top_route() == Some(route.clone()) {
+                return true;
+            }
+            self.swipe_away();
+        }
+        let ok = self.app.top_route() == Some(route.clone());
+        self.check(ok, &format!("could not get back to {route:?}"))
+    }
+
+    fn home(&mut self) {
+        for _ in 0..8 {
+            if matches!(self.app.top_route(), Some(Route::Home | Route::Tasks | Route::Crew | Route::More)) {
+                break;
+            }
+            self.swipe_away();
+        }
+        if self.app.top_route() != Some(Route::Home) {
+            self.tap("Home");
+        }
+        self.check(self.app.top_route() == Some(Route::Home), "back on Home");
+    }
+
+    fn toggle(&self, label: &str) -> Option<bool> {
+        self.app.top_canvas()?.list().iter().find_map(|i| match i.kind {
+            Kind::Toggle { on, .. } if i.label.contains(label) => Some(on),
+            _ => None,
+        })
+    }
+
+    fn flip(&mut self, label: &str) -> bool {
+        let found = self.app.at_top().and_then(|surface| {
+            let all = self.app.top_canvas()?.list();
+            let by: HashMap<u64, u64> = all.iter().map(|i| (i.id, i.parent)).collect();
+            let up = |mut id: u64| {
+                let mut out = vec![id];
+                while let Some(p) = by.get(&id).copied().filter(|p| *p != id && out.len() < 12) {
+                    out.push(p);
+                    id = p;
+                }
+                out
+            };
+            if let Some((id, on)) = all.iter().find_map(|i| match i.kind {
+                Kind::Toggle { on, .. } if !i.label.is_empty() && i.label.contains(label) => Some((i.id, on)),
+                _ => None,
+            }) {
+                return Some((surface, id, on));
+            }
+            let words = all.iter().find(|i| matches!(&i.kind, Kind::Text { runs, .. } if runs.iter().map(|r| r.text.as_str()).collect::<String>().contains(label)))?;
+            let near = up(words.id);
+            all.iter()
+                .filter_map(|i| match i.kind {
+                    Kind::Toggle { on, .. } => up(i.id).iter().position(|a| near.contains(a)).map(|d| (d, i.id, on)),
+                    _ => None,
+                })
+                .min()
+                .map(|(_, id, on)| (surface, id, on))
+        });
+        if let Some((surface, item, on)) = found {
+            self.send(Event::Did { surface, item, what: Did::Toggle { on: !on } });
+            self.settle(200);
+        }
+        self.check(found.is_some(), &format!("no switch for {label:?}"))
+    }
+
+    fn online(&mut self, secs: u64) -> bool {
+        let ok = self.until(Duration::from_secs(secs), |p| p.app.servers().iter().any(|s| s.line == Connection::Online));
+        self.check(ok, "the server is online")
+    }
+
+    fn pair(&mut self, link: &str) {
+        self.step("pair");
+        self.send(Event::Url { url: link.into() });
+        self.see("Continue", 5);
+        self.check(self.app.servers().is_empty(), "nothing is paired before a yes");
+        self.tap("Continue");
+        self.see("Agree and connect", 15);
+        self.tap("Agree and connect");
+        let home = self.until(Duration::from_secs(10), |p| p.app.top_route() == Some(Route::Home));
+        self.check(home, "home opens after pairing");
+        self.online(10);
+    }
+
+    fn done(self, name: &str) -> App {
+        assert!(self.faults.is_empty(), "{name}: {} faults:\n{}", self.faults.len(), self.faults.join("\n\n"));
+        self.app
+    }
+}
+
+fn begin(name: &str) -> Option<(std::sync::MutexGuard<'static, ()>, Rig, Arc<Phone>, PathBuf)> {
+    begin_in(name, "auto")
+}
+
+fn begin_in(name: &str, mode: &str) -> Option<(std::sync::MutexGuard<'static, ()>, Rig, Arc<Phone>, PathBuf)> {
+    let lock = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = Rig::named("Office Mac mini", mode)?;
+    eprintln!("journey: {name}");
+    let dir = rig.top.join("phone");
+    Some((lock, rig, Arc::new(Phone::default()), dir))
+}
+
+fn paired(rig: &Rig, phone: &Arc<Phone>, dir: &Path) -> Person {
+    let mut p = Person::new(dir, phone);
+    let link = rig.first_link();
+    p.pair(&link);
+    p
+}
+
+#[test]
+fn j01_first_open_pair_and_land_on_home() {
+    let Some((_l, rig, phone, dir)) = begin("first open") else { return };
+    let mut p = Person::new(&dir, &phone);
+    p.step("welcome");
+    p.check(p.app.top_route() == Some(Route::Welcome), "a fresh app starts on the welcome screen");
+    let link = rig.first_link();
+    p.send(Event::Url { url: link });
+    p.step("read who it is");
+    p.see("Continue", 5);
+    p.see("127.0.0.1", 2);
+    p.tap("Continue");
+    p.see("Agree and connect", 15);
+    p.see("Office Mac mini", 2);
+    p.tap("Agree and connect");
+    let home = p.until(Duration::from_secs(10), |p| p.app.top_route() == Some(Route::Home));
+    p.check(home, "home opens after pairing");
+    p.online(10);
+    p.check(!p.app.demo(), "no demo data");
+    p.see("Tell Vouy", 5);
+    p.done("first open");
+}
+
+#[test]
+fn j02_a_task_from_start_to_commit() {
+    let Some((_l, rig, phone, dir)) = begin_in("a task from start to commit", "ask") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    let aurora = rig.aurora();
+    p.step("write in a chosen folder with a chosen model");
+    p.tap("Tell Vouy");
+    p.tap("Project");
+    p.see("site", 5);
+    p.tap("aurora");
+    p.see("aurora", 2);
+    p.tap("Model");
+    p.see("Fake 1", 5);
+    p.flip("Fast mode");
+    p.swipe_away();
+    let fast = p.app.draft("new").picks.iter().any(|(k, v)| k == "fast" && v == "true");
+    p.check(fast, "fast mode is picked");
+    p.typ("Tell Vouy", &write_file("one.txt", "one"));
+    p.tap("Send");
+    p.step("watch it work and get asked");
+    let opened = p.until(Duration::from_secs(5), |p| matches!(p.app.top_route(), Some(Route::Task(_))));
+    p.check(opened, "sending opens the task");
+    p.see("Edit this file?", 20);
+    p.see("one.txt", 1);
+    p.read();
+    p.tap("Allow");
+    p.step("see the answer and the changed file");
+    p.see("wrote one.txt", 20);
+    p.see("1 file changed", 5);
+    let id = match p.app.top_route() {
+        Some(Route::Task(id)) => id,
+        _ => String::new(),
+    };
+    let options = p.app.task(&id).map(|t| t.view(0).options).unwrap_or_default();
+    let fast = options.iter().find(|o| o.id.contains("fast")).map(|o| o.current.clone());
+    p.check(fast.as_deref().is_none_or(|v| v == "true" || v == "on"), &format!("the task runs in fast mode, not {fast:?}"));
+    p.check(fs::read_to_string(aurora.join("one.txt")).is_ok_and(|t| t.contains("one")), "the file is written on the server");
+    p.typ("Tell Vouy more", &write_file("two.txt", "two"));
+    p.tap("Send");
+    p.see("Edit this file?", 20);
+    p.read();
+    p.tap("Allow");
+    p.see("wrote two.txt", 20);
+    p.step("see its steps");
+    p.tap("Edited two.txt");
+    p.see("two", 2);
+    p.tap("Edited two.txt");
+    p.step("open the change and comment on a line");
+    p.tap("1 file changed, review");
+    p.see("2 files", 10);
+    p.tap("two.txt");
+    p.hold("Line 1, two");
+    let writing = p.until(Duration::from_secs(2), |p| p.app.top_route() == Some(Route::Write));
+    p.check(writing, "holding a line starts a message about it");
+    p.see("two.txt, line 1:", 2);
+    p.typ("Tell Vouy", "two.txt, line 1: say three here");
+    p.tap("Send");
+    let sent = p.until(Duration::from_secs(10), |p| matches!(p.app.top_route(), Some(Route::Task(_))));
+    p.check(sent, "the comment goes to Vouy");
+    p.see("say three here", 5);
+    p.until(Duration::from_secs(10), |p| p.app.tasks().iter().all(|t| !t.title.is_empty()));
+    p.swipe_away();
+    p.step("undo one file");
+    p.check(p.app.top_route() == Some(Route::Changes(aurora.display().to_string())), "back on the changes");
+    p.tap("Undo");
+    p.see("2 files changed in this task", 10);
+    p.tap("Go back");
+    p.see("Later turns are undone too", 3);
+    p.tap("Go back");
+    if p.words().contains("Replace them") {
+        p.tap("Replace them");
+    }
+    let undone = p.until(Duration::from_secs(10), |_| !aurora.join("two.txt").exists());
+    p.check(undone, "undo puts two.txt back");
+    p.check(aurora.join("one.txt").exists(), "undo leaves one.txt alone");
+    p.swipe_away();
+    p.step("commit");
+    p.gone("two.txt", 10);
+    p.tap("Commit");
+    p.gone("Writing a message", 15);
+    p.tap("Edit the message");
+    p.typ("Title", "Add one");
+    p.tap("Commit");
+    let committed = p.until(Duration::from_secs(15), |_| git_out(&aurora, &["log", "--oneline", "-3"]).contains("Add one"));
+    p.check(committed, "commit makes a git commit");
+    let files = git_out(&aurora, &["show", "--name-only", "--format=", "HEAD"]);
+    p.check(files.trim() == "one.txt", &format!("the commit holds only one.txt, not {files:?}"));
+    p.see("Nothing changed", 10);
+    p.done("a task from start to commit");
+}
+
+fn write_file(path: &str, body: &str) -> String {
+    format!("TOOL:write_file:{{\"path\": \"{path}\", \"content\": \"{body}\"}}:END")
+}

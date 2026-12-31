@@ -207,7 +207,13 @@ impl Run {
     }
 
     fn row(&self, i: &Inner) {
-        let row = json!({"list": i.row(&self.id)});
+        let mut row = i.row(&self.id);
+        if let (Some(server), "idle" | "failed") = (self.server.upgrade(), i.state()) {
+            let mut one = vec![row.clone()];
+            crate::phone::sessions::dress(&server, &self.owner, &mut one);
+            row = one.pop().unwrap_or(row);
+        }
+        let row = json!({"list": row});
         let _ = self.news.send((self.owner.clone(), row.to_string().into()));
     }
 
