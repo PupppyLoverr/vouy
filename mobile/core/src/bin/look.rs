@@ -44,9 +44,12 @@ fn main() {
         let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))).unwrap_or((390., 844.));
         let data = Path::new(out).join("data").join(name);
         let _ = std::fs::remove_dir_all(&data);
-        let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &data.join("cache").display().to_string(), "Preview").expect("app");
+        let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &std::env::temp_dir().join(format!("vouy-look-cache-{name}")).display().to_string(), "Preview").expect("app");
         let phone = w < 500.;
         let room = Room { w, h, top: if phone { 47. } else { 24. }, bottom: if phone { 34. } else { 20. }, ..Default::default() };
+        if std::env::var("LOOK_LIGHT").is_ok() {
+            app.set_style(|s| s.mode = vouy_mobile::app::Mode::Light);
+        }
         let began = Instant::now();
         app.event(Event::Start { room, dark: true, still: true, tablet: !phone, zone: 0, screen: Some(name.into()) });
         let first = began.elapsed();

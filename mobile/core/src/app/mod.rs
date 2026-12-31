@@ -835,6 +835,14 @@ impl Cx<'_> {
     pub fn blur(&mut self) {
         self.cmd(Cmd::Blur);
     }
+
+    pub fn web(&mut self, step: WebStep) {
+        let surface = self.at;
+        let found = self.surfaces.get(&surface).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
+        if let Some(item) = found {
+            self.cmd(Cmd::Web { surface, item: item.id, step });
+        }
+    }
 }
 
 #[derive(uniffi::Object)]
