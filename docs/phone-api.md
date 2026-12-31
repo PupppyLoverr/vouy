@@ -2041,6 +2041,25 @@ Request: any of `{"name":"Sam","does":"Developer","use_name":true,"picture":"dat
 With `use_name` on, new tasks are told your name and what you do, so replies can use them.
 In an organization your name also changes for the admin.
 
+### team.leave
+
+A member leaves the team from their own phone (XTeamAdmin, your own row). Request: `{}`. Answer: `{"left":true}`.
+They are signed out of every app about a second later, and their phones get no more notifications from this server.
+Their tasks, crew and memories stay on the server; nobody else can open their tasks from a phone. To remove them, use `team.forget` first.
+Errors: `You're the last admin. Make someone else an admin first.`, and for the server's own phone (it is not a member)
+`This server is yours, so you can't leave it. Remove it from this phone instead.`
+
+### team.forget
+
+Deletes everything this server keeps for the person who asks (Privacy and security, Delete). Request: `{}`.
+Answer: `{"tasks":4,"memories":0,"phones":1,"work_stays":false}`.
+
+- Their open tasks are closed, then every task they own goes: its log, its line in the task list, pins and archive marks, Undo records, inbox and history lines.
+- In an organization: their own crew, flock and tides folder, their profile and picture, their pet setting and their phones' notification sign-ups.
+- For the server's own phone (`work_stays` true): every task that is not a member's, including ones from the desktop app, the server's crew, flock and tides, every memory, the profile and the notification sign-ups.
+  Files in the work folder stay, and so do the server's settings, AI accounts and members' data.
+- Membership stays: call `team.leave` after it to leave too. Nothing of another member is changed.
+
 ## texts: send Vouy a task from another app
 
 Screen: XText. Changing anything needs an admin (or the owner's linked phone): `Only an admin can change this.`
@@ -2328,4 +2347,4 @@ Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own l
 The server runs some ops of its own in a short-lived helper. A phone that sends one gets "This server is older or newer than your app. Update both."
 They are `accounts.row`, `accounts.save_signin`, `crew.post`, `crew.prompt`, `crew.reply`, `crew.task_next`, `crew.task_done`,
 `crew.task_halt`, `crew.task_resume`, `git.describe`, `git.mark_begin`, `git.mark_end`, `git.told`, `git.turns`,
-`sessions.forget`, `texts.paired`, `texts.bot_error`, `tides.begin`, `tides.due`, `tides.finish`, `tides.settle`, `tides.touch`.
+`sessions.forget`, `sessions.wipe`, `texts.paired`, `texts.bot_error`, `tides.begin`, `tides.due`, `tides.finish`, `tides.settle`, `tides.touch`.

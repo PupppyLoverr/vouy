@@ -183,6 +183,25 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
     }
 }
 
+pub fn owned(server: &Server, owner: &str) -> Vec<String> {
+    let owners = inbox::state(&server.config.data, "owners.json");
+    let mut ids: Vec<String> = store::tasks(&home(server)).into_iter().map(|t| t.id).filter(|id| inbox::owner_of(&owners, id) == owner).collect();
+    ids.extend(owners.as_object().into_iter().flatten().filter(|(id, o)| o.as_str() == Some(owner) && !ids.contains(id)).map(|(id, _)| id.clone()).collect::<Vec<_>>());
+    ids
+}
+
+pub fn let_go(server: &Server, owner: &str, ids: &[String]) {
+    let data = &server.config.data;
+    for name in ["owners.json", "from.json", "inbox.json"] {
+        inbox::change(data, name, |v| {
+            if let Some(o) = v.as_object_mut() {
+                o.retain(|id, _| !ids.contains(id));
+            }
+        });
+    }
+    inbox::drop_owner(data, owner);
+}
+
 fn mine(server: &Server, owner: &str, id: &str) -> bool {
     inbox::owner_of(&inbox::state(&server.config.data, "owners.json"), id) == owner
 }

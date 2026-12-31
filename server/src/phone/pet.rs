@@ -57,6 +57,17 @@ fn save(data: &Path, me: &str, on: bool) -> Result<bool, String> {
     Ok(true)
 }
 
+pub fn forget(data: &Path, who: &WsIdentity) {
+    let _held = lock(&SAVE);
+    let file = path(data);
+    let mut all = read_json(&file);
+    if let Some(o) = all.as_object_mut()
+        && o.remove(&owner(who)).is_some()
+    {
+        let _ = write_json(&file, &all);
+    }
+}
+
 fn change(data: &Path, me: &str, on: bool, from: u64) -> Result<bool, String> {
     let changed = save(data, me, on)?;
     if changed {

@@ -26,6 +26,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "search" => search(at, &tasks, ask),
         "pages" => Ok(pages(at, &tasks)),
         "forget" => store::erase(&at.home, &ids(ask)).map(|n| json!({"deleted": n})),
+        "wipe" => wipe(at, ask),
         _ => Err(unknown()),
     }
 }
@@ -60,8 +61,41 @@ fn mark(at: &Place, tasks: &[Task], ask: &Value, key: &str) -> Result<usize, Str
 fn delete(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
     let ids = known(tasks, ask)?;
     let n = store::erase(&at.home, &ids)?;
-    let _one = store::hold_marks(&at.home);
-    let mut v = store::marks(&at.home);
+    unmark(&at.home, &ids);
+    Ok(json!({"deleted": n}))
+}
+
+const OWN: [&str; 7] = ["crew", "flock", "flocks", "flock-phone", "monitors", "tides-runs", "tides-phone"];
+
+fn wipe(at: &Place, ask: &Value) -> Answer {
+    let ids: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id| store::safe_id(id)).map(str::to_string).collect();
+    let mut n = 0;
+    for part in ids.chunks(500) {
+        n += store::erase(&at.home, part)?;
+    }
+    store::strip(&at.home, &ids);
+    unmark(&at.home, &ids);
+    if let Some(p) = ask["people"].as_str().filter(|p| !p.is_empty()) {
+        let _ = std::fs::remove_dir_all(crate::phone::crew::kit::root(&at.home, p));
+    }
+    let mut memories = 0;
+    if ask["own"] == true {
+        let vouy = at.home.join(".vouy");
+        for d in OWN {
+            let _ = std::fs::remove_dir_all(vouy.join(d));
+        }
+        let _ = std::fs::remove_file(vouy.join("crew.json"));
+        if crate::phone::knows::vouy(at).join("vouy.db").exists() {
+            let db = crate::phone::knows::memory::db(at)?;
+            memories = db.execute("DELETE FROM memories", []).map_err(|_| "Your memories could not be deleted.".to_string())?;
+        }
+    }
+    Ok(json!({"tasks": n, "memories": memories}))
+}
+
+fn unmark(home: &Path, ids: &[String]) {
+    let _one = store::hold_marks(home);
+    let mut v = store::marks(home);
     let mut touched = false;
     for key in ["pinned_threads", "archived_threads"] {
         let set = store::marked(&v, key);
@@ -73,9 +107,8 @@ fn delete(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
         }
     }
     if touched {
-        let _ = store::save_marks(&at.home, &v);
+        let _ = store::save_marks(home, &v);
     }
-    Ok(json!({"deleted": n}))
 }
 
 fn fork(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
