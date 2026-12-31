@@ -19,8 +19,11 @@ pub struct Me {
     pub does: String,
     pub use_name: bool,
     pub team: Option<String>,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub role: String,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub role_label: String,
+    #[serde(deserialize_with = "crate::kit::or_default")]
     pub signin: String,
 }
 

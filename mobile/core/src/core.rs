@@ -429,11 +429,17 @@ fn words(v: &Value) -> Option<String> {
 
 fn listed(v: &Value) -> Option<Listed> {
     let ask = (!v["ask"].is_null()).then(|| view::ask("", &json!({"toolCall": v["ask"], "options": []})));
+    let why = words(&v["why"]);
+    let changed = small(&v["added"]).unwrap_or(0) + small(&v["removed"]).unwrap_or(0) > 0;
+    let state = match state_of(&v["state"]) {
+        TaskState::Idle if why.is_some() => TaskState::Failed,
+        s => s,
+    };
     Some(Listed {
         session: v["session"].as_str()?.into(),
         title: v["title"].as_str().map(crate::session::visible).filter(|t| !t.is_empty()).map(str::to_string),
         cwd: v["cwd"].as_str().unwrap_or_default().into(),
-        state: state_of(&v["state"]),
+        state,
         detail: ask.map(|a| a.detail),
         updated: v["epoch"].as_i64().or_else(|| epoch(v["updated"].as_str()?)),
         more: RowMore {
@@ -442,9 +448,9 @@ fn listed(v: &Value) -> Option<Listed> {
             question: v["question"] == true || v["ask"]["kind"] == "question",
             started: v["started"].as_i64(),
             files: small(&v["files"]),
-            added: small(&v["added"]),
-            removed: small(&v["removed"]),
-            why: words(&v["why"]),
+            added: small(&v["added"]).filter(|_| changed),
+            removed: small(&v["removed"]).filter(|_| changed),
+            why,
             doing: words(&v["doing"]),
             from: words(&v["from"]),
         },
@@ -1144,8 +1150,26 @@ impl Task {
     }
 
     pub async fn rename(self: Arc<Self>, title: String) -> CoreResult<()> {
-        let run = self.run()?;
-        self.ask(json!({"op": "rename", "run": run, "title": title})).await?;
+        let held = self.run().is_err();
+        if held {
+            self.clone().watch();
+        }
+        let mut run = self.run();
+        for _ in 0..100 {
+            if run.is_ok() || !self.server.online() {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+            run = self.run();
+        }
+        let got = match run {
+            Ok(run) => self.ask(json!({"op": "rename", "run": run, "title": title})).await,
+            Err(e) => Err(e.into()),
+        };
+        if held {
+            self.clone().unwatch();
+        }
+        got?;
         let mut d = lock(&self.data);
         d.session.title = Some(title);
         d.session.touch();
@@ -1429,6 +1453,14 @@ mod tests {
         assert_eq!(epoch("1970-01-02T00:00:01.000Z"), Some(86_401));
         assert_eq!(epoch("2026-12-31T05:04:44Z"), Some(1_798_693_484));
         assert_eq!(epoch("soon"), None);
+    }
+
+    #[test]
+    fn a_row_with_why_failed() {
+        let state = |v: Value| listed(&v).map(|r| r.state);
+        assert_eq!(state(json!({"session": "s", "state": "idle", "why": "Invalid request"})), Some(TaskState::Failed));
+        assert_eq!(state(json!({"session": "s", "state": "idle", "why": null})), Some(TaskState::Idle));
+        assert_eq!(state(json!({"session": "s", "state": "working"})), Some(TaskState::Working));
     }
 
     #[test]

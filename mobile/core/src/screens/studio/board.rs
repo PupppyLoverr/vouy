@@ -325,7 +325,7 @@ pub struct BoardFile {
     pub project: String,
     pub stamp: String,
     pub items: Vec<Value>,
-    #[serde(rename = "box")]
+    #[serde(rename = "box", deserialize_with = "crate::kit::or_default")]
     pub area: Vec<f32>,
 }
 

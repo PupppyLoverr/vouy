@@ -70,6 +70,7 @@ impl TaskMenu {
         self.post(cx, "sessions.archive", json!({"session": s, "on": true}), move |cx, _| {
             cx.toast("Archived");
             closed(cx, &id);
+            super::refresh(cx);
         });
     }
 }

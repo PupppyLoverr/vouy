@@ -184,3 +184,24 @@ fn a_list_inside_a_card_stays_where_it_is() {
     draw(&mut canvas, 2);
     assert_eq!(canvas.offset(id), 740.);
 }
+
+struct Rows;
+
+impl vouy_mobile::app::Screen for Rows {
+    fn view(&mut self, _: &mut vouy_mobile::app::Cx) -> Node {
+        div()
+    }
+}
+
+#[test]
+fn a_switch_in_a_row_finds_the_row_action() {
+    use vouy_mobile::ui::{On, row, toggle};
+    let tree = div().child(row().child(text("Less motion")).child(toggle(false, hex(0x34c759), hex(0x333333))).switched(|_: &mut Rows, _, _| {})).child(toggle(true, hex(0x34c759), hex(0x333333)));
+    let mut canvas = Canvas::default();
+    canvas.draw(&tree, 390., 844., &base_font(hex(0xffffff)), 0, &mut Shaper::default());
+    let toggles: Vec<u64> = canvas.list().iter().filter(|i| matches!(i.kind, Kind::Toggle { .. })).map(|i| i.id).collect();
+    assert_eq!(toggles.len(), 2);
+    assert!(canvas.act(toggles[0], On::Toggle).is_none());
+    assert!(canvas.act_up(toggles[0], On::Toggle).is_some());
+    assert!(canvas.act_up(toggles[1], On::Toggle).is_none());
+}

@@ -111,6 +111,7 @@ const added = await a.call("knows.hook_add", { event: "PostToolUse", when: "Afte
 need(added.hook?.when === "After each edit" && added.hook.command === "cargo fmt" && added.hook.project === null && added.hook.on, `a hook is added for every project ${JSON.stringify(added)}`);
 const file = JSON.parse(readFileSync(`${home}/.vouy/hooks.json`, "utf8"));
 need(file.hooks.Stop.length === 1 && file.hooks.PostToolUse[0].matcher === "edit_file|write_file" && file.hooks.PostToolUse[0].hooks[0].type === "command", "it is written in the engine's hook file, next to what was there");
+mkdirSync(`${work}/site`, { recursive: true });
 const inProject = await a.call("knows.hook_add", { event: "Stop", when: "When a task is done", command: "say done", project: "site" });
 need(inProject.hook?.project === "site" && JSON.parse(readFileSync(`${work}/site/.vouy/hooks.json`, "utf8")).hooks.Stop[0].hooks[0].command === "say done", "a hook is added to one project");
 need((await a.call("knows.hooks")).items.some((h: any) => h.command === "cargo fmt" && !h.project) , "the new hook shows in the list");

@@ -132,6 +132,8 @@ fn walk(w: f32, h: f32, light: bool) {
             unbuilt.push(format!("{route:?}"));
         }
         assert!(app.top_canvas().is_some_and(|c| !c.list().is_empty()), "{route:?} draws nothing at {w}");
+        let bad = app.faults();
+        assert!(bad.is_empty(), "{route:?} can't read its answers: {bad:?}");
         app.open(Route::Home);
     }
     if std::env::var_os("VOUY_ALL_BUILT").is_some() {
@@ -191,6 +193,8 @@ fn everything_can_be_pressed() {
         }
         app.open(Route::Home);
     }
+    let bad = app.faults();
+    assert!(bad.is_empty(), "answers the screens can't read: {bad:?}");
     if std::env::var_os("VOUY_ALL_BUILT").is_some() {
         assert!(silent.is_empty(), "these do nothing: {silent:#?}");
     }

@@ -759,6 +759,10 @@ pub fn tab_look(names: bool, crew: bool) {
     TAB_CREW.store(crew, Ordering::Relaxed);
 }
 
+pub fn or_default<'de, D: serde::Deserializer<'de>, T: Default + serde::Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(<Option<T> as serde::Deserialize>::deserialize(d)?.unwrap_or_default())
+}
+
 pub fn sheet_side(cx: &App) -> f32 {
     ((cx.room.w - 600.) / 2.).max(8.)
 }
