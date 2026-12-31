@@ -211,6 +211,8 @@ mod tests {
         let t = Instant::now();
         let f = crate::view::file_change(&crate::session::Diff { path: "x".into(), old: Some(old), new, at: u32::MAX });
         assert!(f.lines.len() <= 400);
+        let wide = crate::view::file_change(&crate::session::Diff { path: "x".into(), old: None, new: "y".repeat(1 << 20), at: 1 });
+        assert!(wide.lines.iter().all(|l| l.text.len() <= 4000));
         assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }

@@ -327,6 +327,13 @@ impl App {
         self.answers.drop_server(id);
         let mine = format!("{id}/");
         self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
+        let _ = std::fs::remove_dir_all(self.cache.join("code"));
+        let _ = std::fs::remove_file(self.cache.join("Vouy chats.md"));
+        for e in std::fs::read_dir(&self.cache).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with("crew-") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
         self.dirty();
     }
 
@@ -995,6 +1002,15 @@ pub enum StartError {
 impl Vouy {
     #[uniffi::constructor]
     pub fn new(host: Arc<dyn Host>, dir: String, cache: String, device: String) -> Result<Arc<Self>, StartError> {
+        #[cfg(not(test))]
+        static QUIET: std::sync::Once = std::sync::Once::new();
+        #[cfg(not(test))]
+        QUIET.call_once(|| {
+            std::panic::set_hook(Box::new(|info| {
+                let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+                eprintln!("vouy: something broke at {at}");
+            }));
+        });
         let app = App::new(host, &dir, &cache, &device).map_err(|e| StartError::Failed { reason: e.to_string() })?;
         Ok(Arc::new(Self { app: Mutex::new(app) }))
     }
@@ -1091,7 +1107,11 @@ mod tests {
         app.draft("kept:office/s2").text = "more".into();
         app.draft("new").server = Some("office".into());
         app.draft("home/s1").text = "stays".into();
+        std::fs::create_dir_all(app.cache.join("code")).expect("a cache");
+        std::fs::write(app.cache.join("code").join("a-file.png"), b"x").expect("a file");
+        std::fs::write(app.cache.join("crew-1.png"), b"x").expect("a file");
         app.remove_server("office");
+        assert!(!app.cache.join("code").exists() && !app.cache.join("crew-1.png").exists());
         let mut left: Vec<&String> = app.drafts.keys().collect();
         left.sort();
         assert_eq!(left, vec!["home/s1"]);

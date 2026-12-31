@@ -125,3 +125,15 @@ fn widgets_hide_titles_when_the_app_is_locked() {
     }
     app.event(Event::Unlocked { yes: true });
 }
+
+#[test]
+fn only_sealed_notes_can_approve() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("note", "{}");
+    app.core.start_demo();
+    let id = r#"{"server":"demo","session":"release","run":"release","ask":"demo-ask","options":[{"kind":"allow_once","id":"allow_once"}]}"#;
+    let mut cmds = app.event(Event::Note { id: id.into(), action: "allow".into(), text: String::new() });
+    cmds.extend(app.settle(Duration::from_millis(500)));
+    assert!(!cmds.iter().any(|c| matches!(c, Cmd::Notify { .. })), "{cmds:?}");
+    assert!(matches!(app.top_route(), Some(Route::Task(_) | Route::Tasks)), "{:?}", app.top_route());
+}

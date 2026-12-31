@@ -670,10 +670,11 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
                 tries = 0;
                 {
                     let mut saved = lock(&server.saved);
-                    if let Some(n) = hello["name"].as_str().filter(|n| !n.is_empty()) {
-                        saved.name = n.into();
+                    let name = crate::safe::name(hello["name"].as_str().unwrap_or_default(), "");
+                    if !name.is_empty() {
+                        saved.name = name;
                     }
-                    saved.provider = hello["provider"].as_str().map(str::to_string);
+                    saved.provider = hello["provider"].as_str().map(|p| crate::safe::name(p, "")).filter(|p| !p.is_empty());
                 }
                 core.save_servers();
                 *lock(&server.to) = Some(to);

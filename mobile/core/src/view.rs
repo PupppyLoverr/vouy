@@ -154,7 +154,7 @@ pub fn file_change(d: &Diff) -> FileChange {
             added += u32::from(sign == 1);
             removed += u32::from(sign == -1);
             if lines.len() < 400 {
-                lines.push(DiffLine { sign, number: number.map_or(0, |n| skip.saturating_add(n as u32 + 1)), text: change.value().trim_end_matches(['\n', '\r']).replace('\t', "    ") });
+                lines.push(DiffLine { sign, number: number.map_or(0, |n| skip.saturating_add(n as u32 + 1)), text: change.value().trim_end_matches(['\n', '\r']).chars().take(1000).collect::<String>().replace('\t', "    ") });
             }
         }
     }
