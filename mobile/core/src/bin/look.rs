@@ -42,7 +42,7 @@ fn main() {
         let head = parts.next().unwrap_or_default();
         let (name, size) = head.split_once('@').unwrap_or((head, "390x844"));
         let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))).unwrap_or((390., 844.));
-        let data = std::env::temp_dir().join(format!("vouy-look-{}-{name}", std::process::id()));
+        let data = Path::new(out).join("data").join(name);
         let _ = std::fs::remove_dir_all(&data);
         let mut app = App::new(Arc::new(Quiet), &data.display().to_string(), &data.join("cache").display().to_string(), "Preview").expect("app");
         let phone = w < 500.;
@@ -68,6 +68,5 @@ fn main() {
         std::fs::write(Path::new(out).join(format!("{full}.html")), page).expect("write");
         let count = app.top_canvas().map_or(0, |c| c.list().len());
         println!("{full} {count} items, first frame {:.1} ms", first.as_secs_f32() * 1000.);
-        let _ = std::fs::remove_dir_all(&data);
     }
 }
