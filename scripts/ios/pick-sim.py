@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 
 
 def simctl(*args):
@@ -11,6 +12,10 @@ def version(runtime):
 
 
 found = json.loads(simctl("list", "devices", "available", "-j"))
+if "ipad" in sys.argv[1:]:
+    pads = [(version(r), "Pro 11" in d["name"] or "Pro (11" in d["name"], d["udid"]) for r, ds in found["devices"].items() for d in ds if d["name"].startswith("iPad")]
+    print(max(pads)[2])
+    sys.exit()
 phones = []
 for runtime, devices in found["devices"].items():
     for d in devices:

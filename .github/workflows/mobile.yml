@@ -127,6 +127,18 @@ jobs:
           echo "$(ls shots | wc -l) pictures, tests ended with $ran"
           if grep "font missing" start.log; then exit 1; fi
           exit "$ran"
+      - name: iPad screenshots
+        run: |
+          pad="$(python3 scripts/ios/pick-sim.py ipad)"
+          xcrun simctl shutdown "${{ steps.sim.outputs.udid }}" || true
+          xcrun simctl boot "$pad" || true
+          xcrun simctl bootstatus "$pad" -b > /dev/null
+          xcrun simctl ui "$pad" appearance dark || true
+          TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild test-without-building \
+            -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination "id=$pad" -derivedDataPath build -only-testing:Shots/TabletShots > pad.log 2>&1 && ran=0 || ran=$?
+          tail -15 pad.log
+          exit "$ran"
       - name: Print screenshots
         if: always()
         run: |
@@ -137,6 +149,8 @@ jobs:
             name="$(basename "$f" .png)"
             case "$name" in
               W-*) base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOTPNG $name /"; echo ;;
+              T-*|U-*) sips -Z 1194 -s format jpeg -s formatOptions 75 "$f" --out "small/$name.jpg" > /dev/null
+                 base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"; echo ;;
               *) sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
                  base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"; echo ;;
             esac
@@ -152,6 +166,7 @@ jobs:
             start.log
             build.log
             test.log
+            pad.log
           if-no-files-found: warn
           retention-days: 7
 

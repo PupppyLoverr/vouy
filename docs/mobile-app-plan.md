@@ -311,7 +311,19 @@ These are goals set by this plan, not measurements.
 | Widget extension fonts | 1.3 MB | 0.8 MB, only the faces widgets draw with |
 | Icon picture on About and Face ID | 111 KB, 512 px | 26 KB, 276 px (92 pt at 3x) |
 
-The phone stops its frame clock when nothing moves, and polls nothing in the background. The iPhone app's Release build now strips symbols from the main binary (`STRIP_STYLE = all`), which the 25.7 MB binary still held. Measure the bundle again on the Mac runner.
+The phone stops its frame clock when nothing moves, and polls nothing in the background. The iPhone app's Release build now strips symbols from the main binary (`STRIP_STYLE = all`), which the 25.7 MB binary still held.
+
+Measured on the Mac runner, iPhone simulator, Release:
+
+| What | Before | Now |
+| --- | --- | --- |
+| App bundle | 32.9 MB | 22.9 MB |
+| Main binary | 26.0 MB | 16.7 MB |
+| Widgets | 2.1 MB | 1.5 MB |
+| Zipped, close to the download | 11.5 MB | 10.9 MB |
+| Home, first frame, 10 starts: fastest, middle | 1.17 s, 1.53 s | 1.26 s, 1.30 s |
+
+A shared Mac runner's simulator starts apps far slower than a phone, so the start times only compare builds with each other. Measure on a real iPhone before the store build.
 
 **On a real phone before release:** lock during a turn, Wi-Fi to cellular, kill and reopen, server restart, removed device, 5,000-line output, a command longer than the screen, right-to-left text, a small iPhone, iPad split view, two devices answering the same approval.
 
