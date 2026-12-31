@@ -172,4 +172,5 @@ pub use team::words;
 pub fn background(server: &Arc<Server>) {
     tokio::spawn(texts_bot::run(server.clone()));
     tokio::spawn(push::watch(server.clone(), server.hub.news()));
+    tokio::spawn(machine::daily());
 }

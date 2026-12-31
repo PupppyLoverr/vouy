@@ -34,7 +34,10 @@ const join = async (url: URL, name: string) => {
 };
 const a = await join(link, "Sam's iPhone");
 const b = await join(link2, "Sam's iPad");
-const info = await a.call("machine.info");
+let t0 = Date.now();
+let info = await a.call("machine.info", { check: true });
+need(Date.now() - t0 < 3000, "looking for an update never holds up the answer");
+for (let i = 0; i < 40 && !info.latest; i++) { await new Promise((ok) => setTimeout(ok, 100)); info = await a.call("machine.info"); }
 need(info.name === "Office Mac mini" && info.address === link.host, "name and address");
 need(/^\d+\.\d+\.\d+/.test(info.version) && info.server, `versions (${info.version}, server ${info.server})`);
 need(info.latest === "99.0.0" && info.update_ready === true, "a newer version is ready");

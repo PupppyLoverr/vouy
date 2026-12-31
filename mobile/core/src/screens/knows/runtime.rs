@@ -87,7 +87,7 @@ impl Runtime {
     }
 
     fn server(&self, cx: &mut Cx, t: &Theme) -> Vec<Node> {
-        let got = cx.get::<Info>("machine.info", json!({}));
+        let got = cx.get::<Info>("machine.info", json!({"check": true}));
         let Some(i) = got.data else {
             return got.error.map(|e| vec![label(t, "This server", 26.), kit::note(t, e)]).unwrap_or_default();
         };

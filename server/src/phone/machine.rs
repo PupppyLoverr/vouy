@@ -149,18 +149,57 @@ fn base() -> String {
     crate::env("VOUY_TEST_UPGRADE_BASE_URL").filter(|u| u.starts_with("http://127.0.0.1:") || u.starts_with("http://localhost:")).unwrap_or_else(|| CDN.into())
 }
 
-async fn latest() -> Option<String> {
-    if let Some((t, v)) = lock(&LATEST).as_ref() {
-        let keep = if v.is_some() { 3600 } else { 300 };
-        if t.elapsed() < Duration::from_secs(keep) {
-            return v.clone();
-        }
-    }
+const DAY: Duration = Duration::from_secs(24 * 3600);
+const AGAIN: Duration = Duration::from_secs(600);
+
+static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn due(last: Option<(Instant, bool)>, asked: bool) -> bool {
+    last.is_none_or(|(t, known)| t.elapsed() >= DAY || (asked && (!known || t.elapsed() >= AGAIN)))
+}
+
+async fn fetch() -> Option<String> {
     let mut c = tokio::process::Command::new("curl");
-    c.args(["-fsSL", "--max-time", "5", "--max-filesize", "128"]).arg(format!("{}/latest.txt", base())).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    c.args(["-fsSL", "--max-time", "5", "--max-filesize", "128"]).arg(format!("{}/latest.txt", base()));
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     let got = timeout(Duration::from_secs(8), c.output()).await.ok().and_then(Result::ok).filter(|o| o.status.success());
-    let v = got.map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_start_matches('v').to_string()).filter(|v| !v.is_empty() && v.len() <= 32 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')));
-    *lock(&LATEST) = Some((Instant::now(), v.clone()));
+    got.map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_start_matches('v').to_string()).filter(|v| !v.is_empty() && v.len() <= 32 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
+}
+
+pub async fn check() -> bool {
+    if CHECKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let got = fetch().await;
+    let mut l = lock(&LATEST);
+    let old = l.as_ref().and_then(|(_, v)| v.clone());
+    let changed = got.is_some() && got != old;
+    *l = Some((Instant::now(), got.or(old)));
+    drop(l);
+    CHECKING.store(false, std::sync::atomic::Ordering::SeqCst);
+    changed
+}
+
+pub async fn daily() {
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        if due(lock(&LATEST).as_ref().map(|(t, v)| (*t, v.is_some())), false) {
+            check().await;
+        }
+        tokio::time::sleep(Duration::from_secs(3540)).await;
+    }
+}
+
+fn latest(at: &Live, asked: bool) -> Option<String> {
+    let (last, v) = lock(&LATEST).as_ref().map_or((None, None), |(t, v)| (Some((*t, v.is_some())), v.clone()));
+    if due(last, asked) {
+        let at = Live { server: at.server.clone(), hub: at.hub.clone(), who: at.who.clone() };
+        tokio::spawn(async move {
+            if check().await {
+                at.tell("machine");
+            }
+        });
+    }
     v
 }
 
@@ -203,9 +242,9 @@ fn how(path: Option<&Path>) -> String {
     }
 }
 
-async fn info(at: &Live) -> Answer {
+async fn info(at: &Live, ask: &Value) -> Answer {
     let engine = engine_version(&at.server).await;
-    let newest = latest().await;
+    let newest = latest(at, ask["check"] == true);
     let path = engine_path(&at.server);
     let can = path.as_deref().is_some_and(|p| writable(&at.server, p));
     let devices = at.server.gate.devices().len();
@@ -279,7 +318,7 @@ fn leave(at: &Live, ask: &Value) -> Answer {
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     match verb {
         "leave" => leave(at, ask),
-        "info" => info(at).await,
+        "info" => info(at, ask).await,
         "devices" => Ok(json!({"items": devices(at)})),
         "ping" => Ok(json!({"at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)})),
         "programs" => programs::programs(at).await,
@@ -295,6 +334,20 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_are_looked_for_daily_or_when_asked() {
+        assert!(due(None, false));
+        let now = Instant::now();
+        assert!(!due(Some((now, true)), false) && !due(Some((now, true)), true));
+        assert!(!due(Some((now, false)), false) && due(Some((now, false)), true));
+        if let Some(t) = now.checked_sub(Duration::from_secs(700)) {
+            assert!(due(Some((t, true)), true) && !due(Some((t, true)), false));
+        }
+        if let Some(t) = now.checked_sub(DAY) {
+            assert!(due(Some((t, false)), false));
+        }
+    }
 
     #[test]
     fn versions_compare_by_number() {

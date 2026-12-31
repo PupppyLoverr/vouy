@@ -20,6 +20,8 @@ const NO_ANDROID: &str = "Android emulators need the Android tools on this compu
 static WATCHES: OnceLock<Mutex<HashMap<(String, String), tokio::task::AbortHandle>>> = OnceLock::new();
 static POINTS: OnceLock<Mutex<HashMap<String, (f64, f64)>>> = OnceLock::new();
 static PLACES: OnceLock<Mutex<HashMap<(String, String), PathBuf>>> = OnceLock::new();
+static LAST: OnceLock<Mutex<HashMap<String, (Vec<u8>, &'static str, Instant)>>> = OnceLock::new();
+const FRESH: Duration = Duration::from_millis(1500);
 const NO_TURN: &str = "iPhone simulators can only be turned in the Simulator app on the Mac.";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -267,8 +269,22 @@ async fn picture(sim: &Sim) -> Result<(Vec<u8>, &'static str), String> {
     Ok((bytes, mime))
 }
 
-async fn shot(sim: &Sim) -> Answer {
-    let (bytes, mime) = picture(sim).await?;
+fn kept(id: &str) -> Option<(Vec<u8>, &'static str)> {
+    let all = LAST.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+    all.get(id).filter(|(_, _, at)| at.elapsed() < FRESH).map(|(b, m, _)| (b.clone(), *m))
+}
+
+fn keep(id: &str, bytes: Vec<u8>, mime: &'static str) {
+    let mut all = LAST.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|_, (_, _, at)| at.elapsed() < FRESH);
+    all.insert(id.to_string(), (bytes, mime, Instant::now()));
+}
+
+async fn shot(id: &str, sim: &Sim) -> Answer {
+    let (bytes, mime) = match kept(id) {
+        Some(p) => p,
+        None => picture(sim).await?,
+    };
     let (w, h) = size_of(&bytes).unwrap_or_default();
     Ok(json!({"image": base64::engine::general_purpose::STANDARD.encode(&bytes), "mime": mime, "width": w, "height": h}))
 }
@@ -478,7 +494,10 @@ fn watch(at: &Live, id: &str, sim: Sim, seconds: u64) -> Answer {
         while Instant::now() < until {
             let began = Instant::now();
             match picture(&sim).await {
-                Ok((bytes, mime)) => hub.tell(&me, json!({"news": "sims", "sim": name, "image": base64::engine::general_purpose::STANDARD.encode(&bytes), "mime": mime, "at": super::studio::unix(Ok(std::time::SystemTime::now()))})),
+                Ok((bytes, mime)) => {
+                    keep(&name, bytes, mime);
+                    hub.tell(&me, json!({"news": "sims", "sim": name, "at": super::studio::unix(Ok(std::time::SystemTime::now()))}));
+                }
                 Err(e) => {
                     hub.tell(&me, json!({"news": "sims", "sim": name, "error": e}));
                     break;
@@ -510,7 +529,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             Ok(got)
         }
         "stop" => stop(&sim).await,
-        "shot" => shot(&sim).await,
+        "shot" => shot(id, &sim).await,
         "watch" => watch(at, id, sim, ask["seconds"].as_u64().unwrap_or(30)),
         "tap" => tap(&sim, ask).await,
         "swipe" => swipe(&sim, ask).await,

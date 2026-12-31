@@ -128,9 +128,10 @@ fn parse(text: &str) -> Result<Board, String> {
         return Err("This whiteboard was made by a newer version of Vouy.".into());
     }
     let items = match o.get("items") {
-        None => vec![],
+        None | Some(Value::Null) => vec![],
         Some(Value::Array(a)) if a.len() <= MAX_ITEMS => a.clone(),
-        _ => return Err("This whiteboard has too many items to open here.".into()),
+        Some(Value::Array(_)) => return Err("This whiteboard has too many items to open here.".into()),
+        _ => return Err("This whiteboard file is damaged.".into()),
     };
     let title = o.get("title").and_then(Value::as_str).map(clean_title);
     let known = |k: &str| ["type", "version", "about", "items"].contains(&k) || (k == "title" && title.is_some());
@@ -208,7 +209,7 @@ pub fn fresh(name: &str) -> String {
 pub fn read(bytes: &[u8]) -> Result<Value, String> {
     let b = parse(&String::from_utf8_lossy(bytes))?;
     let items: Vec<Value> = b.items.iter().map(shown).collect();
-    Ok(json!({"title": b.title, "items": items, "box": whole(&b.items).map(|r| r.map(num))}))
+    Ok(json!({"title": b.title, "items": items, "box": whole(&b.items).map_or(json!([0, 0, 0, 0]), |r| json!(r.map(num)))}))
 }
 
 pub fn preview(bytes: &[u8]) -> Option<Value> {
@@ -233,7 +234,7 @@ pub fn preview(bytes: &[u8]) -> Option<Value> {
             s
         })
         .collect();
-    Some(json!({"box": whole(&b.items).map(|r| r.map(num)), "items": items}))
+    Some(json!({"box": whole(&b.items).map_or(json!([0, 0, 0, 0]), |r| json!(r.map(num))), "items": items}))
 }
 
 fn edge(r: [f64; 4], to: (f64, f64)) -> (f64, f64) {
@@ -400,6 +401,17 @@ mod tests {
             {"kind": "arrow", "from": "a", "to": "b"},
             {"kind": "pen", "points": [[90, 700], [60, 900.04]], "color": "#FFD84D"}
         ]})).unwrap()
+    }
+
+    #[test]
+    fn an_empty_board_still_has_a_list_and_a_box() {
+        for text in ["", "{}", r#"{"items": null}"#, r#"{"title": "Plan", "items": []}"#] {
+            let v = read(text.as_bytes()).unwrap();
+            assert_eq!(v["items"], json!([]), "{text}");
+            assert_eq!(v["box"], json!([0, 0, 0, 0]), "{text}");
+            assert_eq!(preview(text.as_bytes()).unwrap()["box"], json!([0, 0, 0, 0]));
+        }
+        assert_eq!(read(br#"{"items": 3}"#).unwrap_err(), "This whiteboard file is damaged.");
     }
 
     #[test]
