@@ -104,7 +104,7 @@ pub fn bt(t: &Theme, words: &str, look: kit::Look) -> Node {
 }
 
 pub fn small(t: &Theme, words: &str) -> Node {
-    center().h(36.).px(15.).shrink0().bg(t.fill2).round(18.).role(Role::Button).child(text(words).text_size(15.).weight(500).color(t.text).nowrap())
+    center().h(36.).px(15.).shrink0().bg(t.fill2).round(18.).role(Role::Button).child(text(words).text_size(15.).track(0.).weight(500).color(t.text).nowrap())
 }
 
 pub fn chosen_bg(t: &Theme) -> crate::ui::Color {
@@ -123,7 +123,7 @@ pub fn tabs<S: Screen>(t: &Theme, names: &[String], on: usize, auto: bool, pick:
                 .picked(picked)
                 .say(name.clone())
                 .when(picked, |n| n.bg(chosen_bg(t)).round(19.))
-                .child(text(name.clone()).text_size(15.).weight(500).color(if picked { t.text } else { t.muted }).one_line())
+                .child(text(name.clone()).text_size(15.).when(!auto, |n| n.track(0.)).weight(500).color(if picked { t.text } else { t.muted }).one_line())
                 .tap(move |s: &mut S, cx| pick(s, cx, i))
         })
         .collect();

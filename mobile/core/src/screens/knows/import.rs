@@ -23,6 +23,7 @@ pub struct Import {
     progress: Option<Progress>,
     done: Option<Brought>,
     asking: bool,
+    bringing: bool,
 }
 
 pub fn count_words(t: &Tool) -> String {
@@ -63,28 +64,34 @@ impl Import {
             return;
         }
         self.asking = true;
-        cx.after(1000, |s: &mut Import, cx| {
+        cx.after(1000, |_: &mut Import, cx| {
             cx.post("imports.progress", json!({}), |s: &mut Import, cx, got| {
                 s.asking = false;
-                if let Ok(p) = got.and_then(|v| serde_json::from_value::<Progress>(v).map_err(|e| e.to_string())) {
-                    let running = p.running;
-                    if s.done.is_none() {
+                if s.done.is_some() || s.progress.is_none() {
+                    return;
+                }
+                match got.and_then(|v| serde_json::from_value::<Progress>(v).map_err(|e| e.to_string())) {
+                    Ok(p) if p.running => {
                         s.progress = Some(p);
-                    }
-                    if running && s.done.is_none() {
                         s.watch(cx);
                     }
+                    Ok(_) if !s.bringing => {
+                        s.progress = None;
+                        cx.forget("imports");
+                    }
+                    _ => s.watch(cx),
                 }
             });
-            let _ = s;
         });
     }
 
     fn bring(&mut self, cx: &mut Cx, ids: Vec<String>) {
         self.progress = Some(Progress { running: true, ..Progress::default() });
         self.done = None;
+        self.bringing = true;
         cx.post("imports.bring", json!({"tools": ids}), |s: &mut Import, cx, got| {
             s.progress = None;
+            s.bringing = false;
             match got.and_then(|v| serde_json::from_value::<Brought>(v).map_err(|e| e.to_string())) {
                 Ok(b) => {
                     s.done = Some(b);

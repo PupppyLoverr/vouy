@@ -5,7 +5,7 @@ use super::sheets::{Choose, Confirm, words_page};
 use super::{label, small};
 use crate::app::{Cx, How, Screen, Theme};
 use crate::kit::{self, Tab};
-use crate::ui::{Node, Role, col};
+use crate::ui::{Node, Role, col, row, text};
 
 #[derive(Default)]
 pub struct Runtime {
@@ -45,6 +45,12 @@ fn pick(cx: &mut Cx, head: &str, key: &'static str, items: Vec<(String, String, 
         }),
         How::Sheet,
     );
+}
+
+const ADMIN: &str = "Only an admin can change this.";
+
+fn admin(n: Node, can: bool, f: impl Fn(&mut Cx) + Send + Sync + 'static) -> Node {
+    if can { n.does(f) } else { n.does(|cx| cx.toast(ADMIN)) }
 }
 
 fn program_words(cx: &Cx, p: &Program) -> String {
@@ -112,14 +118,10 @@ impl Runtime {
 
     fn programs(&self, cx: &mut Cx, t: &Theme) -> Vec<Node> {
         let got = cx.get::<Programs>("machine.programs", json!({}));
-        let mut out = vec![label(t, "Programs", 26.)];
         let Some(all) = got.data else {
-            out.push(match got.error {
-                Some(e) => kit::note(t, e),
-                None => kit::loading(t),
-            });
-            return out;
+            return Vec::new();
         };
+        let mut out = vec![label(t, "Programs", 26.)];
         if all.items.is_empty() {
             out.push(kit::note(t, "No programs are running."));
             return out;
@@ -168,22 +170,30 @@ impl Screen for Runtime {
             None => {
                 let p = got.data.unwrap_or_default();
                 let can = p.can_set;
-                let value = |label: &str, v: &str| kit::line(label, "").right(kit::val(&t, v)).node(&t).role(Role::Button).say(label.to_string()).when(!can, |n| n.opacity(0.5));
+                let most = (cx.room.w - 200.).max(80.);
+                let value = |label: &str, v: &str| kit::line(label, "").right(row().shrink0().child(text(v.to_string()).one_line().max_w(most).mr(6.)).child(kit::chev(&t))).node(&t).role(Role::Button).say(label.to_string()).when(!can, |n| n.opacity(0.5));
                 let (a, e, h) = (p.ask_before_choices.clone(), p.effort_choices.clone(), p.helpers_choices.clone());
                 let (a_on, e_on, h_on) = (p.ask_before.clone(), p.effort.clone(), p.helpers.to_string());
                 let first = kit::grp(
                     &t,
                     [
-                        value("Ask before", &p.ask_before_title).does(move |cx| pick(cx, "Ask before", "ask_before", choices(&a), &a_on, false)),
-                        value("Usual effort", &p.effort_title).does(move |cx| pick(cx, "Usual effort", "effort", choices(&e), &e_on, false)),
-                        value("Helpers at once", &p.helpers.to_string()).does(move |cx| {
+                        admin(value("Ask before", &p.ask_before_title), can, move |cx| pick(cx, "Ask before", "ask_before", choices(&a), &a_on, false)),
+                        admin(value("Usual effort", &p.effort_title), can, move |cx| pick(cx, "Usual effort", "effort", choices(&e), &e_on, false)),
+                        admin(value("Helpers at once", &p.helpers.to_string()), can, move |cx| {
                             let items = h.iter().map(|n| (n.to_string(), n.to_string(), String::new())).collect();
                             pick(cx, "Helpers at once", "helpers", items, &h_on, true);
                         }),
                     ],
                 );
                 let switch = |on: bool, label: &str, key: &'static str| {
-                    kit::tog(&t, on).say(label.to_string()).when(!can, |n| n.opacity(0.5)).switched(move |_: &mut Runtime, cx, on| set(cx, key, json!(on), None))
+                    kit::tog(&t, on).say(label.to_string()).when(!can, |n| n.opacity(0.5)).switched(move |_: &mut Runtime, cx, on| {
+                        if can {
+                            set(cx, key, json!(on), None)
+                        } else {
+                            cx.forget("prefs");
+                            cx.toast(ADMIN)
+                        }
+                    })
                 };
                 let sc = p.shorten_choices.clone();
                 let at = p.shorten_at.to_string();
@@ -194,7 +204,7 @@ impl Screen for Runtime {
                     &t,
                     [
                         kit::line("Keep going until it's done", "").right(switch(p.keep_going, "Keep going", "keep_going")).node(&t),
-                        kit::line("Shorten long chats", format!("When a chat is {}% full", p.shorten_at)).right(shorten).node(&t).role(Role::Button).say("When to shorten").does(move |cx| {
+                        admin(kit::line("Shorten long chats", format!("When a chat is {}% full", p.shorten_at)).right(shorten).node(&t).role(Role::Button).say("When to shorten"), can, move |cx| {
                             let items = sc.iter().map(|n| (n.to_string(), format!("When a chat is {n}% full"), String::new())).collect();
                             pick(cx, "Shorten long chats", "shorten_at", items, &at, true);
                         }),
@@ -208,14 +218,14 @@ impl Screen for Runtime {
                 let third = kit::grp(
                     &t,
                     [
-                        value("Picture model", &p.picture_title).does(move |cx| pick(cx, "Picture model", "picture", choices(&pc), &p_on, false)),
-                        value("Speech model", &p.speech_title).does(move |cx| pick(cx, "Speech model", "speech", choices(&sp), &s_on, false)),
+                        admin(value("Picture model", &p.picture_title), can, move |cx| pick(cx, "Picture model", "picture", choices(&pc), &p_on, false)),
+                        admin(value("Speech model", &p.speech_title), can, move |cx| pick(cx, "Speech model", "speech", choices(&sp), &s_on, false)),
                     ],
                 )
                 .mt(14.);
                 kids.extend([first, second, third]);
                 if !can {
-                    kids.push(kit::note(&t, "Only an admin can change this."));
+                    kids.push(kit::note(&t, ADMIN));
                 }
             }
         }
@@ -250,8 +260,7 @@ impl Screen for LogPage {
             cx.present(
                 Confirm::new(&format!("Stop {c}?"), "The program stops at once.", "Stop", move |cx| {
                     cx.save("machine.program_stop", json!({"pid": pid}));
-                    cx.close_over();
-                    cx.back();
+                    cx.under(|_: &mut LogPage, cx| cx.back());
                 }),
                 How::Sheet,
             );

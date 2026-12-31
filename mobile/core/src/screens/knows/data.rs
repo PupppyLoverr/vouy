@@ -1,5 +1,9 @@
 use serde::Deserialize;
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Memo {
@@ -14,6 +18,7 @@ pub struct Memo {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Memos {
+    #[serde(default = "yes")]
     pub on: bool,
     pub cut: bool,
     pub items: Vec<Memo>,
@@ -130,6 +135,7 @@ pub struct Hook {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Hooks {
+    #[serde(default = "yes")]
     pub on: bool,
     pub asks: Vec<HookAsk>,
     pub items: Vec<Hook>,
@@ -159,6 +165,7 @@ pub struct Connector {
     pub project: Option<String>,
     pub kind: String,
     pub address: Option<String>,
+    #[serde(default = "yes")]
     pub on: bool,
     pub ask: bool,
     pub error: Option<String>,
@@ -286,6 +293,7 @@ pub struct Choice {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    #[serde(default = "yes")]
     pub can_set: bool,
     pub ask_before: String,
     pub ask_before_title: String,
@@ -318,7 +326,6 @@ pub struct Info {
     pub update_ready: bool,
     pub can_update: bool,
     pub how: Option<String>,
-    pub admin: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -328,9 +335,7 @@ pub struct Program {
     pub command: String,
     pub since: i64,
     pub ports: Vec<u32>,
-    pub url: Option<String>,
     pub project: Option<String>,
-    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -15,9 +15,26 @@ pub fn does(command: &str, project: Option<&str>) -> String {
     }
 }
 
+pub fn good_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && !matches!(name, "main" | "agent") && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
+}
+
+fn answer(cx: &mut Cx, op: &str, project: &str, done: &'static str) {
+    let p = project.to_string();
+    cx.guess("knows.hooks", &json!({}), |v| {
+        if let Some(asks) = v["asks"].as_array_mut() {
+            asks.retain(|a| a["project"].as_str() != Some(&p));
+        }
+    });
+    cx.post(op, json!({"project": project}), move |_: &mut super::ext::Ext, cx, got| match got {
+        Ok(_) => cx.toast(done),
+        Err(why) => cx.sorry(why),
+    });
 }
 
 pub fn ask_card(t: &Theme, a: &HookAsk) -> Node {
@@ -42,11 +59,8 @@ pub fn ask_card(t: &Theme, a: &HookAsk) -> Node {
             .does(move |cx| cx.present(ScriptPage { project: project.clone(), hook: hook.clone() }, How::Push));
     }
     let (p1, p2) = (a.project.clone(), a.project.clone());
-    let off = super::bt(t, "Keep it off", Look::Fill).does(move |cx| cx.save("knows.hook_keep_off", json!({"project": p1})));
-    let trust = super::bt(t, "Trust it", Look::Main).does(move |cx| {
-        cx.save("knows.hook_trust", json!({"project": p2}));
-        cx.toast("Trusted");
-    });
+    let off = super::bt(t, "Keep it off", Look::Fill).does(move |cx| answer(cx, "knows.hook_keep_off", &p1, "Its hooks stay off"));
+    let trust = super::bt(t, "Trust it", Look::Main).does(move |cx| answer(cx, "knows.hook_trust", &p2, "Trusted"));
     let also = (!a.servers.is_empty()).then(|| text(format!("Also lets in {}", a.servers.join(", "))).font(14., 20.).color(t.muted).pb(12.).mt(-4.));
     col()
         .mx(16.)
@@ -66,7 +80,15 @@ pub fn add_skill() -> Field {
     Field::new("Add a skill", "", "github.com/sam/release-notes", "Add", |cx, from| {
         let from = from.to_string();
         cx.toast("Adding the skill");
-        cx.save("knows.skill_add", json!({"from": from}));
+        cx.under(|_: &mut super::ext::Ext, cx| {
+            cx.post("knows.skill_add", json!({"from": from}), |_: &mut super::ext::Ext, cx, got| match got {
+                Ok(v) => {
+                    let names: Vec<&str> = v["added"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    cx.toast(if names.is_empty() { "Nothing new was added".to_string() } else { format!("Added {}", names.join(", ")) });
+                }
+                Err(why) => cx.sorry(why),
+            })
+        });
     })
     .note("A git link, or a folder in the work folder with a SKILL.md in it.")
 }
@@ -112,8 +134,7 @@ impl Screen for SkillPage {
             cx.present(
                 Confirm::new("Remove this skill?", "Its folder goes to the trash on the server.", "Remove", move |cx| {
                     cx.save("knows.skill_delete", json!({"skill": id}));
-                    cx.close_over();
-                    cx.back();
+                    cx.under(|_: &mut SkillPage, cx| cx.back());
                 }),
                 How::Sheet,
             );
@@ -148,6 +169,9 @@ impl HelperPage {
         let name = if self.fresh { h.name.trim().to_lowercase().replace(' ', "-") } else { self.name.clone() };
         if name.is_empty() {
             return cx.sorry("Give the helper a name.");
+        }
+        if self.fresh && !good_name(&name) {
+            return cx.sorry("Use small letters, digits, - and _ in the name, not main or agent.");
         }
         if self.fresh && h.about.trim().is_empty() {
             return cx.sorry("Say in a few words what the helper does.");
@@ -280,8 +304,7 @@ impl Screen for HelperPage {
                 cx.present(
                     Confirm::new("Delete this helper?", "It goes to the trash on the server.", "Delete", move |cx| {
                         cx.save("knows.helper_delete", json!({"name": name}));
-                        cx.close_over();
-                        cx.back();
+                        cx.under(|_: &mut HelperPage, cx| cx.back());
                     }),
                     How::Sheet,
                 );
@@ -349,7 +372,7 @@ impl Screen for RulePage {
             });
         let kids = [
             super::heading(&head),
-            text(format!("{file}. Vouy reads it at the start of each task.")).font(15., 21.).color(t.muted).px(24.).mt(-10.).pb(16.),
+            text(if file == "CLAUDE.md" { format!("{file}. Vouy doesn't read it, but you can keep it here.") } else { format!("{file}. Vouy reads it at the start of each task.") }).font(15., 21.).color(t.muted).px(24.).mt(-10.).pb(16.),
             div().mx(16.).p(16.).round(16.).bg(t.code).child(editor),
         ];
         let save = self.changed.then(|| {
@@ -466,12 +489,15 @@ impl Screen for AddHook {
 
 #[cfg(test)]
 mod tests {
-    use super::{does, lower_first};
+    use super::{does, good_name, lower_first};
 
     #[test]
     fn hook_words() {
         assert_eq!(does("paplay done.oga", None), "Plays a sound");
         assert_eq!(does("cargo fmt", Some("aurora")), "Runs cargo fmt in aurora");
         assert_eq!(lower_first("Before each commit"), "before each commit");
+        assert!(good_name("test-writer_2"));
+        assert!(!good_name("main"));
+        assert!(!good_name("Tester"));
     }
 }

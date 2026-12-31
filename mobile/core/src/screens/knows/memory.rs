@@ -3,9 +3,9 @@ use serde_json::{Value, json};
 use super::data::{Memo, Memos, Places};
 use super::sheets::{Confirm, Field};
 use super::{has, item, tabs};
-use crate::app::{Cx, Here, How, Screen};
+use crate::app::{Cx, Here, How, Screen, Theme};
 use crate::kit::{self, Look};
-use crate::ui::{Node, Role, col, div, input, row, text};
+use crate::ui::{Node, Role, col, div, hash, input, one, row, stack, text};
 
 #[derive(Default)]
 pub struct Memory {
@@ -53,7 +53,10 @@ impl Memory {
             let here = self.place.unwrap_or(1) == 1;
             let p = if here { project(cx) } else { None };
             cx.present(
-                Field::new("Remember", "", "Staging is at staging.aurora.test", "Remember", move |cx, words| add(cx, words, p.clone())).note("Not keys, tokens or passwords. Vouy won't keep those."),
+                Field::new("Remember", "", "Staging is at staging.aurora.test", "Remember", move |cx, words| {
+                    let (words, p) = (words.to_string(), p.clone());
+                    cx.under(|_: &mut Memory, cx| add(cx, &words, p));
+                }).note("Not keys, tokens or passwords. Vouy won't keep those."),
                 How::Sheet,
             );
             return;
@@ -70,8 +73,24 @@ fn add(cx: &mut Cx, words: &str, project: Option<String>) {
     if let Some(p) = project {
         args["project"] = json!(p);
     }
-    cx.toast("Vouy will remember that");
-    cx.save("knows.memory_add", args);
+    cx.post("knows.memory_add", args, |_: &mut Memory, cx, got| match got {
+        Ok(_) => cx.toast("Vouy will remember that"),
+        Err(why) => cx.sorry(why),
+    });
+}
+
+fn memo_row(t: &Theme, id: i64, words: &str, sub: &str, on: bool, last: bool, args: &Value) -> Node {
+    let a = args.clone();
+    let switch = kit::tog(t, on).say("Use this memory").switched(move |_: &mut Memory, cx, on| {
+        cx.guess("knows.memory", &a, |v| {
+            for x in v["items"].as_array_mut().into_iter().flatten().filter(|x| x["id"].as_i64() == Some(id)) {
+                x["on"] = json!(on);
+            }
+        });
+        cx.save("knows.memory_set", json!({"memory": id, "on": on}));
+    });
+    let (text, a) = (words.to_string(), args.clone());
+    item(t, None, words, sub, Some(switch), 24., last).role(Role::Button).say(words.to_string()).does(move |cx| cx.present(Edit { id, text: text.clone(), args: a.clone() }, How::Sheet))
 }
 
 impl Screen for Memory {
@@ -82,14 +101,17 @@ impl Screen for Memory {
         let on = self.place.unwrap_or(1);
         let bar = tabs(&t, &names, on, false, |s: &mut Memory, _cx, i| s.place = Some(i)).mx(16.);
         let args = self.args(&here);
-        let got = cx.get::<Memos>("knows.memory", args.clone());
         let mut body: Vec<Node> = Vec::new();
-        match super::state(&t, &got, "knows") {
-            Some(n) => body.push(n),
-            None => {
-                let all = got.data.unwrap_or_default();
+        let got = if on == 1 && here.is_none() { None } else { Some(cx.get::<Memos>("knows.memory", args.clone())) };
+        match got.as_ref().map(|g| super::state(&t, g, "knows")) {
+            None => body.push(super::nothing(&t, "No project yet", "Memories for a project show up here once the server has one.")),
+            Some(Some(n)) => body.push(n),
+            Some(None) => {
+                let all = got.and_then(|g| g.data).unwrap_or_default();
                 if !all.on {
-                    let turn = super::bt(&t, "Turn it on", Look::Main).does(|cx| {
+                    let args_on = args.clone();
+                    let turn = super::bt(&t, "Turn it on", Look::Main).does(move |cx| {
+                        cx.guess("knows.memory", &args_on, |v| v["on"] = json!(true));
                         cx.save("knows.memory_all", json!({"on": true}));
                     });
                     body.push(
@@ -115,27 +137,20 @@ impl Screen for Memory {
                 }
                 let n = list.len();
                 let others = on == 2;
-                for (i, m) in list.into_iter().enumerate() {
-                    let day = super::plain_day(cx, m.at);
-                    let mut sub = said_words(&m.from, m.on, &day);
-                    if let (true, Some(p)) = (others, &m.project) {
-                        sub = format!("{p}, {}", sub.to_lowercase());
-                    }
-                    let (id, a) = (m.id, args.clone());
-                    let switch = kit::tog(&t, m.on).say("Use this memory").switched(move |_: &mut Memory, cx, on| {
-                        cx.guess("knows.memory", &a, |v| {
-                            for x in v["items"].as_array_mut().into_iter().flatten().filter(|x| x["id"].as_i64() == Some(id)) {
-                                x["on"] = json!(on);
-                            }
-                        });
-                        cx.save("knows.memory_set", json!({"memory": id, "on": on}));
-                    });
-                    let words = m.text.clone();
-                    let a = args.clone();
-                    out_row(&mut body, item(&t, None, &m.text, &sub, Some(switch), 24., i + 1 == n).key(m.id).role(Role::Button).say(m.text.clone()).does(move |cx| {
-                        cx.present(Edit { id, text: words.clone(), args: a.clone() }, How::Sheet)
-                    }));
-                }
+                let rows: Vec<_> = list
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, m)| {
+                        let day = super::plain_day(cx, m.at);
+                        let mut sub = said_words(&m.from, m.on, &day);
+                        if let (true, Some(p)) = (others, &m.project) {
+                            sub = format!("{p}, {}", sub.to_lowercase());
+                        }
+                        let (id, a, words, on, last) = (m.id, args.clone(), m.text.clone(), m.on, i + 1 == n);
+                        one(m.id, hash((&words, &sub, on, last, t.dark)), move || memo_row(&t, id, &words, &sub, on, last, &a))
+                    })
+                    .collect();
+                body.push(stack(0., rows));
                 if all.cut {
                     body.push(kit::note(&t, "Only the newest 500 are shown."));
                 }
@@ -155,10 +170,6 @@ impl Screen for Memory {
         );
         kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", Some(plus)), pill])
     }
-}
-
-fn out_row(body: &mut Vec<Node>, n: Node) {
-    body.push(n);
 }
 
 struct Edit {
