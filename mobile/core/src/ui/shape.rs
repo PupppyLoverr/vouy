@@ -321,6 +321,7 @@ mod tests {
     fn every_icon_reads() {
         for (name, source) in ICONS {
             assert!(!read(source).strokes.is_empty(), "{name} has no paths");
+            assert!(!source.contains("mask="), "{name} has a mask: turn it into plain paths in mobile/core/icons");
         }
     }
 
