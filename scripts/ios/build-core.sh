@@ -15,7 +15,7 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 clean() { env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" IPHONEOS_DEPLOYMENT_TARGET=26.0 ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} "$@"; }
 
 stamp="$out/$platform/stamp"
-sum="$( (cd "$core" && find src icons Cargo.toml Cargo.lock build.rs -type f -print0 | sort -z | xargs -0 shasum) | shasum | cut -d' ' -f1)"
+sum="$( (cd "$core" && find src icons Cargo.toml Cargo.lock build.rs ../../LICENSE ../../app/assets/icons ../../app/assets/fonts ../../app/assets/licenses -type f -print0 | sort -z | xargs -0 shasum) | shasum | cut -d' ' -f1)"
 if [[ -f "$stamp" && "$(cat "$stamp")" == "$sum" && -f "$out/vouy_core.swift" && -f "$out/$platform/libvouy_mobile.a" ]]; then
   exit 0
 fi

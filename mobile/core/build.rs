@@ -1,4 +1,5 @@
 use std::fmt::Write;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -13,6 +14,37 @@ fn icons(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
             out.push((format!("{prefix}{stem}"), path));
         }
     }
+}
+
+const LICENCES: [(&str, &str); 9] = [
+    ("Vouy", "../../LICENSE"),
+    ("Geist and Geist Mono", "../../app/assets/licenses/geist-OFL.txt"),
+    ("Tabler Icons", "../../app/assets/licenses/tabler-icons-MIT.txt"),
+    ("Hugeicons", "../../app/assets/licenses/hugeicons-MIT.txt"),
+    ("Lobe Icons", "../../app/assets/licenses/lobehub-icons-MIT.txt"),
+    ("Simple Icons", "../../app/assets/licenses/simple-icons-CC0.txt"),
+    ("Material Icon Theme", "../../app/assets/licenses/material-icon-theme-MIT.txt"),
+    ("Mozilla Public License 2.0, for UniFFI", "../../app/assets/licenses/MPL-2.0.txt"),
+    ("", "../../app/assets/licenses/phone-crates.txt"),
+];
+
+fn licences(root: &Path) -> Vec<u8> {
+    let rule = "=".repeat(72);
+    let mut all = String::from("\n");
+    for (name, file) in LICENCES {
+        let path = root.join(file);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let words = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n");
+        let from = if name.is_empty() { words.find(&rule).unwrap() } else { 0 };
+        if !name.is_empty() {
+            write!(all, "{rule}\n{name}\n{rule}\n\n").unwrap();
+        }
+        all.push_str(words[from..].trim_end());
+        all.push('\n');
+    }
+    let mut pack = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    pack.write_all(all.as_bytes()).unwrap();
+    pack.finish().unwrap()
 }
 
 fn main() {
@@ -32,5 +64,7 @@ fn main() {
         writeln!(code, "    ({name:?}, include_str!({path:?})),").unwrap();
     }
     code.push_str("];\n");
-    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("icons.rs"), code).unwrap();
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(out.join("icons.rs"), code).unwrap();
+    fs::write(out.join("licences.z"), licences(&root)).unwrap();
 }

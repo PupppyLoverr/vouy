@@ -19,13 +19,6 @@ const TERMS: [&str; 4] = [
     "Notifications pass through Apple. Their text is sealed so only this phone can read it.",
 ];
 
-const LICENCES: [&str; 4] = [
-    "Vouy is open source under the MIT licence.",
-    "It is built with Rust, Tokio, Serde, Tungstenite, Rustls and UniFFI, each under MIT or Apache 2.0.",
-    "Icons come from Lucide under the ISC licence, and brand marks belong to their owners.",
-    "The Geist and Geist Mono typefaces are under the SIL Open Font Licence.",
-];
-
 pub struct About;
 
 fn link(cx: &mut Cx, url: &str) {
@@ -110,7 +103,7 @@ impl Screen for About {
                 nav(&t, "Help", "").does(|cx| link(cx, HELP)),
                 nav(&t, "Report a problem", "").does(|cx| link(cx, REPORT)),
                 nav(&t, "Terms and privacy", "").does(|cx| cx.present(Terms, How::Sheet)),
-                nav(&t, "Open source licences", "").does(|cx| words(cx, "Open source licences", &LICENCES)),
+                nav(&t, "Open source licences", "").does(|cx| cx.present(super::licences::Licences::default(), How::Sheet)),
             ],
         )
         .mt(14.);
