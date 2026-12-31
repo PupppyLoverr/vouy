@@ -7,7 +7,6 @@ use crate::kit::{self, Look, Tab};
 use crate::ui::{Color, Drag, Fit, Node, Phase, Role, center, col, div, hex, icon, image, input, row, space, text, white};
 
 use super::Seen;
-use super::main::backdrop;
 use super::side::Crew;
 
 pub const DOTS: [(&str, u32); 4] = [("blue", 0x6f8cff), ("critic", 0xe4e8ff), ("scout", 0xff9a5c), ("tester", 0x7fe0a0)];
@@ -219,7 +218,7 @@ impl Screen for Adjust {
             col()
                 .py(8.)
                 .px(18.)
-                .child(row().between().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted)))
+                .child(row().between().items_baseline().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted)))
                 .child(div().mt(3.).child(slider::<Adjust>(&t, at, key, move |cx, v| {
                     style_set(cx, |s| {
                         set(&mut s.wall, v);
@@ -233,7 +232,7 @@ impl Screen for Adjust {
         let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8.).pb(18.).color(t.text), &t, 34.)
             .key("panel")
             .child(div().h(18.))
-            .child(bar("Darker", pct(wall.dim), wall.dim / 0.9, "dim", |w, v| w.dim = (v * 0.9 * 100.).round() / 100.))
+            .child(bar("Darker", pct(wall.dim), wall.dim, "dim", |w, v| w.dim = (v * 100.).round() / 100.))
             .child(bar("Blur", blur_words(wall.blur), wall.blur / 30., "blur", |w, v| w.blur = (v * 30.).round()))
             .child(bar("Dots", pct(wall.grain), wall.grain, "grain", |w, v| w.grain = (v * 100.).round() / 100.))
             .child(kit::line("Show it on", "").right(kit::val(&t, show_on)).node(&t).role(Role::Button).does(|cx| {
@@ -252,7 +251,7 @@ impl Screen for Adjust {
                     .child(kit::bt(&t, "Another photo", Look::Fill).bg(white(0.12)).does(|cx| cx.cmd(Cmd::Pick { source: Source::Photos, many: false })))
                     .child(kit::bt(&t, "Take a photo", Look::Fill).bg(white(0.12)).does(|cx| cx.cmd(Cmd::Pick { source: Source::Camera, many: false }))),
             );
-        div().bg(t.bg).kids(backdrop(cx, &Wall { take: false, ..wall })).child(sample).child(top).child(panel)
+        div().bg(t.bg).kids(kit::wall(cx, &wall)).kids(super::main::grain(&wall)).child(sample).child(top).child(panel)
     }
 }
 
@@ -408,7 +407,7 @@ impl Screen for Colour {
         let (accent, a_row) = swatches(&t, &ACCENTS, style.accent, false);
         let (bubble, b_row) = swatches(&t, &BUBBLES, style.bubble, true);
         let pick = |label: &str, value: String, sw: Node| {
-            col().pad(12., 18., 16., 18.).child(row().between().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted))).child(sw)
+            col().pad(12., 18., 16., 18.).child(row().between().items_baseline().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted))).child(sw)
         };
         let first = kit::grp(&t, [pick("Accent", accent, a_row), pick("Your messages", bubble, b_row)]).mt(8.);
         let size = row()

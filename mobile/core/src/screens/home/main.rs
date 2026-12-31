@@ -62,13 +62,15 @@ fn band(cx: &App, wall: &Wall) -> Option<Node> {
 pub fn backdrop(cx: &mut App, wall: &Wall) -> Vec<Node> {
     let mut out: Vec<Node> = kit::wall(cx, wall).into_iter().collect();
     out.extend(band(cx, wall));
-    if wall.grain > 0. {
-        out.push(div().inset(0.).clip().opacity(wall.grain.min(1.) * 0.6).child(crate::ui::tile("asset:wave-still-a", 390., 380., 0.).inset(0.)));
-    }
+    out.extend(grain(wall));
     if cx.style().letters {
         out.push(letters(cx));
     }
     out
+}
+
+pub fn grain(wall: &Wall) -> Option<Node> {
+    (wall.grain > 0.).then(|| div().inset(0.).clip().opacity(wall.grain.min(1.) * 0.6).child(crate::ui::tile("asset:wave-still-a", 390., 380., 0.).inset(0.)))
 }
 
 fn letters(cx: &mut App) -> Node {
@@ -226,7 +228,7 @@ pub fn chat_wall(cx: &mut App) -> Vec<Node> {
     let Some(wall) = cx.style().chat_wall else {
         return vec![];
     };
-    let mut out: Vec<Node> = kit::wall(cx, &wall).into_iter().collect();
+    let mut out: Vec<Node> = kit::wall(cx, &wall).into_iter().chain(grain(&wall)).collect();
     if wall.photo.is_none() && wall.name == "vouy" && cx.t.dark {
         let c = rgba(8, 11, 30, 1.);
         out.push(div().abs().left(0.).right(0.).top(0.).h(180.).gradient(180., &[(0., c.alpha(0.42)), (84. / 180., c.alpha(0.38)), (1., c.alpha(0.))]));
