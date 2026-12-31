@@ -299,6 +299,10 @@ pub fn now() -> i64 {
     }
 }
 
+pub fn day_stands_still() -> bool {
+    STILL.load(Ordering::Relaxed) != 0
+}
+
 pub fn play_day(at: Option<i64>, still: bool) {
     SHIFT.store(at.map_or(0, |at| at - real_now()), Ordering::Relaxed);
     STILL.store(at.filter(|_| still).unwrap_or(0), Ordering::Relaxed);

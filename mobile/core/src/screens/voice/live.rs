@@ -328,7 +328,7 @@ fn due() -> bool {
 }
 
 pub fn tick(app: &mut App) {
-    if !on() {
+    if !on() || crate::core::day_stands_still() {
         return;
     }
     let to = live().as_ref().map(|l| l.call.to.clone());

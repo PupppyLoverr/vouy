@@ -281,3 +281,24 @@ fn a_sample_screen_stays_open_when_the_phone_comes_to_the_front() {
     assert!(!cmds.iter().any(|c| matches!(c, Cmd::Unlock { .. })));
     assert!(matches!(app.top_route(), Some(Route::Security)), "{:?}", app.top_route());
 }
+
+#[test]
+fn the_sample_call_keeps_the_words_it_is_still_hearing() {
+    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-call", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: false, tablet: false, zone: 0, screen: Some("XVoice".into()) });
+    let inks = |app: &App| {
+        let all = app.top_canvas().map(|c| c.list()).unwrap_or_default();
+        all.iter().filter_map(|i| if let vouy_mobile::ui::Kind::Text { inks, .. } = &i.kind { Some(inks.len()) } else { None }).max()
+    };
+    assert_eq!(inks(&app), Some(2));
+    for _ in 0..8 {
+        std::thread::sleep(Duration::from_millis(300));
+        app.event(Event::Front);
+        app.settle(Duration::from_millis(100));
+    }
+    assert_eq!(inks(&app), Some(2));
+}
