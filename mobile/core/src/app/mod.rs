@@ -811,7 +811,7 @@ impl Cx<'_> {
     }
 
     pub fn after<S: Screen>(&mut self, ms: u64, then: impl FnOnce(&mut S, &mut Cx) + Send + 'static) {
-        self.wait(tokio::time::sleep(Duration::from_millis(ms)), move |s: &mut S, cx, ()| then(s, cx));
+        self.wait(async move { tokio::time::sleep(Duration::from_millis(ms)).await }, move |s: &mut S, cx, ()| then(s, cx));
     }
 
     pub fn again(&mut self, ms: u64) {

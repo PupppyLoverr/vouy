@@ -151,8 +151,9 @@ pub fn read(source: &str) -> Shape {
     if view.len() == 4 {
         (shape.x, shape.y, shape.w, shape.h) = (view[0] as f32, view[1] as f32, view[2] as f32, view[3] as f32);
     }
+    let painted = doc.descendants().any(|n| ["fill", "stroke"].iter().any(|k| style(&n, k).is_some()));
     let start = State {
-        fill: Paint::Fixed { color: hex(0) },
+        fill: if painted { Paint::Fixed { color: hex(0) } } else { Paint::Current },
         line: Paint::None,
         width: 1.,
         round: false,

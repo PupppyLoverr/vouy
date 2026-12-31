@@ -22,7 +22,7 @@ pub fn build(route: &Route) -> Box<dyn Screen> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let all = [home::demo, code::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, knows::demo, settings::demo];
+    let all = [home::demo, code::demo, knows::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, settings::demo];
     all.iter().find_map(|d| d(op, ask)).or_else(|| home::spare(op, ask)).or_else(|| write::fallback(op, ask))
 }
 
