@@ -204,6 +204,25 @@ fn options() -> Value {
 
 static BIG: AtomicBool = AtomicBool::new(false);
 static DESK: AtomicBool = AtomicBool::new(false);
+static MADE: AtomicBool = AtomicBool::new(false);
+
+pub fn with_made_task(on: bool) {
+    MADE.store(on, Ordering::Relaxed);
+}
+
+fn made() -> Vec<Value> {
+    let one = |id: &str, modality: &str, path: &str| {
+        let mut t = tool(id, "other", "media_generate", json!({"modality": modality}), &json!({"status": "ok", "path": path}).to_string());
+        t["name"] = json!("media_generate");
+        t
+    };
+    vec![
+        chunk("user_message_chunk", "Draw a fox and say hello"),
+        one("m1", "image", "/work/aurora/.vouy-media/a-red-fox-1.png"),
+        one("m2", "audio", "/work/aurora/.vouy-media/hello-2.mp3"),
+        chunk("agent_message_chunk", "Here they are."),
+    ]
+}
 
 pub fn on_a_desk(on: bool) {
     DESK.store(on, Ordering::Relaxed);
@@ -436,6 +455,9 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
     all[2].older = button_before().len();
     if BIG.load(Ordering::Relaxed) {
         all.push(task("big", "/work/aurora", "A long task", "idle", 90_000, big(), json!({"archived": true})));
+    }
+    if MADE.load(Ordering::Relaxed) {
+        all.push(task("made", "/work/aurora", "A fox", "idle", 90_000, made(), json!({"archived": true})));
     }
     let helpers = vec![
         json!({"id": "c1", "name": "Checks the tests", "doing": "Running cargo test", "state": "working"}),

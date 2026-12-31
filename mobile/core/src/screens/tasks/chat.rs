@@ -147,6 +147,17 @@ impl Chat {
         cx.cmd(Cmd::Speak { text: words.to_string(), voice: set.voice.to_lowercase(), rate: RATES[set.speed.min(2)] });
     }
 
+    pub fn play(&mut self, cx: &mut Cx, id: i64, file: &str) {
+        let again = self.speaking == Some(id);
+        if self.speaking.take().is_some() {
+            cx.cmd(Cmd::Hush);
+        }
+        if !again {
+            self.speaking = Some(id);
+            cx.cmd(Cmd::Play { path: file.to_string() });
+        }
+    }
+
     fn aloud(&mut self, cx: &mut Cx, v: &TaskView) {
         let last = self.order.iter().rev().find_map(|id| match self.rows.get(id).map(|(r, _)| &r.kind) {
             Some(RowKind::Answer { text, .. }) => Some((*id, text.clone())),
@@ -325,6 +336,12 @@ impl Chat {
                 room,
                 scale,
             };
+            if let RowKind::Media { path, sound } = &r.kind {
+                let (id, path, sound, kept, playing, cwd) = (*id, path.clone(), *sound, super::media::kept(cx, path), self.speaking == Some(*id), cwd.to_string());
+                let h = hash((rev, &kept, playing, t.dark));
+                kids.push(one(("row", id), h, move || super::media::draw(&t, id, &path, sound, &kept, playing, &cwd)));
+                continue;
+            }
             let h = hash((rev, &look, t.dark));
             let r = r.clone();
             kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));

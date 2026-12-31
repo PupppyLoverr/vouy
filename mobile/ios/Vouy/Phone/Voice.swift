@@ -1,9 +1,10 @@
 import AVFoundation
 
-@MainActor final class Voice: NSObject, AVSpeechSynthesizerDelegate {
+@MainActor final class Voice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     weak var phone: Phone?
     private let synth = AVSpeechSynthesizer()
     private var calling = false
+    private var player: AVAudioPlayer?
 
     override init() {
         super.init()
@@ -24,11 +25,29 @@ import AVFoundation
 
     func hush() {
         synth.stopSpeaking(at: .immediate)
+        player?.stop()
+        player = nil
         rest()
     }
 
+    func play(_ path: String) {
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        player?.stop()
+        let session = AVAudioSession.sharedInstance()
+        if !calling, session.category != .playAndRecord { try? session.setCategory(.playback, mode: .default, options: [.duckOthers]) }
+        try? session.setActive(true)
+        guard let next = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path)) else {
+            player = nil
+            phone?.send(.spoke)
+            return
+        }
+        next.delegate = self
+        player = next
+        next.play()
+    }
+
     func rest() {
-        guard !calling, !synth.isSpeaking, phone?.ears.on != true else { return }
+        guard !calling, !synth.isSpeaking, player?.isPlaying != true, phone?.ears.on != true else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -49,6 +68,14 @@ import AVFoundation
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
+            self.rest()
+            self.phone?.send(.spoke)
+        }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.player = nil
             self.rest()
             self.phone?.send(.spoke)
         }

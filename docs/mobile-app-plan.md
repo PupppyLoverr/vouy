@@ -321,7 +321,9 @@ Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`)
 | Report this reply | Needed for the stores (sections 14 and 15) |
 | Choose light or dark inside the app | The app follows the phone. No design has the switch |
 
-Settings that only the desktop app reads: "Helpers at once", "Ask several models", "Use the mouse and keyboard", "Picture model" and "Speech model" on How Vouy works are saved where the desktop app on that computer reads them (`~/.vouy/vouy.db`). They change what the desktop app does there, not tasks started from the phone. "Ask before", "Usual effort", "Shorten long chats" and "Keep going" do reach phone tasks.
+The settings on How Vouy works are saved where the desktop app on that computer reads them (`~/.vouy/vouy.db`), and phone tasks use them too: "Picture model" and "Speech model" in `media_generate`, "Ask several models" decides whether a phone task gets `team_ask`, and "Helpers at once" is the most Crew and Flock workers the server runs side by side for one person. "Ask before", "Usual effort", "Shorten long chats" and "Keep going" reach phone tasks as before. Only "Use the mouse and keyboard" still changes nothing for phone tasks.
+
+Phone tasks get the desktop's `media_generate`, `document_create`, `team_ask`, `memory_manage` (admins) and `tides` tools from the server (see the tools section of `docs/phone-api.md`). A picture a task makes shows in the chat and opens full screen; speech shows as a row that plays. Tools that need the desktop itself are not offered: the background tasks panel, browser panes, computer use, iMessage, mail and phone calls.
 
 Not useful on a phone, so left out on purpose: keyboard shortcuts, the desktop pet window and tray, screenshots of the computer and computer use, the theme editor, desktop dictation (the phone has its own), the desktop updater (the phone can update the server in Settings, Servers).
 

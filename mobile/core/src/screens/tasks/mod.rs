@@ -4,6 +4,7 @@ mod compose;
 mod inbox;
 mod list;
 mod md;
+mod media;
 mod menu;
 mod plan;
 mod rows;
@@ -36,8 +37,9 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let _ = (op, ask);
-    None
+    let path = ask["path"].as_str().filter(|p| op == "files.picture" && p.contains("/.vouy-media/"))?;
+    let (kind, data) = if path.ends_with(".mp3") { ("audio/mpeg", "SUQzAwAAAAAAAHZvdXk=") } else { ("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==") };
+    Some(Ok(serde_json::json!({"path": path, "name": crate::view::base(path), "type": kind, "size": data.len(), "limit": 8_388_608, "data": data})))
 }
 
 pub fn server_of(id: &str) -> &str {

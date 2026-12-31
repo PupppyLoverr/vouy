@@ -204,6 +204,7 @@ fn shown(t: &Theme, r: &Row, look: &Look) -> Node {
         RowKind::Steps { summary, running, steps: list, .. } => steps(t, r.id, summary, *running, list, look),
         RowKind::Notice { warning, title, detail } => notice(t, *warning, title, detail.as_deref()),
         RowKind::Error { text: words } => error(t, words),
+        RowKind::Media { path, sound } => super::media::draw(t, r.id, path, *sound, &super::media::Kept::Loading, false, &look.cwd),
     }
 }
 

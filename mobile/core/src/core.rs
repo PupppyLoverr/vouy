@@ -1745,6 +1745,7 @@ mod tests {
                 RowKind::Steps { summary, .. } => div().py(4.).child(text(summary.clone())),
                 RowKind::Notice { title, .. } => text(title.clone()),
                 RowKind::Error { text: t } => text(t.clone()),
+                RowKind::Media { path, .. } => text(path.clone()),
             }
         }
 
