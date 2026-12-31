@@ -11,8 +11,14 @@ import UIKit
     init(window: UIWindow) throws {
         let bridge = Bridge()
         let files = FileManager.default
-        let dir = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
-        let cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
+        var dir = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
+        var cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
+        if UserDefaults.standard.string(forKey: "screen") != nil {
+            let shown = files.temporaryDirectory.appendingPathComponent("shown")
+            try? files.removeItem(at: shown)
+            dir = shown.appendingPathComponent("data")
+            cache = shown.appendingPathComponent("cache")
+        }
         try? files.createDirectory(at: dir, withIntermediateDirectories: true)
         try? files.createDirectory(at: cache, withIntermediateDirectories: true)
         vouy = try Vouy(host: bridge, dir: dir.path, cache: cache.path, device: UIDevice.current.name)
