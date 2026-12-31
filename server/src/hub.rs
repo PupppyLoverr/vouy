@@ -329,7 +329,7 @@ impl Run {
         }
         self.row(&i);
         drop(i);
-        let (run, held, said) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words);
+        let (run, held, said, key) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words, key.to_string());
         let (cwd, began) = { let i = lock(&self.inner); (i.cwd.clone(), i.began) };
         tokio::spawn(async move {
             let turn = match held { Some(g) => g, None => run.gate.clone().lock_owned().await };
@@ -346,6 +346,9 @@ impl Run {
                 (Ok(v), Some(s)) => crate::phone::sessions::why_failed(s, session.clone(), began, v).await,
                 (got, _) => got,
             };
+            if got.as_ref().is_ok_and(|v| v["_meta"]["vouy"]["steering"] == "dropped") {
+                run.say(json!({"run": run.id, "dropped": key}));
+            }
             run.turn_over(n, got);
         });
         Ok(answer)

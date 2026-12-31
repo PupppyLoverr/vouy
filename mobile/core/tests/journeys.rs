@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vouy_mobile::app::{App, Cmd, Did, Event, Room, Route};
-use vouy_mobile::core::Connection;
+use vouy_mobile::core::{Connection, TaskState};
 use vouy_mobile::ui::{Kind, act};
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -228,6 +228,31 @@ impl Rig {
         let mut rig = Rig { top, work, name: name.into(), server_bin, engine, port, model_port, server: None, model: Some(model), net };
         rig.start();
         Some(rig)
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(&self.server_bin);
+        cmd.current_dir(&self.top)
+            .env("VOUY_DATA", self.top.join("data"))
+            .env("VOUY_WORK", &self.work)
+            .env("VOUY_LISTEN", format!("127.0.0.1:{}", self.port))
+            .env("VOUY_HOST", "127.0.0.1")
+            .env("VOUY_NO_WIZARD", "1")
+            .env("VOUY_NAME", &self.name)
+            .env("VOUY_ENGINE", &self.engine)
+            .env("VOUY_PROVIDER_URL", format!("http://127.0.0.1:{}/v1", self.model_port))
+            .env("VOUY_PROVIDER_KEY", "test")
+            .env("VOUY_MODEL", "fake-1");
+        if Command::new("id").arg("-u").output().is_ok_and(|o| o.stdout.starts_with(b"0\n")) {
+            cmd.env("VOUY_USER", "0");
+        }
+        cmd
+    }
+
+    fn new_link(&self) -> String {
+        let out = self.command().arg("link").output().map(|o| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))).unwrap_or_default();
+        let at = out.find("vouy://").unwrap_or_else(|| panic!("no link from the server: {out}"));
+        out[at..].split_whitespace().next().unwrap_or_default().replacen(&format!(":{}", self.port), &format!(":{}", self.net.port), 1)
     }
 
     fn start(&mut self) {
@@ -735,4 +760,61 @@ fn j02_a_task_from_start_to_commit() {
 
 fn write_file(path: &str, body: &str) -> String {
     format!("TOOL:write_file:{{\"path\": \"{path}\", \"content\": \"{body}\"}}:END")
+}
+
+fn task_id(p: &Person) -> String {
+    match p.app.top_route() {
+        Some(Route::Task(id)) => id,
+        _ => String::new(),
+    }
+}
+
+fn start_task(p: &mut Person, words: &str) -> String {
+    p.home();
+    p.tap("Tell Vouy");
+    if p.words().contains("Project") {
+        p.tap("Project");
+        p.tap("aurora");
+    }
+    p.typ("Tell Vouy", words);
+    p.tap("Send");
+    let opened = p.until(Duration::from_secs(10), |p| matches!(p.app.top_route(), Some(Route::Task(_))));
+    p.check(opened, "sending opens the task");
+    task_id(p)
+}
+
+fn state(p: &Person, id: &str) -> Option<TaskState> {
+    p.app.task(id).map(|t| t.view(0).state)
+}
+
+#[test]
+fn j03_a_second_message_while_it_works_then_stop_and_send_again() {
+    let Some((_l, rig, phone, dir)) = begin("second message, stop, send again") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("start a long task");
+    let id = start_task(&mut p, "HOLD on, take your time");
+    let working = p.until(Duration::from_secs(10), |p| state(p, &id) == Some(TaskState::Working));
+    p.check(working, "the task works");
+    p.step("a second message while it works");
+    p.typ("Tell Vouy more", "And add a test too");
+    p.tap("Send");
+    p.see("And add a test too", 3);
+    p.step("stop it");
+    p.tap("Stop");
+    let stopped = p.until(Duration::from_secs(15), |p| state(p, &id) != Some(TaskState::Working));
+    p.check(stopped, "stop ends the turn");
+    let seen = rig.model_log().contains("And add a test too");
+    let kept = seen || p.until(Duration::from_secs(5), |p| p.words().contains("Not sent"));
+    p.check(kept, "a message sent while it worked is either read by Vouy or shown as not sent after the stop");
+    if p.words().contains("Not sent") {
+        eprintln!("    the dropped message shows as not sent");
+        p.tap("Try again");
+        p.see("done: hello", 30);
+    }
+    p.step("send again");
+    p.typ("Tell Vouy more", "Now just say hello");
+    p.tap("Send");
+    let replied = p.until(Duration::from_secs(30), |p| p.words().contains("done: hello") && state(p, &id) == Some(TaskState::Idle));
+    p.check(replied, "the new message gets an answer");
+    p.done("second message, stop, send again");
 }
