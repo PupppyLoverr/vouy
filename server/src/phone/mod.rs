@@ -9,6 +9,8 @@ use crate::hub::Hub;
 use crate::{Server, WsIdentity};
 
 mod accounts;
+mod accounts_signin;
+mod accounts_store;
 mod crew;
 mod files;
 mod flock;
@@ -18,11 +20,13 @@ mod knows;
 mod machine;
 mod prefs;
 mod push;
+mod push_seal;
 mod sims;
 mod sites;
 mod studio;
 mod team;
 mod texts;
+mod texts_bot;
 mod tides;
 mod usage;
 
@@ -65,10 +69,16 @@ pub fn unknown() -> String {
 
 pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     let Some((area, verb)) = op.split_once('.') else { return Err(unknown()) };
+    if let Some(off) = team::turned_off(at, area) {
+        return Err(off);
+    }
     match area {
         "flock" => flock::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
         "push" => push::live(at, verb, ask).await,
+        "accounts" => accounts::live(at, verb, ask).await,
+        "imports" => imports::live(at, verb, ask).await,
+        "texts" => texts::live(at, verb, ask).await,
         "sims" => sims::live(at, verb, ask).await,
         "sites" => sites::live(at, verb, ask).await,
         "team" => team::live(at, verb, ask).await,
@@ -125,4 +135,13 @@ impl Live {
     pub fn tell(&self, area: &str) {
         self.hub.tell(&self.who, json!({"news": area}));
     }
+}
+
+pub use accounts_signin::copilot_token;
+pub use accounts_store::print_key as provider_key;
+pub use team::words;
+
+pub fn background(server: &Arc<Server>) {
+    tokio::spawn(texts_bot::run(server.clone()));
+    tokio::spawn(push::watch(server.clone(), server.hub.news()));
 }

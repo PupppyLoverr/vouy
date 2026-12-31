@@ -813,6 +813,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "rcgen",
+ "ring",
  "serde_json",
  "sha2",
  "tokio",

@@ -120,10 +120,14 @@ impl Engine {
         }
     }
 
-    async fn hello(&self) -> Result<(), String> {
+    async fn hello(&self, words: &str) -> Result<(), String> {
+        let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}});
+        if !words.is_empty() {
+            caps["libvouy"] = json!({"instructions": words});
+        }
         self.call("initialize", json!({
             "protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}},
+            "clientCapabilities": caps,
             "clientInfo": {"name": "vouy-server", "title": "Vouy server", "version": env!("CARGO_PKG_VERSION")},
         })).await.map(drop)
     }
@@ -444,6 +448,17 @@ impl Hub {
         self.working_in(&cwd, "").then(|| "A task is working in this folder. Try again when it finishes.".into())
     }
 
+    pub fn news(&self) -> broadcast::Receiver<(String, Arc<str>)> {
+        self.news.subscribe()
+    }
+
+    pub fn peek(&self, run: &str) -> Option<(bool, Value)> {
+        let r = lock(&self.runs).get(run).cloned()?;
+        let i = lock(&r.inner);
+        let ask = i.asks.iter().next().map(|(n, a)| json!({"ask": n, "tool": a.msg["toolCall"], "options": a.msg["options"]}));
+        Some((i.watchers > 0, ask.unwrap_or_default()))
+    }
+
     fn get(&self, id: &str, owner: &str) -> Result<Arc<Run>, String> {
         lock(&self.runs).get(id).filter(|r| r.owner == owner).cloned().ok_or_else(|| "This task closed. Open it again.".into())
     }
@@ -528,7 +543,7 @@ impl Hub {
             run.heard(v);
         }
         let opened = async {
-            run.engine.hello().await?;
+            run.engine.hello(&crate::phone::words(server, who)).await?;
             match session {
                 None => run.engine.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await,
                 Some(s) => run.engine.call("session/load", json!({"sessionId": s, "cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true, "historyPages": true}}})).await,
@@ -585,7 +600,7 @@ impl Hub {
         let mut slot = self.lister.lock().await;
         if slot.as_ref().is_none_or(|l| lock(&l.engine.waiting).is_none()) {
             let engine = Arc::new(Engine::start(server, |_, _| {})?);
-            engine.hello().await?;
+            engine.hello("").await?;
             *slot = Some(Lister { engine, used: Instant::now() });
         }
         let lister = slot.as_mut().ok_or("no engine")?;
@@ -619,6 +634,7 @@ impl Hub {
 
     pub async fn sweep(self: Arc<Self>, server: Arc<Server>) {
         let mut tick = tokio::time::interval(SWEEP);
+        crate::phone::background(&server);
         loop {
             tick.tick().await;
             let gone: Vec<String> = lock(&self.runs).values().filter(|r| {
