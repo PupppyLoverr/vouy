@@ -45,6 +45,7 @@ impl Saves {
                 Err(why) => {
                     me.stamp = None;
                     me.queue.clear();
+                    cx.forget("studio");
                     cx.sorry(why);
                 }
             }

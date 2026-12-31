@@ -263,7 +263,7 @@ fn read(f: &File) -> Value {
         Body::Design(layers) => json!({"format": "svg", "svg": svg(layers), "width": 716, "height": 1012, "layers": layer_info(layers)}),
         Body::Html => json!({"format": "html", "html": LOOP, "width": 600, "height": 600}),
         Body::Model => {
-            let (positions, indices) = super::model::bracket();
+            let (positions, indices) = bracket();
             json!({"format": "stl", "triangles": indices.len() / 3, "size": [80, 120, 30], "min": [0, 0, 0], "mesh": {"positions": positions, "indices": indices}, "mime": "model/stl"})
         }
     };
@@ -271,6 +271,132 @@ fn read(f: &File) -> Value {
         m.extend(o);
     }
     Value::Object(m)
+}
+
+type V3 = [f32; 3];
+
+fn tri(p: &mut Vec<f32>, i: &mut Vec<u32>, mut t: [V3; 3], n: V3) {
+    let (a, b, c) = (t[0], t[1], t[2]);
+    let e = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]];
+    let x = [e[0][1] * e[1][2] - e[0][2] * e[1][1], e[0][2] * e[1][0] - e[0][0] * e[1][2], e[0][0] * e[1][1] - e[0][1] * e[1][0]];
+    if x[0] * n[0] + x[1] * n[1] + x[2] * n[2] < 0. {
+        t.swap(1, 2);
+    }
+    for v in t {
+        i.push((p.len() / 3) as u32);
+        p.extend(v);
+    }
+}
+
+const ROUND: usize = 16;
+
+fn ring(cu: f32, cv: f32, r: f32) -> Vec<(f32, f32, f32)> {
+    (0..ROUND)
+        .map(|k| {
+            let a = std::f32::consts::TAU * k as f32 / ROUND as f32 + 0.01;
+            (a, cu + r * a.cos(), cv + r * a.sin())
+        })
+        .collect()
+}
+
+type At<'a> = &'a dyn Fn(f32, f32) -> V3;
+
+fn face(p: &mut Vec<f32>, i: &mut Vec<u32>, n: V3, at: At, u: (f32, f32), v: (f32, f32), holes: &[(f32, f32, f32)]) {
+    let mut holes = holes.to_vec();
+    holes.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    let mut v0 = v.0;
+    for (k, h) in holes.iter().enumerate() {
+        let v1 = holes.get(k + 1).map_or(v.1, |next| (h.1 + next.1) / 2.);
+        let (cu, cv, r) = *h;
+        let inner = ring(cu, cv, r);
+        let mut outer: Vec<(f32, f32, f32)> = inner
+            .iter()
+            .map(|(a, _, _)| {
+                let (c, s) = (a.cos(), a.sin());
+                let mut t = f32::MAX;
+                for (d, lim) in [(c, u.1 - cu), (c, u.0 - cu), (s, v1 - cv), (s, v0 - cv)] {
+                    if d.abs() > 1e-6 && lim / d > 0. {
+                        t = t.min(lim / d);
+                    }
+                }
+                (*a, cu + t * c, cv + t * s)
+            })
+            .collect();
+        for (x, y) in [(u.0, v0), (u.1, v0), (u.1, v1), (u.0, v1)] {
+            outer.push(((y - cv).atan2(x - cu).rem_euclid(std::f32::consts::TAU), x, y));
+        }
+        outer.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let start = outer.iter().position(|o| (o.0 - inner[0].0).abs() < 1e-5).unwrap_or(0);
+        outer.rotate_left(start);
+        let (ni, no) = (inner.len(), outer.len());
+        let angle = |list: &[(f32, f32, f32)], k: usize| if k >= list.len() { list[0].0 + std::f32::consts::TAU } else { list[k].0 };
+        let (mut a, mut b) = (0, 0);
+        while a < ni || b < no {
+            let pi = at(inner[a % ni].1, inner[a % ni].2);
+            let po = at(outer[b % no].1, outer[b % no].2);
+            if a < ni && (b >= no || angle(&inner, a + 1) <= angle(&outer, b + 1)) {
+                tri(p, i, [pi, po, at(inner[(a + 1) % ni].1, inner[(a + 1) % ni].2)], n);
+                a += 1;
+            } else {
+                tri(p, i, [pi, po, at(outer[(b + 1) % no].1, outer[(b + 1) % no].2)], n);
+                b += 1;
+            }
+        }
+        v0 = v1;
+    }
+    if v0 < v.1 {
+        let q = [at(u.0, v0), at(u.1, v0), at(u.1, v.1), at(u.0, v.1)];
+        tri(p, i, [q[0], q[1], q[2]], n);
+        tri(p, i, [q[0], q[2], q[3]], n);
+    }
+}
+
+fn tube(p: &mut Vec<f32>, i: &mut Vec<u32>, at: &dyn Fn(f32, f32, f32) -> V3, c: (f32, f32), r: f32, depth: f32) {
+    let pts = ring(c.0, c.1, r);
+    let o = at(0., 0., 0.);
+    for k in 0..ROUND {
+        let (a, b) = (pts[k], pts[(k + 1) % ROUND]);
+        let m = at(c.0 - (a.1 + b.1) / 2., c.1 - (a.2 + b.2) / 2., 0.);
+        let inward = [m[0] - o[0], m[1] - o[1], m[2] - o[2]];
+        let q = [at(a.1, a.2, 0.), at(b.1, b.2, 0.), at(b.1, b.2, depth), at(a.1, a.2, depth)];
+        tri(p, i, [q[0], q[1], q[2]], inward);
+        tri(p, i, [q[0], q[2], q[3]], inward);
+    }
+}
+
+pub fn bracket() -> (Vec<f32>, Vec<u32>) {
+    let (mut p, mut i) = (Vec::new(), Vec::<u32>::new());
+    let ring6 = [[0., 0.], [80., 0.], [80., 12.], [12., 12.], [12., 120.], [0., 120.]];
+    for (z, n) in [(0., -1.), (30., 1.)] {
+        for t in [[0, 1, 2], [0, 2, 3], [0, 3, 5], [3, 4, 5]] {
+            let v = t.map(|k: usize| [ring6[k][0], ring6[k][1], z]);
+            tri(&mut p, &mut i, v, [0., 0., n]);
+        }
+    }
+    let plate = [(15., 100., 4.2), (15., 78., 4.2)];
+    let base = [(70., 15., 4.6)];
+    face(&mut p, &mut i, [0., -1., 0.], &|u, v| [u, 0., v], (0., 80.), (0., 30.), &base);
+    face(&mut p, &mut i, [1., 0., 0.], &|u, v| [80., v, u], (0., 30.), (0., 12.), &[]);
+    face(&mut p, &mut i, [0., 1., 0.], &|u, v| [u, 12., v], (12., 80.), (0., 30.), &base);
+    face(&mut p, &mut i, [1., 0., 0.], &|u, v| [12., v, u], (0., 30.), (12., 120.), &plate);
+    face(&mut p, &mut i, [0., 1., 0.], &|u, v| [v, 120., u], (0., 30.), (0., 12.), &[]);
+    face(&mut p, &mut i, [-1., 0., 0.], &|u, v| [0., v, u], (0., 30.), (0., 120.), &plate);
+    for h in plate {
+        tube(&mut p, &mut i, &|u, v, x| [x, v, u], (h.0, h.1), h.2, 12.);
+    }
+    for h in base {
+        tube(&mut p, &mut i, &|u, v, y| [u, y, v], (h.0, h.1), h.2, 12.);
+    }
+    let g = [[12., 12.], [58., 12.], [12., 72.]];
+    for (z, n) in [(11., -1.), (19., 1.)] {
+        tri(&mut p, &mut i, g.map(|q| [q[0], q[1], z]), [0., 0., n]);
+    }
+    for (a, b, n) in [(0, 1, [0., -1., 0.]), (1, 2, [60., 46., 0.]), (2, 0, [-1., 0., 0.])] {
+        let q = [[g[a][0], g[a][1], 11.], [g[b][0], g[b][1], 11.], [g[b][0], g[b][1], 19.], [g[a][0], g[a][1], 19.]];
+        tri(&mut p, &mut i, [q[0], q[1], q[2]], n);
+        tri(&mut p, &mut i, [q[0], q[2], q[3]], n);
+    }
+    (p, i)
 }
 
 const LOOP: &str = "<!doctype html><body style=\"margin:0;background:#161618;display:grid;place-items:center;height:100vh\"><svg viewBox=\"0 0 80 28\" width=\"160\"><path fill=\"#fff\" d=\"M2 7Q1 3 7 5L33 11C36 24 4 23 2 7M78 7Q79 3 73 5L47 11C44 24 76 23 78 7M31 20Q40 28 49 20C49 32 31 32 31 20\"/></svg></body>";
@@ -301,7 +427,7 @@ fn preview(f: &File) -> Value {
         }
         Body::Design(layers) => json!({"svg": svg(layers)}),
         Body::Html => json!({"svg": null}),
-        Body::Model => json!({"triangles": super::model::bracket().1.len() / 3, "size": [80, 120, 30]}),
+        Body::Model => json!({"triangles": bracket().1.len() / 3, "size": [80, 120, 30]}),
     }
 }
 
@@ -433,7 +559,7 @@ fn export(f: &File, how: Option<&str>) -> Value {
         (Body::Design(l), _) => (base, "image/svg+xml", svg(l).into_bytes()),
         (Body::Html, _) => (base, "text/html", LOOP.as_bytes().to_vec()),
         (Body::Model, _) => {
-            let (p, i) = super::model::bracket();
+            let (p, i) = bracket();
             (base, "model/stl", super::model::stl(&f.name, &p, &i))
         }
     };

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -5,8 +7,8 @@ use super::save::Saves;
 use super::{Do, act, args};
 use crate::app::{Asked, Cx, How, Screen};
 use crate::kit;
-use crate::ui::text::baseline;
-use crate::ui::{Color, Drag, Inside, Kind, Node, Phase, Role, center, col, div, drawing, hex, input, row, scroll, text, web, white};
+use crate::ui::text::{Align, Piece, Shaper, Wrap, baseline};
+use crate::ui::{Color, Drag, Face, Ink, Inside, Kind, Node, Phase, Role, center, div, drawing, hex, input, row, scroll, text, web, white};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
@@ -149,6 +151,17 @@ fn paint(c: &Option<String>) -> Option<Color> {
     c.as_deref().and_then(crate::ui::shape::color)
 }
 
+pub fn wide(words: &str, size: f32, weight: u16, track: f32) -> f32 {
+    let face = match weight {
+        0..=449 => Face::Regular,
+        450..=549 => Face::Medium,
+        550..=649 => Face::SemiBold,
+        _ => Face::Bold,
+    };
+    let ink = Ink { face, size, track, color: hex(0), italic: false, under: false, strike: false, tabular: false };
+    Shaper::default().para(vec![Piece { text: words.to_string(), ink, back: None }], size, Align::Left, Wrap::Never, 1).widest
+}
+
 pub fn line_of(size: f32) -> f32 {
     (size * 1.2).round()
 }
@@ -157,14 +170,13 @@ pub fn frame(l: &Layer, k: f32) -> (f32, f32, f32, f32) {
     match &l.part {
         Part::Rect { x, y, w, h, .. } => (x * k, y * k, w * k, h * k),
         Part::Round { cx, cy, rx, ry } => ((cx - rx) * k, (cy - ry) * k, rx * 2. * k, ry * 2. * k),
-        Part::Words { lines, size, track, .. } => {
+        Part::Words { lines, size, weight, track } => {
             let s = size * k;
-            let lh = line_of(s);
-            let top = lines.first().map_or(0., |l| l.1 * k - baseline(s, lh));
+            let first = lines.first().map_or(0., |l| l.1 * k);
+            let last = lines.last().map_or(0., |l| l.1 * k);
             let left = lines.iter().map(|l| l.0 * k).fold(f32::MAX, f32::min);
-            let wide = lines.iter().map(|l| l.2.chars().count() as f32 * (s * 0.55 + track * k)).fold(0., f32::max);
-            let gap = if lines.len() > 1 { (lines[1].1 - lines[0].1) * k } else { lh };
-            (left, top + (lh - s) / 2., wide, gap * (lines.len() as f32 - 1.) + s)
+            let right = lines.iter().map(|l| l.0 * k + wide(&l.2, s, *weight, track * k)).fold(left, f32::max);
+            (left - s * 0.1, first - s * 0.855, right - left + s * 0.22, last - first + s * 1.155)
         }
         Part::Path { .. } => (0., 0., 0., 0.),
     }
@@ -260,11 +272,62 @@ pub struct Design {
     pan: (f32, f32),
     from: (f32, f32, f32),
     saves: Saves,
+    seen: usize,
+    pic: Arc<Pic>,
+    ids: Vec<Option<u64>>,
+}
+
+fn group(tag: &str) -> u8 {
+    match tag {
+        "rect" => 0,
+        "circle" | "ellipse" => 1,
+        "text" => 2,
+        _ => 3,
+    }
+}
+
+pub fn ids(pic: &Pic, layers: &[Value]) -> Vec<Option<u64>> {
+    if layers.is_empty() {
+        return (0..pic.layers.len() as u64).map(Some).collect();
+    }
+    let mut from = 0;
+    pic.layers
+        .iter()
+        .map(|l| {
+            let want = match l.part {
+                Part::Rect { .. } => 0,
+                Part::Round { .. } => 1,
+                Part::Words { .. } => 2,
+                Part::Path { .. } => 3,
+            };
+            let at = layers.iter().skip(from).position(|v| group(v["tag"].as_str().unwrap_or("")) == want)? + from;
+            from = at + 1;
+            Some(layers[at]["layer"].as_u64().unwrap_or(at as u64))
+        })
+        .collect()
 }
 
 impl Design {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), sel: None, zoom: 1., pan: (0., 0.), from: (1., 0., 0.), saves: Saves::default() }
+        Self { path: path.into(), sel: None, zoom: 1., pan: (0., 0.), from: (1., 0., 0.), saves: Saves::default(), seen: 0, pic: Arc::default(), ids: Vec::new() }
+    }
+
+    fn pic_of(&mut self, f: &Arc<DesignFile>) -> Arc<Pic> {
+        let at = Arc::as_ptr(f) as usize;
+        if at != self.seen {
+            let pic = read(&f.svg);
+            self.ids = ids(&pic, &f.layers);
+            self.pic = Arc::new(pic);
+            self.seen = at;
+        }
+        self.pic.clone()
+    }
+
+    fn words_in(&self, layer: usize) -> Option<String> {
+        match &self.pic.layers.get(layer)?.part {
+            Part::Words { lines, .. } => Some(lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join("\n")),
+            _ => None,
+        }
     }
 
     fn data(cx: &mut Cx, path: &str) -> Asked<DesignFile> {
@@ -281,14 +344,14 @@ impl Design {
         cx.dirty();
     }
 
-    pub fn change(&mut self, cx: &mut Cx, edit: Value) {
+    pub fn change(&mut self, cx: &mut Cx, mut edit: Value) {
+        let at = edit["layer"].as_u64().unwrap_or(0) as usize;
+        let Some(id) = self.ids.get(at).copied().flatten() else {
+            return cx.toast("This part can't be changed here. Ask Vouy instead.");
+        };
+        edit["layer"] = json!(id);
         let path = self.path.clone();
         self.saves.push(cx, &path, edit, Self::saves);
-    }
-
-    fn first_text(cx: &mut Cx, path: &str) -> Option<usize> {
-        let f = Self::data(cx, path).data?;
-        read(&f.svg).layers.iter().position(|l| matches!(l.part, Part::Words { .. }))
     }
 
     fn drag(&mut self, cx: &mut Cx, d: Drag) {
@@ -419,7 +482,7 @@ impl Screen for Design {
             stage = stage.child(page.abs().left(16.).top(top).wh(w - 32., h).round(4.).clip());
             names = Vec::new();
         } else {
-            let pic = read(&f.svg);
+            let pic = self.pic_of(&f);
             let k = (w - 32.) / pic.w.max(1.) * self.zoom;
             let (x, y) = (16. + self.pan.0 - (w - 32.) * (self.zoom - 1.) / 2., top + self.pan.1);
             let mut art = div().abs().left(x).top(y).round(4.).clip().child(draw(&pic, k, true)).key("art");
@@ -427,20 +490,20 @@ impl Screen for Design {
             stage = stage.child(art);
             if let Some(l) = self.sel.and_then(|i| pic.layers.get(i)) {
                 let (lx, ly, lw, lh) = frame(l, k);
-                let (bx, by) = (x + lx - pic.x * k - 6., y + ly - pic.y * k);
+                let (bx, by) = (x + lx - pic.x * k, y + ly - pic.y * k);
                 let knob = |n: Node| n.size(10.).bg(white(1.)).border(2., t.info).round(2.);
                 stage = stage.child(
                     div()
                         .abs()
                         .left(bx)
                         .top(by)
-                        .wh(lw + 9., lh + 12.)
+                        .wh(lw, lh)
                         .border(2., t.info)
                         .key("pick")
-                        .child(knob(div().abs().left(-6.).top(-6.)))
-                        .child(knob(div().abs().right(-6.).top(-6.)))
-                        .child(knob(div().abs().left(-6.).bottom(-6.)))
-                        .child(knob(div().abs().right(-6.).bottom(-6.))),
+                        .child(knob(div().abs().left(-4.).top(-4.)))
+                        .child(knob(div().abs().right(-4.).top(-4.)))
+                        .child(knob(div().abs().left(-4.).bottom(-4.)))
+                        .child(knob(div().abs().right(-4.).bottom(-4.))),
                 );
             }
             names = pic.layers.iter().map(words_of).collect();
@@ -450,24 +513,18 @@ impl Screen for Design {
         let sel = self.sel;
         let above = (f.format != "html").then(|| {
             let names2 = names.clone();
-            let p2 = path.clone();
-            let p3 = path.clone();
             row()
                 .gap(8.)
-                .child(super::chip(&t, "palette", "Colours").does(move |cx| {
-                    let layer = sel.unwrap_or(0);
-                    cx.present(Colours { layer }, How::Sheet);
+                .child(super::chip(&t, "palette", "Colours").tap(|s: &mut Design, cx| match s.sel {
+                    Some(layer) => cx.present(Colours { layer }, How::Sheet),
+                    None => cx.toast("Tap a part first"),
                 }))
-                .child(super::chip(&t, "st-text", "Type").does(move |cx| {
-                    let layer = sel.or_else(|| Design::first_text(cx, &p2));
+                .child(super::chip(&t, "st-text", "Type").tap(|s: &mut Design, cx| {
+                    let layer = s.sel.or_else(|| s.pic.layers.iter().position(|l| matches!(l.part, Part::Words { .. })));
                     let Some(layer) = layer else { return cx.toast("There are no words in this design") };
-                    let words = Design::data(cx, &p3).data.and_then(|f| read(&f.svg).layers.get(layer).map(|l| match &l.part {
-                        Part::Words { lines, .. } => lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join("\n"),
-                        _ => String::new(),
-                    }));
-                    match words {
-                        Some(w) if !w.is_empty() => cx.present(Words { layer, words: w }, How::Sheet),
-                        _ => cx.toast("Pick some words first"),
+                    match s.words_in(layer) {
+                        Some(words) => cx.present(Words { layer, words }, How::Sheet),
+                        None => cx.toast("Tap some words first"),
                     }
                 }))
                 .child(super::chip(&t, "layers", "Parts").does(move |cx| cx.present(Parts { names: names2.clone() }, How::Sheet)))
@@ -488,11 +545,11 @@ impl Screen for Design {
             ("download", "Export".into(), super::export::<Design>(&path, None)),
         ];
         let sub = if f.project.is_empty() { "Design".into() } else { format!("Design in {}", f.project) };
-        let _ = col();
         div()
             .bg(t.bg)
             .child(stage)
             .child(fade)
+            .child(super::haze(cx))
             .child(super::bar(cx, &title, &sub, super::export::<Design>(&self.path, None), super::more(menu)))
             .child(super::bare_foot(cx, "Tell Vouy what to change", super::ask_vouy(&self.path, &about), above))
     }

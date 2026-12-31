@@ -5,7 +5,7 @@ use super::save::Saves;
 use super::{Do, act, args};
 use crate::app::{Asked, Cx, Screen, Theme};
 use crate::ui::shape::flat;
-use crate::ui::{Color, Drag, Node, Paint, Phase, Role, Shape, Stroke, col, div, drawing, hex, input, row, text};
+use crate::ui::{Color, Drag, Node, Paint, Phase, Shape, Stroke, col, div, drawing, hex, input, row, text};
 
 pub fn hex_of(color: &str) -> String {
     match color {
@@ -282,24 +282,29 @@ pub fn preview(t: &Theme, p: &Value, w: f32, h: f32) -> Node {
     let z = ((w - 40.) / bw).min(2. * (h - 24.) / bh);
     let v = View { z, x: 12. - bx * z, y: 12. - by * z };
     let shape = Shape { id: 0, x: 0., y: 0., w, h, strokes: strokes(t, &items, &v, None) };
-    div().inset(0.).child(dots(w, h, 11., 0., 0., if t.dark { hex(0x34343a) } else { hex(0xd4d4da) })).child(drawing(shape).inset(0.)).kids(notes(&items, &v, z < 0.25, t.dark))
+    div().inset(0.).clip().child(dots(grid(w, h, 11., if t.dark { hex(0x34343a) } else { hex(0xd4d4da) }), 11., 0., 0.)).child(drawing(shape).inset(0.)).kids(notes(&items, &v, z < 0.25, t.dark))
 }
 
-fn dots(w: f32, h: f32, step: f32, ox: f32, oy: f32, color: Color) -> Node {
+fn grid(w: f32, h: f32, step: f32, color: Color) -> Shape {
     let mut p = Vec::new();
-    let r = 1.0f64;
-    let mut y = oy.rem_euclid(step) - step / 2.;
-    while y < h {
-        let mut x = ox.rem_euclid(step) - step / 2.;
-        while x < w {
-            let e = kurbo::Circle::new((f64::from(x), f64::from(y)), r).to_path(0.2);
+    let (gw, gh) = (w + step * 2., h + step * 2.);
+    let mut y = step / 2.;
+    while y < gh {
+        let mut x = step / 2.;
+        while x < gw {
+            let e = kurbo::Circle::new((f64::from(x), f64::from(y)), 1.).to_path(0.2);
             p.extend(flat(&e, Affine::IDENTITY));
             x += step;
         }
         y += step;
     }
     let s = Stroke { points: p, fill: Paint::Fixed { color }, line: Paint::None, width: 0., round: false, even_odd: false, opacity: 1., dash: Vec::new() };
-    drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: vec![s] }).inset(0.).key("dots")
+    Shape { id: 0, x: 0., y: 0., w: gw, h: gh, strokes: vec![s] }
+}
+
+fn dots(grid: Shape, step: f32, ox: f32, oy: f32) -> Node {
+    let (w, h) = (grid.w, grid.h);
+    div().abs().left(ox.rem_euclid(step) - step).top(oy.rem_euclid(step) - step).wh(w, h).key("dots").child(drawing(grid).inset(0.))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -337,6 +342,7 @@ pub struct Board {
     undo: Vec<Value>,
     saves: Saves,
     colour: usize,
+    grid: Option<([u32; 4], Shape)>,
 }
 
 const COLOURS: [&str; 4] = ["yellow", "blue", "red", "green"];
@@ -356,6 +362,19 @@ impl Board {
             undo: Vec::new(),
             saves: Saves::default(),
             colour: 0,
+            grid: None,
+        }
+    }
+
+    fn grid(&mut self, w: f32, h: f32, step: f32, color: Color) -> Shape {
+        let key = [w.to_bits(), h.to_bits(), step.max(4.).to_bits(), color.0];
+        match &self.grid {
+            Some((k, g)) if *k == key => g.clone(),
+            _ => {
+                let g = grid(w, h, step.max(4.), color);
+                self.grid = Some((key, g.clone()));
+                g
+            }
         }
     }
 
@@ -560,7 +579,6 @@ impl Screen for Board {
             && let Some(i) = items.iter_mut().find(|i| i["id"] == id.as_str())
         {
             let ch = moved(i, *dx, *dy);
-            apply(&mut vec![], &json!({}));
             if let (Value::Object(to), Value::Object(from)) = (i, ch) {
                 to.extend(from);
             }
@@ -583,8 +601,10 @@ impl Screen for Board {
         let mut canvas = div()
             .inset(0.)
             .bg(back)
+            .clip()
             .key("canvas")
-            .child(dots(w, h, 44. * v.z, v.x, v.y, ink_dots))
+            .child(dots(self.grid(w, h, 44. * v.z, ink_dots), (44. * v.z).max(4.), v.x, v.y))
+            .child(div().abs().left(0.).right(0.).top(h - 244.).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (116. / 244., t.bg), (1., t.bg)]).key("fade"))
             .child(drawing(shape).inset(0.).key("ink"))
             .kids(notes(&items, &v, false, t.dark))
             .drag(|s: &mut Board, cx, d| s.canvas_drag(cx, d))
@@ -611,7 +631,7 @@ impl Screen for Board {
                     .tap(move |s: &mut Board, cx| {
                         if s.sel.as_deref() == Some(id3.as_str()) && s.writing.is_none() {
                             let words = Self::data(cx, &s.path).data.and_then(|f| f.items.iter().find(|i| i["id"] == id3.as_str()).and_then(|i| i["text"].as_str().map(str::to_string)));
-                            if let Some(words) = words.filter(|_| true) {
+                            if let Some(words) = words {
                                 s.writing = Some(words);
                             }
                         } else {
@@ -646,22 +666,22 @@ impl Screen for Board {
                 canvas = canvas.child(hit);
             }
         }
-        let fade_top = h - 244.;
-        let fade = div().abs().left(0.).right(0.).top(fade_top).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (116. / 244., t.bg), (1., t.bg)]).key("fade");
         let tools = super::tools(&t, [
-            super::tool("st-select", "Select", self.tool == Tool::Select).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Select)),
-            super::tool("st-pen", "Draw", self.tool == Tool::Pen).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Pen)),
-            super::tool("st-note", "Note", false).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Note)),
-            super::tool("st-box", "Shape", self.tool == Tool::Shape).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Shape)),
-            super::tool("st-arrow", "Arrow", self.tool == Tool::Arrow).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Arrow)),
-            super::tool("undo", "Undo", false).tap(|s: &mut Board, cx| s.undo(cx)),
+            super::tool(&t, "st-select", "Select", self.tool == Tool::Select).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Select)),
+            super::tool(&t, "st-pen", "Draw", self.tool == Tool::Pen).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Pen)),
+            super::tool(&t, "st-note", "Note", false).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Note)),
+            super::tool(&t, "st-box", "Shape", self.tool == Tool::Shape).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Shape)),
+            super::tool(&t, "st-arrow", "Arrow", self.tool == Tool::Arrow).tap(|s: &mut Board, cx| s.pick_tool(cx, Tool::Arrow)),
+            super::tool(&t, "undo", "Undo", false).tap(|s: &mut Board, cx| s.undo(cx)),
         ]);
-        let above = if self.sel.is_some() {
+        let picked = self.sel.as_deref().and_then(|id| items.iter().find(|i| i["id"] == id));
+        let above = if let Some(item) = picked {
             let editing = self.writing.is_some();
+            let words = matches!(item["kind"].as_str(), Some("note" | "text"));
             col().items_center().gap(8.).child(
                 row()
                     .gap(8.)
-                    .child(super::chip(&t, if editing { "check" } else { "edit" }, if editing { "Done" } else { "Write" }).tap(move |s: &mut Board, cx| {
+                    .when(words, |r| r.child(super::chip(&t, if editing { "check" } else { "edit" }, if editing { "Done" } else { "Write" }).tap(move |s: &mut Board, cx| {
                         if s.writing.is_some() {
                             s.write_done(cx);
                         } else {
@@ -669,7 +689,7 @@ impl Screen for Board {
                             s.writing = words;
                         }
                         cx.dirty();
-                    }))
+                    })))
                     .child(super::chip(&t, "palette", "Colour").tap(|s: &mut Board, cx| s.recolour(cx)))
                     .child(super::chip(&t, "trash", "Delete").tap(|s: &mut Board, cx| s.delete(cx))),
             ).child(tools)
@@ -688,11 +708,10 @@ impl Screen for Board {
         let title = if !f.title.is_empty() { f.title.clone() } else if !f.name.is_empty() { f.name.clone() } else { super::stem(&self.path) };
         let sub = if f.project.is_empty() { "Whiteboard".into() } else { format!("Whiteboard in {}", f.project) };
         let ask = super::ask_vouy(&self.path, &format!("On the {title} whiteboard, "));
-        let _ = Role::Button;
         div()
             .bg(t.bg)
             .child(canvas)
-            .child(fade)
+            .child(super::haze(cx))
             .child(super::bar(cx, &title, &sub, super::export::<Board>(&self.path, Some("svg")), super::more(menu)))
             .child(super::bare_foot(cx, "Tell Vouy what to draw", ask, Some(above)))
     }
