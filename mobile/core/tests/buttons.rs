@@ -321,7 +321,7 @@ fn screen(name: &str, chevrons: &HashSet<u32>, path: Option<(u64, Try, String)>,
         }
     }
     let mut todo = Vec::new();
-    let mut groups: HashMap<String, Vec<(u64, Vec<Try>, String, Role, bool)>> = HashMap::new();
+    let mut groups: HashMap<String, Vec<Found>> = HashMap::new();
     for i in &list {
         let label = name_of(i, &all);
         if let Some(why) = looks_like_control(i, &all, chevrons)
@@ -336,7 +336,7 @@ fn screen(name: &str, chevrons: &HashSet<u32>, path: Option<(u64, Try, String)>,
         if !ts.is_empty() {
             let kind = format!("{}{:?}{}{}{ts:?}", i.parent, i.role, i.w as i32, i.h as i32);
             let calm = i.on || i.look.as_ref().is_some_and(|l| l.opacity < 0.6);
-            groups.entry(kind).or_insert_with(Vec::new).push((i.id, ts, label.clone(), i.role, calm));
+            groups.entry(kind).or_default().push((i.id, ts, label.clone(), i.role, calm));
         }
     }
     let mut groups: Vec<_> = groups.into_values().collect();
@@ -381,6 +381,8 @@ enum Attempt {
     Panic(String),
     Done { did: Vec<String>, unbuilt: Vec<String>, opened: bool },
 }
+
+type Found = (u64, Vec<Try>, String, Role, bool);
 
 struct Case<'a> {
     name: &'a str,
