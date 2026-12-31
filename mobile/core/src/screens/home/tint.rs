@@ -12,7 +12,7 @@ fn jpeg(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).jpeg_set_scale(JpegScale::Eighth);
     let mut d = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     let raw = d.decode().ok()?;
-    Some(raw.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect())
+    Some(raw.as_chunks::<3>().0.to_vec())
 }
 
 fn png(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_grey_photo_gives_a_light_grey() {
-        let c = colour(&vec![[90, 90, 90]; 50]).unwrap_or(0);
+        let c = colour(&[[90, 90, 90]; 50]).unwrap_or(0);
         assert_eq!(c >> 16, c & 0xff);
         assert!(colour(&[]).is_none());
     }

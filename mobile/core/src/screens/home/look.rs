@@ -538,22 +538,6 @@ impl Screen for CrewLook {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_hex_colours() {
-        assert_eq!(read_hex("#7aa2ff"), Some(0x7aa2ff));
-        assert_eq!(read_hex(" 0A0B0C "), Some(0x0a0b0c));
-        assert_eq!(read_hex("#fff"), None);
-        assert_eq!(read_hex("zzzzzz"), None);
-        assert_eq!(pct(0.22), "22%");
-        assert_eq!(pct(0.), "Off");
-        assert_eq!(blur_words(12.4), "12 px");
-    }
-}
-
 fn moved(app: &crate::app::App, path: &str) -> Option<String> {
     let from = Path::new(path);
     if !from.starts_with(&app.cache) || !from.is_file() {
@@ -580,4 +564,20 @@ pub fn keep_walls(app: &mut crate::app::App) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_hex_colours() {
+        assert_eq!(read_hex("#7aa2ff"), Some(0x7aa2ff));
+        assert_eq!(read_hex(" 0A0B0C "), Some(0x0a0b0c));
+        assert_eq!(read_hex("#fff"), None);
+        assert_eq!(read_hex("zzzzzz"), None);
+        assert_eq!(pct(0.22), "22%");
+        assert_eq!(pct(0.), "Off");
+        assert_eq!(blur_words(12.4), "12 px");
+    }
 }
