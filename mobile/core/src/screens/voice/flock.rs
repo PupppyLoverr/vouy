@@ -117,6 +117,7 @@ pub fn minutes_ago(now: i64, then: i64) -> String {
         2..60 => format!("{m} minutes ago"),
         60..120 => "1 hour ago".into(),
         120..1440 => format!("{} hours ago", m / 60),
+        1440..2880 => "1 day ago".into(),
         _ => format!("{} days ago", m / 1440),
     }
 }
@@ -460,6 +461,8 @@ mod tests {
     #[test]
     fn times_read_as_words() {
         assert_eq!(minutes_ago(1000, 1000 - 120), "2 minutes ago");
+        assert_eq!(minutes_ago(100_000, 100_000 - 86_400), "1 day ago");
+        assert_eq!(minutes_ago(200_000, 200_000 - 2 * 86_400), "2 days ago");
         assert_eq!(minutes_ago(1000, 1000 - 30), "just now");
         assert_eq!(lower_first("Writing the card fields"), "writing the card fields");
         assert_eq!(lower_first("GPT notes"), "GPT notes");

@@ -414,7 +414,7 @@ impl Screen for Detail {
         };
         let title = if c.title.is_empty() { c.name.clone() } else { c.title.clone() };
         let state = match c.state.as_str() {
-            "ready" => format!("Connected, {} tools", c.tools),
+            "ready" => format!("Connected, {}", tools_words(c.tools.into())),
             "idle" => "Starts when a task needs it".into(),
             "needs_login" => "Needs you to sign in".into(),
             "waiting" => "Waits for your approval".into(),
@@ -438,7 +438,7 @@ impl Screen for Detail {
         let test = super::bt(&t, "Test", Look::Fill).does(move |cx| {
             let n = n1.clone();
             cx.post("knows.connector_test", json!({"name": n}), |_: &mut Detail, cx, got| match got {
-                Ok(v) if v["state"] == "ready" => cx.toast(format!("It works, {} tools", v["tools"].as_u64().unwrap_or(0))),
+                Ok(v) if v["state"] == "ready" => cx.toast(format!("It works, {}", tools_words(v["tools"].as_u64().unwrap_or(0)))),
                 Ok(v) => cx.sorry(v["error"].as_str().unwrap_or("It didn't answer.").to_string()),
                 Err(why) => cx.sorry(why),
             });
@@ -586,5 +586,20 @@ impl Screen for SignIn {
                 row().gap(8.).px(18.).pt(18.).child(again).child(done),
             ],
         )
+    }
+}
+
+fn tools_words(n: u64) -> String {
+    if n == 1 { "1 tool".into() } else { format!("{n} tools") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tools_words;
+
+    #[test]
+    fn one_tool_is_one_tool() {
+        assert_eq!(tools_words(1), "1 tool");
+        assert_eq!(tools_words(12), "12 tools");
     }
 }
