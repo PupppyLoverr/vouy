@@ -195,3 +195,25 @@ fn everything_can_be_pressed() {
         assert!(silent.is_empty(), "these do nothing: {silent:#?}");
     }
 }
+
+struct Later {
+    fired: u32,
+}
+
+impl vouy_mobile::app::Screen for Later {
+    fn view(&mut self, cx: &mut vouy_mobile::app::Cx) -> vouy_mobile::ui::Node {
+        if self.fired == 0 {
+            cx.after(5, |s: &mut Later, _| s.fired += 1);
+        }
+        vouy_mobile::ui::text(self.fired.to_string())
+    }
+}
+
+#[test]
+fn after_is_safe_from_view() {
+    let mut app = start("after", 390., 844.);
+    app.present(Later { fired: 0 }, vouy_mobile::app::How::Sheet);
+    app.settle(Duration::from_millis(300));
+    app.open(Route::Home);
+    app.settle(Duration::from_millis(100));
+}
