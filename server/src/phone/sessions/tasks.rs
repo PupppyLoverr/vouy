@@ -270,8 +270,7 @@ fn pages(at: &Place, tasks: &[Task]) -> Value {
     let mut found: Vec<(PathBuf, String, String, u64)> = vec![];
     let mine = super::super::studio::made_here(&at.home);
     for (p, v) in mine.as_object().into_iter().flatten() {
-        let task_roots = roots.clone();
-        if let Some(real) = allowed(Path::new(p), &task_roots).filter(|r| seen.insert(r.clone())) {
+        if let Some(real) = allowed(Path::new(p), &roots).filter(|r| seen.insert(r.clone())) {
             let at_time = v["at"].as_u64().unwrap_or(0);
             found.push((real, "You".into(), project_of(&roots, Path::new(p)), at_time));
         }

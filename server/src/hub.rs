@@ -254,6 +254,9 @@ impl Run {
         i.over = true;
         i.asks.clear();
         i.failed = !i.prompts.is_empty();
+        if i.failed {
+            crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &Err(words.clone()));
+        }
         i.prompts.clear();
         self.say(json!({"run": self.id, "over": true, "error": words}));
         self.row(&i);
