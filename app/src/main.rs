@@ -14,6 +14,7 @@ mod attention;
 mod bundled_skills;
 mod office_preview;
 mod pet;
+mod pet_link;
 mod pet_window;
 mod pictures;
 mod computer;

@@ -595,6 +595,48 @@ async fn carry(server_id: &str, ws: &mut Line, mut lines: tokio::sync::mpsc::Unb
     }
 }
 
+pub fn pet_line(id: &str, local: impl Fn() -> bool, heard: impl Fn(bool), told: &mut tokio::sync::mpsc::UnboundedReceiver<bool>) -> Result<(), String> {
+    let s = server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?;
+    let to = read_link(&s.url)?;
+    run(async move {
+        let lost = || tr("The connection to your server was lost.");
+        let (mut ws, hello) = open(&to, json!({"do": "pet", "key": s.token, "token": s.token})).await?;
+        let mut mine = None;
+        while let Ok(on) = told.try_recv() {
+            mine = Some(on);
+        }
+        match (mine, hello["computer"].as_bool()) {
+            (None, Some(on)) => heard(on),
+            (mine, _) => ws.send(Message::text(json!({"computer": mine.unwrap_or_else(&local)}).to_string())).await.map_err(|_| lost())?,
+        }
+        let mut seen = Instant::now();
+        let mut ping = tokio::time::interval(PING);
+        loop {
+            tokio::select! {
+                on = told.recv() => {
+                    let Some(on) = on else { return Ok(()) };
+                    ws.send(Message::text(json!({"computer": on}).to_string())).await.map_err(|_| lost())?;
+                }
+                got = ws.next() => match got {
+                    Some(Ok(Message::Text(t))) => {
+                        seen = Instant::now();
+                        if let Some(on) = serde_json::from_str::<Value>(&t).ok().and_then(|v| v["computer"].as_bool()) {
+                            heard(on);
+                        }
+                    }
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(lost()),
+                    Some(Ok(_)) => seen = Instant::now(),
+                },
+                _ = ping.tick() => {
+                    if seen.elapsed() > SILENT || ws.send(Message::Ping(Bytes::new())).await.is_err() {
+                        return Err(lost());
+                    }
+                }
+            }
+        }
+    })?
+}
+
 /// Kept for the thread that hands lines to a server.
 pub fn line() -> (Sender<Vec<u8>>, Receiver<Vec<u8>>) {
     std::sync::mpsc::channel()
