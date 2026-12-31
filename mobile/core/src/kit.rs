@@ -793,6 +793,64 @@ pub fn ask_later(q: &str, asked: &str, pending: &mut String) -> bool {
     true
 }
 
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Shot {
+    pub image: String,
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Default)]
+pub struct Shots {
+    last: Option<(usize, String)>,
+    kept: Vec<String>,
+}
+
+impl Shots {
+    pub fn keep(&mut self, dir: &std::path::Path, name: &str, shot: &std::sync::Arc<Shot>) -> Option<String> {
+        use base64::Engine;
+        let key = std::sync::Arc::as_ptr(shot) as usize;
+        if let Some((k, p)) = &self.last
+            && *k == key
+        {
+            return Some(p.clone());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(shot.image.trim()).ok()?;
+        std::fs::create_dir_all(dir).ok()?;
+        let ext = if shot.mime.contains("png") {
+            "png"
+        } else if shot.mime.contains("webp") {
+            "webp"
+        } else {
+            "jpg"
+        };
+        let path = dir.join(format!("{name}-{:x}.{ext}", crate::ui::hash(&shot.image.as_bytes()[..shot.image.len().min(512)]) ^ shot.image.len() as u64));
+        std::fs::write(&path, bytes).ok()?;
+        let path = path.display().to_string();
+        self.kept.retain(|k| *k != path);
+        self.kept.push(path.clone());
+        while self.kept.len() > 2 {
+            let old = self.kept.remove(0);
+            let _ = std::fs::remove_file(old);
+        }
+        self.last = Some((key, path.clone()));
+        Some(path)
+    }
+
+    pub fn last(&self) -> Option<String> {
+        self.last.as_ref().map(|s| s.1.clone())
+    }
+
+    pub fn clear(&mut self) {
+        self.last = None;
+        for p in self.kept.drain(..) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ask_later;

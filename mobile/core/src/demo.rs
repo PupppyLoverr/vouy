@@ -8,6 +8,7 @@ use tokio::time::sleep;
 
 pub const ID: &str = "demo";
 pub const NOW: i64 = 1_798_710_060;
+pub const SCREEN: &str = "/usr/local/bin/vouy-server screen";
 
 struct Task {
     session: &'static str,
@@ -152,6 +153,15 @@ fn pricing() -> Vec<Value> {
 
 fn push_ask() -> Value {
     json!({"toolCall": {"toolCallId": "r7", "kind": "execute", "title": "Run", "status": "pending", "rawInput": {"command": "git push origin main", "description": "Pushes 3 commits to main on GitHub."}},
+        "options": [
+            {"optionId": "reject_once", "name": "Don't allow", "kind": "reject_once"},
+            {"optionId": "allow_once", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
+        ]})
+}
+
+fn run_ask(id: &str, command: &str) -> Value {
+    json!({"toolCall": {"toolCallId": id, "kind": "execute", "title": "Run", "status": "pending", "rawInput": {"command": command}},
         "options": [
             {"optionId": "reject_once", "name": "Don't allow", "kind": "reject_once"},
             {"optionId": "allow_once", "name": "Allow", "kind": "allow_once"},
@@ -473,7 +483,15 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                 let mut said = chunk("user_message_chunk", &text);
                 said["_meta"] = json!({"vouy": {"key": v["key"], "steering": steer.then_some(true)}});
                 d.add(&run, said);
-                if !steer {
+                if !steer && text.contains("screen-help.txt:") {
+                    d.say(json!({"run": run, "turn": "start"}));
+                    d.set(&run, "working");
+                    let ask = run_ask("s1", &format!("{SCREEN} click 0.62 0.41"));
+                    if let Some(t) = d.tasks.iter_mut().find(|t| t.session == run) {
+                        t.ask = Some(ask.clone());
+                    }
+                    d.say(json!({"run": run, "ask": "demo-ask", "open": true, "msg": ask}));
+                } else if !steer {
                     d.say(json!({"run": run, "turn": "start"}));
                     d.set(&run, "working");
                     drop(d);
@@ -484,6 +502,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                 let option = v["option"].as_str().unwrap_or_default().to_string();
                 let allowed = option.starts_with("allow");
                 let question = d.tasks.iter().find(|t| t.session == run).and_then(|t| t.ask.as_ref()).is_some_and(|a| a["toolCall"]["rawInput"]["questions"].is_array());
+                let call = d.tasks.iter().find(|t| t.session == run).and_then(|t| t.ask.as_ref()).map(|a| a["toolCall"].clone()).unwrap_or_default();
                 if let Some(t) = d.tasks.iter_mut().find(|t| t.session == run) {
                     t.ask = None;
                     t.more["question"] = json!(false);
@@ -497,6 +516,16 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                         _ => "Thanks. I'll merge the pages now.".to_string(),
                     };
                     d.add(&run, chunk("agent_message_chunk", &format!("\n\n{reply}")));
+                } else if call["toolCallId"] == "s1" && allowed {
+                    d.add(&run, tool("s1", "execute", "Run", call["rawInput"].clone(), "Done."));
+                    let ask = run_ask("s2", "rm -rf build");
+                    if let Some(t) = d.tasks.iter_mut().find(|t| t.session == run) {
+                        t.ask = Some(ask.clone());
+                    }
+                    d.say(json!({"run": run, "ask": "demo-ask", "open": true, "msg": ask}));
+                    continue;
+                } else if call["toolCallId"] == "s2" {
+                    d.add(&run, chunk("agent_message_chunk", if allowed { "\n\nThe build folder is gone." } else { "\n\nOK, I left the build folder." }));
                 } else if allowed {
                     d.add(&run, tool("r7", "execute", "Run", json!({"command": "git push origin main"}), "main -> main"));
                     d.add(&run, chunk("agent_message_chunk", "\n\nPushed. Version 0.4.2 is on main."));

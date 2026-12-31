@@ -1,3 +1,4 @@
+use super::look;
 use super::say::Say;
 use super::call::{Call, Line, Phase, To};
 use super::live::{self, end, on, same, start, target, with};
@@ -29,6 +30,7 @@ impl Screen for Voice {
         {
             l.call.small = true;
         }
+        look::stop(cx);
         cx.dirty();
     }
 
@@ -44,9 +46,13 @@ impl Screen for Voice {
             None => (Call::new(To::Vouy(None), cx.now()).0, "Vouy".into()),
         };
         let picking = matches!(cx.top_route(), Some(Route::VoicePick));
-        let mut kids = if picking { vec![] } else { vec![backdrop(&call)] };
+        let showing = look::shown() && !call.words && !picking;
+        let mut kids = if picking { vec![] } else { vec![backdrop(&call, look::shown())] };
         if picking {
             kids.push(row().abs().left(0.).right(0.).top(cx.room.top + 160.).middle().child(face(cx, &call)));
+        } else if showing {
+            kids.push(look::card(cx, &t));
+            kids.push(looking(cx, &t, &call));
         } else if call.words {
             let room = cx.room.h - 216.;
             kids.push(words(&t, &call, room));
@@ -89,7 +95,7 @@ fn waves(name: &str, h: f32, a: f32, b: Option<f32>, lift: f32, speed: f32) -> N
     n
 }
 
-fn backdrop(call: &Call) -> Node {
+fn backdrop(call: &Call, shown: bool) -> Node {
     let t = DARK;
     let base = div().abs().left(0.).right(0.).top(0.).bottom(0.);
     if call.ask.is_some() && !call.muted {
@@ -97,10 +103,10 @@ fn backdrop(call: &Call) -> Node {
     }
     let wave = if call.muted {
         waves("still", 380., 0.5, None, 0., 31.)
-    } else if call.phase == Phase::Listening && !call.words {
+    } else if call.phase == Phase::Listening && !call.words && !shown {
         waves("voice", 380., 0.9, Some(0.4), 0., 9.)
     } else {
-        let name = speaker(call).filter(|s| kit::known_crew(s)).unwrap_or_else(|| "blue".into());
+        let name = speaker(call).filter(|s| kit::known_crew(s) && !shown).unwrap_or_else(|| "blue".into());
         waves(&name, 260., 0.8, Some(0.42), 4., 31.)
     };
     let fade = div().abs().left(0.).right(0.).bottom(0.).h(120.).gradient(0., &[(0., t.bg), (0.2, t.bg), (1., t.bg.alpha(0.))]);
@@ -235,6 +241,40 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
     div().abs().inset(0.).child(place)
 }
 
+fn small_face(call: &Call) -> Node {
+    let white = hex(0xffffff);
+    if call.muted {
+        return eyes(Mood::Idle, 76.).color(DARK.muted).motion(Move::None);
+    }
+    match call.phase {
+        Phase::Asking => eyes(Mood::Need, 60.).color(AMBER),
+        Phase::Speaking => talking(76.).color(white),
+        Phase::Working => eyes(Mood::Work, 76.).color(white).motion(Move::Look),
+        _ => eyes(Mood::Work, 76.).color(white),
+    }
+}
+
+fn looking(cx: &mut App, t: &Theme, call: &Call) -> Node {
+    let words = if call.muted {
+        big("You're muted")
+    } else if call.phase == Phase::Listening && call.waits() {
+        let sure = call.sure.clone();
+        let rest = call.heard.strip_prefix(sure.as_str()).unwrap_or(&call.heard).trim_start().to_string();
+        let lead = if sure.is_empty() || rest.is_empty() { sure } else { format!("{sure} ") };
+        big_rich(vec![span(lead), span(rest).color(t.faint)])
+    } else if call.said.is_empty() {
+        big("I'm looking")
+    } else {
+        big(tail(&call.said, 90).replace('\n', " "))
+    };
+    let bar = cx.room.h - cx.room.bottom - 64.;
+    let floor = look::below(cx) + 24.;
+    let top = (cx.room.top + 397.).min(bar - 24. - 30. - 24. - 90.).max(floor);
+    let room = (bar - 16. - top - 54.).max(30.);
+    let place = col().abs().left(36.).right(36.).top(top).items_center().text_center().child(small_face(call)).child(col().mt(24.).max_h(room).clip().items_center().child(words));
+    div().abs().inset(0.).key("looking").child(place)
+}
+
 fn big_rich(spans: Vec<crate::ui::Span>) -> Node {
     rich(spans).font(21., 30.).weight(500).track(-0.294).balance().text_center()
 }
@@ -319,9 +359,9 @@ fn buttons(call: &Call) -> Vec<Node> {
     let mut all = vec![mute];
     match &call.to {
         To::Vouy(_) => {
-            all.push(round("laptop", "Look at my screen", None, white).does(|cx| {
-                with(cx, |c| c.typed("Have a look at my screen."));
-            }));
+            let shown = look::shown();
+            let (bg, ink, label) = if shown { (Some(white), black, "Stop showing the screen") } else { (None, white, "Look at my screen") };
+            all.push(round("laptop", label, bg, ink).does(|cx| look::toggle(cx)));
             let (bg, ink, label) = if call.words { (Some(white), black, "Hide the words") } else { (None, white, "Show the words") };
             all.push(
                 round("chat", label, bg, ink)

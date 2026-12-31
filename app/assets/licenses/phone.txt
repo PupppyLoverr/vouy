@@ -32,5 +32,6 @@ Icons (every svg in app/assets/icons and mobile/core/icons is built into the cor
 
 Pictures (mobile/assets/pictures, mobile/core/src/screens/code/sim.jpg)
   crew-*, hat-*, wave-*, icon   Vouy's own artwork, from the desktop app's characters and icon
+  demo-screen                   drawn from Vouy's own call design (XControl) at 3x
   wall-*, demo-*, sim.jpg       where these came from is not written down. The owner must confirm
                                 they are Vouy's own or free to ship before release.
