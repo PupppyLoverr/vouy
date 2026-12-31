@@ -492,7 +492,10 @@ fn progress_file(home: &Path) -> PathBuf {
 
 fn progress(home: &Path) -> Value {
     let lock = vouy(home).join("phone-import.lock");
-    let busy = std::fs::OpenOptions::new().write(true).open(&lock).ok().is_some_and(|f| f.try_lock().is_err());
+    let busy = std::fs::OpenOptions::new().write(true).open(&lock).ok().is_some_and(|f| match f.try_lock() {
+        Ok(()) => f.unlock().is_err(),
+        Err(_) => true,
+    });
     let p = read_json(&progress_file(home));
     if !busy {
         return json!({"running": false, "tool": null, "done": 0, "total": 0});
@@ -549,12 +552,21 @@ pub fn write(home: &Path, c: &Chat, workspace: &str) -> Result<String, String> {
     Ok(id)
 }
 
+struct Held(std::fs::File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 fn bring(home: &Path, work: &Path, picked: &[Tool]) -> Answer {
     std::fs::create_dir_all(root(home)).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(vouy(home).join("phone-import.lock")).map_err(|e| e.to_string())?;
     if lock.try_lock().is_err() {
         return Err("Chats are already being brought. Wait for that to finish.".into());
     }
+    let held = Held(lock);
     let found: Vec<(Tool, Vec<Chat>, Vec<String>)> = picked.iter().map(|&t| {
         let (c, p) = find(t, home, work);
         (t, c, p)
@@ -577,7 +589,7 @@ fn bring(home: &Path, work: &Path, picked: &[Tool]) -> Answer {
         }
     }
     let _ = std::fs::remove_file(progress_file(home));
-    drop(lock);
+    drop(held);
     Ok(json!({"brought": brought, "skipped": skipped, "projects": places}))
 }
 
