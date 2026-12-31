@@ -9,6 +9,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         Start.born = Start.processAge()
         Start.zero = CACurrentMediaTime() - Start.born
+        Start.mark("launched", log: Logger(subsystem: "uy.vo.mobile", category: "start"))
         return true
     }
 

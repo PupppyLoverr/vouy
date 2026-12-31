@@ -102,7 +102,7 @@ jobs:
           tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
-          for what in "scene" "core ready" "start handled" "first frame"; do
+          for what in "launched" "scene" "core ready" "start handled" "first frame"; do
             grep -oE "$what [0-9]+ ms" start.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w " over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no " w " line"}'
           done > out-start.txt
           grep -oE "room [0-9. ]+" start.log | sort | uniq -c >> out-start.txt || true
