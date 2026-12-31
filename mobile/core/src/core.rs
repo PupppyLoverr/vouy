@@ -216,6 +216,7 @@ pub(crate) struct Server {
     wake: Notify,
     hang_up: Notify,
     gone: Mutex<bool>,
+    told: Mutex<(u64, HashMap<String, u64>)>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -358,6 +359,7 @@ impl Server {
             wake: Notify::new(),
             hang_up: Notify::new(),
             gone: Mutex::new(false),
+            told: Mutex::default(),
         })
     }
 
@@ -433,6 +435,13 @@ fn words(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
+fn newest(paged: Vec<Listed>, kept: &[Listed], told: &HashMap<String, u64>, since: u64) -> Vec<Listed> {
+    let fresh: Vec<&Listed> = kept.iter().filter(|r| told.get(&r.session).is_some_and(|at| *at > since)).collect();
+    let mut rows: Vec<Listed> = fresh.iter().map(|r| (*r).clone()).collect();
+    rows.extend(paged.into_iter().filter(|r| !fresh.iter().any(|f| f.session == r.session)));
+    rows
+}
+
 fn listed(v: &Value) -> Option<Listed> {
     let ask = (!v["ask"].is_null()).then(|| view::ask("", &json!({"toolCall": v["ask"], "options": []})));
     let why = words(&v["why"]);
@@ -506,6 +515,7 @@ impl Inner {
             shelf.work = folders["work"].as_str().unwrap_or_default().into();
             shelf.folders = folders["folders"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
         }
+        let since = lock(&server.told).0;
         let (mut rows, mut cursor) = (Vec::<Listed>::new(), Value::Null);
         for _ in 0..LIST_PAGES {
             let page = server.call(json!({"op": "list", "cursor": cursor})).await?;
@@ -519,7 +529,12 @@ impl Inner {
                 break;
             }
         }
-        lock(&server.shelf).rows = rows;
+        {
+            let mut shelf = lock(&server.shelf);
+            let mut told = lock(&server.told);
+            shelf.rows = newest(rows, &shelf.rows, &told.1, since);
+            told.1.retain(|_, at| *at > since);
+        }
         self.save_shelf(server);
         self.listener.tasks_changed();
         self.listener.servers_changed();
@@ -552,6 +567,11 @@ impl Inner {
                 if let Some(old) = shelf.rows.iter().find(|r| r.session == row.session) {
                     row.more.keep(&v["list"], &old.more);
                 }
+                let mut told = lock(&server.told);
+                told.0 += 1;
+                let at = told.0;
+                told.1.insert(row.session.clone(), at);
+                drop(told);
                 shelf.rows.retain(|r| r.session != row.session);
                 shelf.rows.insert(0, row);
             }
@@ -1484,6 +1504,20 @@ mod tests {
         let mut row = listed(&said).unwrap();
         row.more.keep(&said, &old);
         assert_eq!(row.more, RowMore { started: Some(5), ..RowMore::default() });
+    }
+
+    #[test]
+    fn a_change_heard_while_the_list_loads_is_not_lost() {
+        let row = |s: &str, state: &str| listed(&json!({"session": s, "state": state})).unwrap();
+        let paged = vec![row("a", "working"), row("b", "idle")];
+        let kept = vec![row("a", "idle"), row("c", "working"), row("b", "idle")];
+        let told = HashMap::from([("a".to_string(), 3), ("c".to_string(), 4), ("b".to_string(), 1)]);
+        let got = newest(paged, &kept, &told, 2);
+        let seen: Vec<(&str, TaskState)> = got.iter().map(|r| (r.session.as_str(), r.state)).collect();
+        assert_eq!(seen, vec![("a", TaskState::Idle), ("c", TaskState::Working), ("b", TaskState::Idle)]);
+        let got = newest(vec![row("a", "working")], &kept, &told, 9);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].state, TaskState::Working);
     }
 
     struct Nobody;

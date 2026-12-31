@@ -31,7 +31,7 @@ Points that still need proof are marked **Check**.
 | # | Decision | State |
 | --- | --- | --- |
 | 1 | `ROADMAP.md` said "Try Lynx on iOS and Android" | Done: the roadmap names this stack |
-| 2 | Licence. Vouy is AGPL. Its terms are widely seen as conflicting with the App Store's | **Open, owner.** `mobile/core/Cargo.toml` says AGPL-3.0-only, the repository AGPL-3.0-or-later, and the app's About screen says MIT. One answer is AGPL with a written App Store exception, with consent from every outside contributor to `mobile/`. Get legal advice before release |
+| 2 | Licence. Vouy is AGPL. Its terms are widely seen as conflicting with the App Store's | **Open, owner.** `mobile/core/Cargo.toml` says AGPL-3.0-only, the repository AGPL-3.0-or-later, and the app's licence sheet says AGPL. One answer is AGPL with a written App Store exception, with consent from every outside contributor to `mobile/`. Get legal advice before release |
 | 3 | Who sends push. Apple's key cannot ship inside servers other people host | Done in code: `mobile/relay` receives only sealed alerts (section 7). **Open, owner:** who hosts it, with which key |
 | 4 | Apple and Google accounts, app name, bundle ID | Bundle ID `uy.vo.mobile` in the project. The desktop app is `uy.vo.app`. **Open, owner:** the accounts |
 | 5 | The server change in section 4 | Done: `server/src/hub.rs` |
@@ -48,7 +48,7 @@ Everything on the canvas is in the first version:
 - Studio: sheets, documents, whiteboards, designs and 3D models, full screen.
 - Crew, Tides and Flock.
 - Extensions, skills, helpers, hooks, connectors, memory, usage, archive, runtime and import.
-- Settings, accounts, team, backgrounds, light and dark.
+- Settings, accounts, team, backgrounds, light and dark (the app follows the phone's setting).
 - Notifications with Allow and Don't allow, widgets, a Live Activity and a Control Center button.
 - A demo mode, for people without a server, for UI tests and as a help to App Review.
 
@@ -101,7 +101,7 @@ The first frame stays as it is: `{"do":"hub","key":"...","v":1}`, answered with 
 | `{"id":6,"op":"answer","run":"r7","ask":"...","option":"..."}` | `ok`, or `gone` if already answered |
 | `{"id":7,"op":"option","run":"r7","config":"...","value":"..."}` | `session/set_config_option` |
 | `{"id":8,"op":"history","run":"r7","cursor":"..."}` | `_vouy/session/history` |
-| `{"id":9,"op":"rename"}`, `folders`, `new_folder`, `leave`, `push_set`, `push_clear` | As named |
+| `{"id":9,"op":"rename"}`, `folders`, `new_folder`, `leave` | As named. Push has its own area: `push.register`, `push.set`, `push.forget` |
 
 | Hub sends | Meaning |
 | --- | --- |
@@ -156,6 +156,13 @@ mobile/
     src/core.rs …            servers, links, tasks, transcripts, demo day
     src/bin/look.rs          draws any screen to a web page
     tests/walk.rs            opens every screen small, in light and on an iPad, and presses everything
+    tests/buttons.rs         every control on every design does something
+    tests/wired.rs           controls that must reach the phone (mic, share, pull)
+    tests/mirror.rs          the phone is told everything that is drawn
+    tests/safety.rs          links, keys and paths that must not leak or open
+    tests/settings.rs        tabs, names, start, steps, light and dark, glass, motion, lock and crew look change what the app does
+    tests/contract.rs        every op the app sends is in phone-api.md and answered by the server
+    tests/engine.rs          layout speed of long lists
     tests/every_screen.rs    the same walk against a real server
     tests/live.rs            reconnects, certificates and approvals on a real server, by hand
     icons/                   icons only the phone uses
@@ -200,7 +207,7 @@ This draws the screens in Chromium and prints how many pixels differ from the de
 ## 7. Push and approvals
 
 1. The phone makes an X25519 key pair. The private key goes in a Keychain group shared with `VouyNotify`.
-2. The phone sends its Apple push token, public key and chosen alerts to the server with `push_set`.
+2. The phone sends its Apple push token, public key and chosen alerts to the server with `push.register`, and its choices with `push.set`.
 3. When a run needs approval, finishes or fails, and its owner is not looking at it on a phone, the server encrypts `{task, title, command, ask, options}` for that phone (X25519 and AES-GCM).
 4. The server posts the token, the ciphertext and an alert type to the relay.
 5. The relay signs with Apple's key and forwards it. It keeps no body and no token. It limits calls per token and per address.
@@ -248,9 +255,9 @@ Behaviour that must be right:
 | Work | State |
 | --- | --- |
 | Server hub, tasks a phone can leave and come back to | Done (`server/src/hub.rs`). Checked by `smoke_hub.ts` and the `hub` area of `smoke_phone.sh` |
-| Server ops for everything else the phone shows | Done, in `server/src/phone`. `smoke_phone.sh` has a live check for each of its 20 areas. Contract in [phone-api.md](phone-api.md) |
+| Server ops for everything else the phone shows | Done, in `server/src/phone`. `smoke_phone.sh` has a live check for the hub and 18 of the 19 areas; `pet` is checked by `every_screen`. Contract in [phone-api.md](phone-api.md) |
 | Screen engine, app frame, previews | Done |
-| Screens | All 111 app screens of the design are built and drawn by the real screens. On 31 December, 96 are under 1% different from their design, 11 between 1% and 6% (XAsk, XBrowser, XLive, XMention, XModel3, XPet, XQuestion, XSteps, XStudio, XTablet, XTalkWrite). XControl, XLock, XScan and XWidgets show system surfaces (Control Center, Lock Screen, camera, widgets) that the core does not draw, so their compare is not meaningful |
+| Screens | All 111 app screens of the design are built and drawn by the real screens. On 31 December, 101 are under 1% different from their design and 6 between 1% and 4% (XStudio 3.5%, XTablet 1.6%, XLive 1.5%, XTalkWrite 1.2%, XAsk 1.1%, XModel3 1.1%). XControl, XLock, XScan and XWidgets show system surfaces (Control Center, Lock Screen, camera, widgets) that the core does not draw, so their compare is not meaningful |
 | Demo mode | Done: "Look around first" on the start screen. Used by the previews, the walk tests and the screenshots |
 | iPhone and iPad host | Built: drawing, scrolling, sheets, keyboard, camera and code scanning, photos and files, speech, voice, Face ID, Keychain, notifications with Allow and Don't allow, Live Activity |
 | Widgets, Control Center buttons, notification extension | Built (`Widgets`, `Notify`) |
@@ -301,6 +308,22 @@ These are goals set by this plan, not measurements.
 | The hub changes a path the desktop relies on | `smoke.ts` unedited is the gate. Ship the server change on its own first |
 | Server restart during a turn | The run is lost. The phone shows "Interrupted" and keeps the text. v1 does not resume it |
 | Zeron's code moves on | Pinned to one commit. Take fixes by hand |
+
+## 13. What is left
+
+Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`), these are not on the phone yet:
+
+| Missing | Why it is not built here |
+| --- | --- |
+| A terminal in the project folder | Large: needs a new server op that keeps a shell open and streams it, and a screen for it |
+| The desktop's prompt shortcuts (`/plan`, `/goal`, `/fix`, `/test`, `/commit`, `/pr` and the rest) and your own commands from `~/.vouy/commands.json` | The phone's Commands sheet lists only the engine's commands and skills (`knows.commands`). The desktop turns these into words in front of the message itself; the phone would need the same words from the server and a way to send them |
+| Send the last message to another model (`/retry`), search inside one task (`/find`), go to a message, what you did today | Each needs its own place in the task screen or the inbox; none is on the designs |
+| Report this reply | Needed for the stores (sections 14 and 15) |
+| Choose light or dark inside the app | The app follows the phone. No design has the switch |
+
+Settings that only the desktop app reads: "Helpers at once", "Ask several models", "Use the mouse and keyboard", "Picture model" and "Speech model" on How Vouy works are saved where the desktop app on that computer reads them (`~/.vouy/vouy.db`). They change what the desktop app does there, not tasks started from the phone. "Ask before", "Usual effort", "Shorten long chats" and "Keep going" do reach phone tasks.
+
+Not useful on a phone, so left out on purpose: keyboard shortcuts, the desktop pet window and tray, screenshots of the computer and computer use, the theme editor, desktop dictation (the phone has its own), the desktop updater (the phone can update the server in Settings, Servers).
 
 ## 14. App Store
 

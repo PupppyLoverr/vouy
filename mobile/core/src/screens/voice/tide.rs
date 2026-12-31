@@ -252,6 +252,7 @@ pub fn every_words(s: i64) -> String {
     match s {
         3600 => "Every hour".into(),
         x if x > 0 && x % 3600 == 0 => format!("Every {} hours", x / 3600),
+        60 => "Every minute".into(),
         x if x > 0 && x % 60 == 0 => format!("Every {} minutes", x / 60),
         _ => "Every hour".into(),
     }
@@ -530,6 +531,7 @@ mod tests {
         assert_eq!(clock_of(""), None);
         assert_eq!(every_words(7200), "Every 2 hours");
         assert_eq!(every_words(1800), "Every 30 minutes");
+        assert_eq!(every_words(60), "Every minute");
     }
 
     #[test]

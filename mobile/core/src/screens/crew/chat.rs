@@ -252,7 +252,7 @@ impl Screen for ChatScreen {
             .child(body);
         let stop = !answering.is_empty();
         let hint = mate.as_ref().map_or("Message everyone".to_string(), |m| format!("Message {}", m.name));
-        let wave = if everyone { "blue" } else { look::wave_of(mate.as_ref()) };
+        let wave = if everyone || !cx.style().crew_dots { "blue" } else { look::wave_of(mate.as_ref()) };
         let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { key: &self.with, hint: &hint, wave, stop });
         let top = self.header(cx, mate.as_ref(), crew.data.as_ref().map_or(0, |c| c.everyone.count));
         kit::page(cx, list, top.into_iter().chain([bar]))

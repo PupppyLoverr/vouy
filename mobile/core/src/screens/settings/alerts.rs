@@ -171,6 +171,7 @@ pub fn heard(event: &Event, app: &mut App) {
                 app.cmd(Cmd::Ask { need: Need::Notifications });
             }
         }
+        Event::Zone { .. } if app.parts.get::<Push>().tz != app.zone() / 60 => register(app, true),
         Event::Token { token, sandbox } => {
             let (token, sandbox) = (token.clone(), *sandbox);
             app.parts.set::<Push>(|p| {

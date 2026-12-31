@@ -587,7 +587,7 @@ impl Hub {
             run.heard(v);
         }
         let opened = async {
-            run.engine.hello(&crate::phone::words(server, who)).await?;
+            run.engine.hello(&crate::phone::hello(server, who)).await?;
             match session {
                 None => run.engine.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await,
                 Some(s) => run.engine.call("session/load", json!({"sessionId": s, "cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true, "historyPages": true}}})).await,
