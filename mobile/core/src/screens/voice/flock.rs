@@ -314,12 +314,12 @@ impl Screen for FlockScreen {
                         kids.extend(Self::body(cx, &f));
                         live = Some((*f).clone());
                     }
-                    (None, Some(e)) => kids.push(kit::failed(&t, &e)),
+                    (None, Some(e)) => kids.push(kit::retry(&t, &e, "flock")),
                     (None, None) => kids.push(kit::loading(&t)),
                 }
             }
             Ok(None) => kids.push(kit::empty(&t, Mood::Idle, "No Flock yet", "Give a goal and several models split the work, each in its own copy of the project.")),
-            Err(Some(e)) => kids.push(kit::failed(&t, &e)),
+            Err(Some(e)) => kids.push(kit::retry(&t, &e, "flock")),
             Err(None) => kids.push(kit::loading(&t)),
         }
         let list = kit::list(cx, "Flock", 200., [col().kids(kids)]);
@@ -464,6 +464,9 @@ mod tests {
         assert_eq!(minutes_ago(100_000, 100_000 - 86_400), "1 day ago");
         assert_eq!(minutes_ago(200_000, 200_000 - 2 * 86_400), "2 days ago");
         assert_eq!(minutes_ago(1000, 1000 - 30), "just now");
+        assert_eq!(minutes_ago(200_000, 200_000 - 1500 * 60), "1 day ago");
+        assert_eq!(minutes_ago(500_000, 500_000 - 3000 * 60), "2 days ago");
+        assert_eq!(minutes_ago(1000, 5000), "just now");
         assert_eq!(lower_first("Writing the card fields"), "writing the card fields");
         assert_eq!(lower_first("GPT notes"), "GPT notes");
     }

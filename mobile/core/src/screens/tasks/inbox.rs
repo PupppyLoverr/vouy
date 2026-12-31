@@ -236,7 +236,7 @@ impl Inbox {
                 self.seen(crate::ui::hash(items.iter().map(|i| (&i.session, &i.ask, i.choices.len())).collect::<Vec<_>>()));
                 items.iter().enumerate().map(|(i, item)| self.need(cx, item, i + 1 == n)).collect()
             }
-            (None, Some(why)) => vec![kit::failed(&t, &why)],
+            (None, Some(why)) => vec![kit::retry(&t, &why, "sessions")],
             (None, None) => vec![kit::loading(&t)],
         }
     }
@@ -259,7 +259,7 @@ impl Inbox {
                 return vec![kit::empty(&t, Mood::Idle, "Nothing yet", if self.what.is_some() { "Nothing of this kind happened lately." } else { "What your tasks did will show up here." })];
             }
             (Some(d), _) => (d.items.clone(), d.more),
-            (None, Some(why)) => return vec![kit::failed(&t, &why)],
+            (None, Some(why)) => return vec![kit::retry(&t, &why, "sessions")],
             (None, None) => return vec![kit::loading(&t)],
         };
         let (mut loading, mut failed) = (false, None);
@@ -311,7 +311,7 @@ impl Inbox {
             );
         }
         if let Some(why) = failed {
-            out.push(kit::failed(&t, &why));
+            out.push(kit::retry(&t, &why, "sessions"));
         } else if loading {
             out.push(kit::loading(&t));
         } else if more && let Some(at) = last {
@@ -358,7 +358,7 @@ impl Inbox {
         let t = cx.t;
         let asked = cx.get::<Pages>("sessions.pages", json!({}));
         let Some(d) = asked.data else {
-            return vec![asked.error.map_or_else(|| kit::loading(&t), |why| kit::failed(&t, &why))];
+            return vec![asked.error.map_or_else(|| kit::loading(&t), |why| kit::retry(&t, &why, "sessions"))];
         };
         if d.docs.is_empty() && d.tables.is_empty() {
             return vec![kit::empty(&t, Mood::Idle, "No pages yet", "Notes and tables that Vouy or you write show up here.")];

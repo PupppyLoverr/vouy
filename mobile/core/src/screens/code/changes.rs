@@ -188,7 +188,7 @@ impl Screen for Changes {
                 }
             }
             None => match &got.error {
-                Some(why) => kids.push(kit::failed(&t, why).does(|cx| cx.forget("git"))),
+                Some(why) => kids.push(kit::retry(&t, why, "git")),
                 None => kids.push(kit::loading(&t)),
             },
         }

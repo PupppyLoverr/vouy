@@ -146,7 +146,8 @@ impl Screen for Undo {
                 match &got.data {
                     Some(d) => {
                         let days = if d.keep_days > 0 { d.keep_days } else { 7 };
-                        kids.push(look::intro(&t, format!("Your files go back to how they were. Commits stay as they are. You can bring the changes back for {}.", if days == 1 { "1 day".to_string() } else { format!("{days} days") }), 12., 22.));
+                        let days = if days == 1 { "a day".to_string() } else { format!("{days} days") };
+                        kids.push(look::intro(&t, format!("Your files go back to how they were. Commits stay as they are. You can bring the changes back for {days}."), 12., 22.));
                         any = d.turns.iter().any(|x| !x.undone && x.why.is_none());
                         let now = if d.now.files == 0 { "Nothing changed in this task".into() } else { format!("{} in this task", look::many(d.now.files.into(), "file changed", "files changed")) };
                         kids.push(Self::step(&t, "Now", &now, true, false, None));
@@ -181,7 +182,7 @@ impl Screen for Undo {
                         kids.push(Self::step(&t, "Before this task", &before, false, true, None));
                     }
                     None => match &got.error {
-                        Some(why) => kids.push(kit::failed(&t, why).does(|cx| cx.forget("git"))),
+                        Some(why) => kids.push(kit::retry(&t, why, "git")),
                         None => kids.push(kit::loading(&t)),
                     },
                 }

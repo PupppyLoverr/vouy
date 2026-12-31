@@ -196,7 +196,9 @@ impl Screen for Simulator {
                 match shot.data.as_ref().and_then(|d| self.picture(cx, d)) {
                     Some(path) => image(path).fit(Fit::Cover, 0.5, 0.5).inset(0.).drag::<Self>(move |me, cx, d| me.touch(cx, &id, &d)),
                     None => match &shot.error {
-                        Some(why) => center().inset(0.).px(18.).child(text(why.clone()).font(15., 21.).color(t.muted).text_center()),
+                        Some(why) => center().inset(0.).px(18.).child(
+                            col().items_center().gap(14.).child(text(why.clone()).font(15., 21.).color(t.muted).text_center()).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("sims"))),
+                        ),
                         None => center().inset(0.).child(kit::spin(&t)),
                     },
                 }
@@ -213,8 +215,10 @@ impl Screen for Simulator {
                 )
             }
             None => {
+                let failed = error.is_some();
                 let words = error.or_else(|| all.as_ref().and_then(|d| d.note.clone())).unwrap_or_else(|| if all.is_some() { "No simulators on this server".into() } else { String::new() });
-                center().inset(0.).px(20.).child(if words.is_empty() { kit::spin(&t) } else { text(words).font(15., 21.).color(t.muted).text_center() })
+                let again = failed.then(|| kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("sims")));
+                center().inset(0.).px(20.).child(if words.is_empty() { kit::spin(&t) } else { col().items_center().gap(14.).child(text(words).font(15., 21.).color(t.muted).text_center()).kids(again) })
             }
         };
         let rim = if t.dark { (crate::ui::hex(0x1d1d1f), crate::ui::hex(0x55555a)) } else { (crate::ui::hex(0xd8d8dc), crate::ui::hex(0xbdbdc2)) };

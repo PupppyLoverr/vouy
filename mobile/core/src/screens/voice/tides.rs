@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::app::{App, Cx, Route, Screen, Theme};
 use crate::core::TaskState;
 use crate::kit::{self, Tab};
-use crate::ui::{Color, Mood, Node, Role, black, center, col, div, icon, row, text, white};
+use crate::ui::{Color, Mood, Node, Role, black, center, col, div, hash, icon, one, row, stack, text, white};
 
 pub static LISTEN: AtomicBool = AtomicBool::new(false);
 
@@ -113,21 +113,25 @@ impl Tides {
         let t = cx.t;
         let mut kids = Vec::new();
         let n = list.tides.len();
-        for (i, tide) in list.tides.iter().enumerate() {
-            let (id, on) = (tide.id.clone(), tide.on);
-            let toggle = kit::tog(&t, on).say(format!("Run {} on its schedule", tide.name)).switched(move |_: &mut Tides, cx, now| {
-                let args = json!({"tide": id, "on": now});
+        let lines = list.tides.iter().enumerate().map(|(i, tide)| {
+            let (id, on, name, when, last) = (tide.id.clone(), tide.on, tide.name.clone(), tide.when.clone(), i + 1 == n);
+            let rev = hash((&id, on, &name, &when, last, format!("{t:?}")));
+            one(id.clone(), rev, move || {
                 let key = id.clone();
-                cx.guess("tides.list", &json!({}), |v| {
-                    for x in v["tides"].as_array_mut().into_iter().flatten().filter(|x| x["id"] == key.as_str()) {
-                        x["on"] = json!(now);
-                    }
+                let toggle = kit::tog(&t, on).say(format!("Run {name} on its schedule")).switched(move |_: &mut Tides, cx, now| {
+                    let args = json!({"tide": key, "on": now});
+                    let key = key.clone();
+                    cx.guess("tides.list", &json!({}), |v| {
+                        for x in v["tides"].as_array_mut().into_iter().flatten().filter(|x| x["id"] == key.as_str()) {
+                            x["on"] = json!(now);
+                        }
+                    });
+                    cx.save("tides.set", args);
                 });
-                cx.save("tides.set", args);
-            });
-            let when = tide.when.clone();
-            kids.push(row_line(&t, &tide.name, &when, Some(toggle), i + 1 == n).key(&tide.id).go(Route::Tide(Some(tide.id.clone()))));
-        }
+                row_line(&t, &name, &when, Some(toggle), last).key(&id).go(Route::Tide(Some(id.clone())))
+            })
+        });
+        kids.push(stack(0., lines.collect::<Vec<_>>()));
         if !list.runs.is_empty() {
             kids.push(label(&t, "Last runs"));
             let runs: Vec<&Run> = list.runs.iter().take(6).collect();

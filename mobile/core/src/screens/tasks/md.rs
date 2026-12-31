@@ -110,8 +110,10 @@ fn table(t: &Theme, rows: &[TableRow]) -> Node {
         }
         grid = grid.child(column.when(c + 1 < columns, |n| n.edge(0., 1., 0., 0., t.line)));
     }
-    scroll().across().key(("table", rows.len(), columns)).child(div().border(1., t.line).round(12.).clip().child(grid))
+    div().child(scroll().across().key(("table", rows.len(), columns)).child(div().border(1., t.line).round(12.).clip().child(grid)))
 }
+
+pub const DEEPEST: u8 = 4;
 
 pub fn block(t: &Theme, b: &Block) -> Node {
     match b {
@@ -129,7 +131,7 @@ pub fn block(t: &Theme, b: &Block) -> Node {
         }
         Block::Item { depth, marker, spans: pieces } => row()
             .items_start()
-            .pl(f32::from(*depth) * 22.)
+            .pl(f32::from((*depth).min(DEEPEST)) * 22.)
             .child(text(marker.clone()).font(17., 26.).color(t.muted).w(22.).shrink0())
             .child(para(t, pieces, 17., 26.).flex1()),
         Block::Code { language, text: body } => code(t, language, body),
@@ -200,6 +202,30 @@ mod tests {
         let t = crate::app::DARK;
         let b = blocks("# H\n\ntext `x`\n\n- a\n- b\n\n```rs\nfn a() {}\n```\n\n| a | b |\n|--|--|\n| 1 | 2 |\n\n> q\n\n---\n\n![p](https://x.y/p.png)");
         assert_eq!(answer(&t, &b).kids.len(), 8);
+    }
+
+    #[test]
+    fn a_deep_list_keeps_room_for_its_words() {
+        let t = crate::app::DARK;
+        let words: String = (0..8).map(|d| format!("{}- level {d}\n", "  ".repeat(d))).collect();
+        let b = blocks(&words);
+        let deepest = b.iter().filter_map(|b| match b { Block::Item { depth, .. } => Some(*depth), _ => None }).max().unwrap_or(0);
+        assert!(deepest > DEEPEST);
+        let last = b.iter().rev().find(|b| matches!(b, Block::Item { .. })).map(|b| block(&t, b));
+        let pad = last.map(|n| n.style.padding.left);
+        assert_eq!(pad, Some(taffy::LengthPercentage::length(f32::from(DEEPEST) * 22.)));
+    }
+
+    #[test]
+    fn two_tables_of_one_size_keep_their_own_keys() {
+        let t = crate::app::DARK;
+        let b = blocks("| a | b |\n|--|--|\n| 1 | 2 |\n\nand\n\n| c | d |\n|--|--|\n| 3 | 4 |");
+        let all = answer(&t, &b);
+        let keys: Vec<_> = all.kids.iter().filter_map(|k| k.key).collect();
+        let mut seen = keys.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(keys.len(), seen.len());
     }
 
     fn pictures(n: &Node, out: &mut Vec<String>) {

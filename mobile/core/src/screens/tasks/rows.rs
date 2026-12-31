@@ -6,6 +6,7 @@ use crate::app::{Route, Theme};
 use crate::kit;
 use crate::ui::{Inside, Node, Role, center, col, div, icon, row, scroll, text};
 use crate::view::{DiffLine, FileChange, Row, RowKind, StepIcon, StepView};
+use crate::markdown::Block;
 
 pub fn step_icon(i: StepIcon) -> &'static str {
     match i {
@@ -192,6 +193,27 @@ pub fn grow(mut n: Node, k: f32) -> Node {
     n
 }
 
+pub const PART: usize = 30;
+
+pub fn parts(blocks: &[Block]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for i in 1..blocks.len() {
+        let inside_list = matches!(blocks[i], Block::Item { .. }) && matches!(blocks[i - 1], Block::Item { .. });
+        if i - from >= PART && !inside_list {
+            out.push((from, i));
+            from = i;
+        }
+    }
+    out.push((from, blocks.len()));
+    out
+}
+
+pub fn answer_part(t: &Theme, blocks: &[Block], look: &Look, after: bool) -> Node {
+    let n = md::answer(t, blocks).when(after, |n| n.mt(-4.));
+    if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
+}
+
 pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
     let n = shown(t, r, look);
     if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
@@ -250,6 +272,21 @@ pub fn older(t: &Theme) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_answer_splits_but_never_inside_a_list() {
+        let words: String = (0..100).map(|i| if i % 10 < 5 { format!("- item {i}\n") } else { format!("\npara {i}\n\n") }).collect();
+        let blocks = crate::markdown::blocks(&words);
+        let all = parts(&blocks);
+        assert!(all.len() > 1);
+        assert_eq!(all.first().map(|p| p.0), Some(0));
+        assert_eq!(all.last().map(|p| p.1), Some(blocks.len()));
+        for w in all.windows(2) {
+            assert_eq!(w[0].1, w[1].0);
+            let at = w[1].0;
+            assert!(!(matches!(blocks[at], Block::Item { .. }) && matches!(blocks[at - 1], Block::Item { .. })));
+        }
+    }
 
     #[test]
     fn changes_say_less_on_a_narrow_phone() {

@@ -202,6 +202,32 @@ fn options() -> Value {
     ])
 }
 
+pub enum Fed {
+    Now(Result<Value, String>),
+    After(u64, Result<Value, String>),
+    Never,
+}
+
+pub type Feed = fn(&str, &Value) -> Option<Fed>;
+
+static FEED: Mutex<Option<Feed>> = Mutex::new(None);
+
+pub fn feed(with: Option<Feed>) {
+    *FEED.lock().unwrap_or_else(|e| e.into_inner()) = with;
+}
+
+fn fed(op: &str, v: &Value) -> Option<Fed> {
+    let f = (*FEED.lock().unwrap_or_else(|e| e.into_inner()))?;
+    f(op, v)
+}
+
+fn reply(id: &Value, got: Result<Value, String>) -> Value {
+    match got {
+        Ok(ok) => json!({"id": id, "ok": ok}),
+        Err(why) => json!({"id": id, "error": why}),
+    }
+}
+
 static BIG: AtomicBool = AtomicBool::new(false);
 static DESK: AtomicBool = AtomicBool::new(false);
 
@@ -447,6 +473,30 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
     while let Some(line) = from.recv().await {
         let v: Value = serde_json::from_str(&line).unwrap_or_default();
         let (id, run) = (v["id"].clone(), v["run"].as_str().or(v["session"].as_str()).unwrap_or_default().to_string());
+        match fed(v["op"].as_str().unwrap_or_default(), &v) {
+            Some(Fed::Now(Ok(mut ok))) if ok.get("updates").is_some() => {
+                let updates = ok["updates"].take();
+                let _ = to.send(json!({"id": id, "ok": ok}));
+                for (i, u) in updates.as_array().into_iter().flatten().enumerate() {
+                    let _ = to.send(json!({"run": run, "seq": i + 1, "msg": {"update": u}}));
+                }
+                continue;
+            }
+            Some(Fed::Now(got)) => {
+                let _ = to.send(reply(&id, got));
+                continue;
+            }
+            Some(Fed::After(ms, got)) => {
+                let to = to.clone();
+                tokio::spawn(async move {
+                    sleep(Duration::from_millis(ms)).await;
+                    let _ = to.send(reply(&id, got));
+                });
+                continue;
+            }
+            Some(Fed::Never) => continue,
+            None => {}
+        }
         let mut d = demo.lock().unwrap_or_else(|e| e.into_inner());
         let ok = |d: &Demo, ok: Value| d.say(json!({"id": id, "ok": ok}));
         match v["op"].as_str().unwrap_or_default() {

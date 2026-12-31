@@ -7,7 +7,7 @@ use super::look::{self, Name};
 use crate::app::{Cx, How, Part, Route, Screen, Wall};
 use crate::core::{Connection, TaskRow, TaskState};
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, col, div, row, scroll, text};
+use crate::ui::{Mood, Node, col, div, hash, one, row, scroll, stack, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -62,7 +62,7 @@ pub fn mood(state: TaskState) -> Mood {
 }
 
 pub fn of_project(r: &TaskRow, path: &str, name: &str) -> bool {
-    let inside = r.cwd == path || r.cwd.starts_with(&format!("{}/", path.trim_end_matches('/')));
+    let inside = r.cwd == path || r.cwd.strip_prefix(path.trim_end_matches('/')).is_some_and(|rest| rest.starts_with('/'));
     !r.more.archived && r.more.from.as_deref() != Some("tide") && (inside || (!name.is_empty() && r.project == name && r.cwd.contains("/.vouy/worktrees/")))
 }
 
@@ -184,14 +184,17 @@ impl Screen for Projects {
             kids.push(look::head(&t, &g.name, if i == 0 { 16. } else { 14. }));
             if g.list.is_empty() {
                 let words = match (&g.error, g.busy) {
-                    (_, true) => "Looking for projects",
-                    (Some(_), _) if g.off.is_some() => "This server is offline",
-                    (Some(_), _) => "Could not read the projects here",
-                    _ => "No projects in the work folder yet",
+                    (_, true) => "Looking for projects".to_string(),
+                    (Some(_), _) if g.off.is_some() => "This server is offline".to_string(),
+                    (Some(why), _) => why.clone(),
+                    _ => "No projects in the work folder yet".to_string(),
                 };
                 let again = g.error.is_some() && g.off.is_none();
                 let note = div().pad(10., 24., 12., 24.).child(text(words).font(15., 21.).color(t.muted));
-                kids.push(if again { note.does(|cx| cx.forget("files")) } else { note });
+                kids.push(note);
+                if again {
+                    kids.push(row().px(24.).pb(8.).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("files"))));
+                }
                 continue;
             }
             let n = g.list.len();
@@ -239,12 +242,15 @@ impl Project {
         cx.parts.get::<Seen>().covers.get(path).cloned().unwrap_or_else(|| "peaks".into())
     }
 
-    fn rows(cx: &Cx, rows: Vec<TaskRow>) -> Vec<Node> {
-        let t = &cx.t;
+    fn rows(cx: &Cx, rows: Vec<TaskRow>) -> Node {
+        let t = cx.t;
         let n = rows.len();
-        rows.into_iter()
-            .enumerate()
-            .map(|(i, r)| {
+        let now = cx.now();
+        let lines = rows.into_iter().enumerate().map(|(i, r)| {
+            let clock = if r.state == TaskState::Working { now } else { 0 };
+            let rev = hash((format!("{r:?}"), i == 0, i + 1 == n, clock, format!("{t:?}")));
+            one(r.id.clone(), rev, move || {
+                let r = r.clone();
                 let sub = match r.state {
                     TaskState::Waiting if r.more.question => "Has a question for you".to_string(),
                     TaskState::Waiting => r.detail.as_ref().map_or_else(
@@ -256,14 +262,15 @@ impl Project {
                     TaskState::Idle => r.more.files.filter(|f| *f > 0).map_or_else(|| "Done".into(), |f| look::many(f.into(), "file", "files")),
                 };
                 let right = match r.state {
-                    TaskState::Waiting => Some(kit::cap(t, if r.more.question { "Answer" } else { "Review" }, i == 0)),
-                    TaskState::Working => r.more.started.map(|s| kit::tm(t, kit::clock(cx.now() - s))),
-                    TaskState::Failed => Some(kit::tag(t, "Failed", Some(t.bad))),
-                    TaskState::Idle => r.more.added.map(|a| kit::pm(t, a, r.more.removed.unwrap_or(0))),
+                    TaskState::Waiting => Some(kit::cap(&t, if r.more.question { "Answer" } else { "Review" }, i == 0)),
+                    TaskState::Working => r.more.started.map(|s| kit::tm(&t, kit::clock(clock - s))),
+                    TaskState::Failed => Some(kit::tag(&t, "Failed", Some(t.bad))),
+                    TaskState::Idle => r.more.added.map(|a| kit::pm(&t, a, r.more.removed.unwrap_or(0))),
                 };
-                kit::task_row(t, mood(r.state), &r.title, &sub, right, i + 1 == n).key(&r.id).go(Route::Task(r.id))
+                kit::task_row(&t, mood(r.state), &r.title, &sub, right, i + 1 == n).key(&r.id).go(Route::Task(r.id))
             })
-            .collect()
+        });
+        stack(0., lines)
     }
 }
 
@@ -295,10 +302,14 @@ impl Screen for Project {
             buttons,
         ];
         if rows.is_empty() {
-            let words = if info.error.is_some() && info.data.is_none() { info.error.clone().unwrap_or_default() } else { "No tasks here yet".into() };
+            let failed = info.error.is_some() && info.data.is_none();
+            let words = if failed { info.error.clone().unwrap_or_default() } else { "No tasks here yet".into() };
             body.push(div().pad(14., 24., 0., 24.).child(text(words).font(15., 21.).color(t.muted)));
+            if failed {
+                body.push(row().px(24.).pt(16.).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("files"))));
+            }
         } else {
-            body.extend(Self::rows(cx, rows));
+            body.push(Self::rows(cx, rows));
         }
         let list = scroll().inset(0.).key("list").child(kit::column(col().pt(200.).pb(220.).kids(body)));
         let cover = Self::cover(cx, &self.path);

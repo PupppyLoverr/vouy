@@ -251,8 +251,9 @@ pub fn clock_of(at: &str) -> Option<(i64, i64)> {
 pub fn every_words(s: i64) -> String {
     match s {
         3600 => "Every hour".into(),
-        x if x > 0 && x % 3600 == 0 => format!("Every {} hours", x / 3600),
         60 => "Every minute".into(),
+        86_400 => "Every day".into(),
+        x if x > 0 && x % 3600 == 0 => format!("Every {} hours", x / 3600),
         x if x > 0 && x % 60 == 0 => format!("Every {} minutes", x / 60),
         _ => "Every hour".into(),
     }
@@ -371,7 +372,7 @@ impl Screen for Sheet {
             let got = cx.get::<List>("tides.list", json!({}));
             let body = match (got.data.is_some(), got.error) {
                 (true, _) => kit::empty(&t, crate::ui::Mood::Idle, "This Tide is gone", "It was deleted, maybe from the desktop app."),
-                (false, Some(why)) => kit::failed(&t, &why),
+                (false, Some(why)) => kit::retry(&t, &why, "tides"),
                 (false, None) => kit::loading(&t),
             };
             let close = row().px(18.).pt(14.).child(kit::bt(&t, "Close", Look::Fill).does(|cx| cx.back()));
@@ -532,6 +533,7 @@ mod tests {
         assert_eq!(every_words(7200), "Every 2 hours");
         assert_eq!(every_words(1800), "Every 30 minutes");
         assert_eq!(every_words(60), "Every minute");
+        assert_eq!(every_words(86_400), "Every day");
     }
 
     #[test]

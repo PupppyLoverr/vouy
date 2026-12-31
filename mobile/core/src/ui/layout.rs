@@ -468,7 +468,7 @@ impl Pen<'_> {
             out.acts.push((plan.path, node.on.clone()));
         }
         let place = out.items.len();
-        let scrolls = matches!(item.kind, Kind::Scroll { .. });
+        let scrolls = matches!(item.kind, Kind::Scroll { axis, .. } if axis != Axis::Across);
         let labelled = !item.label.is_empty();
         let speaks = acts & (act::TAP | act::HOLD) != 0 && !labelled;
         out.items.push(Arc::new(item));

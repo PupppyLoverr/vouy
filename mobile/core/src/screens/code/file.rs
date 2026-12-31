@@ -198,7 +198,7 @@ impl Screen for File {
                     }
                 }
                 None => match &got.error {
-                    Some(why) => col().pt(top_pad).child(kit::failed(&t, why)),
+                    Some(why) => col().pt(top_pad).child(kit::retry(&t, why, "files")),
                     None => col().pt(top_pad + 60.).child(kit::loading(&t)),
                 },
             }
@@ -236,7 +236,7 @@ impl Screen for File {
                     }
                 }
                 None => match &got.error {
-                    Some(why) => col().pt(top_pad).child(kit::failed(&t, why)).does(|cx| cx.forget("files")),
+                    Some(why) => col().pt(top_pad).child(kit::retry(&t, why, "files")),
                     None => col().pt(top_pad + 60.).child(kit::loading(&t)),
                 },
             }

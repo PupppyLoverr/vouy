@@ -326,18 +326,32 @@ impl Chat {
                 scale,
             };
             let h = hash((rev, &look, t.dark));
-            let r = r.clone();
-            let said = match &r.kind {
-                RowKind::Answer { text, .. } => Some(text.clone()),
-                _ => None,
-            };
-            kids.push(one(("row", *id), h, move || {
-                let n = rows::draw(&t, &r, &look);
-                match said.clone() {
-                    Some(w) => n.hold(move |_: &mut Chat, cx| reply_menu(cx, &w)),
-                    None => n,
+            match &r.kind {
+                RowKind::Answer { blocks, text, .. } if blocks.len() > rows::PART * 2 => {
+                    for (part, (a, b)) in rows::parts(blocks).into_iter().enumerate() {
+                        let piece: Arc<[crate::markdown::Block]> = blocks[a..b].into();
+                        let (look, said) = (look.clone(), text.clone());
+                        kids.push(one(("row", *id, part), hash((h, part)), move || {
+                            let said = said.clone();
+                            rows::answer_part(&t, &piece, &look, part > 0).hold(move |_: &mut Chat, cx| reply_menu(cx, &said))
+                        }));
+                    }
                 }
-            }));
+                _ => {
+                    let r = r.clone();
+                    let said = match &r.kind {
+                        RowKind::Answer { text, .. } => Some(text.clone()),
+                        _ => None,
+                    };
+                    kids.push(one(("row", *id), h, move || {
+                        let n = rows::draw(&t, &r, &look);
+                        match said.clone() {
+                            Some(w) => n.hold(move |_: &mut Chat, cx| reply_menu(cx, &w)),
+                            None => n,
+                        }
+                    }));
+                }
+            }
             let Some(&i) = ends.get(id) else { continue };
             let last = i + 1 == turns.len();
             if last && busy {

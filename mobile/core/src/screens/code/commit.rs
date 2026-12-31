@@ -7,7 +7,7 @@ use super::changes::Changed;
 use super::look::{self, Name};
 use crate::app::{Cmd, Cx, How, Screen};
 use crate::kit;
-use crate::ui::{Node, center, col, div, icon, input, row, text};
+use crate::ui::{Node, Row, center, col, div, hash, icon, input, one, row, stack, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -229,6 +229,10 @@ impl Screen for Commit {
             s.send(cx, &all, pr && all.remote);
         });
         let mut kids = vec![col().px(18.).child(self.message(cx)).child(again)];
+        if let (None, Some(why)) = (&got.data, &got.error) {
+            kids.push(text(why.clone()).font(15., 21.).color(t.muted).px(18.).pb(4.));
+            kids.push(row().px(18.).pb(10.).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("git"))));
+        }
         kids.extend(rows);
         kids.push(look::foot_buttons(&t, cx.room.w, "Cancel", go));
         kit::sheet(cx, "Commit", None, kids)
@@ -245,28 +249,31 @@ impl Screen for Stage {
         let got = cx.get::<Changed>("git.changes", json!({"path": self.path}));
         let mut skip = HashSet::new();
         cx.under::<Commit>(|c, _| skip = c.skip.clone());
-        let rows: Vec<Node> = got
+        let rows: Vec<Row> = got
             .data
             .map(|d| d.files.clone())
             .unwrap_or_default()
             .into_iter()
             .map(|f| {
                 let on = !skip.contains(&f.file);
-                let mark = if on { icon("check", 20.).color(t.info) } else { div().size(20.) };
-                let file = f.file.clone();
-                kit::line(f.name.clone(), f.dir.clone()).right(mark).node(&t).key(&f.file).does(move |cx| {
-                    let file = file.clone();
-                    cx.under::<Commit>(move |c, _| {
-                        if !c.skip.remove(&file) {
-                            c.skip.insert(file);
-                        }
-                    });
-                    cx.dirty();
+                let rev = hash((&f.file, &f.name, &f.dir, on, format!("{t:?}")));
+                one(f.file.clone(), rev, move || {
+                    let mark = if on { icon("check", 20.).color(t.info) } else { div().size(20.) };
+                    let file = f.file.clone();
+                    kit::line(f.name.clone(), f.dir.clone()).right(mark).node(&t).key(&f.file).does(move |cx| {
+                        let file = file.clone();
+                        cx.under::<Commit>(move |c, _| {
+                            if !c.skip.remove(&file) {
+                                c.skip.insert(file);
+                            }
+                        });
+                        cx.dirty();
+                    })
                 })
             })
             .collect();
         let done = kit::bt(&t, "Done", kit::Look::Main).does(|cx| cx.back());
-        let mut kids = vec![col().kids(rows)];
+        let mut kids = vec![crate::ui::scroll().max_h((cx.room.h * 0.6).max(240.)).child(stack(0., rows))];
         kids.push(row().pad(14., 18., 0., 18.).child(done));
         kit::sheet(cx, "Files to commit", None, kids)
     }
