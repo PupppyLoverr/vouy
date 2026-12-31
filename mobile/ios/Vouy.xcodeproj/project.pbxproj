@@ -98,10 +98,17 @@
 			);
 			target = A80000000000000000000004 /* VouyNotify */;
 		};
+		A60000000000000000000006 /* Exceptions for "Vouy" folder in "Shots" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Draw/Glb.swift,
+			);
+			target = A80000000000000000000003 /* Shots */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A70000000000000000000001 /* Vouy */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Vouy; sourceTree = "<group>"; };
+		A70000000000000000000001 /* Vouy */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000006 /* Exceptions for "Vouy" folder in "Shots" target */, ); path = Vouy; sourceTree = "<group>"; };
 		A70000000000000000000002 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000004 /* Exceptions for "Shared" folder in "Shots" target */, A60000000000000000000005 /* Exceptions for "Shared" folder in "VouyNotify" target */, ); path = Shared; sourceTree = "<group>"; };
 		A70000000000000000000003 /* Widgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000003 /* Exceptions for "Widgets" folder in "Shots" target */, ); path = Widgets; sourceTree = "<group>"; };
 		A70000000000000000000004 /* Shots */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shots; sourceTree = "<group>"; };

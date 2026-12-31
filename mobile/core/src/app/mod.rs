@@ -239,6 +239,11 @@ impl App {
         self.parts.get::<Style>().clone()
     }
 
+    pub fn reading(&mut self) -> f32 {
+        let phone = if self.room.text > 0. { self.room.text } else { 1. };
+        (self.style().scale * phone).clamp(0.8, 1.6)
+    }
+
     pub fn set_style(&mut self, change: impl FnOnce(&mut Style)) {
         let was = self.style().mode;
         self.parts.set::<Style>(change);

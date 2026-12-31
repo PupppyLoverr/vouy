@@ -17,6 +17,7 @@ pub struct Room {
     pub right: f32,
     pub bottom: f32,
     pub left: f32,
+    pub text: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]

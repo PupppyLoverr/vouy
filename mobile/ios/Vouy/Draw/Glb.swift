@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 import UIKit
 
 enum Glb {
@@ -96,13 +97,11 @@ enum Glb {
         guard let attrs = prim["attributes"] as? [String: Any], let pi = num(attrs["POSITION"]).map(Int.init), let pos = accessor(p, pi), pos.kind == 5126, pos.width == 3 else { return nil }
         let mode = Int(num(prim["mode"]) ?? 4)
         guard mode == 4 else { return nil }
-        var sources = [SCNGeometrySource(data: pos.data, semantic: .vertex, vectorCount: pos.count, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)]
-        if let ni = num(attrs["NORMAL"]).map(Int.init), let n = accessor(p, ni), n.kind == 5126, n.width == 3, n.count == pos.count {
-            sources.append(SCNGeometrySource(data: n.data, semantic: .normal, vectorCount: n.count, usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12))
-        }
-        if let ti = num(attrs["TEXCOORD_0"]).map(Int.init), let t = accessor(p, ti), t.kind == 5126, t.width == 2, t.count == pos.count {
-            sources.append(SCNGeometrySource(data: t.data, semantic: .texcoord, vectorCount: t.count, usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8))
-        }
+        var points = pos.data
+        var normals: Data?
+        var marks: Data?
+        if let ni = num(attrs["NORMAL"]).map(Int.init), let n = accessor(p, ni), n.kind == 5126, n.width == 3, n.count == pos.count { normals = n.data }
+        if let ti = num(attrs["TEXCOORD_0"]).map(Int.init), let t = accessor(p, ti), t.kind == 5126, t.width == 2, t.count == pos.count { marks = t.data }
         var list: [UInt32]
         if let ii = num(prim["indices"]).map(Int.init), let r = accessor(p, ii) {
             list = indices(r).filter { Int($0) < pos.count }
@@ -111,10 +110,55 @@ enum Glb {
         }
         list = Array(list.prefix(list.count / 3 * 3))
         guard !list.isEmpty else { return nil }
+        if normals == nil {
+            let made = faceted(points, marks, list)
+            (points, normals, marks) = (made.points, made.normals, made.marks)
+            list = (0 ..< UInt32(list.count)).map { $0 }
+        }
+        var sources = [source(points, .vertex, 3)]
+        if let normals { sources.append(source(normals, .normal, 3)) }
+        if let marks { sources.append(source(marks, .texcoord, 2)) }
         let element = SCNGeometryElement(indices: list, primitiveType: .triangles)
         let g = SCNGeometry(sources: sources, elements: [element])
         g.firstMaterial = material(p, prim)
         return g
+    }
+
+    static func source(_ data: Data, _ what: SCNGeometrySource.Semantic, _ width: Int) -> SCNGeometrySource {
+        SCNGeometrySource(data: data, semantic: what, vectorCount: data.count / (width * 4), usesFloatComponents: true, componentsPerVector: width, bytesPerComponent: 4, dataOffset: 0, dataStride: width * 4)
+    }
+
+    static func faceted(_ points: Data, _ marks: Data?, _ list: [UInt32]) -> (points: Data, normals: Data, marks: Data?) {
+        let from = points.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        let spots = marks?.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        var out: [Float] = []
+        var turned: [Float] = []
+        var marked: [Float] = []
+        out.reserveCapacity(list.count * 3)
+        turned.reserveCapacity(list.count * 3)
+        marked.reserveCapacity(spots == nil ? 0 : list.count * 2)
+        func corner(_ i: Int) -> SIMD3<Float> {
+            let k = Int(list[i]) * 3
+            return SIMD3(from[k], from[k + 1], from[k + 2])
+        }
+        for i in stride(from: 0, to: list.count, by: 3) {
+            let (a, b, c) = (corner(i), corner(i + 1), corner(i + 2))
+            let across = simd_cross(b - a, c - a)
+            let long = simd_length(across)
+            let n = long > 0 ? across / long : SIMD3<Float>(0, 1, 0)
+            for q in [a, b, c] {
+                out.append(contentsOf: [q.x, q.y, q.z])
+                turned.append(contentsOf: [n.x, n.y, n.z])
+            }
+            if let spots {
+                for j in i ..< i + 3 {
+                    let k = Int(list[j]) * 2
+                    marked.append(contentsOf: [spots[k], spots[k + 1]])
+                }
+            }
+        }
+        let pack = { (v: [Float]) in v.withUnsafeBufferPointer { Data(buffer: $0) } }
+        return (pack(out), pack(turned), spots == nil ? nil : pack(marked))
     }
 
     static func material(_ p: Parts, _ prim: [String: Any]) -> SCNMaterial {

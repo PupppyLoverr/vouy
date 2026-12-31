@@ -302,3 +302,21 @@ fn the_sample_call_keeps_the_words_it_is_still_hearing() {
     }
     assert_eq!(inks(&app), Some(2));
 }
+
+#[test]
+fn chats_follow_the_text_size_of_the_phone() {
+    let size = |text: f32| {
+        let dir = std::env::temp_dir().join(format!("vouy-walk-{}-size-{text}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let at = dir.display().to_string();
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., text, ..Default::default() };
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XTask".into()) });
+        let all = app.top_canvas().map(|c| c.list()).unwrap_or_default();
+        all.iter().filter(|i| matches!(&i.kind, vouy_mobile::ui::Kind::Text { runs, .. } if runs.len() > 3)).map(|i| i.h).fold(0., f32::max)
+    };
+    let usual = size(0.);
+    assert_eq!(usual, size(1.));
+    assert!(size(1.35) > usual * 1.3, "{} is not larger than {usual}", size(1.35));
+    assert_eq!(size(3.1), size(1.6));
+}

@@ -311,7 +311,7 @@ impl Chat {
         let busy = matches!(v.state, TaskState::Working | TaskState::Waiting) && self.upto.is_none();
         let room = (cx.room.w.min(800.) - 2. * kit::edge(cx)).max(0.) as u16;
         let every = self.upto.is_none() && cx.parts.get::<Phone>().steps == "all";
-        let scale = (cx.parts.get::<crate::app::Style>().scale * 100.).round().clamp(50., 200.) as u16;
+        let scale = (cx.reading() * 100.).round() as u16;
         let mut kids: Vec<StackRow> = Vec::with_capacity(order.len() + turns.len() + 2);
         if v.older && self.loading && self.upto.is_none() {
             kids.push(one("older", u64::from(t.dark), move || rows::older(&t)));

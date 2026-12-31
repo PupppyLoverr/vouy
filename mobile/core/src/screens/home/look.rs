@@ -435,6 +435,7 @@ impl Screen for Colour {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let style = cx.style();
+        let reading = cx.reading();
         let (accent, a_row) = swatches(&t, &ACCENTS, style.accent, false);
         let (bubble, b_row) = swatches(&t, &BUBBLES, style.bubble, true);
         let pick = |label: &str, value: String, sw: Node| {
@@ -453,7 +454,7 @@ impl Screen for Colour {
         let second = kit::grp(
             &t,
             [
-                text("The button now springs when you press it.").font(17. * style.scale, 26. * style.scale).py(14.).px(18.),
+                text("The button now springs when you press it.").font(17. * reading, 26. * reading).py(14.).px(18.),
                 size,
                 kit::line("Font", "").right(kit::val(&t, if style.mono { "Geist Mono" } else { "Geist" })).node(&t).role(Role::Button).does(move |cx| {
                     let fonts = vec![("geist".to_string(), "Geist".to_string()), ("mono".to_string(), "Geist Mono".to_string())];

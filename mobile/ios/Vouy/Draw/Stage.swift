@@ -19,6 +19,7 @@ final class Deck: UIViewController {
         c.addObserver(self, selector: #selector(keyboardMoved(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         c.addObserver(self, selector: #selector(motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self], action: #selector(styled))
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(resized))
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -61,6 +62,10 @@ final class Deck: UIViewController {
 
     @objc func styled() {
         stage?.styled()
+    }
+
+    @objc func resized() {
+        stage?.laid()
     }
 
     func wantFrame() {
@@ -129,7 +134,7 @@ final class Deck: UIViewController {
     func measure() -> Room {
         let b = deck.view.bounds.size == .zero ? window.bounds.size : deck.view.bounds.size
         let s = window.safeAreaInsets
-        return Room(w: Float(b.width), h: Float(b.height), top: Float(s.top), right: Float(s.right), bottom: Float(s.bottom), left: Float(s.left))
+        return Room(w: Float(b.width), h: Float(b.height), top: Float(s.top), right: Float(s.right), bottom: Float(s.bottom), left: Float(s.left), text: Float(UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: window.traitCollection) / 17))
     }
 
     func room() -> Room {
