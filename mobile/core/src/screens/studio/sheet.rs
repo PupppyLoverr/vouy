@@ -1,8 +1,7 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::calc::{self, cell_name, col_name};
 use super::save::Saves;
@@ -58,10 +57,21 @@ pub fn order(file: &SheetFile, sort: Option<(usize, bool)>) -> Vec<usize> {
     if n < 3 {
         return rows;
     }
-    let fixed = |r: usize| r == 0 || file.text[r].iter().any(|t| t.starts_with('='));
+    let formula = |r: usize| file.text[r].iter().any(|t| t.starts_with('='));
+    let mut tail_from = n;
+    while tail_from > 1 && formula(tail_from - 1) {
+        tail_from -= 1;
+    }
+    let fixed = |r: usize| r == 0 || r >= tail_from;
     let mut middle: Vec<usize> = rows.iter().copied().filter(|r| !fixed(*r)).collect();
     middle.sort_by(|a, b| {
         let (x, y) = (file.seen(*a, c), file.seen(*b, c));
+        match (x.trim().is_empty(), y.trim().is_empty()) {
+            (true, true) => return std::cmp::Ordering::Equal,
+            (true, false) => return std::cmp::Ordering::Greater,
+            (false, true) => return std::cmp::Ordering::Less,
+            _ => {}
+        }
         let o = match (calc::number(x), calc::number(y)) {
             (Some(p), Some(q)) => p.partial_cmp(&q).unwrap_or(std::cmp::Ordering::Equal),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -93,7 +103,6 @@ fn colors(t: &Theme) -> Colors {
     }
 }
 
-type Order = (usize, Option<(usize, bool)>, Arc<Vec<usize>>);
 
 pub struct Sheet {
     path: String,
@@ -106,7 +115,6 @@ pub struct Sheet {
     fling: u32,
     editing: Option<String>,
     sort: Option<(usize, bool)>,
-    sorted: Option<Order>,
     saves: Saves,
 }
 
@@ -123,7 +131,6 @@ impl Sheet {
             fling: 0,
             editing: None,
             sort: None,
-            sorted: None,
             saves: Saves::default(),
         }
     }
@@ -183,19 +190,6 @@ impl Sheet {
         cx.after(16, move |s: &mut Sheet, cx| s.glide(cx, n));
     }
 
-    fn rows(&mut self, f: &Arc<SheetFile>) -> Arc<Vec<usize>> {
-        let at = Arc::as_ptr(f) as usize;
-        if let Some((was, sort, rows)) = &self.sorted
-            && *was == at
-            && *sort == self.sort
-        {
-            return rows.clone();
-        }
-        let rows = Arc::new(order(f, self.sort));
-        self.sorted = Some((at, self.sort, rows.clone()));
-        rows
-    }
-
     fn pick(&mut self, cx: &mut Cx, r: usize, c: usize) {
         if self.sel == (r, c) && self.editing.is_none() {
             let raw = Self::data(cx, &self.path).data.map(|f| f.raw(r, c).to_string()).unwrap_or_default();
@@ -221,23 +215,31 @@ impl Sheet {
         if f.raw(r, c) == words {
             return;
         }
-        let key = args(&self.path);
         let w2 = words.clone();
-        cx.guess("studio.read", &key, move |v| {
-            let mut grid: Vec<Vec<String>> = serde_json::from_value(v["text"].clone()).unwrap_or_default();
+        self.change(cx, json!({"cell": cell_name(r, c), "text": words}), move |grid| {
             while grid.len() <= r {
                 grid.push(Vec::new());
             }
-            let wide = grid.iter().map(Vec::len).max().unwrap_or(0).max(c + 1);
-            grid.iter_mut().for_each(|row| row.resize(wide, String::new()));
+            if grid[r].len() <= c {
+                grid[r].resize(c + 1, String::new());
+            }
             grid[r][c] = w2;
+        });
+    }
+
+    fn change(&mut self, cx: &mut Cx, edit: Value, local: impl FnOnce(&mut Vec<Vec<String>>) + 'static) {
+        cx.guess("studio.read", &args(&self.path), move |v| {
+            let mut grid: Vec<Vec<String>> = serde_json::from_value(v["text"].clone()).unwrap_or_default();
+            local(&mut grid);
+            let wide = grid.iter().map(Vec::len).max().unwrap_or(0);
+            grid.iter_mut().for_each(|row| row.resize(wide, String::new()));
             v["shown"] = json!(calc::work(&grid));
             v["rows"] = json!(grid.len());
             v["cols"] = json!(wide);
             v["text"] = json!(grid);
         });
         let path = self.path.clone();
-        self.saves.push(cx, &path, json!({"cell": cell_name(r, c), "text": words}), |s: &mut Sheet| &mut s.saves);
+        self.saves.push(cx, &path, edit, |s: &mut Sheet| &mut s.saves);
     }
 
     fn add_row(&mut self, cx: &mut Cx) {
@@ -247,18 +249,58 @@ impl Sheet {
         while tail > 1 && formula(tail - 1) {
             tail -= 1;
         }
-        if tail < f.rows {
-            for i in (tail..f.rows).rev() {
-                for j in 0..f.cols {
-                    self.set(cx, i + 1, j, shift_refs(f.raw(i, j), tail.saturating_sub(1)));
+        let mut cells = Vec::new();
+        for i in tail..f.rows {
+            for j in 0..f.cols {
+                let now = f.raw(i, j);
+                let next = shift_refs(now, tail.saturating_sub(1));
+                if next != now || now.starts_with('=') {
+                    cells.push((i + 1, j, next));
                 }
             }
-            for j in 0..f.cols {
-                self.set(cx, tail, j, String::new());
-            }
         }
+        let sent: Vec<Value> = cells.iter().map(|(r, c, t)| json!({"cell": cell_name(*r, *c), "text": t})).collect();
+        let cols = f.cols;
+        self.change(cx, json!({"insert_row": tail + 1, "cells": sent}), move |grid| {
+            grid.insert(tail.min(grid.len()), vec![String::new(); cols]);
+            for (r, c, t) in cells {
+                if let Some(cell) = grid.get_mut(r).and_then(|row| row.get_mut(c)) {
+                    *cell = t;
+                }
+            }
+        });
         self.sel = (tail, 0);
         self.editing = Some(String::new());
+        cx.dirty();
+    }
+
+    fn delete_row(&mut self, cx: &mut Cx) {
+        let Some(f) = Self::data(cx, &self.path).data else { return };
+        let r = self.sel.0;
+        if r >= f.rows || f.rows < 2 {
+            return;
+        }
+        self.change(cx, json!({"delete_row": r + 1}), move |grid| {
+            if r < grid.len() {
+                grid.remove(r);
+            }
+        });
+        self.sel = (r.min(f.rows - 2), self.sel.1);
+        cx.dirty();
+    }
+
+    fn sort_by(&mut self, cx: &mut Cx, c: usize, up: bool) {
+        let Some(f) = Self::data(cx, &self.path).data else { return };
+        self.sort = Some((c, up));
+        let order = order(&f, Some((c, up)));
+        if order.iter().enumerate().all(|(i, r)| i == *r) {
+            cx.dirty();
+            return;
+        }
+        self.change(cx, json!({"sort": {"col": col_name(c), "down": !up}}), move |grid| {
+            let old = grid.clone();
+            *grid = order.iter().filter_map(|r| old.get(*r).cloned()).collect();
+        });
         cx.dirty();
     }
 
@@ -321,7 +363,7 @@ impl Screen for Sheet {
         let c1 = col_at(sx + w - NUM) + 1;
         let max_c = f.cols.max(1) + 6;
         let cols: Vec<usize> = (c0..c1.min(max_c)).collect();
-        let order = self.rows(&f);
+        let order: Vec<usize> = (0..f.text.len()).collect();
         let r0 = (sy / ROW).floor() as usize;
         let r1 = ((sy + body_h) / ROW).ceil() as usize + 1;
 
@@ -343,12 +385,8 @@ impl Screen for Sheet {
                     .child(text(format!("{}{mark}", col_name(c))).leading(HEAD))
                     .key(("h", c))
                     .tap(move |s: &mut Sheet, cx| {
-                        s.sort = match s.sort {
-                            Some((sc, true)) if sc == c => Some((c, false)),
-                            Some((sc, false)) if sc == c => None,
-                            _ => Some((c, true)),
-                        };
-                        cx.dirty();
+                        let up = !matches!(s.sort, Some((sc, true)) if sc == c);
+                        s.sort_by(cx, c, up);
                     }),
             );
         }
@@ -442,9 +480,10 @@ impl Screen for Sheet {
             ("plus", "Add a row".into(), act(|cx| _ = cx.under::<Sheet>(|s, cx| s.add_row(cx)))),
             ("st-sheet", format!("Add a total to {}", col_name(c)), act(|cx| _ = cx.under::<Sheet>(|s, cx| s.total(cx)))),
             ("filter", format!("Sort by {}", col_name(c)), act(move |cx| _ = cx.under::<Sheet>(move |s, cx| {
-                s.sort = Some((c, s.sort != Some((c, true))));
-                cx.dirty();
+                let up = s.sort != Some((c, true));
+                s.sort_by(cx, c, up);
             }))),
+            ("trash", format!("Delete row {}", r + 1), act(|cx| _ = cx.under::<Sheet>(|s, cx| s.delete_row(cx)))),
             ("download", "Export as CSV".into(), super::export::<Sheet>(&path, Some("csv"))),
         ];
         let sub = match (f.cut, f.place.is_empty()) {
@@ -482,5 +521,16 @@ mod tests {
         assert_eq!(order(&f, Some((1, true))), vec![0, 2, 1, 3]);
         assert_eq!(order(&f, Some((0, false))), vec![0, 1, 2, 3]);
         assert_eq!(order(&f, None), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn sort_matches_the_server_and_its_answer_fits() {
+        let text: Vec<Vec<String>> = [["n", "x"], ["10", "=A2*2"], ["9", "b"], ["", "c"], ["zed", "d"]].iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect();
+        let f = SheetFile { shown: calc::work(&text), rows: 5, cols: 2, text, ..Default::default() };
+        assert_eq!(order(&f, Some((0, true))), vec![0, 2, 1, 4, 3]);
+        assert_eq!(order(&f, Some((0, false))), vec![0, 4, 1, 2, 3]);
+        let real: SheetFile = serde_json::from_value(json!({"rows": 4, "cols": 2, "text": [["Item", "Q1"], ["Tools", "310"], ["Hosting", "420"], ["Total", "=SUM(B2:B3)"]], "shown": [["Item", "Q1"], ["Tools", "310"], ["Hosting", "420"], ["Total", "730"]], "cut": false, "path": "/home/sam/work/aurora/c.csv", "kind": "sheet", "name": "C", "project": "aurora", "place": "aurora/c.csv", "at": 1798720388u64, "stamp": "14de9b676921e002ba708e71"})).unwrap();
+        assert_eq!((real.rows, real.seen(3, 1), real.stamp.as_str()), (4, "730", "14de9b676921e002ba708e71"));
+        assert_eq!(order(&real, Some((1, true))), vec![0, 1, 2, 3]);
     }
 }

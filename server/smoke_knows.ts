@@ -30,7 +30,8 @@ const pair = await open({ do: "pair", code: link.searchParams.get("code"), name:
 const { key } = await pair.find((v) => v.key || v.error, "a key");
 const a = await open({ do: "hub", key, v: 1 });
 await a.find((v) => "ok" in v, "hello");
-const { path } = await a.call("new_folder", { name: "aurora" });
+const made = await a.call("new_folder", { name: "aurora" });
+const path = made.path ?? (existsSync(`${work}/aurora`) ? `${work}/aurora` : undefined);
 need(path, "a project is there");
 put(`${path}/AGENTS.md`, "# Aurora\n- Use pnpm\n- Plain words\n");
 put(`${path}/scripts/check.sh`, "#!/bin/sh\necho checked\nexit 0\n");
@@ -104,6 +105,15 @@ await a.call("knows.hook_set", { hook: mine.id, on: false });
 need((await a.call("knows.hooks")).items.some((h: any) => h.id === mine.id && h.on === false), "your own hook is turned off");
 await a.call("knows.hooks_on", { on: true });
 need((await a.call("knows.hooks")).on === true, "hooks are turned on");
+need((await a.call("knows.hook_add", { event: "Stop", command: "" })).error, "a hook needs a command");
+need((await a.call("knows.hook_add", { event: "Whenever", command: "x" })).error, "a hook needs a known moment");
+const added = await a.call("knows.hook_add", { event: "PostToolUse", when: "After each edit", command: "cargo fmt", project: null });
+need(added.hook?.when === "After each edit" && added.hook.command === "cargo fmt" && added.hook.project === null && added.hook.on, `a hook is added for every project ${JSON.stringify(added)}`);
+const file = JSON.parse(readFileSync(`${home}/.vouy/hooks.json`, "utf8"));
+need(file.hooks.Stop.length === 1 && file.hooks.PostToolUse[0].matcher === "edit_file|write_file" && file.hooks.PostToolUse[0].hooks[0].type === "command", "it is written in the engine's hook file, next to what was there");
+const inProject = await a.call("knows.hook_add", { event: "Stop", when: "When a task is done", command: "say done", project: "site" });
+need(inProject.hook?.project === "site" && JSON.parse(readFileSync(`${work}/site/.vouy/hooks.json`, "utf8")).hooks.Stop[0].hooks[0].command === "say done", "a hook is added to one project");
+need((await a.call("knows.hooks")).items.some((h: any) => h.command === "cargo fmt" && !h.project) , "the new hook shows in the list");
 
 let con = await a.call("knows.connectors");
 need(con.popular.length > 30 && con.popular.some((p: any) => p.id === "notion" && p.can), "the popular list is there");
@@ -134,6 +144,10 @@ need((await a.call("knows.connector_test", { name: "cloud" })).tools === 1, "the
 need(!readFileSync(`${home}/.vouy/mcp.json`, "utf8").includes("smoke-token") && !JSON.stringify(await a.call("knows.connectors")).includes("smoke-token"), "the token is never shown");
 await a.call("knows.connector_remove", { name: "cloud" });
 await a.call("knows.skill_add", { from: "aurora/tools/pack" });
+const cat = await a.call("knows.catalogue", { q: "files" });
+need(cat.count >= 40 && cat.items.some((c: any) => c.id === "dropbox") && cat.items.every((c: any) => typeof c.added === "boolean"), "the catalogue is searched");
+need((await a.call("knows.catalogue", { q: "zzzz" })).items.length === 0, "a search with no match is empty");
+need((await a.call("knows.helpers")).items.every((h: any) => "working" in h), "helpers say where they are busy");
 const cmds = await a.call("knows.commands");
 need(cmds.items.some((c: any) => c.name === "compact") && cmds.items.some((c: any) => c.kind === "skill"), "slash commands are listed");
 need(a.all.some((v) => v.news === "knows"), "other phones hear about changes");

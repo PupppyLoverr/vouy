@@ -165,7 +165,9 @@ struct LiveCard: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Eyes(mood: state.mood, color: .white).frame(width: 36, height: 14).frame(width: 40, height: 40)
+                if state.eyes != "" {
+                    Eyes(mood: state.mood, color: state.eyes.flatMap(Ink.hex) ?? .white).frame(width: 36, height: 14).frame(width: 40, height: 40)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(state.title).font(Ink.font(16, .semibold)).tracking(-0.16).lineLimit(1).frame(height: 21)
                     Text(state.line).font(Ink.font(15)).tracking(-0.15).lineLimit(1).frame(height: 20)

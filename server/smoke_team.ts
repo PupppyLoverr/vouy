@@ -108,5 +108,10 @@ const half = await member.call("files.upload", { cwd: `${work}/aurora`, name: "m
 need(half.upload && !half.done, "a member starts an upload");
 need((await owner.call("files.upload", { cwd: `${work}/aurora`, upload: half.upload, name: "m.bin", size: 4, at: 2, data: "Y2Q=" })).error, "nobody else can finish it");
 need((await member.call("files.upload", { cwd: `${work}/aurora`, upload: half.upload, name: "m.bin", size: 4, at: 2, data: "Y2Q=" })).done, "the member can");
+need((await member.call("machine.logs", { server: true })).error === "Only an admin can read the server's log.", "a member can't read the server's log");
+need((await member.call("imports.pick", { tool: "claude", on: false })).error === "Only an admin can bring chats in.", "a member can't pick chats to bring");
+need((await member.call("knows.hook_add", { event: "Stop", command: "say hi" })).error === "Only an admin can change this.", "a member can't add hooks");
+need((await member.call("usage.limits")).error, "a member can't see plan limits");
+need((await member.call("machine.program_stop", { pid: 1 })).error, "a member can't stop a program that isn't theirs");
 console.log("All good");
 process.exit(0);

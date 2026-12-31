@@ -20,7 +20,7 @@ mod skills;
 pub const MB: u64 = 1 << 20;
 pub const ROWS: usize = 500;
 
-const READS: &[&str] = &["memory", "skills", "skill", "helpers", "helper", "rules", "rule", "hooks", "hook_script", "connectors", "connector_test", "commands"];
+const READS: &[&str] = &["memory", "skills", "skill", "helpers", "helper", "rules", "rule", "hooks", "hook_script", "connectors", "catalogue", "connector_test", "commands"];
 
 pub fn only_admin() -> String {
     "Only an admin can change this.".into()
@@ -37,17 +37,50 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "connect" | "login" | "login_finish" => mcp::live(at, verb, ask).await,
         _ => helper(at, &format!("knows.{verb}"), ask).await,
     };
+    let done = match (verb, done) {
+        ("helpers", Ok(mut v)) => {
+            let busy = busy(at).await;
+            for item in v["items"].as_array_mut().into_iter().flatten() {
+                let name = item["name"].as_str().unwrap_or_default().to_string();
+                item["working"] = busy.iter().find(|(n, _)| *n == name).map_or(Value::Null, |(_, p)| json!(p));
+            }
+            Ok(v)
+        }
+        (_, d) => d,
+    };
     if done.is_ok() && !READS.contains(&verb) {
         at.tell("knows");
     }
     done
 }
 
+async fn busy(at: &Live) -> Vec<(String, String)> {
+    let asks = at.hub.peek(&at.who).into_iter().filter_map(|(row, _, _, _)| {
+        let (run, cwd) = (row["run"].as_str()?.to_string(), row["cwd"].as_str()?.to_string());
+        let project = cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string();
+        Some(async move {
+            let ask = at.hub.call(&run, &at.who, "_vouy/subagent", json!({"action": "list"}));
+            let got = match tokio::time::timeout(Duration::from_secs(2), ask).await {
+                Ok(Ok(got)) => got,
+                _ => return vec![],
+            };
+            got["agents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|a| matches!(a["state"].as_str(), Some("working" | "awaiting_approval" | "awaiting_answer")))
+                .filter_map(|a| a["name"].as_str().filter(|n| !n.is_empty()).map(|n| (n.to_string(), project.clone())))
+                .collect::<Vec<_>>()
+        })
+    });
+    futures_util::future::join_all(asks).await.into_iter().flatten().collect()
+}
+
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
         "memory" | "memory_add" | "memory_edit" | "memory_set" | "memory_delete" | "memory_all" => memory::answer(at, verb, ask),
-        "hooks" | "hook_script" | "hook_trust" | "hook_keep_off" | "hook_set" | "hooks_on" => hooks::answer(at, verb, ask),
-        "connectors" | "connector_add" | "connector_test" | "connector_set" | "connector_ask" | "connector_remove" => mcp::answer(at, verb, ask),
+        "hooks" | "hook_add" | "hook_script" | "hook_trust" | "hook_keep_off" | "hook_set" | "hooks_on" => hooks::answer(at, verb, ask),
+        "connectors" | "catalogue" | "connector_add" | "connector_test" | "connector_set" | "connector_ask" | "connector_remove" => mcp::answer(at, verb, ask),
         _ => skills::answer(at, verb, ask).unwrap_or_else(|| Err(unknown())),
     }
 }

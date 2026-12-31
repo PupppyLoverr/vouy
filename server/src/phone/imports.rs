@@ -63,7 +63,7 @@ pub struct Chat {
 }
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
-    if verb == "bring" && !at.admin() {
+    if matches!(verb, "bring" | "pick") && !at.admin() {
         return Err("Only an admin can bring chats in.".into());
     }
     let mut ask = ask.clone();
@@ -84,7 +84,19 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             if picked.is_empty() {
                 return Err("Pick at least one tool.".into());
             }
+            set_picks(&at.home, |all| {
+                for t in TOOLS {
+                    all[t.id()] = json!(picked.contains(&t));
+                }
+            })?;
             bring(&at.home, &at.work, &picked)
+        }
+        "pick" => {
+            let id = ask["tool"].as_str().unwrap_or_default();
+            let t = TOOLS.into_iter().find(|t| t.id() == id).ok_or("Vouy can't bring chats from that tool.")?;
+            let on = ask["on"].as_bool().ok_or("Say whether to bring it.")?;
+            set_picks(&at.home, |all| all[t.id()] = json!(on))?;
+            Ok(json!({"tool": t.id(), "on": on}))
         }
         "progress" => Ok(progress(&at.home)),
         _ => Err(unknown()),
@@ -473,6 +485,7 @@ fn scan(home: &Path, machine: &str) -> Value {
     let work = std::env::var_os("VOUY_WORK").map(PathBuf::from).unwrap_or_default();
     let mut tools = vec![];
     let mut none = vec![];
+    let picked = picks(home);
     for t in TOOLS {
         let (chats, found) = find(t, home, &work);
         let distinct: HashSet<&String> = found.iter().chain(chats.iter().map(|c| &c.workspace)).filter(|p| !p.is_empty()).collect();
@@ -481,9 +494,26 @@ fn scan(home: &Path, machine: &str) -> Value {
             continue;
         }
         let fresh = chats.iter().filter(|c| !there(home, t, &c.key)).count();
-        tools.push(json!({"id": t.id(), "name": t.name(), "chats": chats.len(), "projects": distinct.len(), "new": fresh, "on": fresh > 0 || (t == Tool::Cursor && !distinct.is_empty())}));
+        tools.push(json!({"id": t.id(), "name": t.name(), "chats": chats.len(), "projects": distinct.len(), "new": fresh, "on": picked[t.id()].as_bool().unwrap_or(fresh > 0 || (t == Tool::Cursor && !distinct.is_empty())), "picked": picked[t.id()].is_boolean()}));
     }
     json!({"machine": machine, "tools": tools, "none": none, "running": progress(home)["running"]})
+}
+
+fn picks_file(home: &Path) -> PathBuf {
+    vouy(home).join("phone-import-picks.json")
+}
+
+fn picks(home: &Path) -> Value {
+    let v = read_json(&picks_file(home));
+    if v.is_object() { v } else { json!({}) }
+}
+
+fn set_picks(home: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+    super::knows::locked(&vouy(home), ".import-picks.lock", || {
+        let mut all = picks(home);
+        change(&mut all);
+        save_json(&picks_file(home), &all, true)
+    })
 }
 
 fn progress_file(home: &Path) -> PathBuf {
@@ -624,6 +654,20 @@ mod tests {
         assert!(log.contains("Fix the login test") && !log.contains("\"hm\""));
         assert!(log.contains(&work.join("aurora").canonicalize().unwrap_or(work.join("aurora")).to_string_lossy().to_string()) || log.contains(&work.join("aurora").to_string_lossy().to_string()));
         assert_eq!(progress(&home)["running"], false);
+        let place = Place { home: home.clone(), work: work.clone() };
+        assert_eq!(answer(&place, "pick", &json!({"tool": "claude", "on": false})).unwrap()["on"], false);
+        let again = scan(&home, "box");
+        assert_eq!((again["tools"][0]["on"].as_bool(), again["tools"][0]["picked"].as_bool()), (Some(false), Some(true)));
+        assert!(answer(&place, "pick", &json!({"tool": "zed", "on": true})).is_err());
+        assert!(answer(&place, "pick", &json!({"tool": "claude"})).is_err());
+        let racers: Vec<_> = TOOLS.into_iter().map(|t| {
+            let place = Place { home: home.clone(), work: work.clone() };
+            std::thread::spawn(move || answer(&place, "pick", &json!({"tool": t.id(), "on": false})))
+        }).collect();
+        assert!(racers.into_iter().all(|r| r.join().is_ok_and(|a| a.is_ok())));
+        assert!(TOOLS.iter().all(|t| picks(&home)[t.id()] == false));
+        let _ = answer(&place, "bring", &json!({"tools": ["claude"]}));
+        assert_eq!(scan(&home, "box")["tools"][0]["on"], true);
     }
 
     #[test]

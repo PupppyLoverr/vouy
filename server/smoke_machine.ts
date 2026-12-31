@@ -51,6 +51,59 @@ need((await a.call("machine.remove", { device: ipad.id })).removed === "Sam's iP
 for (let i = 0; i < 100 && !b.gone(); i++) await nap(100);
 need(b.gone(), "the removed device is cut off at once");
 need(!(await a.call("machine.devices")).items.some((d: any) => d.name === "Sam's iPad"), "it is gone from the list");
+const port = 8300 + Math.floor(Math.random() * 600);
+const { path } = await a.call("new_folder", { name: "progs" });
+const { run } = await a.call("new", { cwd: path });
+a.all.length = 0;
+await a.call("prompt", { run, key: "p1", prompt: [{ type: "text", text: `RUN:BG python3 -u -m http.server ${port} --bind 127.0.0.1:END` }] });
+for (let i = 0; i < 400; i++) {
+  const ask = a.all.find((v) => v.ask && v.open);
+  if (ask) { await a.call("answer", { run, ask: ask.ask, option: ask.msg.options.find((o: any) => o.kind === "allow_once").optionId }); a.all.length = 0; }
+  if (a.all.some((v) => v.turn === "end")) break;
+  await nap(100);
+}
+let prog: any;
+for (let i = 0; i < 80 && !prog?.ports?.length; i++) { prog = (await a.call("machine.programs")).items.find((p: any) => p.command.includes("http.server")); await nap(250); }
+need(prog && prog.ports.includes(port) && prog.url === `localhost:${port}` && prog.project === "progs" && prog.since > 1e9, `a program a task left running shows with its port and project ${JSON.stringify(prog)}`);
+let log: any;
+for (let i = 0; i < 40 && !log?.text?.includes("Serving HTTP"); i++) { await fetch(`http://127.0.0.1:${port}/`).catch(() => {}); log = await a.call("machine.logs", { pid: prog.pid }); await nap(250); }
+need(log.text.includes("Serving HTTP") && log.text.includes("GET /"), "its log shows the last lines it printed");
+const own = await a.call("machine.logs", { server: true });
+need(own.text.includes("Vouy server") && own.text.includes("Connected: Sam's iPhone") && !own.text.includes("code="), "the server's own log has no keys in it");
+need((await a.call("machine.program_stop", { pid: 1 })).error, "a program that isn't a task's can't be stopped");
+need((await a.call("machine.program_stop", { pid: prog.pid })).stopped, "the program is stopped");
+for (let i = 0; i < 40 && (await a.call("machine.programs")).items.some((p: any) => p.pid === prog.pid); i++) await nap(250);
+need(!(await a.call("machine.programs")).items.some((p: any) => p.pid === prog.pid), "it is gone from the list");
+const port2 = port + 1;
+await Bun.write(`${path}/stubborn.py`, `import signal, socket, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print("password: hunter22", flush=True)
+print('config {"api_key": "sk-live-abcdefghijklmnop1234"}', flush=True)
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", ${port2}))
+s.listen()
+while True: time.sleep(1)
+`);
+a.all.length = 0;
+await a.call("prompt", { run, key: "p2", prompt: [{ type: "text", text: `RUN:BG setsid -f python3 -u stubborn.py > stubborn.log 2>&1:END` }] });
+for (let i = 0; i < 400; i++) {
+  const ask = a.all.find((v) => v.ask && v.open);
+  if (ask) { await a.call("answer", { run, ask: ask.ask, option: ask.msg.options.find((o: any) => o.kind === "allow_once").optionId }); a.all.length = 0; }
+  if (a.all.some((v) => v.turn === "end")) break;
+  await nap(100);
+}
+let hard: any;
+let seen: any;
+for (let i = 0; i < 160 && !hard?.ports?.length; i++) { seen = await a.call("machine.programs"); hard = seen.items.find((p: any) => p.command.includes("stubborn")); await nap(250); }
+need(hard && hard.ports.includes(port2), `a program that left its task's process group still shows ${JSON.stringify(seen)}`);
+let hardLog: any;
+for (let i = 0; i < 40 && !hardLog?.text?.includes("password"); i++) { hardLog = await a.call("machine.logs", { pid: hard.pid }); await nap(250); }
+need(hardLog.text.includes("password: [hidden]") && !hardLog.text.includes("hunter22") && !hardLog.text.includes("sk-live"), `passwords and keys in a program's log are hidden (${JSON.stringify(hardLog.text)})`);
+need((await a.call("machine.program_stop", { pid: hard.pid })).stopped, "a program that ignores the stop signal is still stopped");
+const alive = async (pid: number) => { try { return !(await Bun.file(`/proc/${pid}/stat`).text()).split(") ")[1]?.startsWith("Z"); } catch { return false; } };
+for (let i = 0; i < 20 && await alive(hard.pid); i++) await nap(250);
+need(!(await a.call("machine.programs")).items.some((p: any) => p.pid === hard.pid) && !(await alive(hard.pid)), "it is really gone");
 const up = await a.call("machine.update");
 need(up.status || up.error, `update answers (${up.error ?? up.status})`);
 const keyA = a.key;

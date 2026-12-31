@@ -220,12 +220,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vouy-sites-{}", std::process::id()));
         let project = dir.join("aurora");
         std::fs::create_dir_all(&project).unwrap();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut child = std::process::Command::new("python3").args(["-c", &format!("import socket,time\ns=socket.socket();s.bind(('127.0.0.1',{}));s.listen();time.sleep(30)", port + 1)]).current_dir(&project).spawn().unwrap();
+        let mut child = std::process::Command::new("python3")
+            .args(["-uc", "import socket,time\ns=socket.socket();s.bind(('127.0.0.1',0));s.listen();print(s.getsockname()[1]);time.sleep(30)"])
+            .current_dir(&project)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+        let port: u16 = line.trim().parse().unwrap();
         let mut got = vec![];
         for _ in 0..50 {
-            got = found(&dir, port);
+            got = found(&dir, 1);
             if !got.is_empty() {
                 break;
             }
@@ -234,8 +240,7 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let _ = std::fs::remove_dir_all(&dir);
-        drop(listener);
         assert_eq!(got.len(), 1, "{got:?}");
-        assert_eq!((got[0].port, got[0].project.as_str(), got[0].pid), (port + 1, "aurora", child.id()));
+        assert_eq!((got[0].port, got[0].project.as_str(), got[0].pid), (port, "aurora", child.id()));
     }
 }

@@ -180,6 +180,14 @@ pub struct Popular {
     pub icon: String,
     pub group: String,
     pub can: bool,
+    pub added: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Catalogue {
+    pub count: u32,
+    pub items: Vec<Popular>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -326,6 +334,7 @@ pub struct Info {
     pub update_ready: bool,
     pub can_update: bool,
     pub how: Option<String>,
+    pub admin: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -335,7 +344,9 @@ pub struct Program {
     pub command: String,
     pub since: i64,
     pub ports: Vec<u32>,
+    pub url: Option<String>,
     pub project: Option<String>,
+    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -388,7 +399,7 @@ pub struct Brought {
     pub projects: u32,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct PetOne {
     pub id: String,
@@ -396,14 +407,6 @@ pub struct PetOne {
     pub look: String,
     pub colour: String,
     pub talk: String,
-    pub computer: bool,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct Pets {
-    pub pets: Vec<PetOne>,
-    pub most: u32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -416,4 +419,37 @@ pub struct Place {
 #[serde(default)]
 pub struct Places {
     pub projects: Vec<Place>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn strict<T: serde::de::DeserializeOwned>(v: Value) -> T {
+        serde_json::from_value(v).expect("the server's answer fits the app")
+    }
+
+    #[test]
+    fn the_server_answers_fit_the_app() {
+        let p: Programs = strict(json!({"items": [{"pid": 28449, "command": "python3 -u stub.py", "since": 1798720183u64, "ports": [8955], "url": "localhost:8955", "project": "stub", "title": "done: hello"}]}));
+        let one = &p.items[0];
+        assert_eq!((one.pid, one.since, one.ports.clone(), one.url.as_deref(), one.project.as_deref(), one.title.as_deref()), (28449, 1798720183, vec![8955], Some("localhost:8955"), Some("stub"), Some("done: hello")));
+        let l: Logs = strict(json!({"text": "12:27:28 Vouy server 0.1.0 on 127.0.0.1:7591\n12:27:40 Connected: probe", "cut": false}));
+        assert!(l.text.contains("Connected: probe") && !l.cut);
+        let i: Info = strict(json!({"name": "Office Mac mini", "address": "127.0.0.1:7591", "version": "0.0.20", "server": "0.1.0", "engine": "0.0.20", "latest": null, "update_ready": false, "can_update": true, "how": null, "devices": 7, "online": 1, "admin": true, "now": 1798720388u64}));
+        assert!(i.admin && i.can_update && i.latest.is_none());
+        let u: Spent = strict(json!({"range": "7d", "tokens": 1520000, "input": 1500000, "output": 20000, "cost": 22.5, "calls": 4, "tasks": 2, "days": [{"day": 1798156800u64, "tokens": 0, "cost": 0}], "top": 6, "models": [{"model": "fake-1", "title": "Fake 1", "provider": "custom", "tokens": 0, "cost": 0, "free": false}], "projects": [{"project": "aurora", "tokens": 1520000, "cost": 22.5}], "cut": false}));
+        assert_eq!((u.projects[0].project.as_str(), u.projects[0].tokens, u.projects[0].cost, u.models[0].title.as_str()), ("aurora", 1520000, 22.5, "Fake 1"));
+        let lim: Limits = strict(json!({"items": [{"title": "ChatGPT", "icon": "openai", "used": 0.62, "window": "5-hour window", "resets": 1767250000}, {"title": "ChatGPT", "icon": "openai", "used": 1, "window": "7-day window", "resets": null}]}));
+        assert_eq!((lim.items[0].resets, lim.items[1].resets, lim.items[1].used), (Some(1767250000), None, 1.));
+        let c: Catalogue = strict(json!({"count": 42, "q": "git", "items": [{"id": "github", "title": "GitHub", "about": "Issues and pull requests", "icon": "github", "group": "Developer", "can": true, "added": false}]}));
+        assert_eq!((c.count, c.items[0].id.as_str(), c.items[0].can, c.items[0].added), (42, "github", true, false));
+        let h: Helpers = strict(json!({"cut": false, "items": [{"name": "reviewer", "title": "Reviewer", "about": "Reads diffs", "model": null, "effort": null, "where": "profile", "project": null, "working": "aurora", "tools": null, "prompt": "Review."}]}));
+        assert_eq!((h.items[0].working.as_deref(), h.items[0].place.as_str()), (Some("aurora"), "profile"));
+        let hook: Hook = strict(json!({"id": "726868146e3a", "when": "When a task is done", "event": "Stop", "command": "say done", "project": "aurora", "on": true, "state": "trusted"}));
+        assert_eq!((hook.project.as_deref(), hook.state.as_str()), (Some("aurora"), "trusted"));
+        let s: Scan = strict(json!({"machine": "Office Mac mini", "tools": [{"id": "codex", "name": "Codex", "chats": 3, "projects": 1, "new": 3, "on": false, "picked": true}], "none": ["Aider"], "running": false}));
+        assert_eq!((s.tools[0].id.as_str(), s.tools[0].on), ("codex", false));
+    }
 }

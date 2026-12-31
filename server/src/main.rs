@@ -325,14 +325,14 @@ async fn serve(config: Config) -> Result<(), String> {
     ready(&config).await?;
     let acceptor = if config.proxied { None } else { Some(tls(&gate)?) };
     let listener = TcpListener::bind(&config.listen).await.map_err(|e| format!("Can't listen on {}: {e}", config.listen))?;
-    println!("Vouy server {} on {}", env!("CARGO_PKG_VERSION"), config.listen);
+    phone::said(format!("Vouy server {} on {}", env!("CARGO_PKG_VERSION"), config.listen));
     if config.proxied {
-        println!("VOUY_PROXIED is on: this port is not encrypted. Only your proxy may reach it.");
+        phone::said("VOUY_PROXIED is on: this port is not encrypted. Only your proxy may reach it.".into());
     }
     if org.setup_allowed() {
         let scheme = if config.proxied { "http" } else { "https" };
         let host = config.host.as_deref().unwrap_or("localhost");
-        println!("Web Setup Wizard available at {scheme}://{host}:{}/setup", config.port());
+        phone::said(format!("Web Setup Wizard available at {scheme}://{host}:{}/setup", config.port()));
     }
     if gate.devices().is_empty() {
         show_link(&config, &gate)?;
@@ -1200,7 +1200,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
 
     if action == "pair" {
         let answer = server.gate.pair(word("code"), word("name")).map(|key| {
-            println!("Connected: {}", word("name").chars().filter(|c| !c.is_control()).take(60).collect::<String>());
+            phone::said(format!("Connected: {}", word("name").chars().filter(|c| !c.is_control()).take(60).collect::<String>()));
             json!({"key": key})
         });
         let _ = ws.send(said(answer)).await;
@@ -1211,7 +1211,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
     let identity = match authenticate_ws_credential(&server, &cred) {
         Ok(id) => id,
         Err(e) => {
-            println!("Refused {}", from.ip());
+            phone::said(format!("Refused {}", from.ip()));
             let _ = ws.send(said(Err(e))).await;
             let _ = ws.close(None).await;
             return;

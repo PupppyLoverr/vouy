@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::data::{Connector, Connectors, Helpers, Hooks, Login, Places, Rules, Skills};
+use super::data::{Catalogue, Connector, Connectors, Helpers, Hooks, Login, Places, Popular, Rules, Skills};
 use super::sheets::{Choose, Confirm};
 use super::{extras, glyph, has, icon_box, item, label, small, tabs};
 use crate::app::{Cx, Event, How, Screen, Theme};
@@ -37,7 +37,11 @@ impl Ext {
         let all = got.data.unwrap_or_default();
         let q = self.q.clone();
         let mine: Vec<&Connector> = all.items.iter().filter(|c| has(&format!("{} {}", c.title, c.about), &q)).collect();
-        let popular: Vec<_> = all.popular.iter().filter(|p| has(&format!("{} {}", p.title, p.about), &q)).collect();
+        let found = if q.trim().is_empty() { None } else { cx.get::<Catalogue>("knows.catalogue", json!({"q": q.trim()})).data };
+        let popular: Vec<Popular> = match found {
+            Some(c) => c.items.iter().filter(|p| !p.added).cloned().collect(),
+            None => all.popular.iter().filter(|p| has(&format!("{} {}", p.title, p.about), &q)).cloned().collect(),
+        };
         if mine.is_empty() && popular.is_empty() {
             return vec![if q.trim().is_empty() {
                 super::nothing(&t, "No connectors yet", "Add your own with the plus button.")

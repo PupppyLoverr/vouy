@@ -690,6 +690,24 @@ Kinds: `box`, `ellipse`, `text`, `note` (x, y, w, h), `arrow` (from, to), `pen` 
 
 Models and HTML designs are not edited here; ask Vouy in the task.
 
+**Sheet rows and many cells in one edit.** A sheet edit may carry any of these; they are done in this order, then the answer is the sheet after all of them:
+
+| field | what it does |
+|---|---|
+| `"insert_row": 4` | puts an empty row in as row 4 (rows count from 1; one past the last row adds at the end). Formulas pointing at row 4 or below move down with it, the way the desktop does it. |
+| `"delete_row": 4, "count": 2` | removes rows 4 and 5 (`count` is 1 when left out, else a whole number from 1). Formulas move up; a reference to a removed cell becomes `#REF!`, a range shrinks. A sheet keeps at least one row. |
+| `"sort": {"col": "B", "down": false, "header": true}` | sorts whole rows by what column B works out to: numbers first, then words (any case), empty cells last in both directions. `header` (on unless false) keeps row 1 where it is; rows at the bottom that hold formulas (totals) stay at the bottom. A formula that reads its own row keeps reading its own row. Written to the file. |
+| `"cells": [{"cell": "A4", "text": "Travel"}, {"cell": "B4", "text": "90"}]` | changes up to 5,000 cells at once (at least one). |
+| `"cell": "C9", "text": "..."` | one cell, as before. |
+
+Adding a row before a total: `{"insert_row": 8, "cells": [{"cell": "B9", "text": "=SUM(B2:B8)"}]}` adds the row and points the total at it in one edit.
+
+**Model parts.** A model sent as `mesh` also has `parts`: `[{"name": "Base", "from": 0, "to": 20}, {"name": "Arm", "from": 20, "to": 28}]`, its named pieces (`o` and `g` in OBJ, each `solid` in a text STL), as triangle ranges in `mesh.indices` (`from` included, `to` not). A piece without a name is called `Part 2` and so on. Empty when the model is one piece, when it comes as `file`, or for glTF. At most 500.
+
+**Board corners.** The desktop's board file has no corner size: boxes are drawn with 8 px corners (never more than half the shorter side), so `studio.read` sends no `r`. The phone draws 8 when `r` is missing.
+
+**Comments.** The desktop app keeps no comments for designs or documents, so there are no comment ops. "Comment" on the phone starts a task with Vouy about that design or part.
+
 ### Export and share
 
 `studio.export` `{"path":"...","as":"svg"}` → `{"name":"pricing.svg","mime":"image/svg+xml","data":"<base64>"}`. `as` is optional: by default the file itself. Boards can also go out `as:"svg"`, sheets `as:"csv"`. Up to 8 MB.
@@ -1311,8 +1329,7 @@ Ask: `{}`.
 `where`: `"yours"` (`~/.vouy/agents`, can be changed) or `"project"` (the
 project's `.vouy/agents`, read only from here). The phone shows "Uses <model_title>"
 when `model` is set, else `about`. A project's `.vouy` that links outside the
-project is skipped. Whether a helper is working right now is
-in the task's own updates, not here.
+project is skipped. `working`: see below.
 
 #### knows.helper
 Ask: `{"name": "reviewer"}` (add `"project": "aurora"` for a project helper).
@@ -1480,6 +1497,51 @@ model, effort, skills, mcp, hook, settings, fast, provider, models, sessions,
 workspace, version, help) or `skill` (a skill that is on). There is no `/review`:
 the engine has none, so the phone shows only what this list gives. A task
 that is open also lists its commands in its own updates; those win.
+
+#### knows.helpers: where a helper is busy
+Every row of `knows.helpers` also has `working`: the project of one of your open tasks where
+that helper runs right now (as a subagent that works or waits for an answer), else null.
+`{"name": "test-writer", ..., "working": "aurora"}`. In an organization only your own tasks count.
+
+#### Memory sources
+`from` is only ever `said`, `added`, `learned` or `setup`. Neither the engine nor the desktop app
+writes memories learned from your edits, so there is no such source and the phone shows none.
+
+#### knows.hook_add
+Ask: `{"event": "PostToolUse", "command": "cargo fmt", "project": null}` (`project`: a project
+name, or null for every project). `event` is one of `Stop`, `SubagentStop`, `PreToolUse`,
+`PostToolUse`, `UserPromptSubmit`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`.
+Optional `matcher`; without it `PreToolUse` gets `shell` ("Before each command") and
+`PostToolUse` gets `edit_file|write_file` ("After each edit"). `when` from the phone is ignored.
+```json
+{"hook": {"id": "08f91dad29c0", "when": "After each edit", "event": "PostToolUse", "command": "cargo fmt", "project": null, "on": true, "state": "trusted"}}
+```
+- Written in the engine's own hook file, the same format Claude Code uses:
+  `~/.vouy/hooks.json` for every project, `<project>/.vouy/hooks.json` for one, adding
+  `{"matcher": "edit_file|write_file", "hooks": [{"type": "command", "command": "cargo fmt"}]}`
+  under `hooks.PostToolUse` and keeping everything else in the file.
+- Since you added it yourself it is trusted right away, unless other hooks in that file
+  already wait for trust: then it waits with them (`state` `waiting`) and shows in `asks`.
+- One line, at most 2000 characters. Admin only in an organization.
+
+#### knows.catalogue
+Ask: `{"q": "files"}`. Searches every connector the desktop app offers (and Context7), by
+name, what it does and group. An empty `q` lists all of them.
+```json
+{"count": 42, "q": "files", "items": [
+  {"id": "box", "title": "Box", "about": "Files and folders", "icon": "box", "group": "Productivity", "can": false, "added": false},
+  {"id": "dropbox", "title": "Dropbox", "about": "Files and folders", "icon": "dropbox", "group": "Productivity", "can": false, "added": false}
+ ]}
+```
+Names that start with the first word come first. `can`: it connects from the phone with
+`knows.connect`. `added`: it is already one of your connectors. The phone uses this while
+you type in the search; with no search it shows `popular` from `knows.connectors`.
+
+#### Pets
+
+The desktop app keeps its pets in its own settings on its own computer, and the server
+runs with a home of its own, so the server has no pet ops. The phone keeps its pets itself
+(name, colour, how it talks, which one shows), and has no "Show on your computer" switch.
 
 ## accounts: AI accounts, models and the default
 
@@ -1751,6 +1813,35 @@ start at the phone's midnight. Default 0.
   providers is two rows, as on the desktop). `free`: a local or free model ("Free").
 - Logs that haven't changed since before the range starts are skipped, so 7d stays quick.
 
+`usage.get` also has `projects`: tokens and cost by project, biggest first (Usage, "Projects").
+```json
+"projects": [
+  {"project": "aurora", "tokens": 2600000, "cost": 7.4},
+  {"project": "site", "tokens": 1000000, "cost": 2.8}
+]
+```
+The project is the task's folder name in the work folder (from `~/.vouy/sessions/v2/index.jsonl`),
+or the folder's last name when the task ran elsewhere. Calls from tasks the index doesn't know
+count in the totals but in no project.
+
+#### usage.limits
+Ask: `{}`. Plan limits and when they start over, as the engine reports them for the account
+it is signed in with (`vouy usage --json`). Usage, "Limits".
+```json
+{"items": [
+  {"title": "ChatGPT", "icon": "openai", "used": 0.62, "window": "5-hour window", "resets": 1798740000},
+  {"title": "ChatGPT", "icon": "openai", "used": 0.18, "window": "7-day window", "resets": 1799100000},
+  {"title": "Grok", "icon": "grok", "used": 0.43, "window": "This week", "resets": 1799020800},
+  {"title": "AI Gateway budget", "icon": "vercel", "used": 0.25, "window": "This month", "resets": 1798761600}
+ ]}
+```
+- `used` is 0 to 1. `resets`: unix seconds, null when not reported.
+- Rows come only from what the provider really reports: a ChatGPT plan (Codex) its limit
+  windows, Grok its allowance, AI Gateway its budget. API keys and other providers report no
+  limits, so `items` is empty and the phone shows no Limits part. Also empty when the engine
+  can't reach the provider right now.
+- Organizations: admin only, like `usage.get`.
+
 ## imports: bring chats from other coding tools
 
 Screen: XImport. Reads the other tools' files in the server's home folder (the engine's home), the same way the
@@ -1801,6 +1892,18 @@ Request: `{}`
 ```
 
 When nothing runs: `{"running":false,"tool":null,"done":0,"total":0}`.
+
+### imports.pick
+
+The switches are kept on the server, so a phone that leaves in the middle (or another phone)
+finds the same picks. Request: `{"tool":"codex","on":false}`. Answer: `{"tool":"codex","on":false}`.
+Admin only in an organization, like `imports.bring`.
+
+- Kept in `~/.vouy/phone-import-picks.json` of the server's home.
+- Two phones switching at the same time both keep their switch (the file is changed under a lock).
+- `imports.scan` then gives the saved pick as `on`, and `"picked": true` on that tool
+  (`"picked": false` when `on` is only the suggestion).
+- `imports.bring` saves its `tools` as the picks too, before it starts.
 
 ## team: your organization and yourself
 
@@ -2115,3 +2218,39 @@ Ask: `{}`. Updates the engine with `vouy upgrade`. Answer:
 `{"from": "0.1.51", "to": "0.1.52", "status": "upgraded"}` (`status` is `"up_to_date"` when there was nothing new).
 Where it can't, the answer is the error from `how`. Tasks that are running
 keep the old version until they start again.
+
+#### machine.programs
+Ask: `{}`. Programs that your Vouy tasks started and that still run, such as a dev
+server a task left running in the background (Runtime, "Programs").
+```json
+{"items": [
+  {"pid": 4121, "command": "npm run dev", "since": 1798708920, "ports": [3000], "url": "localhost:3000", "project": "aurora", "title": "Save button"}
+ ]}
+```
+- Found two ways: children of the engines of your open tasks whose folder is the task's folder, and (on Linux)
+  any program that carries a task's `VOUY_SESSION_ID`, also after its task closed.
+- `command` is the program itself, not the shell around it. `since`: unix seconds it started.
+  `ports`: ports it or its children listen on (`url` is the first one). `project`: the task's
+  project. `title`: the task's title, null when unknown. At most 500 rows.
+- Organizations: a member sees only programs from their own tasks; an admin sees all.
+
+#### machine.program_stop
+Ask: `{"pid": 4121}`. Answer: `{"stopped": true}`. Stops the program and everything it started.
+A program that ignores the stop is ended for good after 3 seconds; when it still runs after that, the
+answer is `That program couldn't be stopped.` Only a pid from your own `machine.programs` list; anything else is
+`That program isn't running anymore, or it isn't one of yours.`
+
+#### machine.logs
+Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own log.
+```json
+{"text": "Serving HTTP on 127.0.0.1 port 3000 (http://127.0.0.1:3000/) ...\n127.0.0.1 - - [31/Dec/2026 09:40:55] \"GET / HTTP/1.1\" 200 -", "cut": true}
+```
+- A program's log is what it printed, read from the engine's capture of the command (or from
+  the file it writes to, when that file is in the work folder). `text` is the last 200 lines,
+  `cut` is true when there was more. Empty `text` when it printed nothing yet or
+  the log can't be read on this computer (only Linux keeps it readable).
+- The server's log: what the server printed since it started (who connected, who was refused),
+  each line with the time, last 200 lines. Only an admin can read it.
+- Keys, tokens, pairing links and anything that looks like one are replaced with `[hidden]` in both.
+  After a name like `password:`, `api_key=`, `"token":`, `--password` or `Authorization:` the rest
+  of the line is hidden, and so is a password inside a link (`https://[hidden]@example.com`).

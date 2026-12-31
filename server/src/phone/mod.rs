@@ -32,7 +32,7 @@ mod tides;
 mod usage;
 
 pub use git::undo::{mark_begin, mark_end};
-pub use machine::here;
+pub use machine::{here, said};
 pub use tides::tick as tides_tick;
 
 #[derive(Debug)]

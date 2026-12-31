@@ -15,7 +15,9 @@ class H(BaseHTTPRequestHandler):
         if last["role"]=="user" and "RUN:" in u and names:
             cmd=u.split("RUN:")[1].split(":END")[0]
             tool=next((n for n in names if n in("bash","shell","run_command","exec","terminal")),names[0])
-            ev({"role":"assistant","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":tool,"arguments":json.dumps({"command":cmd})}}]}); ev({},"tool_calls")
+            args={"command":cmd,"yield_time_ms":3000} if "RUN:BG " in u else {"command":cmd}
+            if "RUN:BG " in u: args["command"]=cmd[3:]
+            ev({"role":"assistant","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":tool,"arguments":json.dumps(args)}}]}); ev({},"tool_calls")
         else:
             if "SLOW" in u: time.sleep(5)
             ev({"role":"assistant","content":"done: "+(text[:300] if last["role"]=="tool" else "hello")}); ev({},"stop")

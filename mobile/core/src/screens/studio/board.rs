@@ -188,7 +188,7 @@ pub fn strokes(t: &Theme, items: &[Value], v: &View, skip: Option<&str>) -> Vec<
             Some("box") => {
                 let (x, y, bw, bh) = bounds(i);
                 let a = v.at(x, y);
-                let r = f64::from(num(&i["r"]) * v.z).min(f64::from(bw.min(bh) * v.z) / 2.);
+                let r = f64::from(i["r"].as_f64().map_or(8., |r| r as f32) * v.z).min(f64::from(bw.min(bh) * v.z) / 2.);
                 let rect = RoundedRect::new(a.x, a.y, a.x + f64::from(bw * v.z), a.y + f64::from(bh * v.z), r).to_path(0.05);
                 let mut s = line(&rect, ink, w);
                 if i["fill"].as_bool().unwrap_or(false) {

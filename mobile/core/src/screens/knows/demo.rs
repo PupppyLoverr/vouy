@@ -21,7 +21,6 @@ struct State {
     prefs: Value,
     programs: Vec<Value>,
     tools: Vec<Value>,
-    pets: Vec<Value>,
 }
 
 fn memo(id: i64, text: &str, on: bool, from: &str, at: i64, project: Option<&str>) -> Value {
@@ -60,7 +59,7 @@ fn fresh() -> State {
     let mut memory: Vec<Value> = everywhere.iter().enumerate().map(|(i, (t, f))| memo(i as i64 + 1, t, true, f, TODAY - (i as i64 + 2) * DAY, None)).collect();
     memory.extend([
         memo(41, "Ask before pushing to main", true, "said", TODAY - 3 * DAY + 36_000, Some("aurora")),
-        memo(40, "No exclamation marks in copy", true, "edits", TODAY - 4 * DAY, Some("aurora")),
+        memo(40, "No exclamation marks in copy", true, "learned", TODAY - 4 * DAY, Some("aurora")),
         memo(39, "Tests go in the tests folder", true, "learned", TODAY - 5 * DAY, Some("aurora")),
         memo(38, "Staging is at staging.aurora.test", true, "added", TODAY - 6 * DAY, Some("aurora")),
         memo(31, "Use tabs, not spaces", false, "learned", TODAY - 9 * DAY, Some("aurora")),
@@ -137,7 +136,6 @@ fn fresh() -> State {
             json!({"id": "opencode", "name": "OpenCode", "chats": 12, "projects": 2, "new": 12, "on": false}),
             json!({"id": "gemini", "name": "Gemini CLI", "chats": 9, "projects": 0, "new": 9, "on": false}),
         ],
-        pets: vec![json!({"id": "vouy", "name": "Vouy", "look": "vouy", "colour": "white", "talk": "Dry, but kind", "computer": true})],
     }
 }
 
@@ -252,7 +250,7 @@ pub fn spare(op: &str, _ask: &Value) -> Answer {
 
 pub fn answer(op: &str, ask: &Value) -> Answer {
     let area = op.split('.').next().unwrap_or_default();
-    if !matches!(area, "knows" | "usage" | "prefs" | "imports" | "pet") && !matches!(op, "sessions.archived" | "machine.programs" | "machine.program_stop" | "machine.logs" | "machine.info" | "machine.update") {
+    if !matches!(area, "knows" | "usage" | "prefs" | "imports") && !matches!(op, "sessions.archived" | "machine.programs" | "machine.program_stop" | "machine.logs" | "machine.info" | "machine.update") {
         return None;
     }
     if op == "knows.commands" {
@@ -466,6 +464,13 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             json!({"hook": item})
         }
         "knows.connectors" => json!({"count": 42, "items": s.connectors, "popular": s.popular}),
+        "knows.catalogue" => {
+            let q = text(ask, "q").to_lowercase();
+            let mut items: Vec<Value> = s.connectors.iter().map(|c| json!({"id": c["name"], "title": c["title"], "about": c["about"], "icon": c["icon"], "group": "Developer", "can": true, "added": true})).collect();
+            items.extend(s.popular.iter().map(|p| { let mut p = p.clone(); p["added"] = json!(false); p }));
+            items.retain(|i| q.split_whitespace().all(|w| format!("{} {} {}", i["title"], i["about"], i["group"]).to_lowercase().contains(w)));
+            json!({"count": 42, "q": q, "items": items})
+        }
         "knows.connect" => {
             let id = text(ask, "connector");
             let Some(i) = s.popular.iter().position(|p| p["id"] == id.as_str()) else { return Some(Err("That connector isn't in the catalogue.".into())) };
@@ -553,8 +558,16 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             s.programs.retain(|p| p["pid"].as_i64() != Some(pid));
             json!({"stopped": true})
         }
+        "machine.logs" if ask["server"] == true => json!({"text": "09:12:03 Vouy server 0.1.51 on 0.0.0.0:7332\n09:12:40 Connected: Sam's iPhone\n09:31:07 Connected: Sam's MacBook", "cut": false}),
         "machine.logs" => json!({"text": "> aurora@0.4.2 dev\n> vite\n\n  VITE v6.2.0  ready in 412 ms\n\n  Local:   http://localhost:3000/\n  press h + enter to show help\n\n09:38:12 page reload src/ui/card.rs\n09:40:55 hmr update /src/ui/button.css", "cut": false}),
         "imports.scan" => json!({"machine": "Office Mac mini", "tools": s.tools, "none": ["Aider"], "running": false}),
+        "imports.pick" => {
+            let (id, on) = (text(ask, "tool"), ask["on"].as_bool().unwrap_or(true));
+            if let Some(t) = by(&mut s.tools, "id", &id) {
+                t["on"] = json!(on);
+            }
+            json!({"tool": id, "on": on})
+        }
         "imports.progress" => json!({"running": false, "tool": null, "done": 0, "total": 0}),
         "imports.bring" => {
             let ids: Vec<String> = ask["tools"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
@@ -564,33 +577,6 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 t["new"] = json!(0);
             }
             json!({"brought": brought, "skipped": 0, "projects": if brought > 0 { 13 } else { 0 }})
-        }
-        "pet.get" => json!({"pets": s.pets, "most": 24}),
-        "pet.set" => {
-            let (pet, key) = (text(ask, "pet"), text(ask, "key"));
-            if !matches!(key.as_str(), "name" | "colour" | "talk" | "computer" | "look") {
-                return Some(Err("A pet doesn't have that.".into()));
-            }
-            if let Some(p) = by(&mut s.pets, "id", &pet) {
-                p[&key] = ask["value"].clone();
-            }
-            json!({})
-        }
-        "pet.add" => {
-            if s.pets.len() >= 24 {
-                return Some(Err("That's as many pets as fit.".into()));
-            }
-            let looks = [("scout", "Scout"), ("maker", "Maker"), ("critic", "Critic"), ("tester", "Tester"), ("writer", "Writer"), ("keeper", "Keeper")];
-            let (look, name) = looks[s.pets.len() % looks.len()];
-            s.next += 1;
-            let pet = json!({"id": format!("pet-{}", s.next), "name": name, "look": look, "colour": "amber", "talk": "", "computer": false});
-            s.pets.push(pet.clone());
-            json!({"pet": pet})
-        }
-        "pet.remove" => {
-            let pet = text(ask, "pet");
-            s.pets.retain(|p| p["id"] != pet.as_str());
-            json!({})
         }
         _ => return None,
     }))

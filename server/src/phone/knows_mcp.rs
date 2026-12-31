@@ -141,6 +141,33 @@ fn connectors(at: &Place) -> Answer {
     Ok(json!({"count": CATALOGUE.len(), "items": items, "popular": popular}))
 }
 
+fn found(q: &str) -> Vec<&'static Item> {
+    let words: Vec<String> = q.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let mut hits: Vec<(&Item, bool)> = CATALOGUE
+        .iter()
+        .filter(|i| {
+            let all = format!("{} {} {} {}", i.id, i.title, i.about, i.group).to_lowercase();
+            words.iter().all(|w| all.contains(w.as_str()))
+        })
+        .map(|i| (i, words.first().is_some_and(|w| i.title.to_lowercase().starts_with(w.as_str()))))
+        .collect();
+    hits.sort_by_key(|(i, first)| (!first, i.title.to_lowercase()));
+    hits.into_iter().map(|(i, _)| i).collect()
+}
+
+fn catalogue(at: &Place, ask: &Value) -> Answer {
+    let mut have: Vec<String> = listing(at, &at.work)?.iter().filter(|s| s["source"] != "project").filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
+    for (_, dir) in projects(at).into_iter().filter(|(_, d)| d.join(".mcp.json").is_file()) {
+        have.extend(listed(at, &dir).iter().filter(|s| s["source"] == "project").filter_map(|s| s["name"].as_str().map(str::to_string)));
+    }
+    let q: String = text(ask, "q").chars().take(100).collect();
+    let items: Vec<Value> = found(&q)
+        .into_iter()
+        .map(|i| json!({"id": i.id, "title": i.title, "about": i.about, "icon": i.id, "group": i.group, "can": !i.url.is_empty(), "added": have.iter().any(|h| h == i.id)}))
+        .collect();
+    Ok(json!({"count": CATALOGUE.len(), "q": q, "items": items}))
+}
+
 fn ask_rule(at: &Place, name: &str, on: bool) -> Result<(), String> {
     let path = vouy(at).join("settings.json");
     if !on && read_json(&path)["permission"][rule(name)].is_null() {
@@ -216,6 +243,7 @@ fn named(at: &Place, ask: &Value) -> Result<(String, PathBuf, Value), String> {
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
         "connectors" => connectors(at),
+        "catalogue" => catalogue(at, ask),
         "connector_add" => add(at, ask),
         "connector_test" => {
             let (name, dir, _) = named(at, ask)?;
@@ -412,6 +440,11 @@ mod tests {
         assert_eq!(slug("../x"), "x");
         assert_eq!(slug("-rm"), "rm");
         assert_eq!(CATALOGUE.len(), 42);
+        assert_eq!(found("").len(), 42);
+        assert_eq!(found("no")[0].id, "notion");
+        assert!(found("files folders").iter().any(|i| i.id == "dropbox") && found("files folders").iter().all(|i| i.group == "Productivity"));
+        assert!(found("travel").iter().any(|i| i.id == "uber"));
+        assert!(found("zzzz").is_empty());
         assert!(CATALOGUE.iter().all(|i| slug(i.id) == i.id));
         assert_eq!(state(&json!({"status": "idle", "login": "saved"})), "ready");
         assert_eq!(state(&json!({"status": "idle", "login": null, "tools": null})), "idle");
