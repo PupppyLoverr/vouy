@@ -201,8 +201,9 @@ pub fn chip(t: &Theme, face: Node, words: &str) -> Node {
         .child(text(words))
 }
 
-pub fn shelf(t: &Theme, rows: Vec<Node>) -> Node {
-    kit::thick(col().p(6.).mb(10.), t, 20.).key("shelf").kids(rows)
+pub fn shelf(t: &Theme, rows: Vec<Node>, fit: usize) -> Node {
+    let list = crate::ui::scroll().max_h(fit as f32 * 48.).key("rows").child(col().kids(rows));
+    kit::thick(col().p(6.).mb(10.), t, 20.).key("shelf").child(list)
 }
 
 pub fn shelf_row(t: &Theme, lit: bool, face: Option<Node>, name: &str, about: &str) -> Node {
@@ -353,13 +354,12 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
                     shelf_row(&t, i == 0, None, &format!("/{name}"), &about).key(&name).does(move |cx| use_command(cx, &k, &n))
                 })
                 .collect();
-            let list = crate::ui::scroll().max_h(fit as f32 * 48.).key("commands").child(col().kids(rows));
-            Some(kit::thick(col().p(6.).mb(10.), &t, 20.).key("shelf").child(list))
+            Some(shelf(&t, rows, fit))
         }
         Popup::At(q) => {
             let mut rows = Vec::new();
             if let Some(got) = cx.get::<Crew>("crew.list", json!({})).data {
-                for m in got.mates.iter().filter(|m| m.name.to_lowercase().starts_with(&q)).take(fit) {
+                for m in got.mates.iter().filter(|m| m.name.to_lowercase().starts_with(&q)) {
                     let face = kit::head(cx, m.id.trim_start_matches("crew:"), 34., false);
                     let (k, name) = (key.to_string(), m.name.clone());
                     let lit = rows.is_empty();
@@ -371,7 +371,7 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
             }
             if !crew && q.chars().count() >= 2 {
                 let got = cx.get::<Found>("files.find", json!({"q": q, "text": false}));
-                for f in got.data.iter().flat_map(|g| g.names.iter()).take(fit - rows.len().min(fit)) {
+                for f in got.data.iter().flat_map(|g| g.names.iter()).take(20) {
                     let (k, path) = (key.to_string(), f.path.clone());
                     let lit = rows.is_empty();
                     rows.push(shelf_row(&t, lit, Some(icon("file", 22.).color(t.soft)), &f.name, &f.place).key(&f.path).does(move |cx| {
@@ -380,7 +380,7 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
                     }));
                 }
             }
-            (!rows.is_empty()).then(|| shelf(&t, rows))
+            (!rows.is_empty()).then(|| shelf(&t, rows, fit))
         }
     }
 }

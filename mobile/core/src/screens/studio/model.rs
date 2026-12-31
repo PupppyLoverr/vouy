@@ -84,16 +84,20 @@ impl Cam {
         let u = cross(f, r);
         (f, r, u)
     }
+
+    fn scale(&self, w: f32, h: f32, size: f32) -> f32 {
+        w.min(h) / size.max(2e-3) * self.zoom
+    }
 }
 
-const LIGHTS: [V3; 3] = [[-0.2, 1., 0.5], [0.6, 0.8, -0.2], [-0.7, 0.4, 0.6]];
+const LIGHTS: [V3; 3] = [[-0.45, 0.77, 0.45], [0.6, 0.8, -0.2], [-0.7, 0.4, 0.6]];
 
 pub fn shade(b: f32, t: &Theme) -> Color {
     let (lo, mid, hi) = if t.dark { (hex(0xa8652a), hex(0xd9944a), hex(0xffe3b8)) } else { (hex(0x9c5a22), hex(0xd08a40), hex(0xffd8a0)) };
     if b < 0.45 {
         lo.mix(mid, ((b + 0.2) / 0.65).clamp(0., 1.))
     } else {
-        mid.mix(hi, ((b - 0.45) / 0.45).clamp(0., 1.))
+        mid.mix(hi, ((b - 0.45) / 0.3).clamp(0., 1.))
     }
 }
 
@@ -295,6 +299,57 @@ pub fn hollows(m: &Mesh) -> Vec<bool> {
 pub struct Marks {
     pub parts: Vec<usize>,
     pub deep: Vec<bool>,
+    pub foot: Vec<[f32; 2]>,
+}
+
+struct Frame {
+    lo: V3,
+    hi: V3,
+    mid: V3,
+    size: f32,
+}
+
+fn frame(m: &Mesh) -> Option<Frame> {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in m.p.as_chunks::<3>().0 {
+        for a in 0..3 {
+            lo[a] = lo[a].min(v[a]);
+            hi[a] = hi[a].max(v[a]);
+        }
+    }
+    let size = dot(sub(hi, lo), sub(hi, lo)).sqrt();
+    (m.p.len() >= 3 && size.is_finite()).then(|| Frame { lo, hi, mid: [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2.), size })
+}
+
+fn hull(mut pts: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    pts.retain(|p| p[0].is_finite() && p[1].is_finite());
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let half = |it: &mut dyn Iterator<Item = [f32; 2]>| {
+        let mut out: Vec<[f32; 2]> = Vec::new();
+        for p in it {
+            while out.len() > 1 {
+                let (a, b) = (out[out.len() - 2], out[out.len() - 1]);
+                if (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0. {
+                    break;
+                }
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+        out
+    };
+    let mut out = half(&mut pts.iter().copied());
+    out.extend(half(&mut pts.iter().rev().copied()));
+    out
+}
+
+pub fn foot(m: &Mesh) -> Vec<[f32; 2]> {
+    hull(m.p.as_chunks::<3>().0.iter().map(|v| [v[0], v[2]]).collect())
 }
 
 pub fn render(t: &Theme, m: &Mesh, cam: &Cam, w: f32, h: f32, pick: Option<usize>, marks: &Marks) -> Vec<Stroke> {
@@ -303,18 +358,9 @@ pub fn render(t: &Theme, m: &Mesh, cam: &Cam, w: f32, h: f32, pick: Option<usize
         return Vec::new();
     }
     let pt = |k: usize| -> V3 { [m.p[k * 3], m.p[k * 3 + 1], m.p[k * 3 + 2]] };
-    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for k in 0..n {
-        let v = pt(k);
-        for a in 0..3 {
-            lo[a] = lo[a].min(v[a]);
-            hi[a] = hi[a].max(v[a]);
-        }
-    }
-    let mid = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., (lo[2] + hi[2]) / 2.];
-    let radius = (dot(sub(hi, lo), sub(hi, lo))).sqrt() / 2.;
+    let Some(Frame { mid, size, .. }) = frame(m) else { return Vec::new() };
     let (f, r, u) = cam.basis();
-    let scale = (w.min(h) * 0.5 / radius.max(1e-3)) * cam.zoom;
+    let scale = cam.scale(w, h, size);
     let light = unit(LIGHTS[cam.light % LIGHTS.len()]);
     let mut tris: Vec<Flat> = Vec::new();
     for (k, t3) in m.i.chunks(3).enumerate() {
@@ -363,22 +409,58 @@ pub fn render(t: &Theme, m: &Mesh, cam: &Cam, w: f32, h: f32, pick: Option<usize
         .collect()
 }
 
-fn grid_lines(w: f32, h: f32, cam: &Cam, ink: Color) -> Stroke {
-    let (_, r, u) = cam.basis();
-    let mut pts = Vec::new();
-    let (cx, cy) = (w / 2., h * 0.62);
-    let s = 26.;
+fn step(size: f32) -> f32 {
+    let raw = (size / 7.4).max(1e-4);
+    let ten = 10f32.powf(raw.log10().floor());
+    [1., 2., 5., 10.].map(|k| k * ten).into_iter().min_by(|a, b| (a / raw).ln().abs().total_cmp(&(b / raw).ln().abs())).unwrap_or(raw)
+}
+
+fn floor(m: &Mesh, foot: &[[f32; 2]], cam: &Cam, (w, h, top): (f32, f32, f32), dark: bool) -> (Vec<Stroke>, Vec<Stroke>) {
+    const SOFT: usize = 9;
+    let Some(Frame { lo, hi, mid, size }) = frame(m) else { return Default::default() };
+    let (f, r, u) = cam.basis();
+    let scale = cam.scale(w, h, size);
     let to = |x: f32, z: f32| {
-        let v = [x * s, 0., z * s];
-        (cx + dot(v, r), cy - dot(v, u))
+        let d = sub([x, lo[1], z], mid);
+        [w / 2. + dot(d, r) * scale, top + h / 2. - dot(d, u) * scale]
     };
-    for k in -12..=12 {
-        let k = k as f32;
-        for (a, b) in [(to(k, -12.), to(k, 12.)), (to(-12., k), to(12., k))] {
-            pts.extend([0., a.0, a.1, 1., b.0, b.1]);
+    let one = step(size);
+    let far = (720. / (one * scale)).ceil().clamp(16., 48.);
+    let mut pts = Vec::new();
+    for k in -(far as i32)..=far as i32 {
+        let (x, z, reach) = (lo[0] + k as f32 * one, hi[2] + k as f32 * one, far * one);
+        for (a, b) in [(to(x, hi[2] - reach), to(x, hi[2] + reach)), (to(lo[0] - reach, z), to(lo[0] + reach, z))] {
+            pts.extend([0., a[0], a[1], 1., b[0], b[1]]);
         }
     }
-    Stroke { points: pts, fill: Paint::None, line: Paint::Fixed { color: ink }, width: 1., round: false, even_odd: false, opacity: 1., dash: Vec::new() }
+    let ink = if dark { white(0.085) } else { hex(0).alpha(0.08) };
+    let line = |points, fill, line| Stroke { points, fill, line, width: 1., round: false, even_odd: false, opacity: 1., dash: Vec::new() };
+    let grid = vec![line(pts, Paint::None, Paint::Fixed { color: ink })];
+    if f[1] < 0.05 || foot.len() < 3 {
+        return (grid, Vec::new());
+    }
+    let light = unit(LIGHTS[cam.light % LIGHTS.len()]);
+    let (dx, dz) = (-light[0] * size * 0.2, -light[2] * size * 0.2);
+    let flat = hull(foot.iter().flat_map(|p| [to(p[0], p[1]), to(p[0] + dx, p[1] + dz)]).collect());
+    let n = flat.len().max(1) as f32;
+    let (cx, cy) = (flat.iter().map(|p| p[0]).sum::<f32>() / n, flat.iter().map(|p| p[1]).sum::<f32>() / n);
+    let alpha = if dark { 0.075 } else { 0.03 };
+    let shade = (0..SOFT)
+        .map(|k| {
+            let d = k as f32 / (SOFT - 1) as f32 * 20.;
+            let wide = flat.iter().flat_map(|p| {
+                let (x, y) = (cx + (p[0] - cx) * 0.94, cy + (p[1] - cy) * 0.94);
+                (0..12).map(move |a| {
+                    let a = std::f32::consts::TAU * a as f32 / 12.;
+                    [x + d * a.cos(), y + d * a.sin()]
+                })
+            });
+            let mut points: Vec<f32> = hull(wide.collect()).iter().enumerate().flat_map(|(j, p)| [if j == 0 { 0. } else { 1. }, p[0], p[1]]).collect();
+            points.push(3.);
+            line(points, Paint::Fixed { color: hex(0).alpha(alpha) }, Paint::None)
+        })
+        .collect();
+    (grid, shade)
 }
 
 const TILE: usize = 4000;
@@ -495,7 +577,7 @@ impl Model {
         if !self.seen.as_ref().is_some_and(|s| Arc::ptr_eq(s, f)) {
             let parts = named(&f.parts, m.indices.len() / 3).unwrap_or_else(|| parts(&mesh));
             self.count = parts.iter().copied().max().map_or(0, |x| x + 1);
-            self.marks = Marks { parts, deep: hollows(&mesh) };
+            self.marks = Marks { parts, deep: hollows(&mesh), foot: foot(&mesh) };
             self.seen = Some(f.clone());
             self.drawn = None;
             self.part = self.part.filter(|p| *p < self.count);
@@ -586,13 +668,12 @@ impl Screen for Model {
         let mut stage = div().inset(0.).key("stage").child(back.key("back"));
         let mut count = 0;
         if let Some(m) = f.mesh.as_ref().filter(|m| drawable(m, FULL)) {
-            let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
-            let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
             let s = self.strokes(&t, &f, m, w, stage_h);
+            let (grid, shadow) = floor(&Mesh { p: &m.positions, i: &m.indices }, &self.marks.foot, &self.cam, (w, stage_h, top), t.dark);
             count = self.count;
             stage = stage
-                .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: vec![grid] }).inset(0.).key("grid"))
-                .child(shadow)
+                .child(div().inset(0.).fade(180., &[(0.1, 0.), (0.24, 1.), (0.7, 1.), (0.82, 0.)]).key("floor").child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: grid }).inset(0.).key("grid")))
+                .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: shadow }).inset(0.).key("shadow"))
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h: stage_h, strokes: (*s).clone() }).abs().left(0.).top(top).wh(w, stage_h).key("mesh"));
         } else if let Some(p) = self.native(cx, &f) {
             stage = stage.child(model(p, false, t.dark).abs().left(0.).top(top).wh(w, stage_h).key("native"));
@@ -655,7 +736,7 @@ mod tests {
     fn bracket_has_two_parts_and_draws() {
         let (p, i) = super::super::demo::bracket();
         let m = Mesh { p: &p, i: &i };
-        let marks = Marks { parts: parts(&m), deep: hollows(&m) };
+        let marks = Marks { parts: parts(&m), deep: hollows(&m), foot: foot(&m) };
         assert_eq!(marks.parts.len(), i.len() / 3);
         assert_eq!(marks.parts.iter().max(), Some(&1));
         assert!(marks.deep.iter().filter(|d| **d).count() >= 32);
@@ -706,6 +787,21 @@ mod tests {
         let own = parts(&Mesh { p: &p, i: &i });
         let at = split(&p, &i);
         assert!(own[..at].iter().all(|x| *x == own[0]) && own[at..].iter().all(|x| *x != own[0]));
+    }
+
+    #[test]
+    fn the_floor_sits_under_the_model_and_has_round_squares() {
+        let (p, i) = super::super::demo::bracket();
+        let m = Mesh { p: &p, i: &i };
+        assert_eq!(step(147.3), 20.);
+        assert_eq!((step(1.5), step(38.)), (0.2, 5.));
+        assert!((4..12).contains(&foot(&m).len()));
+        let (grid, shade) = floor(&m, &foot(&m), &Cam::default(), (390., 523., 104.), true);
+        assert!(!grid[0].points.is_empty() && !shade.is_empty());
+        assert!(shade.iter().all(|s| s.points.iter().all(|v| v.is_finite())));
+        let below = floor(&m, &foot(&m), &Cam { pitch: -30., ..Default::default() }, (390., 523., 104.), true);
+        assert!(below.1.is_empty());
+        assert!(floor(&Mesh { p: &[], i: &[] }, &[], &Cam::default(), (390., 523., 104.), true).0.is_empty());
     }
 
     #[test]

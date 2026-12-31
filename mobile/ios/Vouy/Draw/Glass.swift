@@ -2,7 +2,7 @@ import UIKit
 
 final class GlassView: UIView {
     static var liquid = true
-    static let full: CGFloat = 30
+    static let full: CGFloat = 20
     let effect = UIVisualEffectView(effect: nil)
     let wash = UIView()
     var key = ""

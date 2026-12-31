@@ -186,7 +186,11 @@ pub fn frame(l: &Layer, k: f32) -> (f32, f32, f32, f32) {
 }
 
 pub fn draw(pic: &Pic, k: f32, tap: bool) -> Node {
-    let mut root = div().wh(pic.w * k, pic.h * k).clip();
+    layers(pic, k, tap).clip()
+}
+
+fn layers(pic: &Pic, k: f32, tap: bool) -> Node {
+    let mut root = div().wh(pic.w * k, pic.h * k);
     for (i, l) in pic.layers.iter().enumerate() {
         let fill = paint(&l.fill);
         let stroke = paint(&l.stroke);
@@ -249,8 +253,14 @@ pub fn words_of(l: &Layer) -> String {
 
 pub fn preview(svg: &str, w: f32, h: f32) -> Node {
     let pic = read(svg);
-    let k = (w / pic.w.max(1.)).max(h / pic.h.max(1.));
-    div().inset(0.).clip().child(draw(&pic, k, false))
+    let cover = (w / pic.w.max(1.)).max(h / pic.h.max(1.));
+    let back = pic.layers.first().and_then(|l| match l.part {
+        Part::Rect { x, y, w, h, .. } if x <= pic.x && y <= pic.y && x + w >= pic.x + pic.w && y + h >= pic.y + pic.h => paint(&l.fill),
+        _ => None,
+    });
+    let Some(back) = back else { return div().inset(0.).clip().child(draw(&pic, cover, false)) };
+    let k = cover.min(h / (pic.h * 0.78).max(1.));
+    div().inset(0.).clip().bg(back).child(layers(&pic, k, false))
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -513,8 +523,8 @@ impl Screen for Design {
                         .left(bx)
                         .top(by)
                         .wh(lw, lh)
-                        .border(2., t.info)
                         .key("pick")
+                        .child(div().abs().inset(0.).border(2., t.info))
                         .child(knob(div().abs().left(-4.).top(-4.)))
                         .child(knob(div().abs().right(-4.).top(-4.)))
                         .child(knob(div().abs().left(-4.).bottom(-4.)))

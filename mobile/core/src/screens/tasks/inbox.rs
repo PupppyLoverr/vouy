@@ -340,7 +340,8 @@ impl Inbox {
             }
             s
         } else {
-            format!("{}, {}", p.by, kit::day_name(cx, p.at).to_lowercase())
+            let day = kit::day_name(cx, p.at);
+            format!("{}, {}", p.by, if kit::days_ago(cx, p.at) < 2 { day.to_lowercase() } else { day })
         };
         let to = if table { Route::Sheet(p.path.clone()) } else { Route::Doc(p.path.clone()) };
         row()

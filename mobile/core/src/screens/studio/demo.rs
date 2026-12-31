@@ -297,7 +297,7 @@ fn tri(p: &mut Vec<f32>, i: &mut Vec<u32>, mut t: [V3; 3], n: V3) {
     }
 }
 
-const ROUND: usize = 16;
+const ROUND: usize = 24;
 
 fn ring(cu: f32, cv: f32, r: f32) -> Vec<(f32, f32, f32)> {
     (0..ROUND)
@@ -360,14 +360,19 @@ fn face(p: &mut Vec<f32>, i: &mut Vec<u32>, n: V3, at: At, u: (f32, f32), v: (f3
     }
 }
 
-fn tube(p: &mut Vec<f32>, i: &mut Vec<u32>, at: &dyn Fn(f32, f32, f32) -> V3, c: (f32, f32), r: f32, depth: f32) {
-    let pts = ring(c.0, c.1, r);
+const BORE: f32 = 2.7;
+const SINK: f32 = 4.6;
+const DIP: f32 = 1.5;
+
+fn tube(p: &mut Vec<f32>, i: &mut Vec<u32>, at: &dyn Fn(f32, f32, f32) -> V3, c: (f32, f32), (r0, d0): (f32, f32), (r1, d1): (f32, f32)) {
+    let (low, high) = (ring(c.0, c.1, r0), ring(c.0, c.1, r1));
     let o = at(0., 0., 0.);
     for k in 0..ROUND {
-        let (a, b) = (pts[k], pts[(k + 1) % ROUND]);
+        let j = (k + 1) % ROUND;
+        let (a, b, e, g) = (low[k], low[j], high[j], high[k]);
         let m = at(c.0 - (a.1 + b.1) / 2., c.1 - (a.2 + b.2) / 2., 0.);
         let inward = [m[0] - o[0], m[1] - o[1], m[2] - o[2]];
-        let q = [at(a.1, a.2, 0.), at(b.1, b.2, 0.), at(b.1, b.2, depth), at(a.1, a.2, depth)];
+        let q = [at(a.1, a.2, d0), at(b.1, b.2, d0), at(e.1, e.2, d1), at(g.1, g.2, d1)];
         tri(p, i, [q[0], q[1], q[2]], inward);
         tri(p, i, [q[0], q[2], q[3]], inward);
     }
@@ -382,19 +387,22 @@ pub fn bracket() -> (Vec<f32>, Vec<u32>) {
             tri(&mut p, &mut i, v, [0., 0., n]);
         }
     }
-    let plate = [(15., 104., 4.2), (15., 85., 4.2)];
-    let base = [(71., 15., 4.6)];
-    face(&mut p, &mut i, [0., -1., 0.], &|u, v| [u, 0., v], (0., 80.), (0., 30.), &base);
+    let plate = [(15., 104.), (15., 85.)];
+    let base = [(71., 15.)];
+    let holes = |at: &[(f32, f32)], r: f32| at.iter().map(|c| (c.0, c.1, r)).collect::<Vec<_>>();
+    face(&mut p, &mut i, [0., -1., 0.], &|u, v| [u, 0., v], (0., 80.), (0., 30.), &holes(&base, BORE));
     face(&mut p, &mut i, [1., 0., 0.], &|u, v| [80., v, u], (0., 30.), (0., 12.), &[]);
-    face(&mut p, &mut i, [0., 1., 0.], &|u, v| [u, 12., v], (12., 80.), (0., 30.), &base);
-    face(&mut p, &mut i, [1., 0., 0.], &|u, v| [12., v, u], (0., 30.), (12., 120.), &plate);
+    face(&mut p, &mut i, [0., 1., 0.], &|u, v| [u, 12., v], (12., 80.), (0., 30.), &holes(&base, SINK));
+    face(&mut p, &mut i, [1., 0., 0.], &|u, v| [12., v, u], (0., 30.), (12., 120.), &holes(&plate, SINK));
     face(&mut p, &mut i, [0., 1., 0.], &|u, v| [v, 120., u], (0., 30.), (0., 12.), &[]);
-    face(&mut p, &mut i, [-1., 0., 0.], &|u, v| [0., v, u], (0., 30.), (0., 120.), &plate);
+    face(&mut p, &mut i, [-1., 0., 0.], &|u, v| [0., v, u], (0., 30.), (0., 120.), &holes(&plate, BORE));
     for h in plate {
-        tube(&mut p, &mut i, &|u, v, x| [x, v, u], (h.0, h.1), h.2, 12.);
+        tube(&mut p, &mut i, &|u, v, x| [x, v, u], h, (BORE, 0.), (BORE, 12. - DIP));
+        tube(&mut p, &mut i, &|u, v, x| [x, v, u], h, (BORE, 12. - DIP), (SINK, 12.));
     }
     for h in base {
-        tube(&mut p, &mut i, &|u, v, y| [u, y, v], (h.0, h.1), h.2, 12.);
+        tube(&mut p, &mut i, &|u, v, y| [u, y, v], h, (BORE, 0.), (BORE, 12. - DIP));
+        tube(&mut p, &mut i, &|u, v, y| [u, y, v], h, (BORE, 12. - DIP), (SINK, 12.));
     }
     let g = [[12., 12.], [58., 12.], [12., 72.]];
     for (z, n) in [(11., -1.), (19., 1.)] {
