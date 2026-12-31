@@ -151,7 +151,9 @@ impl Tasks {
         let t = cx.t;
         let picked = self.picked.as_ref().map(|p| p.contains(&r.id));
         let now = if r.state == TaskState::Working && picked.is_none() { cx.now() } else { 0 };
-        let rev = hash((format!("{r:?}"), main, last, picked, now, look));
+        let m = &r.more;
+        let more = (m.pinned, m.archived, m.question, m.started, m.files, m.added, m.removed, &m.why, &m.doing, &m.from);
+        let rev = hash((&r.id, &r.title, &r.cwd, &r.project, r.state as u8, &r.detail, r.updated, more, (main, last, picked, now, look)));
         one(r.id.clone(), rev, move || line(&t, now, r.clone(), main, last, picked))
     }
 
