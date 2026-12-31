@@ -53,7 +53,7 @@ Sources: [iOS README](https://github.com/zeronsh/zeron/blob/main/apps/ios/README
 - Message box: send, steer, stop, images, slash commands, model and mode.
 - Approvals in the app and from the Lock Screen.
 - Push for: needs approval, finished, failed.
-- Offline reading of tasks already opened. All 11 Vouy themes. iPad split view.
+- Offline reading of tasks already opened. All 11 Vouy themes, skies and glass settings. iPad split view.
 - A demo mode, for people without a server, for UI tests and as a help to App Review.
 
 **Next, after the iPhone release:** Android (section 15).
@@ -294,28 +294,51 @@ No panic may cross the bridge. Every failure is a `CoreError` with a sentence a 
 
 ## 8. Screens
 
-All follow `docs/ui-style.md`: no outlines, shadows or boxes in boxes, one accent action, Tabler icons at 1.6, Vouy as the furry render.
+Clear glass controls float over a Vouy sky. Everything you read stays flat. The type, colors, icons, copy and furry Vouy follow `docs/ui-style.md`. The one exception to its rule on outlines and shadows is the thin rim and soft shadow that system glass draws for itself.
 
-![Welcome, confirm server, home and new task](images/mobile/start.webp)
-![Task running, approval, changes and settings](images/mobile/task.webp)
-![Lock Screen, light theme and Android](images/mobile/more.webp)
+![Welcome, confirm server, home and menu](images/mobile/start.webp)
+![New task, task running, approval and changes](images/mobile/task.webp)
+![Crew, More, Look and Lock Screen](images/mobile/crew.webp)
+![Light home, light task and Android](images/mobile/more.webp)
 ![iPad](images/mobile/ipad.webp)
 
-The sky with characters, the headline and the seated Vouy come from the desktop home. The server button, project groups and wide rows come from its sidebar. The mockup sky was drawn to match, so use the desktop's own shader or artwork in the app.
+**Where it comes from**
+- **Vouy desktop:** the sky with characters, the headline, Vouy sitting on the message box, the crew, the themes.
+- **Zeron:** round glass buttons, joined glass buttons at the top right, a glass message box with a status pill above it, flat rows with a small project line and a colored state, filter chips, a sky that is softened behind transcripts.
+- **Vouy's old Lynx app:** the floating Home, Crew and More bar, the slide-out menu, the two-column More page.
+- **LUNA, Lynx's design language:** stacked surfaces, thin see-through fills on controls, big round corners, and a hint of its rose and lavender in the light. Its values were read from the `lynx-ui` repository. This changes the look only. The app is still Swift with UIKit.
+
+**Glass rules**
+1. Use the system material: `UIGlassEffect(style: .regular)`, interactive on buttons. Never paint a fake one on iOS. Check the exact calls against the iOS 26 SDK.
+2. Glass is for things that float: top buttons, message box, status pill, tab bar, menu, sheets, approval card.
+3. Rows, bubbles, code, diffs and tiles are flat fills. Never glass inside glass: controls inside a glass panel use a plain see-through fill.
+4. Put neighbouring glass buttons in one `UIGlassContainerEffect`, so they join and the phone draws them once.
+5. One solid button per screen. It is the main action.
+6. The strong sky is for Welcome, Home, New task and Crew. Task, Changes, More and Look use the softened one, so text stays easy to read.
+7. When Reduce Transparency is on, or Glass is set to Off, every glass surface becomes the theme's solid menu color. Tinted adds the theme's background to the glass.
+8. All text keeps 4.5 to 1 contrast over the brightest part of the sky, in all 11 themes. Test it with screenshots.
+9. Android draws the same shapes in solid theme colors, with no blur.
+
+The mockup sky was drawn to match, so use the desktop's own shader or artwork in the app. The mockup glass is a web approximation. Real iOS glass also bends the light at its edges.
 
 | Screen | What it holds |
 | --- | --- |
 | **Welcome** | Vouy waving, one line of text, Scan code, Paste a link, Try the demo |
 | **Confirm server** | Server name and address, what the pin protects, which AI provider gets your messages, **Agree and connect** or **Not now**. Nothing is sent to a model before Agree. It returns if the provider changes. Not now makes the server forget the phone |
-| **Home** | Server switcher, search, settings, headline with Vouy. A waiting approval on top, then projects with their tasks, state and time. Message box at the bottom. An empty page suggests a first task |
-| **New task** | Ideas for the project, project, model, permission mode, message box. Can make a folder |
-| **Task** | Title and project, transcript, plan progress, message box. Steer while it runs, with Stop beside it |
-| **Approval** | A card in place of the message box, not a pop-up. "Allow Vouy to run this command?", the full command, one button per option the engine sent |
+| **Home** | Menu, server button, headline, Vouy sitting on the message box. Filters: All, Needs you, Working, Done. Tasks with project, title, last step and state, waiting ones first. Tab bar. An empty page suggests a first task |
+| **Menu** | Search, Home, Crew, Needs you, then projects with their tasks. On iPad it is the sidebar |
+| **New task** | Message box with project, model and permission mode, over the sky. The project list opens as a glass menu and can make a folder |
+| **Task** | Title and project, Changes and More, transcript, a pill with the current plan step, message box. Steer while it runs, with Stop beside it |
+| **Approval** | A glass card in place of the message box, not a pop-up. "Allow Vouy to run this?", the full command, one button per option the engine sent |
 | **Changes** | A sheet with each file, its counts and its diff. Commit and "Ask for a change" send a prompt, so the phone never touches files itself |
 | **Tool detail** | A sheet with the full output |
 | **Reply menu** | Copy, share, **Report this reply** |
-| **Settings** | Servers, all 11 themes, notifications, Face ID for approvals, app switcher, privacy and AI providers, support, licences, delete everything on this phone |
-| **Lock Screen** | The task, the exact command, Allow once, Deny, Open Vouy |
+| **Crew** | The six teammates and what each does, a few first questions, a message box. Later, see below |
+| **More** | Projects, servers, look, notifications, privacy and AI providers, security (Face ID for approvals, app switcher), support, about and licences, search. Delete everything on this phone is under Security |
+| **Look** | Live preview, sky, glass (Clear, Tinted, Off), all 11 themes, light and dark |
+| **Lock Screen** | The task, the exact command, Allow once, Deny, Open Vouy. iOS draws the notification and its buttons, so their look is only a guide |
+
+**Crew waits.** No Crew support was found in the server, only in the desktop app. Until the server has it, v1 leaves out the Crew tab and menu row, and the bar has Home and More. Do not ship an empty tab.
 
 Not drawn yet: search, the empty home, connection lost, tool detail, the reply menu and Android's other screens. They follow the same parts. Draw them before phase 5.
 
@@ -323,10 +346,12 @@ Not drawn yet: search, the empty home, connection lost, tool detail, the reply m
 | --- | --- |
 | Message text | Geist 16 on 24 at the default size, following Dynamic Type. Larger than the desktop's 14 on 21, for reading on a phone |
 | Rows and buttons | 15. Details 13. Never under 11 |
-| Message box | Radius 24. Bubble 20 with 14 by 8 padding. Cards 16 |
+| Message box | Glass, radius 26, or 28 with a second row. Controls inside 38 high. Bubble 20 with 14 by 8 padding. Cards 16 |
 | Touch targets | At least 44 by 44 |
+| Glass buttons and tab bar | 46 round. Bar 58 high with fully round ends, 28 from the sides |
+| Sheets and approval card | Radius 38, 10 from the screen edge |
 | Movement | Under 300 ms, opacity and position. None when Reduce Motion is on |
-| System glass | Bars only. Never behind transcript text |
+| Glass | Floating controls only, by the rules above |
 
 Behaviour that must be right:
 - The transcript follows new text only while at the bottom. A drag upward stops it. A button returns.
@@ -360,7 +385,7 @@ Each ends with a commit and its checks passing. "Linux" work needs no Mac.
 | 2 | `vouy-link` | Linux | A live test pairs, starts a task, drops, returns and answers an approval against a real server |
 | 3 | `vouy-mobile`: items, rows, layout, themes, demo | Linux | Streaming a text gives the same rows as parsing it whole. Recorded streams match their saved results |
 | 4 | Xcode project, build script, painter, demo mode | Mac | The demo opens and scrolls in the simulator. Line breaks match CoreText at 7 widths |
-| 5 | Connect, Tasks, New task, Task, Settings, iPad | Mac | A UI test drives every screen in the demo, light and dark |
+| 5 | Connect, Tasks, New task, Task, Settings, iPad | Mac | A UI test drives every screen in the demo, light and dark, and with Reduce Transparency on |
 | 6 | Real server in the app | Mac | The live UI test passes, including airplane mode during a turn |
 | 7 | Push, `VouyNotify`, relay, reports | Mac and a phone | Approving from the Lock Screen runs the command on a real phone |
 | 8 | Accessibility, speed, size, battery | Phone | Section 11 targets are met |
@@ -420,7 +445,7 @@ Copy this to the agent that will build it.
 >
 > Do phases 0 to 9 in order. Leave phase 10, Android, until the iPhone app is in TestFlight. After each one, run its checks, fix what fails, commit, and write one line on what was tested. Do not start a phase while an earlier check fails. Never skip, weaken or delete a test to pass. `server/smoke.ts` must pass without being edited.
 >
-> Rules: Swift with UIKit, no SwiftUI screens, no Swift packages. Rust decides layout and Swift paints it. The phone speaks ACP through the hub. No comments in source files. No analytics. Never log a key. Never queue an approval or guess its answer. Short plain copy with no em dashes. Colors only from the theme.
+> Rules: Swift with UIKit, no SwiftUI screens, no Swift packages. Rust decides layout and Swift paints it. The phone speaks ACP through the hub. No comments in source files. No analytics. Never log a key. Never queue an approval or guess its answer. Short plain copy with no em dashes. Colors only from the theme. Glass only by the rules in section 8.
 >
 > If the code differs from the plan, trust the code, make the smallest sensible change and note it in the plan. Items marked **Check** need proof before you rely on them.
 >
@@ -484,7 +509,7 @@ No plan can promise approval. This list removes the known reasons for rejection.
 - Keys are wrapped by Android Keystore. App data is excluded from cloud backup.
 - Push goes through Firebase Cloud Messaging as a data message holding only ciphertext. The app decrypts it and shows the alert. The relay needs a second sender.
 - Allow and Deny on a notification require the device to be unlocked. "Hide in app switcher" uses `FLAG_SECURE`.
-- System back, edge-to-edge drawing, large screens and Material motion. Vouy's colors, type and shapes stay the same.
+- System back, edge-to-edge drawing, large screens and Material motion. Vouy's colors, type and shapes stay the same, in solid colors instead of glass.
 
 **Google Play**
 
