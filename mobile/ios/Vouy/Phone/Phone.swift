@@ -7,10 +7,11 @@ import UIKit
     let cache: URL
     var send: (Event) -> Void = { _ in }
     var hiding = false
+    var away = false
     var cover: UIView?
     let voice = Voice()
     let ears = Ears()
-    let notes = Notes()
+    let notes = Notes.shared
     let picker = Picker()
     let live = Live()
     var signing: AnyObject?
@@ -80,6 +81,7 @@ import UIKit
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
+        center.addObserver(self, selector: #selector(shot), name: UIApplication.userDidTakeScreenshotNotification, object: nil)
         notes.start()
     }
 
@@ -92,6 +94,8 @@ import UIKit
     @objc private func front() {
         cover?.removeFromSuperview()
         cover = nil
+        guard away else { return }
+        away = false
         send(.front)
     }
 
@@ -105,7 +109,12 @@ import UIKit
     }
 
     @objc private func back() {
+        away = true
         send(.back)
+    }
+
+    @objc private func shot() {
+        send(.shot)
     }
 
     @objc private func zoneChanged() {

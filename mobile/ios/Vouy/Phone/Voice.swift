@@ -12,8 +12,9 @@ import AVFoundation
 
     func speak(_ text: String, voice name: String, rate: Float) {
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
-        if !calling { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers]) }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        let session = AVAudioSession.sharedInstance()
+        if !calling, session.category != .playAndRecord { try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers]) }
+        try? session.setActive(true)
         let line = AVSpeechUtterance(string: text)
         line.voice = AVSpeechSynthesisVoice(identifier: name) ?? AVSpeechSynthesisVoice(language: name.isEmpty ? nil : name)
         let speed = rate > 0 ? rate : 1
@@ -23,6 +24,12 @@ import AVFoundation
 
     func hush() {
         synth.stopSpeaking(at: .immediate)
+        rest()
+    }
+
+    func rest() {
+        guard !calling, !synth.isSpeaking, phone?.ears.on != true else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func call(_ on: Bool, speaker: Bool) {
@@ -41,6 +48,9 @@ import AVFoundation
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.phone?.send(.spoke) }
+        Task { @MainActor in
+            self.rest()
+            self.phone?.send(.spoke)
+        }
     }
 }
