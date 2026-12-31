@@ -18,8 +18,15 @@ import os
         return Date().timeIntervalSince1970 - began
     }
 
+    static func mark(_ what: String, log: Logger) {
+        let ms = Int(((CACurrentMediaTime() - (Start.zero ?? CACurrentMediaTime())) * 1000).rounded())
+        log.notice("\(what, privacy: .public) \(ms, privacy: .public) ms")
+    }
+
+    static var zero: Double?
+
     static func firstFrame(log: Logger) {
-        let begun = CACurrentMediaTime() - born
+        let begun = zero ?? CACurrentMediaTime() - born
         let tick = Tick {
             let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
             signposts.emitEvent("first frame")
