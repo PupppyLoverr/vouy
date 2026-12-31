@@ -109,3 +109,78 @@ fn rows_keep_their_places_and_gaps() {
     let places: Vec<(f32, f32, f32)> = canvas.list().iter().filter(|i| i.w == 350.).map(|i| (i.x, i.y, i.h)).collect();
     assert_eq!(places, [(20., 10., 30.), (20., 48., 31.), (20., 87., 32.), (20., 127., 33.)]);
 }
+
+#[test]
+fn opening_a_long_list_makes_only_the_rows_near_the_screen() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let made = Arc::new(AtomicUsize::new(0));
+    let tree = |made: &Arc<AtomicUsize>| {
+        let rows = (0..2000).map(|i| {
+            let made = made.clone();
+            one(i, 0, move || {
+                made.fetch_add(1, Ordering::Relaxed);
+                div().h(40. + (i % 7) as f32 * 10.)
+            })
+        });
+        div().child(scroll().inset(0.).key("list").starts_at_end().child(div().px(20.).child(stack(8., rows))))
+    };
+    let mut canvas = Canvas::default();
+    let mut shaper = Shaper::default();
+    canvas.draw(&tree(&made), 390., 844., &base_font(hex(0xffffff)), 0, &mut shaper);
+    let first = made.load(Ordering::Relaxed);
+    assert!(first < 200, "{first} rows made to open");
+    let rows: Vec<(f32, f32)> = canvas.list().iter().filter(|i| i.w == 350.).map(|i| (i.y, i.h)).collect();
+    assert!(rows.windows(2).all(|p| (p[0].0 + p[0].1 + 8. - p[1].0).abs() < 0.01), "{rows:?}");
+    let (id, h, ch) = canvas.list().iter().find_map(|i| if let Kind::Scroll { ch, .. } = i.kind { Some((i.id, i.h, ch)) } else { None }).expect("a list");
+    assert!((canvas.offset(id) - (ch - h)).abs() < 1.);
+    canvas.draw(&tree(&made), 390., 844., &base_font(hex(0xffffff)), 0, &mut shaper);
+    assert_eq!(made.load(Ordering::Relaxed), first, "rows already made are made again");
+}
+
+#[test]
+fn scrolling_up_through_rows_not_made_yet_does_not_jump() {
+    let tree = || {
+        let rows = (0..2000).map(|i| one(i, 0, move || div().h(40. + (i % 7) as f32 * 30.)));
+        div().child(scroll().inset(0.).key("list").starts_at_end().child(div().px(20.).child(stack(8., rows))))
+    };
+    let mut canvas = Canvas::default();
+    let mut shaper = Shaper::default();
+    let font = base_font(hex(0xffffff));
+    canvas.draw(&tree(), 390., 844., &font, 0, &mut shaper);
+    let list = |c: &Canvas| c.list().iter().find_map(|i| if let Kind::Scroll { .. } = i.kind { Some(i.id) } else { None }).expect("a list");
+    let id = list(&canvas);
+    for _ in 0..60 {
+        let at = canvas.offset(id) - 300.;
+        let rows: Vec<(u64, f32, f32)> = canvas.list().iter().filter(|i| i.w == 350.).map(|i| (i.id, i.y, i.h)).collect();
+        let &(top, y, _) = rows.iter().find(|r| r.1 <= at && at < r.1 + r.2 + 8.).expect("a row at the top");
+        canvas.rolled(id, at, true);
+        canvas.draw(&tree(), 390., 844., &font, 0, &mut shaper);
+        let now = canvas.list().iter().find(|i| i.id == top).map(|i| i.y).expect("the same row");
+        assert!(((now - canvas.offset(id)) - (y - at)).abs() < 0.5, "the row at the top moved by {}", (now - canvas.offset(id)) - (y - at));
+    }
+}
+
+#[test]
+fn a_list_inside_a_card_stays_where_it_is() {
+    let tree = |extra: usize| {
+        let rows = (0..40).map(|i| one(i, 0, move || div().h(50.)));
+        let new = (0..extra).map(|n| one(1000 + n as i64, 0, move || div().h(70.)));
+        let card = div().mx(16.).py(4.).round(16.).clip().bg(hex(0x222222)).child(stack(0., new.chain(rows)));
+        div().child(scroll().inset(0.).key("list").child(div().child(div().h(160.)).child(card)))
+    };
+    let mut canvas = Canvas::default();
+    let mut shaper = Shaper::default();
+    let mut draw = |canvas: &mut Canvas, extra| canvas.draw(&tree(extra), 390., 844., &base_font(hex(0xffffff)), 0, &mut shaper);
+    draw(&mut canvas, 0);
+    let id = canvas.list().iter().find_map(|i| matches!(i.kind, Kind::Scroll { .. }).then_some(i.id)).expect("a list");
+    for _ in 0..3 {
+        assert!(draw(&mut canvas, 0).nudges.is_empty());
+        assert_eq!(canvas.offset(id), 0.);
+    }
+    canvas.rolled(id, 600., true);
+    draw(&mut canvas, 0);
+    assert_eq!(canvas.offset(id), 600.);
+    draw(&mut canvas, 2);
+    assert_eq!(canvas.offset(id), 740.);
+}

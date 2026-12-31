@@ -201,7 +201,7 @@ struct Shelf {
 
 enum Waits {
     Reply(oneshot::Sender<Result<Value, String>>),
-    Open(Arc<Task>, bool),
+    Open(Arc<Task>),
     Prompt(Arc<Task>, String),
 }
 
@@ -217,7 +217,7 @@ pub(crate) struct Server {
     gone: Mutex<bool>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Out {
     key: String,
     blocks: Value,
@@ -237,8 +237,10 @@ struct Data {
     fresh: Option<(Session, u64)>,
     #[serde(skip)]
     asks: BTreeMap<String, Value>,
-    #[serde(skip)]
+    #[serde(default)]
     outbox: Vec<Out>,
+    #[serde(default)]
+    failed: Vec<Out>,
     #[serde(skip)]
     picks: Vec<(String, String)>,
     #[serde(skip)]
@@ -251,6 +253,8 @@ struct Data {
     counts: HashMap<i64, (u64, u32, u32)>,
     #[serde(skip)]
     note: Option<String>,
+    #[serde(skip)]
+    grown: Option<(i64, crate::markdown::Grown)>,
 }
 
 pub struct Task {
@@ -459,7 +463,8 @@ impl Inner {
 
     fn save_shelf(&self, server: &Server) {
         let id = server.id();
-        if id != demo::ID {
+        let gone = lock(&server.gone);
+        if id != demo::ID && !*gone {
             write(&self.dir.join(format!("shelf-{id}.json")), &*lock(&server.shelf));
         }
     }
@@ -520,7 +525,7 @@ impl Inner {
                 Some(Waits::Reply(tx)) => {
                     let _ = tx.send(answer);
                 }
-                Some(Waits::Open(task, new)) => task.opened(answer, new),
+                Some(Waits::Open(task)) => task.opened(answer),
                 Some(Waits::Prompt(task, key)) => task.prompted(&key, answer),
                 None => {}
             };
@@ -569,7 +574,7 @@ impl Inner {
             return t.clone();
         }
         let id = format!("{}/{session}", server.id());
-        let data = read::<Data>(&self.task_file(&server.id(), session)).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
+        let data = read::<Data>(&self.task_file(&server.id(), session)).map(Data::loaded).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
         let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
         tasks.insert(id, task.clone());
         task
@@ -650,6 +655,9 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
         drop(core);
         let got = dial(&inner, &server).await;
         let Some(mut core) = inner.upgrade() else { return };
+        if *lock(&server.gone) {
+            return;
+        }
         let mut wait = RETRY[tries.min(RETRY.len() - 1)];
         match got {
             Ok(((to, mut from), hello)) => {
@@ -721,12 +729,47 @@ impl Data {
             fresh: None,
             asks: BTreeMap::new(),
             outbox: Vec::new(),
+            failed: Vec::new(),
             picks: Vec::new(),
             attached: false,
             opening: false,
             watched: 0,
             counts: HashMap::new(),
             note: None,
+            grown: None,
+        }
+    }
+
+    fn loaded(mut self) -> Self {
+        let stuck: Vec<String> = self.session.items.iter().filter_map(|i| match &i.kind {
+            Kind::User { key: Some(k), sending: Sending::Waiting, .. } if !self.outbox.iter().any(|o| o.key == *k) => Some(k.clone()),
+            _ => None,
+        }).collect();
+        stuck.iter().for_each(|k| self.session.mark(k, Sending::Failed));
+        self
+    }
+
+    fn fail(&mut self, out: Out, why: Option<String>) {
+        self.session.mark(&out.key, Sending::Failed);
+        if let Some((fresh, _)) = &mut self.fresh {
+            fresh.mark(&out.key, Sending::Failed);
+        }
+        self.failed.retain(|o| o.key != out.key);
+        self.failed.push(Out { tried: None, ..out });
+        if self.failed.len() > 20 {
+            self.failed.remove(0);
+        }
+        if why.is_some() {
+            self.note = why;
+        }
+    }
+
+    fn forget(&mut self, key: &str) {
+        self.outbox.retain(|o| o.key != key);
+        self.failed.retain(|o| o.key != key);
+        self.session.forget(key);
+        if let Some((fresh, _)) = &mut self.fresh {
+            fresh.forget(key);
         }
     }
 
@@ -767,22 +810,20 @@ impl Task {
                 None => json!({"op": "new", "cwd": d.cwd}),
             }
         };
-        let new = ask["op"] == "new";
-        if self.server.send(ask, Waits::Open(self.clone(), new)).is_err() {
+        if self.server.send(ask, Waits::Open(self.clone())).is_err() {
             lock(&self.data).opening = false;
         }
         self.tell();
     }
 
-    fn opened(self: &Arc<Self>, answer: Result<Value, String>, new: bool) {
+    fn opened(self: &Arc<Self>, answer: Result<Value, String>) {
         let mut d = lock(&self.data);
         d.opening = false;
         let v = match answer {
             Ok(v) => v,
             Err(e) => {
-                if new {
-                    let keys: Vec<String> = d.outbox.drain(..).map(|o| o.key).collect();
-                    keys.iter().for_each(|k| d.session.mark(k, Sending::Failed));
+                for out in std::mem::take(&mut d.outbox) {
+                    d.fail(out, None);
                 }
                 d.note = Some(e);
                 drop(d);
@@ -832,7 +873,7 @@ impl Task {
             let run = d.run.clone();
             let (go, lost): (Vec<Out>, Vec<Out>) = std::mem::take(&mut d.outbox).into_iter().partition(|o| o.tried.is_none() || o.tried == run);
             for o in lost {
-                d.now().mark(&o.key, Sending::Failed);
+                d.fail(o, None);
             }
             d.outbox = go;
             d.outbox.iter_mut().for_each(|o| o.tried = run.clone());
@@ -846,12 +887,12 @@ impl Task {
 
     fn prompted(&self, key: &str, answer: Result<Value, String>) {
         let mut d = lock(&self.data);
-        d.outbox.retain(|o| o.key != key);
+        let out = d.outbox.iter().position(|o| o.key == key).map(|at| d.outbox.remove(at));
         match answer {
             Ok(_) => d.now().mark(key, Sending::Sent),
             Err(e) => {
-                d.now().mark(key, Sending::Failed);
-                d.note = Some(e);
+                let out = out.unwrap_or_else(|| Out { key: key.into(), blocks: Value::Array(vec![]), tried: None });
+                d.fail(out, Some(e));
             }
         }
         drop(d);
@@ -916,7 +957,8 @@ impl Task {
 
     fn save(&self) {
         let Some(inner) = self.inner.upgrade() else { return };
-        if self.server.id() == demo::ID {
+        let gone = lock(&self.server.gone);
+        if self.server.id() == demo::ID || *gone {
             return;
         }
         let d = lock(&self.data);
@@ -973,7 +1015,7 @@ impl Task {
     pub fn view(&self, since: u64) -> TaskView {
         let mut guard = lock(&self.data);
         let d = &mut *guard;
-        let rows = view::rows(&d.session, since);
+        let rows = view::rows_with(&d.session, since, &mut d.grown);
         let (mut added, mut removed) = (0, 0);
         for item in &d.session.items {
             let Kind::Tool(c) = &item.kind else { continue };
@@ -1002,7 +1044,7 @@ impl Task {
             options: d.session.options.iter().map(view::option_view).collect(),
             commands: d.session.commands.iter().map(|c| CommandView { name: c.0.clone(), detail: c.1.clone() }).collect(),
             plan: view::plan(&d.session),
-            context: d.session.usage.filter(|u| u.1 > 0).map(|u| (u.0 * 100 / u.1).min(100) as u8),
+            context: d.session.usage.filter(|u| u.1 > 0).map(|u| (u128::from(u.0.min(u.1)) * 100 / u128::from(u.1)) as u8),
             added,
             removed,
             older: !d.cursor.is_null(),
@@ -1029,7 +1071,11 @@ impl Task {
     }
 
     pub fn send(self: Arc<Self>, text: String, pictures: Vec<Picture>) {
-        let blocks = blocks(&text, &pictures);
+        let n = pictures.len() as u32;
+        self.put(blocks(&text, &pictures), &text, n);
+    }
+
+    fn put(self: Arc<Self>, blocks: Value, text: &str, n: u32) {
         if blocks.as_array().is_none_or(Vec::is_empty) {
             return;
         }
@@ -1037,11 +1083,10 @@ impl Task {
         {
             let mut d = lock(&self.data);
             d.note = None;
-            let n = pictures.len() as u32;
             if let Some((fresh, _)) = &mut d.fresh {
-                fresh.queue(&text, n, &key);
+                fresh.queue(text, n, &key);
             }
-            d.session.queue(&text, n, &key);
+            d.session.queue(text, n, &key);
             d.outbox.push(Out { key, blocks, tried: None });
         }
         self.attach();
@@ -1050,24 +1095,27 @@ impl Task {
     }
 
     pub fn retry(self: Arc<Self>, key: String) {
-        let text = {
+        let again = {
             let mut d = lock(&self.data);
-            let text = d.session.items.iter().find_map(|i| match &i.kind {
-                Kind::User { key: Some(k), text, sending: Sending::Failed, .. } if *k == key => Some(text.clone()),
+            let shown = d.session.items.iter().find_map(|i| match &i.kind {
+                Kind::User { key: Some(k), text, pictures, sending: Sending::Failed } if *k == key => Some((text.clone(), *pictures)),
                 _ => None,
             });
-            d.session.forget(&key);
-            text
+            let kept = d.failed.iter().find(|o| o.key == key).map(|o| o.blocks.clone());
+            d.forget(&key);
+            shown.map(|(text, n)| match kept.filter(|b| b.as_array().is_some_and(|b| !b.is_empty())) {
+                Some(blocks) => (blocks, text, n),
+                None => (blocks(&text, &[]), text, 0),
+            })
         };
-        if let Some(text) = text {
-            self.send(text, vec![]);
+        if let Some((blocks, text, n)) = again {
+            self.put(blocks, &text, n);
         }
     }
 
     pub fn discard(&self, key: String) {
         let mut d = lock(&self.data);
-        d.outbox.retain(|o| o.key != key);
-        d.session.forget(&key);
+        d.forget(&key);
         drop(d);
         self.tell();
     }
@@ -1394,5 +1442,359 @@ mod tests {
         let mut row = listed(&said).unwrap();
         row.more.keep(&said, &old);
         assert_eq!(row.more, RowMore { started: Some(5), ..RowMore::default() });
+    }
+
+    struct Nobody;
+
+    impl KeyVault for Nobody {
+        fn get(&self, _: String) -> Option<String> {
+            None
+        }
+        fn set(&self, _: String, _: String) -> bool {
+            true
+        }
+        fn remove(&self, _: String) {}
+    }
+
+    impl CoreListener for Nobody {
+        fn servers_changed(&self) {}
+        fn tasks_changed(&self) {}
+        fn task_changed(&self, _: String) {}
+        fn news(&self, _: String, _: String) {}
+    }
+
+    #[test]
+    fn a_removed_server_leaves_nothing_behind_on_the_phone() {
+        let dir = std::env::temp_dir().join(format!("vouy-gone-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        let server = Server::new(saved, Shelf::default());
+        lock(&core.inner.servers).push(server.clone());
+        lock(&server.shelf).rows.push(listed(&json!({"session": "s1", "cwd": "/w"})).unwrap());
+        let task = core.open_task("far/s1".into()).unwrap();
+        task.clone().watch();
+        lock(&task.data).session.queue("private words", 0, "k");
+        core.remove_server("far".into());
+        task.clone().unwatch();
+        core.on_background();
+        core.inner.save_shelf(&server);
+        let left: Vec<_> = walk(&dir).into_iter().filter(|f| std::fs::read_to_string(f).unwrap_or_default().contains("private words") || f.to_string_lossy().contains("shelf-far")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+        let mut all = Vec::new();
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                all.extend(walk(&e.path()));
+            } else {
+                all.push(e.path());
+            }
+        }
+        all
+    }
+
+    fn lone(sid: Option<&str>) -> Arc<Task> {
+        let saved = Saved { id: "s".into(), url: String::new(), name: "Mac".into(), provider: None, agreed: true };
+        Arc::new(Task { id: "s/t".into(), server: Server::new(saved, Shelf::default()), inner: Weak::new(), data: Mutex::new(Data::new("/w", sid.map(str::to_string))) })
+    }
+
+    fn mine(task: &Task) -> Vec<(String, Sending)> {
+        lock(&task.data).session.items.iter().filter_map(|i| match &i.kind {
+            Kind::User { key: Some(k), sending, .. } => Some((k.clone(), *sending)),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn a_huge_context_count_still_reads() {
+        let task = lone(Some("a"));
+        lock(&task.data).session.usage = Some((1 << 60, 1 << 61));
+        assert_eq!(task.view(0).context, Some(50));
+    }
+
+    #[test]
+    fn a_failed_picture_is_sent_again_with_its_picture() {
+        let task = lone(None);
+        task.clone().send(String::new(), vec![Picture { mime: "image/png".into(), data: vec![1, 2, 3] }]);
+        task.opened(Err("No room".into()));
+        let all = mine(&task);
+        let [(key, Sending::Failed)] = &all[..] else { panic!("{all:?}") };
+        task.clone().retry(key.clone());
+        let d = lock(&task.data);
+        assert_eq!(d.outbox.len(), 1, "the picture was lost");
+        assert_eq!(d.outbox[0].blocks[0]["type"], "image");
+        assert!(matches!(&d.session.items[..], [i] if matches!(&i.kind, Kind::User { pictures: 1, sending: Sending::Waiting, .. })));
+    }
+
+    #[test]
+    fn a_task_that_will_not_open_lets_its_message_be_sent_again() {
+        let task = lone(Some("a"));
+        task.clone().send("hello".into(), vec![]);
+        task.opened(Err("This task is not there anymore.".into()));
+        assert!(matches!(&mine(&task)[..], [(_, Sending::Failed)]), "{:?}", mine(&task));
+    }
+
+    #[test]
+    fn a_message_waiting_when_the_app_closed_is_not_stuck() {
+        let task = lone(Some("a"));
+        task.clone().send("hello".into(), vec![]);
+        let saved = serde_json::to_string(&*lock(&task.data)).unwrap();
+        let back: Data = serde_json::from_str::<Data>(&saved).unwrap().loaded();
+        let waits = back.session.items.iter().any(|i| matches!(i.kind, Kind::User { sending: Sending::Waiting, .. }));
+        assert!(!waits || back.outbox.len() == 1);
+        let old = r#"{"cwd":"/w","sid":"a","run":null,"seq":0,"cursor":null,"state":"Idle","session":{"items":[{"id":1,"rev":2,"mid":null,"kind":{"User":{"text":"hi","pictures":0,"key":"k","sending":"Waiting"}}}],"rev":2,"next":2,"first":0,"title":null,"options":[],"commands":[],"usage":null,"recovery":null,"running":false}}"#;
+        let old: Data = serde_json::from_str::<Data>(old).unwrap().loaded();
+        assert!(matches!(&old.session.items[0].kind, Kind::User { sending: Sending::Failed, .. }));
+    }
+
+    mod speed {
+        use std::collections::HashMap;
+        use std::time::{Duration, Instant};
+
+        use super::*;
+        use crate::app::{App, Event, Host, Room};
+        use crate::markdown::Block;
+        use crate::ui::layout::base_font;
+        use crate::ui::text::Shaper;
+        use crate::ui::{Canvas, Kind as Shown, Node, col, div, hex, one, rich, scroll, span, stack, text};
+        use crate::view::{Row, RowKind};
+
+        struct Quiet;
+
+        impl Host for Quiet {
+            fn wake(&self) {}
+
+            fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+                text.chars().count() as f32 * size
+            }
+
+            fn key_get(&self, _: String) -> Option<String> {
+                None
+            }
+
+            fn key_set(&self, _: String, _: String) -> bool {
+                true
+            }
+
+            fn key_remove(&self, _: String) {}
+        }
+
+        const ANSWER: &str = "Here is what changed in **card.rs**:\n\n- the button shrinks when you press it\n- it springs back with `ease_out`\n\n```rust\nfn press(&mut self) {\n    self.scale = 0.96;\n}\n```\n\n| file | lines |\n|---|---|\n| card.rs | 12 |\n\nTell me if you want the same on the list.";
+
+        fn feed(task: &Task, seq: &mut u64, u: Value) {
+            *seq += 1;
+            task.heard(&json!({"seq": *seq, "msg": {"update": u}}));
+        }
+
+        fn long_task(rows: usize) -> (Arc<Task>, u64) {
+            let task = lone(Some("a"));
+            let mut seq = 0;
+            for turn in 0..rows / 3 {
+                feed(&task, &mut seq, json!({"sessionUpdate": "user_message_chunk", "messageId": format!("u{turn}"), "content": {"type": "text", "text": format!("Make the button nicer, step {turn}")}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "tool_call", "toolCallId": format!("r{turn}"), "kind": "read", "title": "Read", "status": "completed", "rawInput": {"path": "/w/src/card.rs"}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "tool_call", "toolCallId": format!("e{turn}"), "kind": "edit", "title": "Edit", "status": "completed", "rawInput": {"path": "/w/src/card.rs", "old_string": "a\nb\n", "new_string": "a\nc\nd\n"}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{turn}"), "content": {"type": "text", "text": ANSWER.replace("card.rs", &format!("card{turn}.rs")).replace("list.", &format!("list number {turn}."))}}));
+            }
+            (task, seq)
+        }
+
+        fn spans(s: &[crate::markdown::Span]) -> Node {
+            rich(s.iter().map(|s| {
+                let mut p = span(s.text.clone());
+                if s.bold {
+                    p = p.weight(600);
+                }
+                if s.code {
+                    p = p.mono();
+                }
+                p
+            }))
+        }
+
+        fn draw_row(row: &Row) -> Node {
+            match &row.kind {
+                RowKind::User { text: t, .. } => div().py(6.).child(div().px(14.).py(9.).round(18.).bg(hex(0x2a2a2a)).child(text(t.clone()))),
+                RowKind::Answer { blocks, .. } => col().gap(8.).kids(blocks.iter().map(|b| match b {
+                    Block::Text { spans: s, .. } | Block::Heading { spans: s, .. } | Block::Item { spans: s, .. } => spans(s),
+                    Block::Code { text: t, .. } => div().p(12.).round(12.).bg(hex(0x111111)).child(text(t.clone()).mono().nowrap()),
+                    Block::Table { rows } => col().kids(rows.iter().map(|r| crate::ui::row().gap(12.).kids(r.cells.iter().map(|c| spans(c))))),
+                    Block::Rule => div().h(1.),
+                    Block::Image { alt, .. } => text(alt.clone()),
+                })),
+                RowKind::Steps { summary, .. } => div().py(4.).child(text(summary.clone())),
+                RowKind::Notice { title, .. } => text(title.clone()),
+                RowKind::Error { text: t } => text(t.clone()),
+            }
+        }
+
+        #[derive(Default)]
+        struct Seen {
+            rows: HashMap<i64, (u64, Arc<Row>)>,
+            order: Vec<i64>,
+            seen: u64,
+        }
+
+        impl Seen {
+            fn take(&mut self, v: TaskView) {
+                for row in v.changed {
+                    self.rows.insert(row.id, (v.rev, Arc::new(row)));
+                }
+                self.order = v.order;
+                self.seen = v.rev;
+            }
+
+            fn tree(&self) -> Node {
+                let rows = self.order.iter().filter_map(|id| self.rows.get(id)).map(|(rev, row)| {
+                    let row = row.clone();
+                    one(row.id, *rev, move || draw_row(&row))
+                });
+                div().child(scroll().inset(0.).key("list").starts_at_end().child(div().px(20.).child(stack(12., rows))))
+            }
+        }
+
+        fn ms(d: Duration) -> f64 {
+            d.as_secs_f64() * 1000.
+        }
+
+        fn rss() -> f64 {
+            let all = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            all.lines().find_map(|l| l.strip_prefix("VmRSS:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<f64>().ok()).unwrap_or(0.) / 1024.
+        }
+
+        fn list_of(canvas: &Canvas) -> (u64, f32, f32) {
+            canvas.list().iter().find_map(|i| if let Shown::Scroll { ch, .. } = i.kind { Some((i.id, i.h, ch)) } else { None }).unwrap_or_default()
+        }
+
+        #[test]
+        #[ignore]
+        fn speed() {
+            let dir = std::env::temp_dir().join(format!("vouy-speed-{}", std::process::id()));
+            let at = dir.display().to_string();
+            let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+            for screen in [None, Some("XHome".to_string())] {
+                let began = Instant::now();
+                let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+                let made = began.elapsed();
+                let cmds = app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: screen.clone() });
+                let drew = cmds.iter().any(|c| matches!(c, crate::app::Cmd::Draw { .. }));
+                println!("start {:?}: app {:.2} ms, start to first patch {:.2} ms (drew {drew})", screen, ms(made), ms(began.elapsed()));
+            }
+            let font = base_font(hex(0xffffff));
+            let began = Instant::now();
+            let (task, mut seq) = long_task(2000);
+            println!("feeding 2000 rows: {:.1} ms", ms(began.elapsed()));
+            let mut opens = Vec::new();
+            for _ in 0..7 {
+                let task = lone(Some("a"));
+                lock(&task.data).session = std::mem::take(&mut lock(&long_task(2000).0.data).session);
+                let mut shown = Seen::default();
+                let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+                let began = Instant::now();
+                shown.take(task.view(0));
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                opens.push(ms(began.elapsed()));
+            }
+            opens.sort_by(f64::total_cmp);
+            println!("open 2000 rows, fresh each time: median {:.2} ms, best {:.2} ms", opens[3], opens[0]);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            let began = Instant::now();
+            let v = task.view(0);
+            let viewed = began.elapsed();
+            let rows = v.order.len();
+            shown.take(v);
+            let tree = shown.tree();
+            let built = began.elapsed();
+            let patch = canvas.draw(&tree, 390., 844., &font, 0, &mut shaper);
+            println!("open {rows} rows: {:.2} ms (view {:.2} ms, tree {:.2} ms, layout {:.2} ms), {} items sent", ms(began.elapsed()), ms(viewed), ms(built - viewed), ms(began.elapsed() - built), patch.put.len());
+            let mut each = Vec::new();
+            let mut parts = (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
+            for n in 0..200 {
+                let began = Instant::now();
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                let a = began.elapsed();
+                let v = task.view(shown.seen);
+                let b = began.elapsed();
+                shown.take(v);
+                let tree = shown.tree();
+                let t = began.elapsed();
+                canvas.draw(&tree, 390., 844., &font, 0, &mut shaper);
+                let c = began.elapsed();
+                drop(tree);
+                parts = (parts.0 + a, parts.1 + b - a, parts.2 + c - t, parts.3 + t - b);
+                each.push(ms(c));
+            }
+            each.sort_by(f64::total_cmp);
+            println!("streamed update: median {:.3} ms, worst {:.3} ms (apply {:.3}, view {:.3}, screen tree {:.3}, layout {:.3} ms each)", each[100], each[199], ms(parts.0) / 200., ms(parts.1) / 200., ms(parts.3) / 200., ms(parts.2) / 200.);
+            let long = "A longer part of the answer with **bold** words and `code` in it, going on for a while.\n\n".repeat(330);
+            feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": long}}));
+            shown.take(task.view(shown.seen));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            let mut each = Vec::new();
+            let mut viewing = Duration::ZERO;
+            for n in 0..100 {
+                let began = Instant::now();
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                let v = task.view(shown.seen);
+                viewing += began.elapsed();
+                shown.take(v);
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                each.push(ms(began.elapsed()));
+            }
+            each.sort_by(f64::total_cmp);
+            println!("streamed update into a 30 KB answer: median {:.3} ms, worst {:.3} ms, view {:.3} ms", each[50], each[99], ms(viewing) / 100.);
+            let (id, h, ch) = list_of(&canvas);
+            let began = Instant::now();
+            let mut steps = 0;
+            let mut at = ch - h;
+            while at > 0. {
+                at = (at - 300.).max(0.);
+                canvas.rolled(id, at, true);
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                steps += 1;
+            }
+            println!("scroll top to bottom: {steps} steps, {:.3} ms a step", ms(began.elapsed()) / steps as f64);
+            let before = rss();
+            let mut keep = Vec::new();
+            for _ in 0..10 {
+                let (task, _) = long_task(2000);
+                let mut shown = Seen::default();
+                shown.take(task.view(0));
+                let mut canvas = Canvas::default();
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                keep.push((task, shown, canvas));
+            }
+            println!("memory: {:.1} MB before, {:.1} MB after ten long tasks", before, rss());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        #[ignore]
+        fn speed_open() {
+            let font = base_font(hex(0xffffff));
+            let (task, _) = long_task(2000);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            shown.take(task.view(0));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+        }
+
+        #[test]
+        #[ignore]
+        fn speed_stream() {
+            let font = base_font(hex(0xffffff));
+            let (task, mut seq) = long_task(2000);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            shown.take(task.view(0));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            for n in 0..100 {
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                shown.take(task.view(shown.seen));
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            }
+        }
     }
 }

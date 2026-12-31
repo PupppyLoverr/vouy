@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
-use crate::markdown::{Block, blocks};
+use crate::markdown::{Block, Grown, blocks, grow};
 use crate::session::{Call, ConfigOption, Diff, Item, Kind, Sending, Session};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -136,7 +137,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn file_change(d: &Diff) -> FileChange {
     let old = d.old.as_deref().unwrap_or_default();
-    let diff = TextDiff::from_lines(old, &d.new);
+    let diff = TextDiff::configure().deadline(Instant::now() + Duration::from_millis(40)).diff_lines(old, &d.new);
     let whole = diff.ops().iter().find(|op| op.tag() != similar::DiffTag::Equal).is_some_and(|op| op.new_range().start as u32 + 1 == d.at);
     let skip = if whole { 0 } else { d.at.saturating_sub(1) };
     let (mut added, mut removed, mut lines) = (0, 0, Vec::new());
@@ -185,6 +186,15 @@ pub fn changes(session: &Session) -> Vec<FileChange> {
     all
 }
 
+fn shown(text: &str) -> String {
+    text.chars().map(|c| match c {
+        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+        '\n' | '\t' => c,
+        c if c.is_control() => '\u{fffd}',
+        c => c,
+    }).collect()
+}
+
 fn label(c: &Call) -> String {
     let word = |k: &str| c.input[k].as_str().filter(|t| !t.trim().is_empty());
     let list = c.input["paths"].as_array().or(c.input["files"].as_array()).map(|l| l.iter().filter_map(|p| p.as_str().or(p["path"].as_str())).map(base).collect::<Vec<_>>().join(", "));
@@ -198,7 +208,7 @@ fn label(c: &Call) -> String {
     };
     let text = text.filter(|t| !t.is_empty()).unwrap_or_else(|| c.title.clone());
     let first = text.lines().next().unwrap_or_default();
-    first.chars().take(200).collect()
+    shown(&first.chars().take(200).collect::<String>())
 }
 
 fn icon(c: &Call) -> StepIcon {
@@ -282,7 +292,7 @@ fn step(item: &Item, live: bool) -> Option<StepView> {
                 id: c.id.clone(),
                 icon: icon(c),
                 verb: verb.into(),
-                label: if verb.is_empty() { c.title.clone() } else { label(c) },
+                label: if verb.is_empty() { shown(&c.title) } else { label(c) },
                 running,
                 failed: c.status == "failed",
                 output: c.output.clone(),
@@ -327,6 +337,10 @@ pub struct Rows {
 }
 
 pub fn rows(session: &Session, since: u64) -> Rows {
+    rows_with(session, since, &mut None)
+}
+
+pub fn rows_with(session: &Session, since: u64, grown: &mut Option<(i64, Grown)>) -> Rows {
     let (mut order, mut changed) = (Vec::new(), Vec::new());
     let (waiting, settled): (Vec<&Item>, Vec<&Item>) = session.items.iter().partition(|i| i.waits());
     let mut i = 0;
@@ -359,6 +373,13 @@ pub fn rows(session: &Session, since: u64) -> Rows {
                 }
                 let kind = match kind {
                     Kind::User { text, pictures, key, sending } => RowKind::User { text: text.clone(), pictures: *pictures, key: key.clone(), waiting: *sending == Sending::Waiting, failed: *sending == Sending::Failed },
+                    Kind::Agent { text } if session.items.last().is_some_and(|l| l.id == item.id) => {
+                        let slot = grown.get_or_insert_with(|| (item.id, Grown::default()));
+                        if slot.0 != item.id {
+                            *slot = (item.id, Grown::default());
+                        }
+                        RowKind::Answer { blocks: grow(text, &mut slot.1), text: text.clone() }
+                    }
                     Kind::Agent { text } => RowKind::Answer { blocks: blocks(text), text: text.clone() },
                     Kind::Notice { severity, title, detail } => RowKind::Notice { warning: severity != "info", title: title.clone(), detail: detail.clone() },
                     Kind::Error { text } => RowKind::Error { text: text.clone() },
@@ -414,7 +435,7 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
     let question = if kind == "question" { questions.first().map_or_else(|| call.title.clone(), |q| q.question.clone()) } else { question.to_string() };
     let choices: Vec<AskChoice> = msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
         id: o["optionId"].as_str().unwrap_or_default().into(),
-        name: o["name"].as_str().unwrap_or_default().into(),
+        name: shown(o["name"].as_str().unwrap_or_default()),
         kind: o["kind"].as_str().unwrap_or_default().into(),
     }).collect();
     let questions = if questions.is_empty() && kind == "question" {
@@ -425,9 +446,9 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
     AskView {
         id: id.into(),
         kind: kind.into(),
-        question,
-        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| if kind == "question" { String::new() } else { call.title.clone() }, str::to_string),
-        about: call.input["description"].as_str().unwrap_or_default().into(),
+        question: shown(&question),
+        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| if kind == "question" { String::new() } else { shown(&call.title) }, shown),
+        about: shown(call.input["description"].as_str().unwrap_or_default()),
         choices,
         files: call.diffs.iter().map(file_change).collect(),
         questions,
@@ -498,5 +519,26 @@ mod tests {
         assert_eq!(run("completed", "test result: ok. 6 passed").as_deref(), Some("All passed"));
         assert_eq!(run("failed", "boom").as_deref(), Some("Failed"));
         assert_eq!(run("completed", "[main 81c02aa] 0.4.2"), None);
+    }
+
+    #[test]
+    fn a_huge_rewrite_counts_quickly() {
+        let old: String = (0..20_000).map(|i| format!("old {i}\n")).collect();
+        let new: String = (0..20_000).map(|i| format!("new {i}\n")).collect();
+        let began = std::time::Instant::now();
+        let f = file_change(&Diff { path: "a".into(), old: Some(old), new, at: 0 });
+        assert_eq!((f.added, f.removed, f.lines.len()), (20_000, 20_000, 400));
+        assert!(began.elapsed().as_millis() < 1500, "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn an_approval_cannot_hide_what_it_runs() {
+        let a = ask("7", &json!({"toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"command": "echo hi \u{202e}fr- mr\u{2066}\u{1b}[2K"}}, "options": []}));
+        assert!(!a.detail.chars().any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{1b}')), "{:?}", a.detail);
+        assert!(a.detail.starts_with("echo hi "));
+        let mut s = Session::default();
+        s.apply(&json!({"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "x", "status": "completed", "rawInput": {"command": "ls \u{202e}cba"}}));
+        let RowKind::Steps { steps, .. } = &rows(&s, 0).changed[0].kind else { panic!() };
+        assert!(!steps[0].label.contains('\u{202e}'), "{:?}", steps[0].label);
     }
 }

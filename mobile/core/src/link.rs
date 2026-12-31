@@ -35,13 +35,20 @@ impl Refused {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Address {
     pub host: String,
     pub port: u16,
     pub pin: Option<String>,
     pub code: Option<String>,
     pub token: Option<String>,
+}
+
+impl std::fmt::Debug for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hidden = |v: &Option<String>| v.as_ref().map(|_| "hidden");
+        f.debug_struct("Address").field("host", &self.host).field("port", &self.port).field("pin", &self.pin).field("code", &hidden(&self.code)).field("token", &hidden(&self.token)).finish()
+    }
 }
 
 const BAD: &str = "This is not a link from a Vouy server.";
@@ -134,6 +141,14 @@ fn tls(pin: Option<&str>) -> Result<tokio_rustls::TlsConnector, String> {
     Ok(tokio_rustls::TlsConnector::from(Arc::new(config)))
 }
 
+fn untrusted(pinned: bool) -> &'static str {
+    if pinned {
+        "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link."
+    } else {
+        "This server's certificate is not one Vouy can trust, so Vouy did not connect. Use the link your server shows: vouy-server link"
+    }
+}
+
 pub async fn open(to: &Address, ask: Value) -> Result<(Line, Value), Refused> {
     let gone = || Refused::Away(format!("{} can't be reached.", to.host));
     let work = async {
@@ -142,7 +157,7 @@ pub async fn open(to: &Address, ask: Value) -> Result<(Line, Value), Refused> {
         let name = ServerName::try_from(to.host.clone()).map_err(|_| Refused::No(BAD.into()))?;
         let stream = tls(to.pin.as_deref()).map_err(Refused::No)?.connect(name, tcp).await.map_err(|e| {
             if e.to_string().contains("certificate") {
-                Refused::No("This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.".into())
+                Refused::No(untrusted(to.pin.is_some()).into())
             } else {
                 gone()
             }
@@ -189,5 +204,18 @@ mod tests {
         for bad in ["", "vouy://", "vouy://pair?code=1", "https://a.example/", "http://a.example/#token=t", "vouy://u@h/?code=1", "vouy://YOUR-SERVER:7332/?code=c&pin=p"] {
             assert!(Address::read(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn keys_in_a_link_never_show_in_debug_output() {
+        let a = Address::read("https://a.example/#token=sekret-token&code=sekret-code").unwrap();
+        let shown = format!("{a:?}");
+        assert!(!shown.contains("sekret") && shown.contains("a.example"), "{shown}");
+    }
+
+    #[test]
+    fn a_link_without_a_pin_is_not_told_the_certificate_changed() {
+        assert!(untrusted(true).contains("than before"));
+        assert!(!untrusted(false).contains("before"));
     }
 }

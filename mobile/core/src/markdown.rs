@@ -66,7 +66,7 @@ pub fn blocks(text: &str) -> Vec<Block> {
                     HeadingLevel::H3 => 3,
                     _ => 4,
                 }),
-                Tag::BlockQuote(_) => quotes += 1,
+                Tag::BlockQuote(_) => quotes = quotes.saturating_add(1),
                 Tag::CodeBlock(kind) => {
                     if marker.is_some() || !spans.is_empty() {
                         flush(&mut out, &mut spans, &lists, &mut marker, quotes);
@@ -90,9 +90,9 @@ pub fn blocks(text: &str) -> Vec<Block> {
                     }
                     _ => "•".into(),
                 }),
-                Tag::Emphasis => style.italic += 1,
-                Tag::Strong => style.bold += 1,
-                Tag::Strikethrough => style.strike += 1,
+                Tag::Emphasis => style.italic = style.italic.saturating_add(1),
+                Tag::Strong => style.bold = style.bold.saturating_add(1),
+                Tag::Strikethrough => style.strike = style.strike.saturating_add(1),
                 Tag::Link { dest_url, .. } => style.link = Some(dest_url.to_string()),
                 Tag::Image { dest_url, .. } => picture = Some((dest_url.to_string(), String::new())),
                 Tag::Table(_) => table.clear(),
@@ -154,6 +154,65 @@ pub fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Grown {
+    cut: usize,
+    sum: u64,
+    head: Vec<Block>,
+}
+
+fn sum(text: &str) -> u64 {
+    let b = text.as_bytes();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&(b.len(), &b[..b.len().min(256)], &b[b.len().saturating_sub(256)..]), &mut h);
+    std::hash::Hasher::finish(&h)
+}
+
+fn settled(text: &str) -> usize {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let (mut depth, mut cut, mut fine) = (0usize, 0, false);
+    let starts = |at: usize| text[..at].ends_with("\n\n") && !text[at..].starts_with(char::is_whitespace);
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        let top = depth == 0;
+        match event {
+            Event::Start(tag) => {
+                if top {
+                    if fine && starts(range.start) {
+                        cut = range.start;
+                    }
+                    fine = matches!(tag, Tag::Paragraph | Tag::Heading { .. } | Tag::Table(_) | Tag::CodeBlock(CodeBlockKind::Fenced(_)));
+                }
+                depth += 1;
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::Rule if top => {
+                if fine && starts(range.start) {
+                    cut = range.start;
+                }
+                fine = true;
+            }
+            _ => {}
+        }
+    }
+    cut
+}
+
+pub fn grow(text: &str, was: &mut Grown) -> Vec<Block> {
+    if was.cut > text.len() || !text.is_char_boundary(was.cut) || sum(&text[..was.cut]) != was.sum {
+        *was = Grown::default();
+    }
+    let tail = &text[was.cut..];
+    let at = settled(tail);
+    if at > 0 {
+        was.head.extend(blocks(&tail[..at]));
+        was.cut += at;
+        was.sum = sum(&text[..was.cut]);
+    }
+    let mut out = was.head.clone();
+    out.extend(blocks(&text[was.cut..]));
+    out
+}
+
 fn add(spans: &mut Vec<Span>, text: &str, style: &Style, code: bool) {
     let new = Span { text: text.into(), bold: style.bold > 0, italic: style.italic > 0, strike: style.strike > 0, code, link: style.link.clone() };
     match spans.last_mut() {
@@ -193,5 +252,45 @@ mod tests {
     fn pictures_stand_alone() {
         let got = blocks("Here:\n![a chart](https://x.y/c.png)\nafter");
         assert!(matches!(&got[1], Block::Image { url, alt } if url == "https://x.y/c.png" && alt == "a chart"), "{got:?}");
+    }
+
+    #[test]
+    fn deep_nesting_does_not_break() {
+        let quotes = blocks(&format!("{} x\n\nafter", ">".repeat(300)));
+        assert!(matches!(&quotes[0], Block::Text { quoted: true, .. }));
+        for mark in ["*", "**", "~~"] {
+            let got = blocks(&format!("{}x{}", format!("{mark}a ").repeat(300), format!(" b{mark}").repeat(300)));
+            assert_eq!(got.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_growing_answer_reads_the_same_as_a_whole_one() {
+        let docs = [
+            "# Plan\n\nFirst **bold** line.\nSecond line.\n\nPara two\n===\n\n1. one\n2. two\n\n   more of two\n\n- a\n\n  b\n\n```rust\nlet a = 1;\n\nlet b = 2;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> quote\n\n> again\n\n---\n\n    code\n\n    more code\n\nlast é words",
+            "Text\n\n<div>\n\nhtml</div>\n\nafter\n\n* x\n* y\n\nend",
+        ];
+        for doc in docs {
+            let mut was = Grown::default();
+            for (at, _) in doc.char_indices().skip(1).step_by(3) {
+                assert_eq!(grow(&doc[..at], &mut was), blocks(&doc[..at]), "at {at}: {:?}", &doc[..at]);
+            }
+            assert_eq!(grow(doc, &mut was), blocks(doc));
+            assert!(was.cut > 0);
+        }
+    }
+
+    #[test]
+    fn a_long_answer_is_not_read_again_from_the_start() {
+        let para = "Some words with **bold** and `code` and a [link](https://x.y) here.\n\n";
+        let mut text = para.repeat(800);
+        let mut was = Grown::default();
+        grow(&text, &mut was);
+        for n in 0..50 {
+            text.push_str(&format!("more {n} "));
+            let before = was.cut;
+            assert_eq!(grow(&text, &mut was), blocks(&text));
+            assert!(was.cut >= before && text.len() - was.cut < 1000, "{} of {}", was.cut, text.len());
+        }
     }
 }

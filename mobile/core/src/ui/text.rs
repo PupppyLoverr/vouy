@@ -23,6 +23,7 @@ pub const UP: f32 = 1.005;
 pub const DOWN: f32 = 0.295;
 const KEEP: usize = 6000;
 const PART: usize = 96;
+const GLYPHS: usize = 400_000;
 
 pub type Ruler = dyn Fn(&str, Face, f32) -> f32 + Send + Sync;
 static RULER: OnceLock<Box<Ruler>> = OnceLock::new();
@@ -72,6 +73,7 @@ pub struct Piece {
 struct Glyph {
     at: usize,
     wide: f32,
+    miss: bool,
 }
 
 type Shaped = Arc<Vec<Glyph>>;
@@ -114,6 +116,8 @@ pub struct Set {
 #[derive(Default)]
 pub struct Shaper {
     shaped: HashMap<u64, Shaped>,
+    held: usize,
+    plans: HashMap<(usize, rustybuzz::Direction, rustybuzz::Script, bool), rustybuzz::ShapePlan>,
 }
 
 fn features(ink: &Ink) -> Vec<rustybuzz::Feature> {
@@ -130,7 +134,7 @@ impl Shaper {
                 while to < text.len() && !(text.is_char_boundary(to) && text[..to].ends_with([' ', '\n'])) {
                     to += 1;
                 }
-                all.extend(self.shape_one(&text[from..to], ink).iter().map(|g| Glyph { at: g.at + from, wide: g.wide }));
+                all.extend(self.shape_one(&text[from..to], ink).iter().map(|g| Glyph { at: g.at + from, ..*g }));
                 from = to;
             }
             return Arc::new(all);
@@ -145,38 +149,53 @@ impl Shaper {
         if let Some(found) = self.shaped.get(&key) {
             return found.clone();
         }
-        if self.shaped.len() > KEEP {
+        if self.shaped.len() > KEEP || self.held > GLYPHS {
             self.shaped.clear();
+            self.held = 0;
         }
         let face = &FACES[ink.face as usize];
         let mut buffer = rustybuzz::UnicodeBuffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();
-        let done = rustybuzz::shape(face, &features(ink), buffer);
+        let (direction, script) = (buffer.direction(), buffer.script());
+        let plan = self.plans.entry((ink.face as usize, direction, script, ink.tabular)).or_insert_with(|| {
+            let known = (script != rustybuzz::script::UNKNOWN).then_some(script);
+            rustybuzz::ShapePlan::new(face, direction, known, None, &features(ink))
+        });
+        let done = rustybuzz::shape_with_plan(face, plan, buffer);
         let mut glyphs: Vec<Glyph> = Vec::with_capacity(text.len());
-        let mut missing = Vec::new();
         for (info, pos) in done.glyph_infos().iter().zip(done.glyph_positions()) {
             let at = info.cluster as usize;
             let wide = pos.x_advance as f32 / 1000.;
-            if info.glyph_id == 0 && !text[at..].starts_with(['\n', '\t', '\u{200b}']) {
-                missing.push(at);
-            }
-            match glyphs.iter_mut().find(|g| g.at == at) {
-                Some(g) => g.wide += wide,
-                None => glyphs.push(Glyph { at, wide }),
+            let miss = info.glyph_id == 0 && !text[at..].starts_with(['\n', '\t', '\u{200b}']);
+            match glyphs.last_mut() {
+                Some(g) if g.at == at => {
+                    g.wide += wide;
+                    g.miss |= miss;
+                }
+                _ => glyphs.push(Glyph { at, wide, miss }),
             }
         }
         glyphs.sort_by_key(|g| g.at);
+        glyphs.dedup_by(|b, a| {
+            let same = a.at == b.at;
+            if same {
+                a.wide += b.wide;
+                a.miss |= b.miss;
+            }
+            same
+        });
         for i in 0..glyphs.len() {
             let end = glyphs.get(i + 1).map_or(text.len(), |g| g.at);
             let part = &text[glyphs[i].at..end];
             if part.starts_with(['\n', '\u{200b}']) {
                 glyphs[i].wide = 0.;
-            } else if missing.contains(&glyphs[i].at) {
+            } else if glyphs[i].miss {
                 glyphs[i].wide = RULER.get().map_or_else(|| guess(part), |r| r(part, ink.face, 100.) / 100.);
             }
         }
         let shaped = Arc::new(glyphs);
+        self.held += shaped.len();
         self.shaped.insert(key, shaped.clone());
         shaped
     }
@@ -430,22 +449,24 @@ impl Para {
         }
         let mut set = Set { runs: Vec::new(), chips: Vec::new(), w: width, h: rows.len().max(1) as f32 * self.line };
         let total = rows.len();
+        let rtl = leftward(&whole);
         for (n, row) in rows.iter().enumerate() {
             let mut steps: Vec<Step> = self.steps[row.steps.clone()].to_vec();
             let mut dots = false;
             if cut && n + 1 == total {
+                let mut wide: f32 = steps.iter().map(|s| s.x).sum();
                 if self.wrap != Wrap::Never {
                     let mut end = row.steps.end;
-                    while end < self.steps.len() && steps.iter().map(|s| s.x).sum::<f32>() <= width {
+                    while end < self.steps.len() && wide <= width {
+                        wide += self.steps[end].x;
                         steps.push(self.steps[end].clone());
                         end += 1;
                     }
                 }
                 let last = &self.pieces[steps.last().map_or(0, |s| s.piece)].ink;
                 let mark = shaper.shape("\u{2026}", last).iter().map(|g| g.wide).sum::<f32>() * last.size + last.track;
-                let mut wide: f32 = steps.iter().map(|s| s.x).sum();
-                while wide + mark > width && steps.pop().is_some() {
-                    wide = steps.iter().map(|s| s.x).sum();
+                while wide + mark > width && let Some(s) = steps.pop() {
+                    wide -= s.x;
                 }
                 while steps.last().is_some_and(|s| whole[s.at..s.end].starts_with(' ')) && self.wrap != Wrap::Never {
                     steps.pop();
@@ -458,8 +479,11 @@ impl Para {
             }
             let wide: f32 = if dots { width } else { steps.iter().map(|s| s.x).sum() };
             let mut x = match self.align {
+                Align::Left if rtl => width,
                 Align::Left => 0.,
+                Align::Center if rtl => (width + wide) / 2.,
                 Align::Center => (width - wide) / 2.,
+                Align::Right if rtl => width,
                 Align::Right => width - wide,
             };
             let y = n as f32 * self.line + self.baseline();
@@ -477,6 +501,9 @@ impl Para {
                 if dots && j == steps.len() {
                     text.push('\u{2026}');
                 }
+                if rtl {
+                    x -= run;
+                }
                 let mut pad = 0.;
                 if let Some(back) = &p.back {
                     let (up, down) = ((p.ink.size * UP).round(), (p.ink.size * DOWN).round());
@@ -488,7 +515,9 @@ impl Para {
                 if !text.is_empty() {
                     set.runs.push(Run { x: x + pad, y, w: run, text, ink: piece as u16 });
                 }
-                x += run;
+                if !rtl {
+                    x += run;
+                }
                 i = j;
             }
             if dots && steps.is_empty() {
@@ -513,6 +542,10 @@ pub fn piece_at(runs: &[Run], inks: &[Ink], x: f32, y: f32) -> Option<usize> {
     };
     let best = runs.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
     (far(best) <= 22.).then_some(usize::from(best.ink))
+}
+
+fn leftward(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}'))
 }
 
 pub fn baseline(size: f32, line: f32) -> f32 {
@@ -590,5 +623,59 @@ mod tests {
         assert_eq!(p.place(300., &mut s).h, 104.);
         let (p, _) = para("averyveryveryveryverylongwordwithoutanyspaces", Wrap::Pretty, 99);
         assert!(p.size(Some(80.)).0 <= 80.);
+    }
+
+    #[test]
+    fn a_line_of_a_hundred_thousand_letters_is_quick() {
+        let began = std::time::Instant::now();
+        for (text, wrap) in [("let a = 1; ".repeat(9_100), Wrap::Never), ("漢字".repeat(50_000), Wrap::Plain), ("x".repeat(100_000), Wrap::Pretty)] {
+            let (p, mut s) = para(&text, wrap, 3);
+            let set = p.place(350., &mut s);
+            assert!(set.runs.last().is_some_and(|r| r.text.ends_with('\u{2026}')));
+        }
+        assert!(began.elapsed().as_secs_f32() < 5., "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn kept_widths_stay_small() {
+        let mut s = Shaper::default();
+        for n in 0..60 {
+            s.para(vec![Piece { text: format!("{n} {}", "word ".repeat(10_000)), ink: ink(17.), back: None }], 26., Align::Left, Wrap::Plain, 1);
+            let held: usize = s.shaped.values().map(|g| g.len()).sum();
+            assert!(held <= GLYPHS + 60_000, "{held} widths kept");
+        }
+    }
+
+    #[test]
+    fn right_to_left_words_start_at_the_right() {
+        let (p, mut s) = para("שלום עולם, מה שלומך היום?", Wrap::Plain, 3);
+        let set = p.place(350., &mut s);
+        let r = &set.runs[0];
+        assert!((r.x + r.w - 350.).abs() < 0.5, "{} {}", r.x, r.w);
+        let (p, mut s) = para("مرحبا 123 hello", Wrap::Plain, 3);
+        let r = &p.place(350., &mut s).runs[0];
+        assert!((r.x + r.w - 350.).abs() < 0.5);
+        let (p, mut s) = para("hello שלום", Wrap::Plain, 3);
+        assert_eq!(p.place(350., &mut s).runs[0].x, 0.);
+        let mut s = Shaper::default();
+        let p = s.para(vec![Piece { text: "שלום ".into(), ink: ink(17.), back: None }, Piece { text: "עולם".into(), ink: ink(17.), back: None }], 26., Align::Left, Wrap::Plain, 3);
+        let set = p.place(350., &mut s);
+        assert!(set.runs[0].x > set.runs[1].x, "{} {}", set.runs[0].x, set.runs[1].x);
+        assert!((set.runs[0].x + set.runs[0].w - 350.).abs() < 0.5);
+    }
+
+    #[test]
+    fn emoji_and_flags_are_never_cut_in_half() {
+        for text in ["👨‍👩‍👧‍👦".repeat(40), "🇯🇵🇫🇷🇩🇪".repeat(30), "👍🏽 ok ".repeat(40), "e\u{301}".repeat(200)] {
+            for wrap in [Wrap::Plain, Wrap::Pretty] {
+                let (p, mut s) = para(&text, wrap, 1000);
+                for r in p.place(60., &mut s).runs {
+                    let t = r.text.trim();
+                    assert!(!t.starts_with(['\u{200d}', '\u{301}']) && !t.ends_with('\u{200d}'), "{t:?}");
+                    assert!(!t.starts_with(|c: char| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)), "{t:?}");
+                    assert_eq!(t.chars().filter(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(c)).count() % 2, 0, "{t:?}");
+                }
+            }
+        }
     }
 }
