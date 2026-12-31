@@ -432,7 +432,11 @@ final class EyesItem: ItemView {
 }
 
 @MainActor enum Pictures {
-    static let cache = NSCache<NSString, CGImageBox>()
+    static let cache: NSCache<NSString, CGImageBox> = {
+        let c = NSCache<NSString, CGImageBox>()
+        c.totalCostLimit = 96 << 20
+        return c
+    }()
     static var waiting: [String: [(CGImage?) -> Void]] = [:]
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -571,18 +575,19 @@ final class ImageItem: ItemView {
             Motion.play(frameView.layer, move, still: still)
         }
         let px = max(bounds.width, bounds.height) * max(traitCollection.displayScale, 1)
-        let want = "\(s)/\(blur)"
+        let want = Pictures.key(s, px, blur)
         if want != src || pic.contents == nil {
+            let same = src.hasPrefix("\(s)@") && src.hasSuffix("/\(blur)") && pic.contents != nil
             src = want
             ticket += 1
             let mine = ticket
             if let hit = Pictures.cached(s, px: px, blur: blur) {
                 put(hit, fade: false)
             } else {
-                pic.contents = nil
+                if !same { pic.contents = nil }
                 Pictures.get(s, px: px, blur: blur) { [weak self] image in
                     guard let self, self.ticket == mine, let image else { return }
-                    self.put(image, fade: true)
+                    self.put(image, fade: !same)
                 }
             }
         } else {
@@ -891,6 +896,7 @@ final class LevelItem: ItemView {
     }
 
     override func place() {
+        super.place()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let n = bars.count

@@ -8,14 +8,23 @@ import UIKit
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
+    private var round = 0
+    var on: Bool { request != nil }
 
     func start() {
         stop()
+        task?.cancel()
+        round += 1
+        let mine = round
         SFSpeechRecognizer.requestAuthorization { @Sendable state in
             Task { @MainActor in
+                guard mine == self.round else { return }
                 guard state == .authorized else { return self.fail("Speech recognition is off for Vouy in Settings.") }
                 AVAudioApplication.requestRecordPermission { @Sendable yes in
-                    Task { @MainActor in yes ? self.begin() : self.fail("The microphone is off for Vouy in Settings.") }
+                    Task { @MainActor in
+                        guard mine == self.round else { return }
+                        yes ? self.begin() : self.fail("The microphone is off for Vouy in Settings.")
+                    }
                 }
             }
         }
@@ -53,11 +62,13 @@ import UIKit
         } catch {
             return fail("The microphone could not start.")
         }
+        let mine = round
         task = recognizer.recognitionTask(with: request) { @Sendable result, error in
             let text = result?.bestTranscription.formattedString
             let done = result?.isFinal ?? false
             let failed = error != nil
             Task { @MainActor in
+                guard mine == self.round else { return }
                 if let text { self.phone?.send(.heard(text: text, done: done)) }
                 if done || failed { self.end() }
                 if failed && text == nil { self.phone?.send(.heardError(reason: "Vouy could not hear that.")) }
@@ -66,7 +77,10 @@ import UIKit
     }
 
     func stop() {
-        guard request != nil else { return }
+        guard request != nil else {
+            round += 1
+            return
+        }
         request?.endAudio()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
@@ -80,6 +94,7 @@ import UIKit
         }
         request = nil
         task = nil
+        phone?.voice.rest()
     }
 
     private func fail(_ reason: String) {

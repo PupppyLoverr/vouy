@@ -10,6 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         Start.born = Start.processAge()
         Start.zero = CACurrentMediaTime() - Start.born
         Start.mark("launched", log: Logger(subsystem: "uy.vo.mobile", category: "start"))
+        Notes.shared.listen()
         return true
     }
 

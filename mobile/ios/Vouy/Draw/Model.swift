@@ -65,7 +65,7 @@ final class ModelItem: ItemView {
     static func local(_ p: String) async -> URL? {
         if p.hasPrefix("asset:") {
             let name = String(p.dropFirst(6))
-            for ext in ["usdz", "usdc", "usda", "obj", "stl", "scn", "dae"] {
+            for ext in ["usdz", "usdc", "usda", "glb", "obj", "stl", "scn", "dae"] {
                 if let u = Bundle.main.url(forResource: name, withExtension: ext) { return u }
             }
             return nil
@@ -85,6 +85,9 @@ final class ModelItem: ItemView {
         var scene: SCNScene?
         if ["usdz", "usdc", "usda", "scn", "dae"].contains(ext) {
             scene = try? SCNScene(url: file, options: [.checkConsistency: false])
+        }
+        if scene == nil, ext == "glb" {
+            scene = Glb.scene(file)
         }
         if scene == nil, MDLAsset.canImportFileExtension(ext) {
             let asset = MDLAsset(url: file)

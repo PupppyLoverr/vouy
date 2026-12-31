@@ -11,6 +11,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     var mentions = false
     static let mention = try? NSRegularExpression(pattern: "(?<!\\S)@[\\p{L}\\p{N}._/-]*")
     var attrs: [NSAttributedString.Key: Any] = [:]
+    var wantFocus = false
 
     override var sort: Sort { .input }
     override var catches: Bool { true }
@@ -24,7 +25,17 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     }
 
     func focus() {
-        editor?.becomeFirstResponder()
+        if window == nil { wantFocus = true } else { editor?.becomeFirstResponder() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard wantFocus, window != nil else { return }
+        wantFocus = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil, self.item != nil else { return }
+            self.editor?.becomeFirstResponder()
+        }
     }
 
     override func show(_ kind: Kind, was: Kind?) {
@@ -52,8 +63,9 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             a.tintColor = uiColor(tint)
             a.keyboardAppearance = dark ? .dark : .light
             configure(a, keys: keys, ret: r)
-            if text != a.text && !said.contains(text) {
+            if text != a.text && text != said.last && a.markedTextRange == nil {
                 a.attributedText = NSAttributedString(string: text, attributes: attrs)
+                said.removeAll()
             } else if was == nil || !sameInk(was, ink) {
                 let keep = a.selectedRange
                 a.attributedText = NSAttributedString(string: a.text, attributes: attrs)
@@ -86,12 +98,15 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             hintAttrs[.foregroundColor] = uiColor(hintColor)
             f.attributedPlaceholder = NSAttributedString(string: hintText, attributes: hintAttrs)
             configure(f, keys: keys, ret: r)
-            if text != (f.text ?? "") && !said.contains(text) { f.text = text }
+            if text != (f.text ?? "") && text != said.last && f.markedTextRange == nil {
+                f.text = text
+                said.removeAll()
+            }
         }
         let named = item?.label ?? ""
         editor?.accessibilityLabel = named.isEmpty ? (hintText.isEmpty ? nil : hintText) : named
         if focus && !typing && editor?.isFirstResponder == false {
-            editor?.becomeFirstResponder()
+            if window == nil { wantFocus = true } else { editor?.becomeFirstResponder() }
         } else if !focus && typing && editor?.isFirstResponder == true {
             editor?.resignFirstResponder()
         }
@@ -252,6 +267,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
 
     override func speak(_ n: Item) {
         super.speak(n)
+        wordless = false
         isAccessibilityElement = false
     }
 
@@ -265,6 +281,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         super.recycle()
         said.removeAll()
         typing = false
+        wantFocus = false
         field?.text = ""
         area?.text = ""
     }

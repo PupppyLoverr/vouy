@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 import QuartzCore
 import os
 
@@ -33,6 +34,10 @@ import os
 
     static func firstFrame(log: Logger) {
         let begun = zero ?? CACurrentMediaTime() - born
+        DispatchQueue.main.async {
+            let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
+            log.notice("first commit \(ms, privacy: .public) ms")
+        }
         let tick = Tick {
             let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
             signposts.emitEvent("first frame")
