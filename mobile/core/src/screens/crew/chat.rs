@@ -265,14 +265,14 @@ impl ChatScreen {
         let sub = if busy { m.doing.clone().unwrap_or_else(|| m.job.clone()) } else { m.job.clone() };
         let avatar = div().w(40.).shrink0().child(face(cx, m, 40., busy));
         let words = col()
-            .shrink(1.)
+            .flex1()
             .child(text(m.name.clone()).font(16., 20.).weight(600).one_line())
             .child(text(sub).font(13., 17.).color(if busy { t.info } else { t.muted }).one_line());
         let who = row()
             .abs()
             .left(70.)
             .top(cx.room.top)
-            .w((cx.room.w - 200.).clamp(120., 400.))
+            .w((cx.room.w - 200.).clamp(100., 400.))
             .h(44.)
             .gap(11.)
             .key("who")

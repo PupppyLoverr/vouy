@@ -153,14 +153,16 @@ impl Screen for Maker {
         } else {
             let palette = colours(looks.as_ref());
             let color = palette.iter().find(|(f, _, _)| *f == self.fur).map_or(hex(0x1d9f8c), |c| c.2);
-            kids.push(row().middle().mt(-6.).pb(18.).child(look::big_made(cx, &self.fur, self.hats.head.as_ref(), color, 170.)));
+            let size = if cx.room.h < 700. { 120. } else { 170. };
+            kids.push(row().middle().mt(-6.).pb(18.).child(look::big_made(cx, &self.fur, self.hats.head.as_ref(), color, size)));
+            let dot = ((cx.room.w.min(560.) - 52.) / 8.).min(36.);
             let dots: Vec<Node> = palette
                 .into_iter()
                 .map(|(fur, name, c)| {
                     let on = fur == self.fur;
-                    let d = if on { 27. } else { 30. };
-                    ring(center().size(36.).round(18.).say(name).role(Role::Button).picked(on), on, ink)
-                        .child(div().size(d).round(15.).bg(c))
+                    let d = if on { dot - 9. } else { dot - 6. };
+                    ring(center().size(dot).round(dot / 2.).say(name).role(Role::Button).picked(on), on, ink)
+                        .child(div().size(d).round(d / 2.).bg(c))
                         .tap(move |s: &mut Maker, _cx| s.fur = fur.clone())
                 })
                 .collect();
@@ -170,14 +172,15 @@ impl Screen for Maker {
             let picked = self.hats.get(part).cloned().unwrap_or_default();
             let options = things(looks.as_ref(), part);
             if part == 0 {
+                let cell = ((cx.room.w.min(560.) - 52.) / 6.).min(52.);
                 let mut pics = Vec::new();
                 for th in options.into_iter().take(6) {
                     let on = th.id == picked;
-                    let d = if on { 43. } else { 48. };
+                    let d = if on { cell - 9. } else { cell - 4. };
                     let hat = (!th.id.is_empty()).then(|| th.id.clone());
                     let pic = look::made(cx, &self.fur, hat.as_ref(), d);
                     pics.push(
-                        ring(center().size(52.).round(26.).say(th.name.clone()).role(Role::Button).picked(on), on, ink)
+                        ring(center().size(cell).round(cell / 2.).say(th.name.clone()).role(Role::Button).picked(on), on, ink)
                             .child(pic)
                             .tap(move |s: &mut Maker, _cx| s.hats.set(0, hat.clone())),
                     );

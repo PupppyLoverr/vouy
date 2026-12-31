@@ -92,16 +92,18 @@ pub fn preview(name: &str, app: &mut App) -> bool {
 
 pub fn panel(cx: &App, head: &str, inside: impl IntoIterator<Item = Node>) -> Node {
     let start = text(head).font(20., 27.).weight(600).track(-0.3).pad(20., 18., 12., 18.).role(Role::Header);
-    let p = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).clip().pb(18.), &cx.t, 34.)
+    let room = (cx.room.h - cx.room.top - 16. - cx.keyboard).max(200.);
+    let body = crate::ui::scroll().key("panel-body").shrink(1.).min_h(0.).child(col().kids(inside));
+    let p = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).max_h(room).clip().pb(18.), &cx.t, 34.)
         .key("panel")
         .flag(act::PANEL)
-        .child(start)
-        .kids(inside);
+        .child(start.shrink0())
+        .child(body);
     div().child(kit::scrim(0.6, 6.)).child(p)
 }
 
 pub fn pair(left: Node, right: Node) -> Node {
-    crate::ui::row().gap(8.).px(18.).child(left.grow(0.).shrink(0.).basis(140.)).child(right)
+    crate::ui::row().gap(8.).px(18.).child(left.grow(0.).shrink(1.).basis(140.).min_w(96.)).child(right.flex1().min_w(0.))
 }
 
 pub fn short_day(cx: &App, at: i64) -> String {
