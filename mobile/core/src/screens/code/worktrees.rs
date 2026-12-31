@@ -180,6 +180,9 @@ impl Screen for Worktrees {
                     }
                     kids.push(one);
                 }
+                if n == 0 {
+                    kids.push(kit::note(&t, "No worktrees yet. A task started in a new one keeps its changes apart."));
+                }
             }
             None => match &got.error {
                 Some(why) => kids.push(kit::failed(&t, why).does(|cx| cx.forget("git"))),

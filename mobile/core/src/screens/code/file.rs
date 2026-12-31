@@ -5,11 +5,11 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::look;
+use super::look::{self, Sure};
 use super::paint;
 use crate::app::{Attached, Cmd, Cx, How, Part, Screen, Theme};
 use crate::kit::{self, Tab};
-use crate::ui::{Axis, Fit, Mood, Node, col, div, icon, image, input, one, rich, row, scroll, stack, text};
+use crate::ui::{Axis, Fit, Mood, Node, col, div, image, input, one, rich, row, scroll, stack, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -61,8 +61,16 @@ pub fn keep(cx: &Cx, name: &str, data: &str) -> Option<String> {
     Some(path.display().to_string())
 }
 
+struct Ready {
+    key: usize,
+    lines: Arc<Vec<String>>,
+    changed: Arc<HashSet<u32>>,
+    most: f32,
+}
+
 pub struct File {
     pub root: String,
+    ready: Option<Ready>,
     pub file: String,
     editing: bool,
     draft: String,
@@ -73,7 +81,7 @@ pub struct File {
 
 impl File {
     pub fn new(root: &str, file: &str) -> Self {
-        Self { root: root.into(), file: file.into(), editing: false, draft: String::new(), hash: None, saving: false, shown: None }
+        Self { root: root.into(), ready: None, file: file.into(), editing: false, draft: String::new(), hash: None, saving: false, shown: None }
     }
 
     fn full(&self) -> String {
@@ -104,17 +112,23 @@ impl File {
         });
     }
 
-    fn code(cx: &Cx, d: &Text, wrap: bool) -> Node {
+    fn code(&mut self, cx: &Cx, d: &Arc<Text>, wrap: bool) -> Node {
         let t = cx.t;
-        let lines: Arc<Vec<String>> = Arc::new(d.text.lines().map(|l| l.replace('\t', "    ")).collect());
-        let changed: Arc<HashSet<u32>> = Arc::new(if d.fresh { (1..=lines.len() as u32).collect() } else { d.changed.iter().copied().collect() });
+        let key = Arc::as_ptr(d) as usize;
+        if self.ready.as_ref().is_none_or(|r| r.key != key) {
+            let lines: Vec<String> = d.text.lines().map(|l| l.replace('\t', "    ")).collect();
+            let changed = if d.fresh { (1..=lines.len() as u32).collect() } else { d.changed.iter().copied().collect() };
+            let most = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
+            self.ready = Some(Ready { key, lines: Arc::new(lines), changed: Arc::new(changed), most });
+        }
+        let Some(r) = &self.ready else { return div() };
         let lang = Arc::new(d.language.clone());
-        let digits = lines.len().to_string().len().max(2) as f32;
+        let digits = r.lines.len().to_string().len().max(2) as f32;
         let num_w = (digits * 8.4 + 23.).max(40.);
-        let rows: Vec<_> = (0..lines.len())
+        let rows: Vec<_> = (0..r.lines.len())
             .map(|i| {
-                let (lines, changed, lang) = (lines.clone(), changed.clone(), lang.clone());
-                let mark = changed.contains(&(i as u32 + 1));
+                let (lines, lang) = (r.lines.clone(), lang.clone());
+                let mark = r.changed.contains(&(i as u32 + 1));
                 let rev = crate::ui::hash((&lines[i], mark, wrap, t.dark));
                 one(i, rev, move || line(&t, i + 1, &lines[i], &lang, mark, wrap, num_w))
             })
@@ -123,8 +137,7 @@ impl File {
         if wrap {
             return body;
         }
-        let most = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
-        scroll().across().child(body.min_w(most * 8.4 + num_w + 24.))
+        scroll().across().child(body.min_w(r.most * 8.4 + num_w + 24.))
     }
 }
 
@@ -181,7 +194,7 @@ impl Screen for File {
             }
         } else {
             let got = cx.get::<Text>("files.read", json!({"path": full}));
-            match &got.data {
+            match got.data.clone() {
                 Some(d) => {
                     place = d.place.clone();
                     size = d.size;
@@ -202,7 +215,7 @@ impl Screen for File {
                     } else if d.text.is_empty() {
                         col().pt(top_pad).child(kit::empty(&t, Mood::Idle, "Empty file", "There is nothing in this file yet."))
                     } else {
-                        scroll().inset(0.).key("read").child(col().pt(top_pad).pb(220.).pl(5.).child(Self::code(cx, d, wrap)))
+                        scroll().inset(0.).key("read").child(col().pt(top_pad).pb(220.).pl(5.).child(self.code(cx, &d, wrap)))
                     }
                 }
                 None => match &got.error {
@@ -218,8 +231,18 @@ impl Screen for File {
                 &t,
                 [
                     kit::part("close", "Cancel").tap(|s: &mut Self, cx| {
-                        s.editing = false;
-                        cx.blur();
+                        let full = s.full();
+                        let same = cx.get::<Text>("files.read", json!({"path": full})).data.is_some_and(|d| d.text == s.draft);
+                        if same {
+                            s.editing = false;
+                            return cx.blur();
+                        }
+                        Sure::ask(cx, "Leave without saving?", "Your edits to this file will be lost.", "Leave", true, |cx| {
+                            cx.under::<Self>(|s, cx| {
+                                s.editing = false;
+                                cx.blur();
+                            });
+                        });
                     }),
                     kit::part("check", "Save").tap(move |s: &mut Self, cx| s.save(cx, h.clone())),
                 ],
@@ -306,7 +329,6 @@ impl Screen for Share {
             rows.push(fold);
         }
         rows.push(ask);
-        let _ = icon;
         kit::sheet(cx, "", None, rows)
     }
 }

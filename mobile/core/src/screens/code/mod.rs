@@ -14,7 +14,7 @@ mod worktrees;
 use serde_json::Value;
 
 use super::Answer;
-use crate::app::{App, Route, Screen};
+use crate::app::{App, Did, Route, Screen};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
@@ -50,7 +50,12 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         "XUndo" => app.open(Route::Undo("button".into())),
         "XFiles" => app.open(Route::Files(aurora, "src/ui".into())),
         "XFile" => app.open(Route::File(aurora, "src/ui/card.rs".into())),
-        "XBrowser" => app.open(Route::Browser(Some("http://localhost:3000/".into()))),
+        "XBrowser" => {
+            app.open(Route::Browser(Some("http://localhost:3000/".into())));
+            for text in browser::DEMO_ERRORS {
+                app.from_web(Did::Console { level: "error".into(), text: text.into() });
+            }
+        }
         "XSim" => app.open(Route::Sim),
         _ => return false,
     }

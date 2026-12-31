@@ -279,7 +279,8 @@ impl Screen for Project {
             cx.again(1000);
         }
         let path = self.path.clone();
-        let buttons = row().gap(8.).pad(0., 20., 12., 20.).kids([
+        let side = if cx.room.w < 360. { 16. } else { 24. };
+        let buttons = row().gap(8.).pad(0., side, 12., side).kids([
             look::button(&t, "Files", false).go(Route::Files(path.clone(), String::new())),
             look::button(&t, "Memory", false).go(Route::Memory),
             look::button(&t, "Worktrees", false).go(Route::Worktrees(path.clone())),

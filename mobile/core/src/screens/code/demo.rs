@@ -261,7 +261,7 @@ fn photo() -> &'static str {
 fn sims(s: &State) -> Value {
     let on = |id: &str| s.on.get(id).copied().unwrap_or(false);
     json!({"machine": "Office Mac mini", "sims": [
-        {"id": "ios:6F1C2A", "kind": "ios", "name": "iPhone 17", "os": "iOS 26.0", "on": on("ios:6F1C2A")},
+        {"id": "ios:6F1C2A", "kind": "ios", "name": "iPhone 17", "os": "iOS 26.0", "on": on("ios:6F1C2A"), "project": "umbrella", "cwd": "/work/umbrella"},
         {"id": "ios:91B0D4", "kind": "ios", "name": "iPad Air", "os": "iOS 26.0", "on": on("ios:91B0D4")},
         {"id": "avd:Pixel_9", "kind": "android", "name": "Pixel 9", "os": "Android", "on": on("avd:Pixel_9")}
     ], "note": null})
