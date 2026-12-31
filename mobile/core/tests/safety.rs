@@ -137,3 +137,19 @@ fn only_sealed_notes_can_approve() {
     assert!(!cmds.iter().any(|c| matches!(c, Cmd::Notify { .. })), "{cmds:?}");
     assert!(matches!(app.top_route(), Some(Route::Task(_) | Route::Tasks)), "{:?}", app.top_route());
 }
+
+#[test]
+fn a_plain_allow_from_the_lock_screen_waits_for_the_unlock() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("plain-allow", r#"{"guard":{"face":true,"after":0}}"#);
+    app.core.start_demo();
+    let id = r#"{"server":"demo","session":"release","run":"release","ask":"demo-ask"}"#;
+    for action in ["allow", "deny"] {
+        app.event(Event::Note { id: id.into(), action: action.into(), text: String::new() });
+        app.settle(Duration::from_millis(100));
+        assert!(words(&app).contains("Vouy is locked"), "{action} opened a task over the lock: {}", words(&app));
+    }
+    app.event(Event::Unlocked { yes: true });
+    app.settle(Duration::from_millis(100));
+    assert!(matches!(app.top_route(), Some(Route::Task(_) | Route::Tasks)), "{:?}", app.top_route());
+}

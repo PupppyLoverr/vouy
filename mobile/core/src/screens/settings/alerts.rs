@@ -386,7 +386,10 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
         "allow" | "deny" => {
             let sealed = read_note(id).get("box").is_some();
             let (Some(run), Some(ask), true) = (data["run"].as_str(), data["ask"].as_str(), sealed) else {
-                open_task(app, &server, &data, task);
+                let (s, d, t) = (server.clone(), data.clone(), task.clone());
+                if !super::guard::hold(move |app| open_task(app, &s, &d, t)) {
+                    open_task(app, &server, &data, task);
+                }
                 return;
             };
             let choice = if action == "allow" { option(&data, "allow_once", "allow_once") } else { option(&data, "reject_once", "reject_once") };
