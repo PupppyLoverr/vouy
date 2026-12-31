@@ -6,6 +6,6 @@
 | Accounts | Optional Vouy sign-in and a Wizlit connection. Keep local projects usable offline. |
 | Platform | A hosted API with per-workspace keys, quotas, rate limits and usage receipts. |
 | Plans | Subscriptions with spending caps and explicit approval before overages. |
-| Mobile | Try Lynx on iOS and Android. Start with task status, approvals and replies. |
+| Mobile | Ship the iPhone and iPad app (`mobile/`): Rust screens with a thin native host, TestFlight, then the App Store. Android next, on the same core. |
 
 These are plans. We have not set release dates.
