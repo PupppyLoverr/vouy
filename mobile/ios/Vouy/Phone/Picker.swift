@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
@@ -115,17 +116,50 @@ import VisionKit
             let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "") : url.pathExtension
+            let kind = UTType(filenameExtension: ext) ?? type
+            if kind.conforms(to: .image), !kind.conforms(to: .jpeg), !kind.conforms(to: .png) {
+                return then(Picker.jpeg(url, to: dir.appendingPathComponent("\(name).jpg")))
+            }
             let target = dir.appendingPathComponent(ext.isEmpty ? name : "\(name).\(ext)")
             then((try? FileManager.default.copyItem(at: url, to: target)) != nil ? target : nil)
         }
     }
 
+    nonisolated static func jpeg(_ source: URL, to target: URL) -> URL? {
+        guard let from = CGImageSourceCreateWithURL(source as CFURL, nil) else { return nil }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 4096] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(from, 0, options), let out = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+        return CGImageDestinationFinalize(out) ? target : nil
+    }
+
+    nonisolated static func flat(_ image: UIImage) -> Data? {
+        let w = image.size.width * image.scale, h = image.size.height * image.scale
+        guard w > 0, h > 0 else { return nil }
+        let k = min(1, 4096 / max(w, h))
+        let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.88) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func kept(_ data: Data?, name: String) {
+        done(data.flatMap { keep($0, name: name) }.map { [$0] } ?? [])
+    }
+
     nonisolated func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         let image = info[.originalImage] as? UIImage
-        let data = image?.jpegData(compressionQuality: 0.88)
         MainActor.assumeIsolated {
             picker.dismiss(animated: true)
-            done(data.flatMap { keep($0, name: "Photo.jpg") }.map { [$0] } ?? [])
+            guard let image else { return done([]) }
+            let got = Hold(value: image)
+            Task { @MainActor in
+                let data = await Task.detached(priority: .userInitiated) { Picker.flat(got.value) }.value
+                self.kept(data, name: "Photo.jpg")
+            }
         }
     }
 

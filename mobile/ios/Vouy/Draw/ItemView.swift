@@ -49,6 +49,7 @@ final class Clipper: UIView {
 final class Press: UIGestureRecognizer {
     var glow = true
     var lit: ((Bool) -> Void)?
+    var spot = CGPoint.zero
     private var start = CGPoint.zero
     private var shown = false
 
@@ -69,6 +70,7 @@ final class Press: UIGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard state == .possible else { return }
+        if let t = touches.first { spot = t.location(in: view) }
         if glow && !shown { light() }
         state = .ended
     }
