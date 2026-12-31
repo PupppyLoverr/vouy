@@ -267,3 +267,17 @@ fn the_mention_list_keeps_the_same_text_field() {
         assert_eq!(field(&app), Some(open), "the text field must stay the same after {said:?}");
     }
 }
+
+#[test]
+fn a_sample_screen_stays_open_when_the_phone_comes_to_the_front() {
+    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-front", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XSecurity".into()) });
+    let mut cmds = app.settle(Duration::from_millis(300));
+    cmds.extend(app.event(Event::Front));
+    assert!(!cmds.iter().any(|c| matches!(c, Cmd::Unlock { .. })));
+    assert!(matches!(app.top_route(), Some(Route::Security)), "{:?}", app.top_route());
+}

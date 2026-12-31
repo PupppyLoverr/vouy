@@ -64,10 +64,11 @@ pub fn preview(name: &str, app: &mut App) -> bool {
     if light {
         app.set_style(|s| s.mode = crate::app::Mode::Light);
     }
-    let lock = name == "XSecurity";
+    let (lock, now) = (name == "XSecurity", app.now());
     app.parts.set::<parts::Guard>(|g| {
         g.face = lock;
         g.hide = lock;
+        g.away = now;
     });
     app.open(Route::More);
     for r in under {

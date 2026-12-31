@@ -14,6 +14,18 @@ pub struct Place<'a> {
 const RIM: &str = "inset 0 .5px .5px rgba(255,255,255,.34), inset 0 1.2px 1px rgba(255,255,255,.12), inset 0 5px 5px -3px rgba(255,255,255,.07), inset 0 -.5px .5px rgba(255,255,255,.32), inset 0 -1.2px 1px rgba(255,255,255,.10), inset 0 -5px 5px -3px rgba(255,255,255,.06), inset .5px 0 .5px rgba(255,255,255,.12), inset -.5px 0 .5px rgba(255,255,255,.12)";
 const RIM_LIGHT: &str = "inset 0 .5px .5px #fff, inset 0 -.5px .5px #fff, 0 0 0 .5px rgba(0,0,0,.10), 0 4px 16px rgba(0,0,0,.09)";
 
+fn mentions(text: &str, tint: Color) -> String {
+    text.split_inclusive(char::is_whitespace)
+        .map(|word| match word.strip_prefix('@') {
+            Some(rest) => {
+                let end = rest.find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '_' | '/' | '-')).unwrap_or(rest.len());
+                format!("<span style=\"color:{}\">@{}</span>{}", tint.css(), esc(&rest[..end]), esc(&rest[end..]))
+            }
+            None => esc(word),
+        })
+        .collect()
+}
+
 fn esc(t: &str) -> String {
     t.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
 }
@@ -240,7 +252,7 @@ fn one(item: &Item, kids: &HashMap<u64, Vec<Arc<Item>>>, place: &Place, out: &mu
             let body = if text.is_empty() {
                 format!("{caret}<span style=\"color:{}\">{}</span>", hint_color.css(), esc(hint))
             } else {
-                format!("{}{caret}", esc(&shown))
+                format!("{}{caret}", if *multi && !matches!(ink.face, Face::Mono | Face::MonoMedium) { mentions(&shown, *tint) } else { esc(&shown) })
             };
             let family = if matches!(ink.face, Face::Mono | Face::MonoMedium) { "'Geist Mono'" } else { "Geist" };
             let weight = match ink.face {

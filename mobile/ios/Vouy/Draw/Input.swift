@@ -8,6 +8,8 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     var typing = false
     var ret: Return = .line
     var lineHeight: CGFloat = 24
+    var mentions = false
+    static let mention = try? NSRegularExpression(pattern: "(?<!\\S)@[\\p{L}\\p{N}._/-]*")
     var attrs: [NSAttributedString.Key: Any] = [:]
 
     override var sort: Sort { .input }
@@ -57,6 +59,8 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
                 a.attributedText = NSAttributedString(string: a.text, attributes: attrs)
                 a.selectedRange = keep
             }
+            mentions = !Fonts.mono(ink.face)
+            light(a)
             var hintAttrs = attrs
             hintAttrs[.foregroundColor] = uiColor(hintColor)
             hint.attributedText = NSAttributedString(string: hintText, attributes: hintAttrs)
@@ -182,6 +186,17 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         return a
     }
 
+    func light(_ a: UITextView) {
+        guard mentions, a.markedTextRange == nil, let ink = attrs[.foregroundColor], let tint = a.tintColor else { return }
+        let all = NSRange(location: 0, length: a.textStorage.length)
+        let found = InputItem.mention?.matches(in: a.text, range: all).map(\.range) ?? []
+        a.textStorage.beginEditing()
+        a.textStorage.addAttribute(.foregroundColor, value: ink, range: all)
+        for r in found { a.textStorage.addAttribute(.foregroundColor, value: tint, range: r) }
+        a.textStorage.endEditing()
+        a.typingAttributes = attrs
+    }
+
     @objc func changed() {
         guard let n = item else { return }
         let t = current
@@ -192,6 +207,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        light(textView)
         changed()
     }
 
