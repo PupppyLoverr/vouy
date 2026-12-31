@@ -218,6 +218,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
 
     override func speak(_ n: Item) {
         super.speak(n)
+        wordless = false
         isAccessibilityElement = false
     }
 
