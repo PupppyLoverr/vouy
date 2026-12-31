@@ -62,7 +62,7 @@ pub fn said(err: &str) -> String {
     if l.contains("Please tell me who you are") || l.contains("empty ident") || l.contains("unable to auto-detect email") {
         return "Git does not know a name and email on the server. Set them with git config user.name and user.email.".into();
     }
-    let l = l.trim_start_matches("fatal:").trim_start_matches("error:").trim();
+    let l = super::machine::clean(l.trim_start_matches("fatal:").trim_start_matches("error:").trim());
     let mut s: String = l.chars().take(240).collect();
     if let Some(c) = s.get(..1) {
         s = c.to_uppercase() + &s[1..];
@@ -240,4 +240,16 @@ fn switch(dir: &Path, name: &str, new: bool) -> Answer {
     let args: &[&str] = if new { &["switch", "-q", "-c", name] } else { &["switch", "-q", name] };
     git(dir, args)?;
     Ok(json!({"current": branch(dir)}))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn git_errors_never_carry_a_key() {
+        let s = super::said("fatal: unable to access 'https://sam:ghp_abcdefgh12345678@github.com/sam/aurora.git/': The requested URL returned error: 403");
+        assert!(!s.contains("ghp_") && !s.contains("sam:") && s.starts_with("Unable to access"), "{s}");
+        assert_eq!(super::said("error: failed to push some refs"), "Failed to push some refs.");
+        let bare = super::said("fatal: unable to access 'https://0123456789abcdef0123456789abcdef01234567@github.com/sam/aurora.git/': 403");
+        assert!(!bare.contains("0123456789abcdef") && bare.contains("github.com"), "{bare}");
+    }
 }

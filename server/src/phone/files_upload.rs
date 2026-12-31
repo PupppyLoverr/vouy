@@ -11,6 +11,7 @@ pub const MOST: u64 = 64 << 20;
 pub const CHUNK: usize = 1 << 20;
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const PART_KEEP: Duration = Duration::from_secs(24 * 60 * 60);
+const OPEN: usize = 8;
 const TOO_BIG: &str = "This file is over 64 MB, too big to send from the phone.";
 
 pub async fn live(at: &Live, ask: &Value) -> Answer {
@@ -105,6 +106,22 @@ pub fn sweep_all(work: &Path, now: SystemTime) -> usize {
     std::fs::read_dir(work).into_iter().flatten().flatten().take(500).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| sweep(&folder(&e.path()), now)).sum()
 }
 
+fn make_room(dir: &Path, me: &str) {
+    let head = format!(".part-{me}-");
+    let mut parts: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&head))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), e.path()))
+        .collect();
+    parts.sort();
+    let extra = (parts.len() + 1).saturating_sub(OPEN);
+    for (_, p) in parts.into_iter().take(extra) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 fn good_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -130,7 +147,11 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     let id = match ask["upload"].as_str() {
         Some(id) if good_id(id) => id.to_string(),
         Some(_) => return Err("That upload is not there anymore. Send the file again.".into()),
-        None => new_id()?,
+        None => {
+            sweep(&dir, SystemTime::now());
+            make_room(&dir, &me);
+            new_id()?
+        }
     };
     let part = dir.join(format!(".part-{me}-{id}"));
     if ask["upload"].is_string() && !part.is_file() {
@@ -223,6 +244,26 @@ mod tests {
         let huge = "A".repeat(CHUNK.div_ceil(3) * 4 + 4);
         std::fs::create_dir_all(top.join("work/umbrella")).unwrap();
         assert_eq!(put(&at, json!({"cwd": "umbrella", "name": "a", "size": 2 * CHUNK as u64, "at": 0, "data": huge})), Err("Send the file in parts of at most 1 MB.".into()));
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn uploads_never_finished_do_not_pile_up() {
+        let top = std::env::temp_dir().join(format!("vouy-upload-pile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("work/aurora")).unwrap();
+        let at = Place { home: top.join("home"), work: top.join("work") };
+        let mut ids = vec![];
+        for _ in 0..OPEN + 4 {
+            ids.push(put(&at, json!({"cwd": "aurora", "name": "a.bin", "size": MOST, "at": 0, "data": "YWJj"})).unwrap()["upload"].as_str().unwrap().to_string());
+        }
+        assert!(answer(&at, "u2", &json!({"cwd": "aurora", "name": "b.bin", "size": 6, "at": 0, "data": "YWJj"})).is_ok());
+        let dir = top.join("work/aurora").canonicalize().unwrap().join(".vouy/uploads");
+        let parts = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".part-")).count();
+        assert_eq!(parts, OPEN + 1);
+        let last = ids.last().unwrap();
+        assert_eq!(put(&at, json!({"cwd": "aurora", "upload": last, "size": MOST, "at": 3, "data": "YWJj"})).unwrap()["got"], 6);
+        assert!(put(&at, json!({"cwd": "aurora", "upload": ids[0], "size": MOST, "at": 3, "data": "YWJj"})).is_err());
         let _ = std::fs::remove_dir_all(&top);
     }
 

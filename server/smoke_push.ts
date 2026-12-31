@@ -69,6 +69,15 @@ need(test.env === "sandbox" && test.type === "alert" && test.payload.aps["mutabl
 need(openBox(test.payload).title === "Notifications work", "only the phone's key opens it");
 need(openBox(test.payload).server === "office", "the message names the server it came from");
 
+const lost = "cd".repeat(32);
+const pair2 = await open({ do: "pair", code: new URL(process.argv[4]!.replace("vouy://", "https://")).searchParams.get("code"), name: "smoke-lost" });
+const key2 = (await pair2.find((v) => v.key || v.error, "a second key")).key;
+const r = await open({ do: "hub", key: key2, v: 1 });
+await r.find((v) => "ok" in v, "hello");
+need((await r.call("push.register", { device: "lost-phone", token: lost, key: mine.toString("base64") })).registered, "a second phone registers");
+const gone = (await p.call("machine.devices")).items.find((d: any) => d.name === "smoke-lost");
+need(gone && (await p.call("machine.remove", { device: gone.id })).removed === "smoke-lost", "the second phone is removed");
+
 const folders = await p.call("folders");
 const q = await open({ do: "hub", key, v: 1 });
 await q.find((v) => "ok" in v, "hello");
@@ -93,6 +102,7 @@ const allow = ask.options.find((o: any) => o.kind === "allow_once");
 need((await p.call("answer", { run, ask: ask.ask, option: allow.id })).gone === false, "the ask can be answered with what the push held");
 const donePost = await post((x) => x.token === token && openBox(x.payload).kind === "done", "a done");
 need(openBox(donePost.payload).body.includes("aurora"), "the end of the task reaches the phone");
+need(!posts.some((x) => x.token === lost), "a removed phone gets no more notifications");
 
 await p.call("push.set", { device, alerts: { hide: true } });
 await nap(100);

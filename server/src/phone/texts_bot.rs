@@ -19,6 +19,7 @@ const LIMIT: usize = 4000;
 const STALE: u64 = 120;
 const QUEUE: usize = 8;
 const TRIES: u32 = 5;
+const ALL_TRIES: u32 = 20;
 const BUSY: &str = "This bot is already running in another Vouy app. Stop it there first.";
 
 fn owner_live(server: &Arc<Server>) -> Live {
@@ -84,6 +85,23 @@ struct Bot {
     waiting: Arc<AtomicUsize>,
     model: Option<String>,
     tries: HashMap<i64, u32>,
+    missed: (String, u32),
+}
+
+fn guess(missed: &mut (String, u32), tries: &mut u32, live: Option<&str>, given: &str) -> bool {
+    let Some(live) = live else { return false };
+    if missed.0 != live {
+        *missed = (live.to_string(), 0);
+    }
+    if *tries >= TRIES || missed.1 >= ALL_TRIES {
+        return false;
+    }
+    if live != given {
+        *tries += 1;
+        missed.1 += 1;
+        return false;
+    }
+    true
 }
 
 fn waiting_words(ahead: usize) -> String {
@@ -122,7 +140,7 @@ pub async fn run(server: Arc<Server>) {
     let (jobs, queue) = mpsc::channel(QUEUE);
     let waiting = Arc::new(AtomicUsize::new(0));
     tokio::spawn(worker(server.clone(), queue, waiting.clone()));
-    let mut bot = Bot { server: server.clone(), jobs, waiting, model: None, tries: HashMap::new() };
+    let mut bot = Bot { server: server.clone(), jobs, waiting, model: None, tries: HashMap::new(), missed: (String::new(), 0) };
     let mut offset = 0i64;
     let mut last_error: Option<String> = None;
     let mut held: Option<(String, super::Held)> = None;
@@ -188,11 +206,7 @@ async fn handle(bot: &mut Bot, c: &Value, token: &str, from: i64, text: &str, m:
     let word = word.split('@').next().unwrap_or(word);
     if word == "/start" && !rest.is_empty() && !allowed {
         let tries = bot.tries.entry(from).or_default();
-        if *tries >= TRIES {
-            return None;
-        }
-        if live_code(c).as_deref() != Some(rest) {
-            *tries += 1;
+        if !guess(&mut bot.missed, tries, live_code(c).as_deref(), rest) {
             return None;
         }
         let name = m["from"]["first_name"].as_str().unwrap_or_default();
@@ -308,6 +322,21 @@ mod tests {
         m.as_object_mut().unwrap().remove("forward_origin");
         m["chat"]["type"] = json!("group");
         assert!(incoming(&m, &[45], 100).is_none());
+    }
+
+    #[test]
+    fn a_pairing_code_can_not_be_guessed_by_many_people() {
+        let mut missed = (String::new(), 0);
+        for person in 0..ALL_TRIES {
+            let mut tries = person % 2;
+            assert!(!guess(&mut missed, &mut tries, Some("123456"), "000000"));
+        }
+        let mut fresh = 0;
+        assert!(!guess(&mut missed, &mut fresh, Some("123456"), "123456"));
+        assert!(guess(&mut missed, &mut fresh, Some("654321"), "654321"));
+        let mut tired = TRIES;
+        assert!(!guess(&mut missed, &mut tired, Some("654321"), "654321"));
+        assert!(!guess(&mut missed, &mut fresh, None, ""));
     }
 
     #[test]

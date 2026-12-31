@@ -104,6 +104,10 @@ impl Gate {
         self.device(key).is_file()
     }
 
+    pub fn knows_hash(&self, h: &str) -> bool {
+        h.len() == 43 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') && self.dir.join("devices").join(h).is_file()
+    }
+
     pub fn device_name(&self, key: &str) -> Option<String> {
         let text = std::fs::read_to_string(self.device(key)).ok()?;
         let v: Value = serde_json::from_str(&text).ok()?;
@@ -145,11 +149,12 @@ mod tests {
         let code = g.new_code().unwrap();
         let key = g.pair(&code, "Laptop\n").unwrap();
         assert!(g.knows(&key) && !g.knows("other") && !g.knows(""));
+        assert!(g.knows_hash(&hash(key.as_bytes())) && !g.knows_hash("../codes") && !g.knows_hash(""));
         assert!(g.pair(&code, "Thief").is_err());
         assert_eq!(g.devices().len(), 1);
         assert_eq!(g.devices()[0].1, "Laptop");
         assert_eq!(g.remove("Laptop"), 1);
-        assert!(!g.knows(&key));
+        assert!(!g.knows(&key) && !g.knows_hash(&hash(key.as_bytes())));
         let other = g.pair(&g.new_code().unwrap(), "Phone").unwrap();
         assert!(!g.leave("") && !g.leave("nope"));
         assert!(g.leave(&other) && !g.knows(&other));

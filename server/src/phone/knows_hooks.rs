@@ -65,7 +65,7 @@ fn script(dir: &Path, command: &str) -> Option<(String, PathBuf)> {
 
 fn row(h: &Value, place: Option<&str>) -> Value {
     let s = |k: &str| h[k].as_str().unwrap_or_default();
-    json!({"id": s("id"), "when": when(s("event"), s("matcher")), "event": s("event"), "command": s("command"), "project": place, "on": s("status") != "disabled", "state": s("status")})
+    json!({"id": s("id"), "when": when(s("event"), s("matcher")), "event": s("event"), "command": crate::phone::machine::clean(s("command")), "project": place, "on": s("status") != "disabled", "state": s("status")})
 }
 
 fn waiting_servers(at: &Place, dir: &Path) -> Vec<String> {
@@ -109,7 +109,7 @@ fn hooks(at: &Place) -> Result<Value, String> {
                 let also = servers.get_or_insert_with(|| waiting_servers(at, &dir)).clone();
                 let found = script(&dir, h["command"].as_str().unwrap_or_default());
                 let count = found.as_ref().and_then(|(_, p)| read_text(p).ok()).map(|(t, _)| lines(&t));
-                asks.push(json!({"project": name, "id": h["id"], "when": when(h["event"].as_str().unwrap_or_default(), h["matcher"].as_str().unwrap_or_default()), "event": h["event"], "command": h["command"], "script": found.map(|f| f.0), "lines": count, "servers": also}));
+                asks.push(json!({"project": name, "id": h["id"], "when": when(h["event"].as_str().unwrap_or_default(), h["matcher"].as_str().unwrap_or_default()), "event": h["event"], "command": crate::phone::machine::clean(h["command"].as_str().unwrap_or_default()), "script": found.map(|f| f.0), "lines": count, "servers": also}));
             } else {
                 items.push(row(h, Some(&name)));
             }
