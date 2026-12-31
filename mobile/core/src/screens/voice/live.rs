@@ -403,22 +403,24 @@ fn watch_task() -> Vec<Out> {
     }
     l.call.work(busy, doing);
     let ask = v.asks.first().map(|a| {
-        let pick = |allow: bool| a.choices.iter().find(|c| c.kind.starts_with(if allow { "allow" } else { "reject" })).map(|c| c.id.clone());
-        Ask {
-            id: a.id.clone(),
-            question: speakable(&a.question),
-            detail: a.detail.clone(),
-            note: "You can just say yes".into(),
-            more: String::new(),
-            yes: pick(true).or_else(|| a.choices.first().map(|c| c.id.clone())).unwrap_or_default(),
-            no: pick(false).or_else(|| a.choices.last().map(|c| c.id.clone())).unwrap_or_default(),
-        }
+        let (yes, no) = picks(&a.choices);
+        Ask { id: a.id.clone(), question: speakable(&a.question), detail: crate::safe::shown_plainly(&a.detail), note: "You can just say yes".into(), more: String::new(), yes, no }
     });
     out.extend(l.call.asked(ask));
     if l.armed {
         l.call.log = lines;
     }
     out
+}
+
+fn picks(choices: &[crate::view::AskChoice]) -> (String, String) {
+    let find = |kind: &str| choices.iter().find(|c| c.kind == kind);
+    let some = choices.iter().filter(|c| !c.kind.ends_with("_always"));
+    let yes = find("allow_once").or_else(|| choices.iter().find(|c| c.kind.starts_with("allow") && c.kind != "allow_always"));
+    let no = find("reject_once").or_else(|| choices.iter().find(|c| c.kind.starts_with("reject")));
+    let yes = yes.or_else(|| if no.is_none() { some.clone().next() } else { None });
+    let no = no.or_else(|| some.last());
+    (yes.map(|c| c.id.clone()).unwrap_or_default(), no.map(|c| c.id.clone()).unwrap_or_default())
 }
 
 fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
@@ -454,4 +456,22 @@ fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
 
 pub fn pretend(call: Call, name: &str) {
     *live() = Some(Live::new(call, name.into(), None));
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::view::AskChoice;
+
+    fn c(id: &str, kind: &str) -> AskChoice {
+        AskChoice { id: id.into(), name: String::new(), kind: kind.into() }
+    }
+
+    #[test]
+    fn a_spoken_yes_never_means_always() {
+        let all = [c("always", "allow_always"), c("once", "allow_once"), c("no", "reject_once")];
+        assert_eq!(super::picks(&all), ("once".to_string(), "no".to_string()));
+        let odd = [c("always", "allow_always"), c("no", "reject_always")];
+        assert_eq!(super::picks(&odd).0, "");
+        assert_eq!(super::picks(&[c("a", "other"), c("b", "other")]), ("a".to_string(), "b".to_string()));
+    }
 }
