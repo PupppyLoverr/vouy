@@ -240,8 +240,7 @@ impl Screen for Search {
         let t = cx.t;
         let q = cx.draft(KEY).text.clone();
         let asked = self.asked.get_or_insert_with(|| q.clone()).clone();
-        if asked != q && self.pending != q {
-            self.pending = q.clone();
+        if kit::ask_later(&q, &asked, &mut self.pending) {
             let want = q.clone();
             cx.after(200, move |s: &mut Search, cx| {
                 if cx.draft(KEY).text == want {

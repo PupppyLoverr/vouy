@@ -217,3 +217,21 @@ fn after_is_safe_from_view() {
     app.open(Route::Home);
     app.settle(Duration::from_millis(100));
 }
+
+#[test]
+fn a_picked_photo_is_kept_and_gives_a_colour() {
+    let mut app = start("photo", 390., 844.);
+    let path = format!("{}/src/screens/code/sim.jpg", env!("CARGO_MANIFEST_DIR"));
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    app.open(Route::Photo);
+    app.settle(Duration::from_millis(100));
+    let picked = vouy_mobile::app::Picked { name: "sim.jpg".into(), mime: "image/jpeg".into(), path, size };
+    app.event(Event::Files { files: vec![picked] });
+    let until = Instant::now() + Duration::from_secs(5);
+    while app.style().wall.tint.is_none() && Instant::now() < until {
+        app.settle(Duration::from_millis(50));
+    }
+    let wall = app.style().wall;
+    assert!(wall.photo.as_deref().is_some_and(|p| p.starts_with(&app.data.join("walls").display().to_string())), "{:?}", wall.photo);
+    assert!(wall.tint.is_some());
+}

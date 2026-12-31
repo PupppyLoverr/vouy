@@ -47,6 +47,13 @@ pub struct Chat {
     heard: Option<i64>,
 }
 
+fn fresh(heard: &mut Option<i64>, last: i64, ready: bool) -> bool {
+    if !ready {
+        return false;
+    }
+    heard.replace(last).is_some_and(|was| was != last)
+}
+
 impl Chat {
     pub fn new(id: &str, upto: Option<i64>) -> Self {
         Self {
@@ -141,16 +148,13 @@ impl Chat {
     }
 
     fn aloud(&mut self, cx: &mut Cx, v: &TaskView) {
-        if self.upto.is_some() || v.opening || v.state != TaskState::Idle {
-            return;
-        }
         let last = self.order.iter().rev().find_map(|id| match self.rows.get(id).map(|(r, _)| &r.kind) {
             Some(RowKind::Answer { text, .. }) => Some((*id, text.clone())),
             _ => None,
         });
         let (id, words) = last.unwrap_or((0, String::new()));
-        let Some(was) = self.heard.replace(id) else { return };
-        if was != id && !words.is_empty() && self.speaking.is_none() && cx.parts.get::<Phone>().aloud {
+        let ready = self.upto.is_none() && !v.opening && v.online && v.state == TaskState::Idle;
+        if fresh(&mut self.heard, id, ready) && !words.is_empty() && self.speaking.is_none() && cx.parts.get::<Phone>().aloud {
             self.speak(cx, &words);
         }
     }
@@ -540,6 +544,17 @@ fn chat_top(cx: &Cx) -> Node {
 mod tests {
     use super::*;
     use crate::view::{FileChange, StepIcon, StepView};
+
+    #[test]
+    fn only_answers_that_come_later_are_read() {
+        let mut heard = None;
+        assert!(!fresh(&mut heard, 0, false));
+        assert!(!fresh(&mut heard, 7, false));
+        assert!(!fresh(&mut heard, 7, true));
+        assert!(!fresh(&mut heard, 7, true));
+        assert!(!fresh(&mut heard, 9, false));
+        assert!(fresh(&mut heard, 9, true));
+    }
 
     fn row(id: i64, kind: RowKind) -> Row {
         Row { id, kind }

@@ -131,12 +131,10 @@ impl Screen for Backdrop {
             let p = photo.clone();
             tiles.push(thumb(cx, Some(photo), "Your photo", wall.photo.is_some(), w).does(move |cx| {
                 let p = p.clone();
-                style_set(cx, |s| {
-                    if s.wall.photo.as_deref() != Some(&p) {
-                        let tint = super::tint::of_file(Path::new(&p));
-                        s.wall = Wall { name: "photo".into(), photo: Some(p), dim: 0.22, tint, ..Wall::default() };
-                    }
-                });
+                if cx.style().wall.photo.as_deref() != Some(&p) {
+                    style_set(cx, |s| s.wall = Wall { name: "photo".into(), photo: Some(p.clone()), dim: 0.22, ..Wall::default() });
+                    tint_later(cx, p);
+                }
                 cx.open(Route::Adjust);
             }));
         }
@@ -264,16 +262,15 @@ impl Screen for Adjust {
                     .node(&t)
                     .switched(|_: &mut Adjust, cx, on| {
                         let missing = cx.style().wall.photo.filter(|p| p.starts_with('/') && cx.style().wall.tint.is_none());
-                        let tint = missing.and_then(|p| super::tint::of_file(Path::new(&p)));
                         style_set(cx, |s| {
                             s.wall.take = on;
-                            if tint.is_some() {
-                                s.wall.tint = tint;
-                            }
                             if s.chat_wall.is_some() {
                                 s.chat_wall = Some(s.wall.clone());
                             }
                         });
+                        if let Some(p) = missing {
+                            tint_later(cx, p);
+                        }
                     }),
             )
             .child(
@@ -304,18 +301,18 @@ fn took(cx: &mut Cx, files: &[crate::app::Picked]) -> bool {
         return false;
     }
     let path = dest.to_string_lossy().to_string();
-    let tint = super::tint::of_file(&dest);
     let old = cx.parts.get::<Seen>().photo.clone();
     cx.parts.set::<Seen>(|s| s.photo = Some(path.clone()));
     if let Some(old) = old.filter(|o| o.starts_with('/') && *o != path) {
         let _ = std::fs::remove_file(old);
     }
     style_set(cx, |s| {
-        s.wall = Wall { name: "photo".into(), photo: Some(path), dim: 0.22, tint, ..Wall::default() };
+        s.wall = Wall { name: "photo".into(), photo: Some(path.clone()), dim: 0.22, ..Wall::default() };
         if s.chat_wall.is_some() {
             s.chat_wall = Some(s.wall.clone());
         }
     });
+    tint_later(cx, path);
     true
 }
 
@@ -536,6 +533,22 @@ impl Screen for CrewLook {
         let list = kit::list(cx, "Crew", 140., [cards, group]);
         kit::page(cx, list, [title_bar(cx, None), kit::tabs_only(cx, Tab::More)])
     }
+}
+
+fn tint_later(app: &mut crate::app::App, path: String) {
+    let file = path.clone();
+    let work = async move { tokio::task::spawn_blocking(move || super::tint::of_file(Path::new(&file))).await.ok().flatten() };
+    app.spawn(work, move |app, tint| {
+        if tint.is_some() {
+            app.set_style(|s| {
+                for w in std::iter::once(&mut s.wall).chain(s.chat_wall.as_mut()) {
+                    if w.photo.as_deref() == Some(path.as_str()) {
+                        w.tint = tint;
+                    }
+                }
+            });
+        }
+    });
 }
 
 fn moved(app: &crate::app::App, path: &str) -> Option<String> {

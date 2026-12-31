@@ -772,3 +772,31 @@ pub fn keep(cx: &mut App, key: &str, text: Option<&str>) {
 pub fn kept(cx: &mut App, key: &str) -> Option<String> {
     cx.drafts.remove(&format!("kept:{key}")).map(|d| d.text)
 }
+
+pub fn ask_later(q: &str, asked: &str, pending: &mut String) -> bool {
+    if q == asked {
+        *pending = q.to_string();
+        return false;
+    }
+    if q == pending {
+        return false;
+    }
+    *pending = q.to_string();
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ask_later;
+
+    #[test]
+    fn a_search_typed_again_still_asks() {
+        let mut pending = String::new();
+        assert!(ask_later("a", "", &mut pending));
+        assert!(!ask_later("a", "", &mut pending));
+        assert!(!ask_later("", "", &mut pending));
+        assert!(ask_later("a", "", &mut pending));
+        assert!(ask_later("ab", "", &mut pending));
+        assert!(!ask_later("ab", "ab", &mut pending));
+    }
+}

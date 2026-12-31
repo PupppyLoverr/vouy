@@ -104,8 +104,7 @@ fn task_row(t: &Theme, id: &str, title: &str, sub: &str, (picking, on, last): (b
 impl Screen for Archive {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        if self.q != self.asked && self.q != self.pending {
-            self.pending = self.q.clone();
+        if kit::ask_later(&self.q, &self.asked, &mut self.pending) {
             let q = self.q.clone();
             cx.after(200, move |s: &mut Archive, _| {
                 if s.q == q {
