@@ -1298,3 +1298,22 @@ fn j11_search_and_keep_tasks_tidy() {
 fn rest2() {
     p.done("search and tidy");
 }
+
+#[test]
+fn j12_a_memory_reaches_the_next_task() {
+    let Some((_l, rig, phone, dir)) = begin("a memory") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("add a memory");
+    p.tap("More");
+    p.tap("Memory");
+    p.tap("Add a memory");
+    p.typ("Staging is at", "The staging box is called kestrel-seven");
+    p.tap("Remember");
+    p.see("The staging box is called kestrel", 5);
+    p.step("the next task knows it");
+    start_task(&mut p, "Where is staging?");
+    p.see("done: hello", 15);
+    let sys = fs::read_to_string(rig.top.join("model.log.sys")).unwrap_or_default();
+    p.check(sys.lines().last().is_some_and(|l| l.contains("kestrel-seven")), "the memory is in what the model is told");
+    p.done("a memory");
+}

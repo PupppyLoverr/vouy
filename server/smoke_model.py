@@ -7,6 +7,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(s):
         r=json.loads(s.rfile.read(int(s.headers["content-length"])))
         open(sys.argv[2],"a").write(json.dumps({"auth":s.headers.get("authorization"),"tools":[t["function"]["name"] for t in r.get("tools",[])],"last":r["messages"][-1]})+"\n")
+        open(sys.argv[2]+".sys","a").write(json.dumps("".join(m["content"] if isinstance(m["content"],str) else json.dumps(m["content"]) for m in r["messages"] if m["role"]=="system"))+"\n")
         last=r["messages"][-1]; text=json.dumps(last)
         users=[m for m in r["messages"] if m["role"]=="user"]; u=json.dumps(users[-1]) if users else ""
         names=[t["function"]["name"] for t in r.get("tools",[])]
