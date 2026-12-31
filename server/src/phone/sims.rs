@@ -20,7 +20,8 @@ const NO_ANDROID: &str = "Android emulators need the Android tools on this compu
 static WATCHES: OnceLock<Mutex<HashMap<(String, String), tokio::task::AbortHandle>>> = OnceLock::new();
 static POINTS: OnceLock<Mutex<HashMap<String, (f64, f64)>>> = OnceLock::new();
 static PLACES: OnceLock<Mutex<HashMap<(String, String), PathBuf>>> = OnceLock::new();
-static LAST: OnceLock<Mutex<HashMap<String, (Vec<u8>, &'static str, Instant)>>> = OnceLock::new();
+type Kept = (Vec<u8>, &'static str, Instant);
+static LAST: OnceLock<Mutex<HashMap<String, Kept>>> = OnceLock::new();
 const FRESH: Duration = Duration::from_millis(1500);
 const NO_TURN: &str = "iPhone simulators can only be turned in the Simulator app on the Mac.";
 

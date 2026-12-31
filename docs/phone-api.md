@@ -4,7 +4,7 @@ How the Vouy phone app talks to a Vouy server. `docs/mobile-app-plan.md` explain
 
 The phone pairs once with a `vouy://` link, opens a WebSocket to the server and says `{"do": "hub", "key": ..., "v": 1}`. After that every request is one JSON object with an `id` and an `op`, and every answer carries the same `id` with either `ok` or `error`. An `error` is a plain sentence that can be shown to a person as it is.
 
-The server also sends lines nobody asked for: `{"list": row}` when a task changes, `{"news": "<area>"}` when something in an area changed and should be read again, and `{"run": ...}` lines for tasks the phone has open.
+The server also sends lines nobody asked for: `{"list": row}` when a task changes, `{"news": "<area>"}` when something in an area changed and should be read again, and `{"run": ...}` lines for tasks the phone has open. These reach every phone of the same person, so a change made on one phone shows on the others without asking. A `news` line may carry more fields (such as `folder`); a phone that only reads `news` still works.
 
 Task rows carry `session`, `title`, `cwd`, `project`, `state` (`working`, `waiting`, `failed` or `idle`), `started`, `doing` (a few words such as "Editing card.rs", only while it works), `question` (it waits for an answer, not a permission), `from` (`tide`, `crew`, `flock` or null), `pinned`, `archived`, `files`, `added`, `removed` and `why`. A `list` line may leave out the last ones; the phone keeps what it knew.
 
@@ -12,6 +12,7 @@ Run every live check with `VOUY_ENGINE=/path/to/vouy server/smoke_phone.sh`, or 
 
 Areas:
 
+- [hub: tasks, live](#hub-tasks-live)
 - [sessions](#sessions)
 - [files](#files)
 - [git](#git)
@@ -30,6 +31,32 @@ Areas:
 - [texts: send Vouy a task from another app](#texts-send-vouy-a-task-from-another-app)
 - [push: notifications on the phone](#push-notifications-on-the-phone)
 - [machine: this server (live)](#machine-this-server-live)
+
+## hub: tasks, live
+
+The ops without a dot belong to the hub itself (`server/src/hub.rs`).
+
+| op | request | answer |
+|---|---|---|
+| `list` | `{"cursor":null}` | `{"sessions":[row,...],"next":"<cursor or null>"}`, newest first. Rows: see the top of this file and [sessions](#sessions). |
+| `folders` | `{}` | `{"work":"/work","folders":["aurora","site"]}` |
+| `new_folder` | `{"name":"aurora"}` | `{"path":"/work/aurora"}` |
+| `new` | `{"cwd":"/work/aurora"}` | `{"run","session","cwd","title","reset","state","options","commands","cursor","upto"}`, then the task's lines |
+| `open` | `{"session":"a0eX","cwd":"/work/aurora","run":"<last run or null>","after":<last seq>}` | the same as `new`. With the same `run` and `after`, only what the phone missed comes again; `reset:true` means start over. |
+| `prompt` | `{"run":"c2b3","key":"<unique>","prompt":[{"type":"text","text":"..."}]}` | `{"steer":false}`. While a turn runs a text joins it (`steer:true`). The same `key` twice gives one answer. |
+| `answer` | `{"run","ask":"hub-17","option":"allow_once"}` | `{"gone":false}`; `gone:true` when someone answered first |
+| `stop` | `{"run"}` | `{}` |
+| `option` | `{"run","config":"model","value":"fake-1"}` | `{}`; then `{"run","options":[...]}` |
+| `history` | `{"run","cursor":"..."}` | older parts of the task |
+| `rename` | `{"run","title":"Release 0.4.2"}` or `{"session":"a0eX","title":"Release 0.4.2"}` | `{}`. With `session` the task need not be open: the server opens it for a moment. A name must be on one line: "Give the task a name on one line." Then every phone of that person gets the new `{"list": row}`. |
+| `leave` | `{"run"}` | `{}`; this phone stops getting the task's lines |
+
+Lines for an open task: `{"run","seq","msg"}` (the engine's updates, in order), `{"run","turn":"start"}`,
+`{"run","turn":"end","stopReason":"end_turn"}` or, when the turn failed, `{"run","turn":"end","error":"Invalid request"}`
+with the plain reason (the same words as the row's `why`), `{"run","ask","open":true,"msg"}` and `{"run","ask","open":false}`,
+`{"run","options":[...]}`, and `{"run","over":true,"error":"..."}` when the engine stopped.
+
+A task whose first turn failed keeps its first words as its `title` (the engine would call it "Untitled session").
 
 ## sessions
 
@@ -61,7 +88,7 @@ Each row of `{"op":"list"}` now also has:
 | `sessions.fork` | `{"session":"a0eX","turn":2}` (`turn` = keep through the 2nd message you sent; leave out to duplicate the whole task) | `{"session":"Bq9...","cwd":"/work/aurora","title":"Release 0.4.2"}`. Open it with the hub's `open`. |
 | `sessions.share` | `{"session":"a0eX"}` | `{"title":"Release 0.4.2","text":"# Release 0.4.2\n\n**You:** ship it\n\n**Vouy:** Done ...","cut":false}` |
 
-Rename uses the hub's `rename`. Pins and archives are kept in `~/.vouy/tasks.json` of the engine's home (`{"pinned_threads":[...],"archived_threads":[...],"archived_at":{"id":unix}}`, the desktop's names).
+Rename uses the hub's `rename` (it works on a task that is not open). After a pin or an archive, every phone of that person gets the changed `{"list": row}` with `pinned` and `archived`. Pins and archives are kept in `~/.vouy/tasks.json` of the engine's home (`{"pinned_threads":[...],"archived_threads":[...],"archived_at":{"id":unix}}`, the desktop's names).
 
 ### Archive (XArchive)
 
@@ -181,6 +208,11 @@ Paths: every `path` is either absolute or relative to the server's work folder (
 Times are unix seconds. Sizes are bytes. Lists stop at 500 rows and then say `"cut": true`.
 
 Screens: XProjects, XProject (header), XFiles, XFile, XSearch (files part).
+
+After `files.write`, `files.rename`, `files.mkdir` and `files.upload`, every phone of that person gets
+`{"news":"files","folder":"aurora"}` and `{"news":"git","folder":"aurora"}` (`folder`: the project). Many changes in a row
+give one of each about every 1.5 seconds, not one per change. `git.commit`, `git.push`, `git.switch`, `git.branch` and the
+worktree ops send `{"news":"git","folder":...}` the same way.
 
 ### files.projects
 
@@ -588,7 +620,7 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 | `sims.start` | `{"sim":"ios:6F1C..."}` | `{"on":true}` (waits until it has started, up to two minutes). Starting an `avd:` emulator answers `{"on":true,"id":"android:emulator-5554"}`: use that id from then on. |
 | `sims.stop` | `{"sim":"ios:6F1C..."}` | `{"on":false}` |
 | `sims.shot` | `{"sim":"ios:6F1C..."}` | `{"image":"<base64>","mime":"image/jpeg","width":786,"height":1704}` |
-| `sims.watch` | `{"sim":"ios:6F1C...","seconds":30}` | `{"watching":30}`; then pictures arrive on their own as `{"news":"sims","sim":"ios:6F1C...","image":"<base64>","mime":"image/jpeg","at":1798710000}` about twice a second, for up to 60 seconds. Ask again to go on; `seconds:0` stops. |
+| `sims.watch` | `{"sim":"ios:6F1C...","seconds":30}` | `{"watching":30}`; then `{"news":"sims","sim":"ios:6F1C...","at":1798710000}` arrives about twice a second, for up to 60 seconds, each time the server has a new picture. Fetch it with `sims.shot`, which answers from that picture at once. The news itself carries no picture. Ask again to go on; `seconds:0` stops. |
 | `sims.tap` | `{"sim":"ios:6F1C...","x":0.5,"y":0.82}` (0 to 1 across the screen picture) | `{}` |
 | `sims.swipe` | `{"sim":"ios:6F1C...","x":0.5,"y":0.8,"x2":0.5,"y2":0.2}` (from x,y to x2,y2, 0 to 1 like a tap) | `{}` |
 | `sims.rotate` | `{"sim":"android:emulator-5554","turn":"left"}` (`up`, `left`, `right` or `down`) | `{"turn":"left"}`. Android only: iPhone simulators answer "iPhone simulators can only be turned in the Simulator app on the Mac." The phone turns its frame only when this works. |
@@ -660,7 +692,7 @@ Block types: `h1`, `h2`, `h3`, `p`, `bullet`, `number` (with `n`), `check` (with
   {"id":"i10","kind":"text","x":104,"y":1064,"w":260,"h":80,"text":"Do we keep the yearly toggle?","color":"yellow","hex":"#e8c04a"}],
  "box":[40,240,708,1000]}
 ```
-Kinds: `box`, `ellipse`, `text`, `note` (x, y, w, h), `arrow` (from, to), `pen` (points). Units are pixels, y goes down, later items are on top. Colours: `ink`, `red`, `orange`, `yellow`, `green`, `blue`, `purple` or `#rrggbb`; `hex` is the colour to paint. Items of a kind this version can't draw come as `{"id","kind":"unknown"}`; leave them alone. A drawable item that has no id or shares one gets `i<n>` the way the desktop gives it, and that id is written to the file with the next edit.
+An empty board has `"items":[]` and `"box":[0,0,0,0]`, also in `studio.list` previews; `items` is never null. Kinds: `box`, `ellipse`, `text`, `note` (x, y, w, h), `arrow` (from, to), `pen` (points). Units are pixels, y goes down, later items are on top. Colours: `ink`, `red`, `orange`, `yellow`, `green`, `blue`, `purple` or `#rrggbb`; `hex` is the colour to paint. Items of a kind this version can't draw come as `{"id","kind":"unknown"}`; leave them alone. A drawable item that has no id or shares one gets `i<n>` the way the desktop gives it, and that id is written to the file with the next edit.
 
 **design**
 ```json
@@ -1968,7 +2000,7 @@ For XProfile. Request: `{}`
 ```
 
 - `picture`: a `data:image/jpeg;base64,...` string when one was set, else null (show the letter on `color`).
-- `team` is null without an organization; `signin` is then `Linked with this server's code`.
+- Without an organization `team`, `role` and `role_label` are null (show no team row) and `signin` is `Linked with this server's code`. `name` is `You` until one is set; `does` is then `""`.
 
 ### team.me_set
 
@@ -2081,8 +2113,9 @@ Plaintext JSON, ready to show:
 
 - `kind`: `ask`, `done`, `failed`, `tide`.
 - `cut`: true when the command was shortened. Then show no Allow button, only Open (plan section 7).
-- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` and has no task fields,
+- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` (whatever the kind) and has no task fields,
   and the `ASK` category is left out, so the notification has no Allow buttons (it opens the app instead).
+  The Live Activity then holds only `{"title":null,"state":"working","since":...,"doing":null,"server":...}`: no title, words or project, sealed or not, so the Lock Screen shows "Vouy".
 - To answer from the Lock Screen, open the hub, `open` the session with `run`, then `answer` with `ask` and the option id.
 
 Live Activity (Progress on the Lock Screen): the phone may also send an ActivityKit push token per task. Updates go with
@@ -2169,7 +2202,7 @@ admin can update, see every device, or remove one. A member sees only their own
 connections in `machine.devices`.
 
 #### machine.info
-Ask: `{}`.
+Ask: `{}`, or `{"check": true}` from the Runtime screen.
 ```json
 {"name": "Office Mac mini", "address": "office.example.com:7332",
  "version": "0.1.51", "server": "0.1.51", "engine": "0.1.51",
@@ -2180,8 +2213,11 @@ Ask: `{}`.
 - `name`: `VOUY_NAME`, else the computer's name (not a Docker container id), else
   the host from `VOUY_HOST` when it is a name rather than an address, else "Vouy server".
 - `version`: the Vouy version to show ("Vouy 0.1.51"): the engine's. `server`: this server program's.
-- `latest`: the newest Vouy, or null when it can't be checked right now
-  (checked at most once an hour). `update_ready`: `latest` is newer than `version`.
+- `latest`: the newest Vouy the server knows of, or null when it has not learned it yet.
+  The server asks vo.uy in the background, never while an answer waits: about a minute after it
+  starts, then once a day, and when a phone sends `check` (at most every 10 minutes, or again
+  when the last try failed). It says nothing when it is offline. When the answer brings a new
+  version, the phone that asked gets `{"news":"machine"}`. `update_ready`: `latest` is newer than `version`.
 - `can_update`: `machine.update` really works here. When false, `how` says in
   one sentence how to update instead. Null when `can_update` is true.
 - `devices`: phones and computers known ("Phones and computers 3"). `online`: connected now.
@@ -2254,3 +2290,11 @@ Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own l
 - Keys, tokens, pairing links and anything that looks like one are replaced with `[hidden]` in both.
   After a name like `password:`, `api_key=`, `"token":`, `--password` or `Authorization:` the rest
   of the line is hidden, and so is a password inside a link (`https://[hidden]@example.com`).
+
+## Ops only the server sends
+
+The server runs some ops of its own in a short-lived helper. A phone has no use for them and should not send them:
+`accounts.row`, `accounts.save_signin`, `crew.post`, `crew.prompt`, `crew.reply`, `crew.task_next`, `crew.task_done`,
+`crew.task_halt`, `crew.task_resume`, `git.describe`, `git.mark_begin`, `git.mark_end`, `git.told`, `git.turns`,
+`sessions.forget`, `texts.paired`, `texts.bot_error`, `tides.begin`, `tides.due`, `tides.finish`, `tides.settle`, `tides.touch`.
+The `git.*` and `sessions.forget` ones answer a phone with "This server is older or newer than your app. Update both."
