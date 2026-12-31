@@ -919,20 +919,10 @@ pub fn begin(at: &Home, ask: &Value) -> Answer {
     finish(at, &sid);
     let base = base(at);
     let pend = pending(&base, &sid).ok_or("That task is not known.")?;
-    let mut records = load(&base, &sid);
-    let told: Vec<(String, Vec<String>)> = records.values().filter(|r| r.undone_paths() != r.told).map(|r| (r.id.clone(), r.undone_paths())).collect();
+    let records = load(&base, &sid);
     let real = canonical(&cwd).unwrap_or(cwd.clone());
-    let said_note = note(records.values(), &real);
-    if !told.is_empty()
-        && let Some(path) = record_path(&base, &sid)
-    {
-        for r in records.values_mut() {
-            if let Some((_, paths)) = told.iter().find(|(id, _)| *id == r.id) {
-                r.told.clone_from(paths);
-            }
-        }
-        write_records(&path, &records);
-    }
+    let said_note = note(records.values(), &real).filter(|_| ask["command"].as_bool() != Some(true));
+    let told: Vec<Value> = records.values().filter(|r| said_note.is_some() && r.undone_paths() != r.told).map(|r| json!([r.id, r.undone_paths()])).collect();
     let deadline = Instant::now() + Duration::from_secs(30);
     let place = Place::resolve(&base, &at.home, &cwd).map_err(|w| w.text().to_string())?;
     let snap = place.snapshot(deadline).map_err(|w| w.text().to_string())?;
@@ -951,7 +941,27 @@ pub fn begin(at: &Home, ask: &Value) -> Answer {
     }
     let temp = pend.with_extension("tmp");
     std::fs::write(&temp, v.to_string()).and_then(|_| std::fs::rename(&temp, &pend)).map_err(|_| "Files could not be saved for Undo.".to_string())?;
-    Ok(json!({"note": said_note}))
+    Ok(json!({"note": said_note, "told": told}))
+}
+
+pub fn told(at: &Home, ask: &Value) -> Answer {
+    let base = base(at);
+    let path = record_path(&base, &text_of(ask, "session")).ok_or("That task is not known.")?;
+    let told: Vec<(String, Vec<String>)> = ask["told"].as_array().into_iter().flatten().filter_map(|t| Some((t[0].as_str()?.to_string(), strings(&t[1])))).collect();
+    let mut records = read_records(&base, &path);
+    for r in records.values_mut() {
+        if let Some((_, paths)) = told.iter().find(|(id, _)| *id == r.id) {
+            r.told.clone_from(paths);
+        }
+    }
+    if !told.is_empty() {
+        write_records(&path, &records);
+    }
+    Ok(json!({}))
+}
+
+pub fn is_command(said: &str) -> bool {
+    said.trim().strip_prefix('/').is_some_and(|t| !t.split_whitespace().next().unwrap_or_default().contains('/'))
 }
 
 pub fn end(at: &Home, ask: &Value) -> Answer {
@@ -980,7 +990,8 @@ pub fn list(at: &Home, ask: &Value) -> Answer {
         }
         turns.push(t);
     }
-    Ok(json!({"now": {"files": now.len()}, "turns": turns, "start": {"files": 0}, "keep_days": KEEP_MS / 86_400_000}))
+    let roots: HashSet<String> = records.values().map(|r| slashes(&r.root)).collect();
+    Ok(json!({"now": {"files": now.len()}, "turns": turns, "start": {"files": 0}, "keep_days": KEEP_MS / 86_400_000, "roots": roots}))
 }
 
 fn mode_of(ask: &Value) -> Mode {
@@ -1040,9 +1051,9 @@ fn apply(at: &Home, sid: &str, targets: Vec<&Record>, mode: Mode) -> Answer {
 
 pub fn back(at: &Home, ask: &Value) -> Answer {
     let sid = text_of(ask, "session");
-    let to = ask["ord"].as_i64().unwrap_or(-1);
+    let to = ask["ord"].as_i64().unwrap_or(-1).max(0);
     let records = load(&base(at), &sid);
-    let targets: Vec<&Record> = records.values().rev().filter(|r| r.ord as i64 > to && r.undone.is_none() && !r.changes.is_empty()).collect();
+    let targets: Vec<&Record> = records.values().rev().filter(|r| r.ord as i64 >= to && r.undone.is_none() && !r.changes.is_empty()).collect();
     apply(at, &sid, targets, mode_of(ask))
 }
 
@@ -1058,18 +1069,29 @@ static MARKS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn mark_begin(server: &Arc<Server>, session: &str, cwd: &str, said: &str) -> Option<String> {
     let overlapped = server.hub.working_in(cwd, session);
-    let ask = json!({"session": session, "cwd": cwd, "said": said.chars().take(400).collect::<String>(), "overlapped": overlapped});
+    let ask = json!({"session": session, "cwd": cwd, "said": said.chars().take(400).collect::<String>(), "overlapped": overlapped, "command": is_command(said)});
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let (server, sid) = (server.clone(), session.to_string());
+    let (bg, sid) = (server.clone(), session.to_string());
     tokio::spawn(async move {
         let _one = MARKS.lock().await;
-        let got = super::super::helper_on(&server, "git.mark_begin", &ask).await;
+        let got = super::super::helper_on(&bg, "git.mark_begin", &ask).await;
         if tx.send(got).is_err() {
-            let _ = super::super::helper_on(&server, "git.mark_end", &json!({"session": sid, "drop": true})).await;
+            let _ = super::super::helper_on(&bg, "git.mark_end", &json!({"session": sid, "drop": true})).await;
         }
     });
     let got = tokio::time::timeout(WAIT, rx).await.ok()?.ok()?.ok()?;
-    got["note"].as_str().map(str::to_string)
+    let note = got["note"].as_str().map(str::to_string)?;
+    let (server, ask) = (server.clone(), json!({"session": session, "told": got["told"]}));
+    tokio::spawn(async move {
+        let _one = MARKS.lock().await;
+        let _ = super::super::helper_on(&server, "git.told", &ask).await;
+    });
+    Some(note)
+}
+
+pub async fn held<T>(work: impl std::future::Future<Output = T>) -> T {
+    let _one = MARKS.lock().await;
+    work.await
 }
 
 pub async fn mark_end(server: Arc<Server>, session: String) {
@@ -1110,13 +1132,22 @@ mod tests {
         assert_eq!(l["turns"][0]["files"][0], "card.rs");
         assert_eq!(l["turns"][1]["count"], 2);
         assert_eq!(l["now"]["files"], 3);
-        let done = back(&at, &json!({"session": "s1", "ord": 0})).unwrap();
+        let done = back(&at, &json!({"session": "s1", "ord": 1})).unwrap();
         assert_eq!(done["turns"], 1);
         assert_eq!(std::fs::read_to_string(p.join("src/card.rs")).unwrap(), "old card\n");
         assert!(p.join("src/button.rs").exists());
+        let cmd = begin(&at, &json!({"session": "s1", "cwd": p, "said": "/compact", "command": is_command("/compact")})).unwrap();
+        assert!(cmd["note"].is_null() && cmd["told"].as_array().unwrap().is_empty());
+        end(&at, &json!({"session": "s1"})).unwrap();
         let note = begin(&at, &json!({"session": "s1", "cwd": p, "said": "next"})).unwrap();
         assert!(note["note"].as_str().unwrap().contains("card.rs"));
         end(&at, &json!({"session": "s1"})).unwrap();
+        assert!(begin(&at, &json!({"session": "s1", "cwd": p, "said": "late"})).unwrap()["note"].is_string());
+        end(&at, &json!({"session": "s1", "drop": true})).unwrap();
+        told(&at, &json!({"session": "s1", "told": note["told"]})).unwrap();
+        assert!(begin(&at, &json!({"session": "s1", "cwd": p, "said": "again"})).unwrap()["note"].is_null());
+        end(&at, &json!({"session": "s1"})).unwrap();
+        assert!(!is_command("/usr/bin is slow") && is_command(" /compact now"));
         std::fs::write(p.join("src/button.rs"), "mine\n").unwrap();
         let asked = back(&at, &json!({"session": "s1", "ord": -1})).unwrap();
         assert_eq!(asked["ask"]["changed"][0], "src/button.rs");

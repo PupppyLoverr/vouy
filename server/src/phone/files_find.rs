@@ -98,11 +98,23 @@ fn files_in(scope: &Path, until: Instant) -> Vec<String> {
     out
 }
 
+pub fn fold(text: &str) -> Vec<char> {
+    text.chars().map(|c| {
+        let mut low = c.to_lowercase();
+        match (low.next(), low.next()) {
+            (Some(l), None) => l,
+            _ => c,
+        }
+    }).collect()
+}
+
 fn spot(text: &str, q: &str) -> Option<(usize, usize)> {
-    let low = text.to_lowercase();
-    let at = low.find(q)?;
-    let start = low[..at].chars().count();
-    Some((start, start + q.chars().count()))
+    let (t, q) = (fold(text), fold(q));
+    if q.is_empty() || q.len() > t.len() {
+        return None;
+    }
+    let start = (0..=t.len() - q.len()).find(|&i| t[i..i + q.len()] == q[..])?;
+    Some((start, start + q.len()))
 }
 
 fn snippet(line: &str, hit: (usize, usize)) -> (String, (usize, usize)) {
@@ -135,7 +147,7 @@ fn scopes(at: &Place, path: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 pub fn find(at: &Place, path: &str, q: &str, text: bool) -> Answer {
-    let q = q.trim().to_lowercase();
+    let q: String = fold(q.trim()).into_iter().collect();
     if q.is_empty() {
         return Ok(json!({"q": q, "names": [], "texts": [], "cut": false}));
     }
@@ -163,7 +175,7 @@ pub fn find(at: &Place, path: &str, q: &str, text: bool) -> Answer {
                 break;
             }
             let full = scope.join(&rel);
-            if std::fs::metadata(&full).map_or(true, |m| !m.is_file() || m.len() > TEXT) {
+            if std::fs::symlink_metadata(&full).map_or(true, |m| !m.is_file() || m.len() > TEXT) {
                 continue;
             }
             let Ok(bytes) = std::fs::read(&full) else { continue };
@@ -171,7 +183,7 @@ pub fn find(at: &Place, path: &str, q: &str, text: bool) -> Answer {
                 continue;
             }
             let body = String::from_utf8_lossy(&bytes);
-            if !body.to_lowercase().contains(&q) {
+            if !body.to_lowercase().contains(&q) && (body.is_ascii() || !body.lines().any(|l| spot(l, &q).is_some())) {
                 continue;
             }
             let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
@@ -229,6 +241,30 @@ mod tests {
         assert_eq!(v["names"].as_array().unwrap().len(), 1);
         assert_eq!(v["names"][0]["where"], "aurora/src/auth");
         assert_eq!(v["texts"][0]["line"], 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn odd_letters_keep_the_hit_in_place() {
+        let line = "İİİ let login = 1;";
+        let hit = spot(line, &fold("LOGIN").into_iter().collect::<String>()).unwrap();
+        let (s, h) = snippet(line, hit);
+        assert_eq!(&s.chars().collect::<Vec<_>>()[h.0..h.1].iter().collect::<String>(), "login");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_out_of_the_project_are_not_read() {
+        let dir = std::env::temp_dir().join(format!("vouy-find-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("work/aurora");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(dir.join("secret.txt"), "topsecret key\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), repo.join("notes.txt")).unwrap();
+        assert!(git::cmd(&repo).args(["init", "-q"]).status().unwrap().success());
+        let at = Place { home: dir.join("home"), work: dir.join("work") };
+        let v = find(&at, "aurora", "topsecret", true).unwrap();
+        assert_eq!(v["texts"].as_array().unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

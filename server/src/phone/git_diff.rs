@@ -28,8 +28,11 @@ fn kind_of(code: &str) -> &'static str {
     }
 }
 
-fn text_lines(path: &Path) -> Option<u64> {
-    let meta = std::fs::metadata(path).ok()?;
+fn own_text(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        return std::fs::read_link(path).ok().map(|t| t.to_string_lossy().into_owned());
+    }
     if !meta.is_file() || meta.len() > TEXT {
         return None;
     }
@@ -37,11 +40,24 @@ fn text_lines(path: &Path) -> Option<u64> {
     if bytes.iter().take(8000).any(|b| *b == 0) {
         return None;
     }
-    Some(bytes.split(|b| *b == b'\n').count() as u64 - u64::from(bytes.ends_with(b"\n") || bytes.is_empty()))
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn text_lines(path: &Path) -> Option<u64> {
+    let text = own_text(path)?;
+    Some(text.split('\n').count() as u64 - u64::from(text.ends_with('\n') || text.is_empty()))
 }
 
 pub fn list(dir: &Path) -> Result<Vec<File>, String> {
-    let base = head(dir);
+    let Some(base) = head(dir) else {
+        let mut paths = nul(&git(dir, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?);
+        paths.sort();
+        paths.dedup();
+        return Ok(paths.into_iter().map(|path| {
+            let adds = text_lines(&dir.join(&path));
+            File { kind: if adds.is_some() { "added" } else { "binary" }, adds: adds.unwrap_or(0), path, ..Default::default() }
+        }).collect());
+    };
     let mut files: BTreeMap<String, File> = BTreeMap::new();
     let status = git(dir, &["diff", "--name-status", "-z", "-M", "--relative", &base])?;
     let mut parts = status.split('\0').filter(|p| !p.is_empty());
@@ -180,14 +196,13 @@ pub fn rows(dir: &Path, file: &str) -> Answer {
     let tracked = line(dir, &["ls-files", "--", &literal(file)]).is_some();
     let changed_name = list(dir)?.into_iter().find(|f| f.path == file);
     let old = changed_name.as_ref().and_then(|f| f.old.clone());
-    if !tracked && old.is_none() && full.exists() {
-        let Some(count) = text_lines(&full) else { return Ok(json!({"file": file, "rows": [], "binary": true, "cut": false})) };
-        let text = std::fs::read_to_string(&full).unwrap_or_default();
-        let mut rows: Vec<Value> = text.lines().enumerate().take(ROWS).map(|(i, l)| json!({"kind": "add", "old": 0, "new": i + 1, "text": l})).collect();
-        rows.truncate(ROWS);
-        return Ok(json!({"file": file, "rows": rows, "cut": count as usize > ROWS}));
-    }
     let base = head(dir);
+    if (!tracked || base.is_none()) && old.is_none() && full.symlink_metadata().is_ok() {
+        let Some(text) = own_text(&full) else { return Ok(json!({"file": file, "rows": [], "binary": true, "cut": false})) };
+        let rows: Vec<Value> = text.lines().enumerate().take(ROWS).map(|(i, l)| json!({"kind": "add", "old": 0, "new": i + 1, "text": l})).collect();
+        return Ok(json!({"file": file, "rows": rows, "cut": text.lines().count() > ROWS}));
+    }
+    let Some(base) = base else { return Err("That file has no changes.".into()) };
     let mut args = vec!["diff", "-U3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--relative", base.as_str(), "--"];
     let old_spec = old.as_deref().map(literal);
     if let Some(o) = &old_spec {
@@ -248,13 +263,13 @@ pub fn describe(at: &Place, dir: &Path, only: &[String]) -> Answer {
             changes.push_str("\n(more changes left out)\n");
             break;
         }
-        if f.kind == "added" && line(dir, &["ls-files", "--", &literal(&f.path)]).is_none() {
-            let text: String = std::fs::read_to_string(dir.join(&f.path)).unwrap_or_default().chars().take(4000).collect();
+        let Some(base) = base.as_deref().filter(|_| f.kind != "added" || line(dir, &["ls-files", "--", &literal(&f.path)]).is_some()) else {
+            let text: String = own_text(&dir.join(&f.path)).unwrap_or_default().chars().take(4000).collect();
             changes.push_str(&format!("New file {}:\n{text}\n", f.path));
             continue;
-        }
+        };
         let spec = literal(&f.path);
-        let out = run(dir, &["diff", "-U2", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", &base, "--", &spec]).map(|o| o.out).unwrap_or_default();
+        let out = run(dir, &["diff", "-U2", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", base, "--", &spec]).map(|o| o.out).unwrap_or_default();
         changes.push_str(&out.chars().take(8000).collect::<String>());
     }
     let prompt = format!(
@@ -306,5 +321,27 @@ mod tests {
         assert!(b.contains("- Add tests/login_redirect.rs"));
         assert_eq!(message_of("```\n\"Fix the login.\"\n\n- one\n```"), "Fix the login\n\n- one");
         assert!(safe_file("../x").is_err() && safe_file("src/.git/x").is_err() && safe_file("src/a.rs").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_link_shows_where_it_points_not_what_is_there() {
+        let dir = std::env::temp_dir().join(format!("vouy-diff-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("aurora");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(dir.join("secret.txt"), "topsecret\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), repo.join("notes.txt")).unwrap();
+        assert!(super::super::cmd(&repo).args(["init", "-q"]).status().unwrap().success());
+        let v = rows(&repo, "notes.txt").unwrap();
+        assert!(!v.to_string().contains("topsecret"));
+        assert_eq!(v["rows"][0]["text"], dir.join("secret.txt").to_string_lossy().as_ref());
+        std::fs::write(repo.join("card.rs"), "one\ntwo\n").unwrap();
+        assert!(super::super::cmd(&repo).args(["add", "card.rs"]).status().unwrap().success());
+        let c = changes(&repo).unwrap();
+        assert_eq!(c["files"].as_array().unwrap().len(), 2);
+        assert_eq!(c["files"][0]["adds"], 2);
+        assert_eq!(rows(&repo, "card.rs").unwrap()["rows"][1]["new"], 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

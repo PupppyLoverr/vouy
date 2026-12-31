@@ -86,5 +86,11 @@ need(!(await call("files.find", { q: "login", path: name })).names.length, "igno
 need((await call("files.read", { path: "../../etc/passwd" })).error, "a path outside the work folder is refused");
 need((await call("files.read", { path: "/etc/passwd" })).error, "an absolute path outside is refused");
 need((await call("files.list", { path: `${name}/.git` })).error, "the git folder stays closed");
+await Bun.write("/tmp/b1run/outside.txt", "topsecret\n");
+sh("ln", "-s", "/tmp/b1run/outside.txt", "notes.txt");
+need(!(await call("files.find", { q: "topsecret", path: name })).texts.length, "a link out of the project is not searched");
+need(!JSON.stringify(await call("git.diff", { path: name, file: "notes.txt" })).includes("topsecret"), "a link out of the project is not shown in a diff");
+need((await call("files.read", { path: `${name}/notes.txt` })).error, "a link out of the project can't be opened");
+need((await call("files.rename", { path: `${name}/notes.txt`, name: "links.txt" })).path?.endsWith("links.txt"), "a link is renamed itself");
 console.log("All good");
 process.exit(0);

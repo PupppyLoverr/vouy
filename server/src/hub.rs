@@ -429,12 +429,16 @@ impl Hub {
         })
     }
 
+    pub fn held_by_other(&self, session: &str, who: &WsIdentity) -> bool {
+        lock(&self.runs).values().any(|r| r.owner != owner(who) && lock(&r.inner).session == session)
+    }
+
     pub fn blocks(&self, session: &str, who: &WsIdentity) -> Option<String> {
-        let runs = lock(&self.runs);
-        let run = runs.values().find(|r| lock(&r.inner).session == session)?;
-        if run.owner != owner(who) {
+        if self.held_by_other(session, who) {
             return Some("Someone else is working on this task.".into());
         }
+        let runs = lock(&self.runs);
+        let run = runs.values().find(|r| lock(&r.inner).session == session)?;
         let cwd = lock(&run.inner).cwd.clone();
         drop(runs);
         self.working_in(&cwd, "").then(|| "A task is working in this folder. Try again when it finishes.".into())

@@ -17,9 +17,7 @@ pub mod undo;
 
 pub use diff::changed_count;
 
-pub const LIVE: &[&str] = &["message", "undo", "undo_back", "undo_redo", "mark_begin", "mark_end", "describe", "turns"];
-
-pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbbfb904";
+pub const LIVE: &[&str] = &["message", "undo", "undo_back", "undo_redo", "mark_begin", "mark_end", "told", "describe", "turns"];
 
 pub struct Out {
     pub code: i32,
@@ -83,8 +81,8 @@ pub fn branch(dir: &Path) -> Option<String> {
     line(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"])
 }
 
-pub fn head(dir: &Path) -> String {
-    line(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).unwrap_or_else(|| EMPTY_TREE.into())
+pub fn head(dir: &Path) -> Option<String> {
+    line(dir, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
 }
 
 pub fn nul(text: &str) -> Vec<String> {
@@ -120,6 +118,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "worktree_remove" => tree::remove(at, &reach(at, &text_of(ask, "path"))?, &ask["sure"]),
         "mark_begin" => undo::begin(at, ask),
         "mark_end" => undo::end(at, ask),
+        "told" => undo::told(at, ask),
         "turns" => undo::list(at, ask),
         "undo_back" => undo::back(at, ask),
         "undo_redo" => undo::redo(at, ask),
@@ -130,13 +129,29 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     match verb {
         "message" => remote::message(at, ask).await,
-        "undo" => super::helper(at, "git.turns", ask).await,
+        "undo" => {
+            if at.hub.held_by_other(&text_of(ask, "session"), &at.who) {
+                return Err("Someone else is working on this task.".into());
+            }
+            let mut turns = super::helper(at, "git.turns", ask).await?;
+            if let Some(t) = turns.as_object_mut() {
+                t.remove("roots");
+            }
+            Ok(turns)
+        }
         "undo_back" | "undo_redo" => {
             let session = text_of(ask, "session");
             if let Some(why) = at.hub.blocks(&session, &at.who) {
                 return Err(why);
             }
-            let done = super::helper(at, &format!("git.{verb}"), ask).await;
+            let done = undo::held(async {
+                let turns = super::helper(at, "git.turns", ask).await?;
+                if turns["roots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r| at.hub.working_in(r, "")) {
+                    return Err("A task is working in this folder. Try again when it finishes.".to_string());
+                }
+                super::helper(at, &format!("git.{verb}"), ask).await
+            })
+            .await;
             at.tell("git");
             done
         }
@@ -158,7 +173,11 @@ fn commit(dir: &Path, ask: &Value) -> Answer {
         return Err("Keep the title to one short line.".into());
     }
     let body = text_of(ask, "body");
-    let files = files_of(ask);
+    let mut files = files_of(ask);
+    if !files.is_empty() {
+        let old: Vec<String> = diff::list(dir)?.into_iter().filter(|f| files.contains(&f.path)).filter_map(|f| f.old).collect();
+        files.extend(old);
+    }
     let mut paths: Vec<String> = files.iter().map(|f| literal(f)).collect();
     if paths.is_empty() {
         paths.push(":/".into());

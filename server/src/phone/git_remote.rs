@@ -8,7 +8,7 @@ use tokio::io::AsyncWriteExt;
 use super::super::Live;
 use super::super::files::text_of;
 use super::diff::message_of;
-use super::{Answer, branch, line, run, safe_name, said};
+use super::{Answer, branch, line, safe_name, said};
 
 const MISSING: &str = "To open pull requests, sign in to the GitHub CLI on the server with gh auth login, or set GH_TOKEN.";
 
@@ -27,7 +27,16 @@ pub fn push(dir: &Path) -> Answer {
     let tracked = line(dir, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_some();
     let count = if tracked { line(dir, &["rev-list", "--count", "@{upstream}..HEAD"]) } else { line(dir, &["rev-list", "--count", "HEAD", "--not", "--remotes"]) };
     let count: u64 = count.and_then(|n| n.parse().ok()).unwrap_or(0);
-    let out = if tracked { run(dir, &["push", "--porcelain"])? } else { run(dir, &["push", "--porcelain", "-u", &remote, "HEAD"])? };
+    let mut args = vec!["push", "--porcelain"];
+    if !tracked {
+        args.extend(["-u", remote.as_str(), "HEAD"]);
+    }
+    let mut c = super::cmd(dir);
+    if line(dir, &["config", "--get", "core.sshCommand"]).is_none() {
+        c.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    let got = c.args(&args).output().map_err(|e| e.to_string())?;
+    let out = super::Out { code: got.status.code().unwrap_or(-1), out: String::from_utf8_lossy(&got.stdout).into_owned(), err: String::from_utf8_lossy(&got.stderr).into_owned() };
     if out.code != 0 {
         if out.err.contains("Authentication failed") || out.err.contains("could not read Username") || out.err.contains("Permission denied (publickey)") {
             return Err("The server could not sign in to the remote. Set up a key or the GitHub CLI on the server.".into());
@@ -50,9 +59,9 @@ fn number_of(url: &str) -> u64 {
 
 fn gh_pr(dir: &Path, title: &str, body: &str, head: &str, base: Option<&str>) -> Answer {
     let mut c = Command::new("gh");
-    c.args(["pr", "create", "--title", title, "--body", body, "--head", head]).current_dir(dir).env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1").stdin(Stdio::null());
+    c.args(["pr", "create", &format!("--title={title}"), &format!("--body={body}"), &format!("--head={head}")]).current_dir(dir).env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1").stdin(Stdio::null());
     if let Some(b) = base {
-        c.args(["--base", b]);
+        c.arg(format!("--base={b}"));
     }
     let out = c.output().map_err(|e| e.to_string())?;
     let (so, se) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

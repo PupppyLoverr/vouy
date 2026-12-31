@@ -24,7 +24,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "read" => read(at, &reach(at, &path)?),
         "picture" => picture(&reach(at, &path)?),
         "write" => write(at, &path, &text_of(ask, "text"), &text_of(ask, "hash")),
-        "rename" => rename(at, &reach(at, &path)?, &text_of(ask, "name")),
+        "rename" => rename(at, &entry(at, &path)?, &text_of(ask, "name")),
         "mkdir" => mkdir(at, &reach(at, &path)?, &text_of(ask, "name")),
         "find" => find::find(at, &path, &text_of(ask, "q"), ask["text"].as_bool() != Some(false)),
         _ => Err(unknown()),
@@ -39,10 +39,6 @@ pub fn cut_list(mut rows: Vec<Value>) -> (Vec<Value>, bool) {
     let cut = rows.len() > ROWS;
     rows.truncate(ROWS);
     (rows, cut)
-}
-
-pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 pub fn secs(t: std::io::Result<std::time::SystemTime>) -> u64 {
@@ -73,6 +69,19 @@ pub fn reach(at: &Place, raw: &str) -> Result<PathBuf, String> {
     let real = joined(at, raw)?.canonicalize().map_err(|_| "That file or folder is not there anymore.".to_string())?;
     if !inside(at, &real) {
         return Err("Only files in your projects can be opened.".into());
+    }
+    Ok(real)
+}
+
+fn entry(at: &Place, raw: &str) -> Result<PathBuf, String> {
+    let wanted = joined(at, raw)?;
+    let (Some(dir), Some(name)) = (wanted.parent(), wanted.file_name()) else { return reach(at, raw) };
+    let real = reach(at, &dir.to_string_lossy())?.join(name);
+    if real.symlink_metadata().is_err() {
+        return Err("That file or folder is not there anymore.".into());
+    }
+    if !inside(at, &real) {
+        return Err("Only files in your projects can be changed.".into());
     }
     Ok(real)
 }
@@ -281,11 +290,11 @@ fn changed_lines(file: &Path) -> (Vec<u64>, bool) {
     }
     let name = literal(&name.to_string_lossy());
     let tracked = git::line(dir, &["ls-files", "--", &name]).is_some();
-    if !tracked {
-        let ignored = git::run(dir, &["check-ignore", "-q", "--", &name]).is_ok_and(|o| o.code == 0);
-        return (vec![], !ignored);
-    }
     let head = git::head(dir);
+    let Some(head) = head.filter(|_| tracked) else {
+        let ignored = !tracked && git::run(dir, &["check-ignore", "-q", "--", &name]).is_ok_and(|o| o.code == 0);
+        return (vec![], !ignored);
+    };
     let diff = git::git(dir, &["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", &head, "--", &name]).unwrap_or_default();
     (hunk_lines(&diff), false)
 }
@@ -372,9 +381,13 @@ fn write(at: &Place, raw: &str, text: &str, was: &str) -> Answer {
         Err(_) if !was.is_empty() => return Err("This file was moved or deleted since you opened it.".into()),
         Err(_) => None,
     };
-    let temp = dir.join(format!(".vouy-save-{}-{}", std::process::id(), now()));
+    let mut raw = [0u8; 6];
+    let _ = getrandom::fill(&mut raw);
+    let temp = dir.join(format!(".vouy-undo-save-{}", raw.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|_| "The file could not be saved.".to_string())?;
     let done = (|| {
-        std::fs::write(&temp, text.as_bytes())?;
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        file.sync_all()?;
         if let Some(p) = mode {
             std::fs::set_permissions(&temp, p)?;
         }
@@ -467,5 +480,18 @@ mod tests {
         assert_eq!(hunk_lines("@@ -1 +1 @@\n-a\n+b\n@@ -9,0 +10,3 @@\n"), vec![1, 10, 11, 12]);
         assert_eq!(language("card.rs"), "rust");
         assert_eq!(language("Dockerfile"), "dockerfile");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_renamed_not_what_it_points_to() {
+        let (dir, at) = lab("relink");
+        std::fs::write(dir.join("work/aurora/src/card.rs"), "x").unwrap();
+        std::os::unix::fs::symlink("src/card.rs", dir.join("work/aurora/card")).unwrap();
+        rename(&at, &entry(&at, "aurora/card").unwrap(), "cards").unwrap();
+        assert!(dir.join("work/aurora/src/card.rs").exists());
+        assert!(dir.join("work/aurora/cards").symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(entry(&at, "../work").is_err() && entry(&at, "aurora/../../x").is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
