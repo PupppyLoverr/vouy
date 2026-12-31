@@ -186,6 +186,16 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             {
                 inbox::change(&at.server.config.data, "owners.json", |v| v[id] = json!(owner));
             }
+            if verb == "delete" {
+                let gone: Vec<&str> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(ask["session"].as_str()).collect();
+                for name in ["owners.json", "from.json", "inbox.json"] {
+                    inbox::change(&at.server.config.data, name, |v| {
+                        if let Some(o) = v.as_object_mut() {
+                            o.retain(|id, _| !gone.contains(&id.as_str()));
+                        }
+                    });
+                }
+            }
             if matches!(verb, "delete" | "archive" | "pin" | "fork") {
                 at.tell("sessions");
             }

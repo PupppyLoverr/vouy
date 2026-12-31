@@ -60,6 +60,7 @@ fn mark(at: &Place, tasks: &[Task], ask: &Value, key: &str) -> Result<usize, Str
 fn delete(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
     let ids = known(tasks, ask)?;
     let n = store::erase(&at.home, &ids)?;
+    let _one = store::hold_marks(&at.home);
     let mut v = store::marks(&at.home);
     let mut touched = false;
     for key in ["pinned_threads", "archived_threads"] {

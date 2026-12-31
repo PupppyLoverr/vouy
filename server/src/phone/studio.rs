@@ -123,7 +123,9 @@ pub fn read_bytes(path: &Path, most: u64) -> Result<Vec<u8>, String> {
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8], was: Option<&str>) -> Result<(), String> {
-    if let Some(was) = was.filter(|s| !s.is_empty()) {
+    let was = was.filter(|s| !s.is_empty());
+    let _one = was.and(path.parent()).and_then(|d| std::fs::File::open(d).ok()).filter(|f| f.lock().is_ok());
+    if let Some(was) = was {
         let now = std::fs::read(path).map(|b| stamp(&b)).unwrap_or_default();
         if now != was {
             return Err("This changed on the computer. Open it again.".into());
@@ -376,6 +378,23 @@ fn mine(home: &Path, path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_saves_of_the_same_version_do_not_both_win() {
+        let dir = temp("race");
+        let file = dir.join("plan.md");
+        for round in 0..20 {
+            std::fs::write(&file, format!("- [ ] step {round}")).unwrap();
+            let was = stamp(format!("- [ ] step {round}").as_bytes());
+            let all: Vec<_> = (0..4).map(|n| {
+                let (file, was) = (file.clone(), was.clone());
+                std::thread::spawn(move || write_atomic(&file, format!("phone {n}").as_bytes(), Some(&was)).is_ok())
+            }).collect();
+            let won = all.into_iter().filter_map(|t| t.join().ok()).filter(|ok| *ok).count();
+            assert_eq!(won, 1, "round {round}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     pub fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("vouy-studio-{name}-{}", std::process::id()));
