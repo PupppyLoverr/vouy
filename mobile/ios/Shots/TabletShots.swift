@@ -15,7 +15,7 @@ final class TabletShots: XCTestCase {
                 app.launchArguments = ["-screen", name]
                 app.launch()
                 Thread.sleep(forTimeInterval: 2.5)
-                let shot = XCUIScreen.main.screenshot()
+                let shot = settled()
                 let keep = XCTAttachment(screenshot: shot)
                 keep.name = "\(mark)-\(name)"
                 keep.lifetime = .keepAlways

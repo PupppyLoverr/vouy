@@ -1,5 +1,18 @@
 import XCTest
 
+@MainActor func settled(_ most: Int = 8) -> XCUIScreenshot {
+    var last = XCUIScreen.main.screenshot()
+    var same = 0
+    for _ in 0..<most {
+        Thread.sleep(forTimeInterval: 0.4)
+        let next = XCUIScreen.main.screenshot()
+        same = next.pngRepresentation == last.pngRepresentation ? same + 1 : 0
+        last = next
+        if same == 2 { break }
+    }
+    return last
+}
+
 final class Shots: XCTestCase {
     @MainActor func testScreens() throws {
         let names = (ProcessInfo.processInfo.environment["SCREENS"] ?? "XHome").split(separator: ",").map(String.init)
@@ -19,7 +32,7 @@ final class Shots: XCTestCase {
                 allow.tap()
                 Thread.sleep(forTimeInterval: 0.6)
             }
-            let shot = XCUIScreen.main.screenshot()
+            let shot = settled()
             let keep = XCTAttachment(screenshot: shot)
             keep.name = name
             keep.lifetime = .keepAlways
