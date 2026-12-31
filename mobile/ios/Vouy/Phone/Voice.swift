@@ -2,17 +2,22 @@ import AVFoundation
 
 @MainActor final class Voice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     weak var phone: Phone?
-    private let synth = AVSpeechSynthesizer()
+    private var made: AVSpeechSynthesizer?
     private var calling = false
     private var player: AVAudioPlayer?
 
-    override init() {
-        super.init()
-        synth.delegate = self
+    private var synth: AVSpeechSynthesizer {
+        if let made { return made }
+        let new = AVSpeechSynthesizer()
+        new.delegate = self
+        made = new
+        return new
     }
 
+    private var speaking: Bool { made?.isSpeaking == true }
+
     func speak(_ text: String, voice name: String, rate: Float) {
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        if speaking { made?.stopSpeaking(at: .immediate) }
         let session = AVAudioSession.sharedInstance()
         if !calling, session.category != .playAndRecord { try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers]) }
         try? session.setActive(true)
@@ -24,14 +29,14 @@ import AVFoundation
     }
 
     func hush() {
-        synth.stopSpeaking(at: .immediate)
+        made?.stopSpeaking(at: .immediate)
         player?.stop()
         player = nil
         rest()
     }
 
     func play(_ path: String) {
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        if speaking { made?.stopSpeaking(at: .immediate) }
         player?.stop()
         let session = AVAudioSession.sharedInstance()
         if !calling, session.category != .playAndRecord { try? session.setCategory(.playback, mode: .default, options: [.duckOthers]) }
@@ -47,7 +52,7 @@ import AVFoundation
     }
 
     func rest() {
-        guard !calling, !synth.isSpeaking, player?.isPlaying != true, phone?.ears.on != true else { return }
+        guard !calling, !speaking, player?.isPlaying != true, phone?.ears.on != true else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -61,7 +66,7 @@ import AVFoundation
             try? session.setActive(true)
             try? session.overrideOutputAudioPort(speaker ? .speaker : .none)
         } else {
-            synth.stopSpeaking(at: .immediate)
+            made?.stopSpeaking(at: .immediate)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }

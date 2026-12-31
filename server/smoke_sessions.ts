@@ -32,7 +32,7 @@ const model = Bun.serve({
     const run = ask.match(/RUN:([\s\S]*?):END/);
     if (last.role === "user" && tool && names.includes(tool[1])) call(tool[1], tool[2]);
     else if (last.role === "user" && run && names.includes("shell")) call("shell", JSON.stringify({ command: run[1], yield_time_ms: 3000 }));
-    else if (all.includes("This is a side chat") && last.role === "user") { ev({ role: "assistant", content: `SIDE: ${all.includes("What we decided") ? "I read the task" : "no task"}` }); ev({}, "stop"); }
+    else if (all.includes("This is a side chat") && last.role === "user") { ev({ role: "assistant", content: `SIDE: ${all.includes("What we decided") ? "I read the task" : "no task"}${all.includes("Sam likes tea") ? " and I remember" : ""}` }); ev({}, "stop"); }
     else { ev({ role: "assistant", content: "done: " + (last.role === "tool" ? words.slice(0, 300) : "hello") }); ev({}, "stop"); }
     chunks.push("data: [DONE]\n\n");
     return new Response(chunks.join(""), { headers: { "content-type": "text/event-stream" } });
@@ -134,8 +134,9 @@ need(!(await a.call("sessions.plan", { run })).programs.some((p: any) => p.pid =
 const settingsPath = `${root}/data/home/.vouy/settings.json`;
 const setMode = (mode: string) => writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(readFileSync(settingsPath, "utf8")), permission_mode: mode }, null, 2));
 setMode("auto");
+need((await a.call("knows.memory_add", { text: "Sam likes tea" })).item, "something to remember is saved");
 const side = await a.call("sessions.side", { session, cwd: path, text: "what did we decide?" }, 150_000);
-need(side.side && side.reply === "SIDE: I read the task", `a side chat answers having read the task ${JSON.stringify(side)}`);
+need(side.side && side.reply === "SIDE: I read the task and I remember", `a side chat answers having read the task and what to remember ${JSON.stringify(side)}`);
 const write = JSON.stringify({ path: "side.txt", content: "no" });
 const side2 = await a.call("sessions.side", { side: side.side, text: `TOOL:write_file:${write}:END` }, 150_000);
 need(side2.side === side.side && !existsSync(`${path}/side.txt`), "a side chat can't change files");

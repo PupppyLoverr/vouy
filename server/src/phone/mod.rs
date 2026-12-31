@@ -185,7 +185,15 @@ impl Live {
 pub use accounts_signin::copilot_token;
 pub use accounts_store::print_key as provider_key;
 pub use prefs::hello;
-pub use knows::memory::for_task as remembered;
+pub use knows::memory::{for_owner as remembered_by, for_task as remembered};
+
+pub fn told_caps(words: &str) -> Value {
+    let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false});
+    if !words.is_empty() {
+        caps["libvouy"] = json!({"instructions": words, "tools": []});
+    }
+    caps
+}
 
 pub fn background(server: &Arc<Server>) {
     screen::forget(&server.config.data);

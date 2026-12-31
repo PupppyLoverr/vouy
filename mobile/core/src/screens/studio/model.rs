@@ -468,7 +468,7 @@ pub fn sizes(size: &[f32], unit: &str) -> String {
     }
 }
 
-type Drawn = (usize, Cam, [u32; 2], Option<usize>, bool, Arc<Vec<Stroke>>);
+type Drawn = (Cam, [u32; 2], Option<usize>, bool, Arc<Vec<Stroke>>);
 
 const TURNS: [(f32, f32); 4] = [(45., 35.26), (-45., 35.26), (0., 10.), (45., 80.)];
 
@@ -478,8 +478,8 @@ pub struct Model {
     from: Cam,
     turn: usize,
     part: Option<usize>,
-    saved: Option<(usize, String)>,
-    seen: usize,
+    saved: Option<(Arc<ModelFile>, String)>,
+    seen: Option<Arc<ModelFile>>,
     marks: Marks,
     count: usize,
     drawn: Option<Drawn>,
@@ -487,27 +487,27 @@ pub struct Model {
 
 impl Model {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), cam: Cam::default(), from: Cam::default(), turn: 0, part: None, saved: None, seen: 0, marks: Marks::default(), count: 0, drawn: None }
+        Self { path: path.into(), cam: Cam::default(), from: Cam::default(), turn: 0, part: None, saved: None, seen: None, marks: Marks::default(), count: 0, drawn: None }
     }
 
     fn strokes(&mut self, t: &Theme, f: &Arc<ModelFile>, m: &Mesh3, w: f32, h: f32) -> Arc<Vec<Stroke>> {
-        let at = Arc::as_ptr(f) as usize;
         let mesh = Mesh { p: &m.positions, i: &m.indices };
-        if at != self.seen {
+        if !self.seen.as_ref().is_some_and(|s| Arc::ptr_eq(s, f)) {
             let parts = named(&f.parts, m.indices.len() / 3).unwrap_or_else(|| parts(&mesh));
             self.count = parts.iter().copied().max().map_or(0, |x| x + 1);
             self.marks = Marks { parts, deep: hollows(&mesh) };
-            self.seen = at;
+            self.seen = Some(f.clone());
+            self.drawn = None;
             self.part = self.part.filter(|p| *p < self.count);
         }
-        let key = (at, self.cam, [w.to_bits(), h.to_bits()], self.part, t.dark);
+        let key = (self.cam, [w.to_bits(), h.to_bits()], self.part, t.dark);
         if let Some(d) = &self.drawn
-            && (d.0, d.1, d.2, d.3, d.4) == key
+            && (d.0, d.1, d.2, d.3) == key
         {
-            return d.5.clone();
+            return d.4.clone();
         }
         let s = Arc::new(render(t, &mesh, &self.cam, w, h, self.part, &self.marks));
-        self.drawn = Some((key.0, key.1, key.2, key.3, key.4, s.clone()));
+        self.drawn = Some((key.0, key.1, key.2, key.3, s.clone()));
         s
     }
 
@@ -550,9 +550,8 @@ impl Model {
     }
 
     fn native(&mut self, cx: &mut Cx, f: &Arc<ModelFile>) -> Option<String> {
-        let seen = Arc::as_ptr(f) as usize;
-        if let Some((at, p)) = &self.saved
-            && *at == seen
+        if let Some((of, p)) = &self.saved
+            && Arc::ptr_eq(of, f)
         {
             return Some(p.clone());
         }
@@ -563,7 +562,7 @@ impl Model {
         let at = dir.join(if name.is_empty() { format!("model.{}", f.format) } else { name });
         std::fs::write(&at, data).ok()?;
         let p = at.to_string_lossy().to_string();
-        self.saved = Some((seen, p.clone()));
+        self.saved = Some((f.clone(), p.clone()));
         Some(p)
     }
 }

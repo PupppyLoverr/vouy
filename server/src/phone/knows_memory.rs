@@ -146,10 +146,14 @@ fn told(at: &Place, conn: &Connection, cwd: &str) -> Result<String, String> {
 }
 
 pub async fn for_task(server: &crate::Server, who: &crate::WsIdentity, cwd: &str) -> String {
-    let admin = match who {
-        crate::WsIdentity::GateKey(_) => true,
-        crate::WsIdentity::OrgUser(u) => server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled && m.role == "admin"),
-    };
+    match who {
+        crate::WsIdentity::GateKey(_) => for_owner(server, "", cwd).await,
+        crate::WsIdentity::OrgUser(u) => for_owner(server, &u.id, cwd).await,
+    }
+}
+
+pub async fn for_owner(server: &crate::Server, owner: &str, cwd: &str) -> String {
+    let admin = owner.is_empty() || server.org.snapshot().members.iter().any(|m| m.id == owner && m.enabled && m.role == "admin");
     if !admin {
         return String::new();
     }

@@ -4,7 +4,7 @@ import UIKit
 
 @MainActor final class Ears {
     weak var phone: Phone?
-    private let engine = AVAudioEngine()
+    private lazy var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?

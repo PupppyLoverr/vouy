@@ -101,10 +101,11 @@ pub async fn turn(server: &Server, owner: &str, t: &Value) -> (String, Result<()
     };
     let mut rpc = Rpc { server, session: String::new(), to, from: BufReader::new(out).lines(), next: 1, access: kit::access_of(&text(t, "access")).into(), end: Instant::now() + LONGEST };
     let mut session = String::new();
+    let told = crate::phone::remembered_by(server, owner, &cwd).await;
     let result = async {
         rpc.call("initialize", json!({
             "protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            "clientCapabilities": crate::phone::told_caps(&told),
             "clientInfo": {"name": "vouy-server-tides", "title": "Vouy Tides", "version": env!("CARGO_PKG_VERSION")},
         })).await?;
         let made = rpc.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await?;

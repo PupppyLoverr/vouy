@@ -1,5 +1,5 @@
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
-const [home, engine] = process.argv.slice(3);
+const [home, engine, log] = process.argv.slice(3);
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
 const need = (ok: unknown, why: string) => { if (!ok) fail(why); console.log("ok", why); };
 const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -55,6 +55,7 @@ const kept6 = (await call("tides.list")).tides.filter((t: any) => t.prompt?.star
 need(new Set(many.map((m: any) => m.tide?.id)).size === 6 && kept6.length === 6, `six Tides made at once are all kept (${kept6.length})`);
 for (const m of many) await call("tides.delete", { tide: m.tide.id });
 
+need((await call("knows.memory_add", { text: "Sam likes short answers" })).item, "something to remember is saved");
 const add = Bun.spawnSync([engine!, "tides", "add", "Say hello", "--name", "Desk tide", "--every", "30s", "--folder", path], { env: { ...process.env, HOME: home } });
 need(add.exitCode === 0, "the desktop's own command adds a Tide to the same file");
 list = await call("tides.list");
@@ -68,6 +69,7 @@ await find((v) => v.news === "tides" && v.done?.tide === desk.id, "the Tide ran 
 list = await call("tides.list");
 need(list.runner === "server", "the server took over the timer");
 const ran = list.runs.find((r: any) => r.tide === desk.id);
+need((await Bun.file(`${log}.sys`).text()).trim().split("\n").pop()!.includes("Sam likes short answers"), "a Tide is told what to remember");
 need(ran && ran.state === "ok" && ran.by === "server" && typeof ran.seconds === "number" && ran.session, "the run shows its state, time and length");
 const kept = (await call("list")).sessions.find((s: any) => s.session === ran.session);
 need(kept?.from === "tide" && kept.state === "idle", "its chat is in the task list, marked as a Tide");

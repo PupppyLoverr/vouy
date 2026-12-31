@@ -164,11 +164,12 @@ fn steps(t: &Theme, id: i64, summary: &str, running: bool, list: &[StepView], lo
 }
 
 fn notice(t: &Theme, warning: bool, title: &str, detail: Option<&str>) -> Node {
+    let named = |words: &str| words.strip_prefix("vouy ").map_or_else(|| words.to_string(), |rest| format!("Vouy {rest}"));
     row()
         .gap(10.)
         .items_start()
         .child(icon(if warning { "alert" } else { "info" }, 18.).color(if warning { t.wait } else { t.muted }).mt(3.))
-        .child(col().flex1().child(text(title.to_string()).font(15., 22.).color(t.soft)).kids(detail.map(|d| text(d.to_string()).font(14., 20.).color(t.muted))))
+        .child(col().flex1().child(text(named(title)).font(15., 22.).color(t.soft)).kids(detail.map(|d| text(named(d)).font(14., 20.).color(t.muted))))
 }
 
 fn error(t: &Theme, words: &str) -> Node {

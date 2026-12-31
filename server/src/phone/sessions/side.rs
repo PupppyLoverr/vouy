@@ -126,9 +126,10 @@ impl Side {
             busy: tokio::sync::Mutex::new(()),
             child: Mutex::new(Some(child)),
         };
+        let told = crate::phone::remembered_by(server, owner, cwd).await;
         side.call("initialize", json!({
             "protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            "clientCapabilities": crate::phone::told_caps(&told),
             "clientInfo": {"name": "vouy-server-side", "title": "Vouy side chat", "version": env!("CARGO_PKG_VERSION")},
         }), Duration::from_secs(30)).await?;
         let made = side.call("session/new", json!({"cwd": cwd, "mcpServers": []}), Duration::from_secs(30)).await?;

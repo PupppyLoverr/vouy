@@ -82,7 +82,7 @@ import UIKit
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
-        notes.start()
+        Start.afterFirstFrame { [notes] in notes.start() }
     }
 
     var top: UIViewController? {

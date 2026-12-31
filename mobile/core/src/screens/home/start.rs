@@ -195,6 +195,7 @@ impl Paste {
             Ok(_) => {
                 cx.back();
                 cx.app.open(Route::Confirm(link));
+                cx.under::<Confirm>(|s, _| s.pasted = true);
             }
             Err(why) => self.wrong = Some(why.to_string()),
         }
@@ -256,19 +257,20 @@ pub struct Confirm {
     step: Step,
     pinned: bool,
     asked: bool,
+    pasted: bool,
 }
 
 impl Confirm {
     pub fn new(what: &str) -> Self {
-        Self { what: what.into(), step: Step::Wait, pinned: true, asked: true }
+        Self { what: what.into(), step: Step::Wait, pinned: true, asked: true, pasted: false }
     }
 
     pub fn outside(what: &str) -> Self {
-        Self { asked: false, ..Self::new(what) }
+        Self { asked: false, pasted: true, ..Self::new(what) }
     }
 
     pub fn shown(found: Found) -> Self {
-        Self { what: found.id.clone(), pinned: found.pinned, step: Step::Ready(found), asked: true }
+        Self { what: found.id.clone(), pinned: found.pinned, step: Step::Ready(found), asked: true, pasted: false }
     }
 
     fn start(&mut self, cx: &mut Cx) {
@@ -388,7 +390,11 @@ impl Screen for Confirm {
                 let outside: Vec<String> = names.iter().filter(|n| *n != "This server").cloned().collect();
                 let all = words::and_list(&names);
                 let who = (!names.is_empty()).then_some(all.as_str());
-                let cert = if f.pinned { "Matches the scanned code" } else { "Checked by a trusted authority" };
+                let cert = match (f.pinned, self.pasted) {
+                    (true, false) => "Matches the scanned code",
+                    (true, true) => "Matches the link",
+                    (false, _) => "Checked by a trusted authority",
+                };
                 let sent = match outside.as_slice() {
                     [] if who.is_some() => rich([span("What you type and the files you attach stay on this server.").color(t.soft)]),
                     [_, ..] => rich([
