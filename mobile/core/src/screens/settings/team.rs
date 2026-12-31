@@ -6,13 +6,9 @@ use serde_json::json;
 use super::main::{Me, avatar};
 use super::sheets::{Save, Typed, choose, confirm};
 use super::{letter, page, quiet, sw};
-use crate::app::{App, Asked, Cmd, Cx, Event, How, Route, Screen, Source, Theme};
+use crate::app::{App, Asked, Cmd, Cx, Event, How, Route, Screen, Source};
 use crate::kit::{self, Look};
 use crate::ui::{Keys, Mood, Node, Return, Role, center, col, div, icon, input, row, text};
-
-fn label(t: &Theme, words: &str, top: f32) -> Node {
-    row().mt(top).px(32.).h(34.).text_size(16.).color(t.muted).child(text(words.to_string()))
-}
 
 pub struct Profile;
 
@@ -59,9 +55,11 @@ impl Screen for Profile {
             return page(cx, kit::back(&t), "You", None, vec![quiet(cx, got.busy, got.error, "team")]);
         };
         let has_picture = me.picture.is_some();
-        let camera = kit::glass(center().size(40.), &t, 20.)
-            .color(t.text)
-            .child(icon("camera", 22.))
+        let camera = center()
+            .size(42.)
+            .round(21.)
+            .bg(t.bg)
+            .child(center().size(36.).round(18.).bg(t.fill2).color(t.text).child(icon("camera", 20.)))
             .role(Role::Button)
             .say("Change picture")
             .does(move |cx| {
@@ -79,33 +77,27 @@ impl Screen for Profile {
                     }
                 });
             });
-        let face = row()
-            .middle()
-            .pb(20.)
-            .child(div().size(104.).child(avatar(&me, 104., 42.)).child(div().abs().right(-4.).bottom(-4.).child(camera)));
+        let face = row().middle().pt(10.).pb(24.).child(div().size(96.).child(avatar(&me, 96., 38.)).child(div().abs().right(-8.).bottom(-8.).child(camera)));
         let (name, does) = (me.name.clone(), me.does.clone());
         let fields = kit::grp(
             &t,
             [
                 super::nav(&t, "Name", &me.name).does(move |cx| edit(cx, "Name", &name, "Your name", "name")),
                 super::nav(&t, "What you do", &me.does).does(move |cx| edit(cx, "What you do", &does, "Developer", "does")),
-                sw(&t, "Use my name", "", me.use_name).switched(|_: &mut Profile, cx, on| {
+                sw(&t, "Use your name in replies", "", me.use_name).switched(|_: &mut Profile, cx, on| {
                     cx.guess("team.me", &json!({}), move |v| v["use_name"] = json!(on));
                     cx.save("team.me_set", json!({"use_name": on}));
                 }),
             ],
         );
         let mut kids = vec![face, fields];
-        if me.use_name {
-            kids.push(kit::note(&t, "New tasks know your name and what you do."));
-        }
         match &me.team {
             Some(team) => {
-                kids.push(label(&t, "Team server", 14.));
+                kids.push(super::head(&t, "Team"));
                 kids.push(kit::grp(
                     &t,
                     [kit::line(team.clone(), me.signin.clone())
-                        .left(icon("users", 23.).color(t.text))
+                        .left(super::ico(&t, "users", 22.))
                         .right(super::more(&t, &me.role_label))
                         .node(&t)
                         .role(Role::Button)
@@ -191,7 +183,9 @@ fn member_sheet(cx: &mut App, m: &Member) {
     }
     items.push(("remove".into(), "Remove from the team".into()));
     let (id, name) = (m.id.clone(), m.name.clone());
-    let head = if m.email.is_empty() { m.name.clone() } else { format!("{}, {}", m.name, m.email) };
+    let now = cx.now();
+    let when = seen(now, kit::date(cx, now).day, kit::date(cx, m.last_seen).day, m);
+    let head = format!("{}, {}", m.name, when.to_lowercase());
     choose(cx, &head, items, "", move |cx, pick| {
         let id = id.clone();
         match pick {
@@ -227,16 +221,13 @@ impl Screen for TeamAdmin {
         if !d.org {
             return page(cx, kit::back(&t), "Team", None, vec![kit::empty(&t, Mood::Idle, "No team on this server", "Only you use it, through its link.")]);
         }
-        let intro = text(format!("{}, {} of {} seats", d.name, d.used, d.seats)).font(16., 23.).color(t.muted).pad(8., 24., 18., 24.);
-        let now = cx.now();
-        let today = kit::date(cx, now).day;
-        let rows: Vec<Node> = d
+        let mut rows: Vec<Node> = d
             .members
             .iter()
             .map(|m| {
-                let sub = seen(now, today, kit::date(cx, m.last_seen).day, m);
-                let right = if d.admin && !m.you { super::more(&t, role_name(&m.role)) } else { kit::val(&t, role_name(&m.role)) };
-                let line = kit::line(m.name.clone(), sub).left(letter(&m.name, &m.color, 38., 16.)).right(right).node(&t).key(&m.id);
+                let words = if m.label.is_empty() { role_name(&m.role).to_string() } else { m.label.clone() };
+                let right = if d.admin && !m.you { super::more(&t, &words) } else { kit::val(&t, words) };
+                let line = kit::line(m.name.clone(), "").left(letter(&m.name, &m.color, 36., 16.)).right(right).node(&t).key(&m.id).say(m.name.clone());
                 if d.admin && !m.you {
                     let m2 = m.clone();
                     line.role(Role::Button).does(move |cx| member_sheet(cx, &m2))
@@ -245,29 +236,33 @@ impl Screen for TeamAdmin {
                 }
             })
             .collect();
-        let mut kids = vec![intro];
+        if d.admin {
+            let left = d.left;
+            let seats = if left == 1 { "1 seat left".to_string() } else { format!("{left} seats left") };
+            rows.push(
+                kit::line("Invite someone", "")
+                    .left(center().w(36.).shrink0().color(t.text).child(icon("plus", 24.)))
+                    .right(super::more(&t, &seats))
+                    .node(&t)
+                    .key("invite")
+                    .role(Role::Button)
+                    .does(move |cx| {
+                        if left == 0 {
+                            cx.sorry("All seats are taken.");
+                            return;
+                        }
+                        cx.present(Invite { email: String::new(), name: String::new(), left, why: None, busy: false }, How::Sheet);
+                    }),
+            );
+        }
+        let mut kids = Vec::new();
         if rows.is_empty() {
-            kids.push(kit::note(&t, "Nobody here yet. Invite someone to start."));
+            kids.push(kit::note(&t, "Nobody here yet."));
         } else {
             kids.push(kit::grp(&t, rows));
         }
         if d.admin {
-            let left = d.left;
-            let invite = kit::glass(row().h(52.).px(18.).gap(8.).middle(), &t, 14.)
-                .color(t.text)
-                .role(Role::Button)
-                .say("Invite someone")
-                .child(icon("plus", 20.))
-                .child(text("Invite someone").font(17., 24.).weight(500).nowrap())
-                .does(move |cx| {
-                    if left == 0 {
-                        cx.sorry("All seats are taken.");
-                        return;
-                    }
-                    cx.present(Invite { email: String::new(), name: String::new(), left, why: None, busy: false }, How::Sheet);
-                });
-            kids.push(col().pad(16., 16., 4., 16.).child(invite));
-            kids.push(label(&t, "Members may use", 10.));
+            kids.push(super::head(&t, "Members may use"));
             kids.push(kit::grp(
                 &t,
                 d.features.iter().map(|f| {
@@ -288,7 +283,8 @@ impl Screen for TeamAdmin {
         } else {
             kids.push(kit::note(&t, "Only an admin can change the team."));
         }
-        page(cx, kit::back(&t), "Team", None, kids)
+        let title = if d.name.is_empty() { "Team".to_string() } else { d.name.clone() };
+        page(cx, kit::back(&t), &title, None, kids)
     }
 }
 

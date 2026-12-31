@@ -58,6 +58,11 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         _ => return false,
     };
     demo::reset();
+    let lock = name == "XSecurity";
+    app.parts.set::<parts::Guard>(|g| {
+        g.face = lock;
+        g.hide = lock;
+    });
     app.open(Route::More);
     for r in under {
         app.open(r.clone());
