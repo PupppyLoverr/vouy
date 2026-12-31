@@ -62,6 +62,7 @@ impl Side {
         for (k, v) in server.org.effective_provider_env() {
             command.env(k, v);
         }
+        command.env("VOUY_PERMISSION_MODE", "ask");
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.arg("acp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| "The side chat didn't start.".to_string())?;
@@ -132,11 +133,12 @@ impl Side {
         }), Duration::from_secs(30)).await?;
         let made = side.call("session/new", json!({"cwd": cwd, "mcpServers": []}), Duration::from_secs(30)).await?;
         side.session = made["sessionId"].as_str().ok_or("The side chat didn't start.")?.to_string();
-        let modes: Vec<&str> = made["configOptions"].as_array().into_iter().flatten().filter(|o| o["id"] == "mode").flat_map(|o| o["options"].as_array().into_iter().flatten()).filter_map(|o| o["value"].as_str()).collect();
-        if modes.contains(&"ask") {
-            side.call("session/set_config_option", json!({"sessionId": side.session, "configId": "mode", "value": "ask"}), Duration::from_secs(30)).await?;
+        let side = Arc::new(side);
+        if mode_of(&made).is_some_and(|m| m != "ask") {
+            side.close();
+            return Err("The side chat could not be kept from changing files, so it did not start.".into());
         }
-        Ok(Arc::new(side))
+        Ok(side)
     }
 
     pub async fn ask(&self, text: &str) -> Result<String, String> {
@@ -158,6 +160,11 @@ impl Side {
             let _ = c.start_kill();
         }
     }
+}
+
+pub fn mode_of(made: &Value) -> Option<&str> {
+    let option = made["configOptions"].as_array().into_iter().flatten().find(|o| o["id"] == "mode");
+    option.and_then(|o| o["currentValue"].as_str()).or_else(|| made["modes"]["currentModeId"].as_str())
 }
 
 pub fn opening(talk: &[(bool, String, u64)], title: &str, question: &str) -> String {
@@ -221,6 +228,8 @@ mod tests {
         }
         assert_eq!(decide(&ask("read", true))["outcome"]["optionId"], "r");
         assert_eq!(decide(&json!({"toolCall": {"kind": "edit"}, "options": []}))["outcome"]["outcome"], "cancelled");
+        assert_eq!(mode_of(&json!({"configOptions": [{"id": "mode", "currentValue": "ask"}]})), Some("ask"));
+        assert_eq!(mode_of(&json!({"configOptions": [{"id": "model"}], "modes": {"currentModeId": "auto"}})), Some("auto"));
         let text = opening(&[(true, "ship it".into(), 0), (false, "Done".into(), 0)], "Release", "why?");
         assert!(text.contains("Person: ship it\n\nVouy: Done") && text.ends_with("Question: why?"));
     }

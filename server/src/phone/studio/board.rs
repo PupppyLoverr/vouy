@@ -70,7 +70,7 @@ fn rect(v: &Value) -> Option<[f64; 4]> {
             Some([a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()])
         }
         "pen" => {
-            let pts: Vec<(f64, f64)> = v["points"].as_array()?.iter().filter_map(pair).collect();
+            let pts: Vec<(f64, f64)> = v["points"].as_array().filter(|a| a.len() <= 100_000)?.iter().map(pair).collect::<Option<_>>()?;
             let (x0, y0) = pts.iter().fold((f64::MAX, f64::MAX), |m, p| (m.0.min(p.0), m.1.min(p.1)));
             let (x1, y1) = pts.iter().fold((f64::MIN, f64::MIN), |m, p| (m.0.max(p.0), m.1.max(p.1)));
             (!pts.is_empty()).then_some([x0, y0, x1 - x0, y1 - y0])
@@ -132,9 +132,21 @@ fn parse(text: &str) -> Result<Board, String> {
         Some(Value::Array(a)) if a.len() <= MAX_ITEMS => a.clone(),
         _ => return Err("This whiteboard has too many items to open here.".into()),
     };
-    let title = o.get("title").and_then(Value::as_str).map(clean_title).unwrap_or_default();
-    let rest = o.iter().filter(|(k, _)| !["type", "version", "about", "items", "title"].contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-    Ok(Board { title, rest, items })
+    let title = o.get("title").and_then(Value::as_str).map(clean_title);
+    let known = |k: &str| ["type", "version", "about", "items"].contains(&k) || (k == "title" && title.is_some());
+    let rest = o.iter().filter(|(k, _)| !known(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut items = items;
+    let mut seen = std::collections::HashSet::new();
+    for i in 0..items.len() {
+        let id = items[i]["id"].as_str().unwrap_or_default().to_string();
+        if good(&items[i]) && (id.is_empty() || !seen.insert(id)) {
+            let used: std::collections::HashSet<String> = items.iter().filter_map(|v| v["id"].as_str().map(str::to_string)).collect();
+            let fresh = (items.len() + 1..).map(|n| format!("i{n}")).find(|id| !used.contains(id)).unwrap_or_default();
+            seen.insert(fresh.clone());
+            items[i]["id"] = json!(fresh);
+        }
+    }
+    Ok(Board { title: title.unwrap_or_default(), rest, items })
 }
 
 fn write_item(v: &Value) -> String {
@@ -420,5 +432,10 @@ mod tests {
         assert!(edit(&text, &json!({"add": [{"id": "a", "kind": "box", "x": 1, "y": 1}]})).is_err());
         assert!(svg(moved.as_bytes()).unwrap().contains("<path d=\"M90 700L60 900\""));
         assert_eq!(preview(moved.as_bytes()).unwrap()["items"].as_array().unwrap().len(), 3);
+        let odd = r#"{"title": 5, "items": [{"kind": "box", "x": 1, "y": 2}, {"id": "q", "kind": "box", "x": 0, "y": 0}, {"id": "q", "kind": "pen", "points": [[1, 1], [2, "x"]]}]}"#;
+        let v = read(odd.as_bytes()).unwrap();
+        assert_eq!((v["items"][0]["id"].as_str(), v["items"][2]["kind"].as_str()), (Some("i4"), Some("unknown")));
+        let saved = edit(odd, &json!({"change": [{"id": "i4", "x": 9}]})).unwrap();
+        assert!(saved.contains("\"title\": 5") && saved.contains("[2,\"x\"]") && saved.contains("\"id\": \"i4\", \"kind\": \"box\", \"x\": 9"), "{saved}");
     }
 }

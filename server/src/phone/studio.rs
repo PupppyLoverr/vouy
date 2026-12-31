@@ -267,7 +267,10 @@ fn edit(at: &Place, ask: &Value) -> Answer {
     let most = if k == Kind::Sheet { SHEET } else if k == Kind::Board { 16 << 20 } else { TEXT };
     let bytes = read_bytes(&path, most)?;
     let was = ask["stamp"].as_str().unwrap_or_default();
-    if !was.is_empty() && stamp(&bytes) != was {
+    if was.is_empty() {
+        return Err("Open it again before you change it.".into());
+    }
+    if stamp(&bytes) != was {
         return Err("This changed on the computer. Open it again.".into());
     }
     let text = String::from_utf8(bytes.clone()).map_err(|_| "This file is not plain text, so it can't be changed here.".to_string())?;

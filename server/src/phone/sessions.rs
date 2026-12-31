@@ -121,7 +121,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     match verb {
         "needs" => needs(at, &owner),
         "dismiss" => {
-            let id = ask["session"].as_str().filter(|s| store::safe_id(s)).ok_or("Say which task.")?;
+            let id = ask["session"].as_str().filter(|s| store::safe_id(s) && mine(&at.server, &owner, s)).ok_or("That task is not there anymore.")?;
             inbox::change(&at.server.config.data, "inbox.json", |v| v[id] = json!(store::now()));
             Ok(json!({}))
         }
@@ -161,6 +161,10 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                 let gone: Vec<&str> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 if peek.iter().any(|(row, _, _, _)| gone.contains(&row["session"].as_str().unwrap_or_default()) && matches!(row["state"].as_str(), Some("working" | "waiting"))) {
                     return Err("Stop this task before you delete it.".into());
+                }
+                let closed = gone.iter().filter(|s| at.hub.close(&at.who, s)).count();
+                if closed > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 }
             }
             let states: serde_json::Map<String, Value> = peek.iter().map(|(row, _, _, _)| (row["session"].as_str().unwrap_or_default().to_string(), row["state"].clone())).collect();

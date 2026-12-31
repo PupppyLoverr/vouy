@@ -21,6 +21,7 @@ pub struct Sheet {
     delim: char,
     eol: &'static str,
     cols: usize,
+    rest: String,
 }
 
 impl Grid for Sheet {
@@ -155,7 +156,8 @@ pub fn parse(text: &str, delim: char) -> Sheet {
         at = end + 1;
     }
     let cols = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0).min(MAX_COLS);
-    Sheet { rows, delim, eol: crlf.unwrap_or("\n"), cols }
+    let rest = text.get(at.min(text.len())..).unwrap_or_default().to_string();
+    Sheet { rows, delim, eol: crlf.unwrap_or("\n"), cols, rest }
 }
 
 impl Sheet {
@@ -169,6 +171,7 @@ impl Sheet {
             }
             out.push_str(if row.eol.is_empty() && i < last { self.eol } else { row.eol });
         }
+        out.push_str(&self.rest);
         out
     }
 
@@ -275,6 +278,9 @@ mod tests {
         assert_eq!(v["shown"][3][1], "730");
         assert_eq!(v["text"][3][2], "=SUM(C2:C3)");
         assert_eq!(parse(BUDGET, ',').write(), BUDGET);
+        let long = "1\n".repeat(MAX_ROWS + 3);
+        let grown = edit(Path::new("n.csv"), &long, &json!({"cell": "B1", "text": "2"})).unwrap();
+        assert_eq!(grown, format!("1,2\n{}", "1\n".repeat(MAX_ROWS + 2)));
         let odd = "a; b ;\"x\"\"y\"\nlast";
         assert_eq!(parse(odd, ';').write(), odd);
     }

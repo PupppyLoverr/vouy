@@ -75,6 +75,7 @@ sheet = await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: sheet.s
 need(sheet.shown[3][2] === "810", "a cell change works the formulas out again");
 need(readFileSync(p("budget-2027.csv"), "utf8") === "Item,Q1,Q2\r\nHosting,420,500\r\n\"Tools, misc\",310,310\r\nTotal,=SUM(B2:B3),=SUM(C2:C3)\r\n", "the rest of the file is untouched");
 need((await a.call("studio.edit", { path: p("budget-2027.csv"), stamp: stale, cell: "A1", text: "x" })).error === "This changed on the computer. Open it again.", "an old stamp is refused");
+need((await a.call("studio.edit", { path: p("budget-2027.csv"), cell: "A1", text: "x" })).error === "Open it again before you change it.", "an edit without a stamp is refused");
 
 let doc = await a.call("studio.read", { path: p("release-notes.md") });
 const box = doc.blocks.find((b: any) => b.type === "check" && !b.done);

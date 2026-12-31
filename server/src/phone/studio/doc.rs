@@ -150,25 +150,32 @@ pub fn edit(text: &str, ask: &Value) -> Result<String, String> {
     }
     let at = ask["line"].as_u64().ok_or("Say which line.")? as usize;
     let block = blocks(text).into_iter().find(|b| b["line"] == at).ok_or("That line is not there anymore. Open the document again.")?;
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut lines: Vec<(String, String)> = text
+        .split_inclusive('\n')
+        .map(|l| {
+            let body = l.strip_suffix('\n').map(|b| b.strip_suffix('\r').unwrap_or(b)).unwrap_or(l);
+            (body.to_string(), l[body.len()..].to_string())
+        })
+        .collect();
+    if at >= lines.len() {
+        return Err("That line is not there anymore. Open the document again.".into());
+    }
     let span = block["lines"].as_u64().unwrap_or(1) as usize;
     if let Some(done) = ask["done"].as_bool() {
-        let Some((end, _, _)) = check(&lines[at]) else { return Err("That line has no box to tick.".into()) };
+        let Some((end, _, _)) = check(&lines[at].0) else { return Err("That line has no box to tick.".into()) };
         let mark = if done { "[x]" } else { "[ ]" };
-        lines[at].replace_range(end - 3..end, mark);
+        lines[at].0.replace_range(end - 3..end, mark);
     }
     if let Some(words) = ask["text"].as_str() {
         if block["type"] == "code" || block["type"] == "rule" || words.contains('\n') {
             return Err("Change that part with the whole text.".into());
         }
-        let first = format!("{}{}", prefix(&lines[at]), words.trim());
-        lines.splice(at..(at + span).min(lines.len()), [first]);
+        let stop = (at + span).min(lines.len());
+        let first = format!("{}{}", prefix(&lines[at].0), words.trim());
+        let eol = lines[stop - 1].1.clone();
+        lines.splice(at..stop, [(first, eol)]);
     }
-    let mut out = lines.join(if text.contains("\r\n") { "\r\n" } else { "\n" });
-    if text.ends_with('\n') {
-        out.push_str(if text.ends_with("\r\n") { "\r\n" } else { "\n" });
-    }
-    Ok(out)
+    Ok(lines.into_iter().map(|(body, eol)| body + &eol).collect())
 }
 
 #[cfg(test)]
@@ -199,5 +206,8 @@ mod tests {
         assert!(edit(NOTES, &json!({"line": 3, "done": true})).is_err());
         assert!(edit(NOTES, &json!({"line": 6, "done": true})).is_err());
         assert_eq!(edit("a", &json!({"text": "b"})).unwrap(), "b");
+        let mixed = "- [ ] a\r\n- [ ] b\nend";
+        assert_eq!(edit(mixed, &json!({"line": 1, "done": true})).unwrap(), "- [ ] a\r\n- [x] b\nend");
+        assert_eq!(edit(mixed, &json!({"line": 0, "text": "c"})).unwrap(), "- [ ] c\r\n- [ ] b\nend");
     }
 }

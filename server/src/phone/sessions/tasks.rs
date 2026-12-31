@@ -147,7 +147,9 @@ pub fn archived(at: &Place, tasks: &[Task], q: &str, now: u64) -> Value {
     let q = q.trim().to_lowercase();
     let mut groups: Vec<(i64, u32, Vec<Value>)> = vec![];
     let this = month_of(now);
-    for t in tasks.iter().filter(|t| set.contains(&t.id) && (q.is_empty() || t.title.to_lowercase().contains(&q))).take(super::super::studio::MOST_ROWS) {
+    let hits: Vec<&Task> = tasks.iter().filter(|t| set.contains(&t.id) && (q.is_empty() || t.title.to_lowercase().contains(&q))).collect();
+    let cut = hits.len() > super::super::studio::MOST_ROWS;
+    for t in hits.into_iter().take(super::super::studio::MOST_ROWS) {
         let when = marks["archived_at"][&t.id].as_u64().filter(|_| t.updated == 0).unwrap_or(t.updated);
         let (y, m) = month_of(when);
         let row = json!({"session": t.id, "title": t.title, "project": project(&t.cwd), "cwd": t.cwd, "updated": t.updated});
@@ -165,7 +167,7 @@ pub fn archived(at: &Place, tasks: &[Task], q: &str, now: u64) -> Value {
             json!({"label": label, "month": format!("{y:04}-{m:02}"), "tasks": rows})
         })
         .collect();
-    json!({"months": months})
+    json!({"months": months, "cut": cut})
 }
 
 pub fn snippet(text: &str, at: usize, len: usize) -> String {
@@ -175,12 +177,16 @@ pub fn snippet(text: &str, at: usize, len: usize) -> String {
     format!("{}{}{}", if start > 0 { "…" } else { "" }, body, if end < text.len() { "…" } else { "" })
 }
 
-fn find(text: &str, q: &str) -> Option<usize> {
-    let low = text.to_lowercase();
-    if low.len() != text.len() {
-        return text.find(q);
+pub fn find(text: &str, q: &str) -> Option<(usize, usize)> {
+    let (mut low, mut from) = (String::new(), Vec::new());
+    for (i, c) in text.char_indices() {
+        for l in c.to_lowercase() {
+            low.push(l);
+            from.extend(std::iter::repeat_n((i, i + c.len_utf8()), l.len_utf8()));
+        }
     }
-    low.find(q)
+    let at = low.find(q)?;
+    Some((from.get(at)?.0, from.get(at + q.len().max(1) - 1)?.1))
 }
 
 fn search(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
@@ -207,8 +213,8 @@ fn search(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
             break;
         }
         for (mine, words, ts) in store::conversation(&at.home, &t.id) {
-            if let Some(i) = find(&words, &q) {
-                messages.push(json!({"session": t.id, "title": t.title, "project": project(&t.cwd), "who": if mine { "you" } else { "vouy" }, "snippet": snippet(&words, i, q.len()), "at": ts}));
+            if let Some((a, b)) = find(&words, &q) {
+                messages.push(json!({"session": t.id, "title": t.title, "project": project(&t.cwd), "who": if mine { "you" } else { "vouy" }, "snippet": snippet(&words, a, b - a), "at": ts}));
                 if messages.len() >= HITS {
                     break;
                 }
@@ -250,7 +256,7 @@ pub fn doc_title(text: &str, path: &Path) -> String {
         .unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default())
 }
 
-pub fn table_facts(text: &str) -> (usize, Option<usize>) {
+pub fn table_facts(text: &str) -> (usize, Option<usize>, Option<String>) {
     let delim = if text.lines().next().is_some_and(|l| l.contains('\t')) { '\t' } else if text.lines().next().is_some_and(|l| l.matches(';').count() > l.matches(',').count()) { ';' } else { ',' };
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
     let head: Vec<String> = lines.next().map(|h| h.split(delim).map(|c| c.trim().trim_matches('"').to_lowercase()).collect()).unwrap_or_default();
@@ -261,7 +267,8 @@ pub fn table_facts(text: &str) -> (usize, Option<usize>) {
             .filter(|r| r.split(delim).nth(c).is_some_and(|v| matches!(v.trim().trim_matches('"').to_lowercase().as_str(), "done" | "yes" | "y" | "x" | "true" | "✓" | "✔" | "complete" | "completed" | "finished" | "shipped")))
             .count()
     });
-    (rows.len(), done)
+    let group = head.iter().find(|h| matches!(h.as_str(), "owner" | "who" | "assignee" | "assigned to" | "person" | "team" | "group" | "category")).cloned();
+    (rows.len(), done, group)
 }
 
 fn pages(at: &Place, tasks: &[Task]) -> Value {
@@ -276,11 +283,9 @@ fn pages(at: &Place, tasks: &[Task]) -> Value {
         }
     }
     for t in tasks.iter().take(PAGES) {
-        let mut task_roots = roots.clone();
-        task_roots.extend(Path::new(&t.cwd).canonicalize());
         for p in written(&at.home, &t.id) {
             let full = if Path::new(&p).is_absolute() { PathBuf::from(&p) } else { Path::new(&t.cwd).join(&p) };
-            if let Some(real) = allowed(&full, &task_roots).filter(|r| seen.insert(r.clone())) {
+            if let Some(real) = allowed(&full, &roots).filter(|r| seen.insert(r.clone())) {
                 found.push((real, "Vouy".into(), project(&t.cwd), 0));
             }
         }
@@ -296,9 +301,9 @@ fn pages(at: &Place, tasks: &[Task]) -> Value {
         if matches!(super::super::studio::ext(&path).as_str(), "md" | "markdown") {
             docs.push(json!({"path": path, "title": doc_title(&text, &path), "project": project, "by": by, "at": when}));
         } else {
-            let (rows, done) = table_facts(&text);
+            let (rows, done, group) = table_facts(&text);
             let title = path.file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default();
-            tables.push(json!({"path": path, "title": title, "project": project, "by": by, "rows": rows, "done": done, "at": when}));
+            tables.push(json!({"path": path, "title": title, "project": project, "by": by, "rows": rows, "done": done, "group": group, "at": when}));
         }
     }
     let newest = |a: &Value, b: &Value| b["at"].as_u64().cmp(&a["at"].as_u64());
@@ -324,8 +329,13 @@ mod tests {
         let s = snippet(&format!("{}after login people go back{}", "x ".repeat(60), " y".repeat(60)), 120, 5);
         assert!(s.starts_with('…') && s.contains("after login people") && s.ends_with('…'));
         assert_eq!(snippet("login now", 0, 5), "login now");
-        assert_eq!(table_facts("Step,Status\nBuild,done\nShip,todo\nTag,x\n"), (3, Some(2)));
-        assert_eq!(table_facts("Bug\tWho\na\tb\n"), (1, None));
+        let odd = "İstanbul ÉTÉ login";
+        let (a, b) = find(odd, "été").unwrap();
+        assert_eq!(&odd[a..b], "ÉTÉ");
+        assert_eq!(&odd[find(odd, "i̇s").unwrap().0..find(odd, "i̇s").unwrap().1], "İs");
+        assert!(snippet(odd, a, b - a).contains("ÉTÉ"));
+        assert_eq!(table_facts("Step,Status\nBuild,done\nShip,todo\nTag,x\n"), (3, Some(2), None));
+        assert_eq!(table_facts("Bug\tOwner\na\tb\n"), (1, None, Some("owner".into())));
         assert_eq!(doc_title("intro\n# What we decided\n", Path::new("d.md")), "What we decided");
         assert_eq!(doc_title("", Path::new("/a/release-questions.md")), "release questions");
         let (text, cut) = transcript("T", &[(true, "ship it".into(), 0), (false, "Done".into(), 0)], 1 << 20);

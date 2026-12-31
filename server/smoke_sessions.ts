@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 
 const engine = process.env.VOUY_ENGINE ?? "/tmp/claude-0/s/329989476988/scratchpad/engine/bin/vouy";
 const [port, modelPort] = [Number(process.env.PORT ?? 7405), Number(process.env.MODEL_PORT ?? 8405)];
@@ -128,12 +128,17 @@ need((await a.call("sessions.program_stop", { run, pid: prog.pid })).stopped, "t
 await nap(500);
 need(!(await a.call("sessions.plan", { run })).programs.some((p: any) => p.pid === prog.pid), "it is gone after stopping");
 
+const settingsPath = `${root}/data/home/.vouy/settings.json`;
+const setMode = (mode: string) => writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(readFileSync(settingsPath, "utf8")), permission_mode: mode }, null, 2));
+setMode("auto");
 const side = await a.call("sessions.side", { session, cwd: path, text: "what did we decide?" }, 150_000);
 need(side.side && side.reply === "SIDE: I read the task", `a side chat answers having read the task ${JSON.stringify(side)}`);
 const write = JSON.stringify({ path: "side.txt", content: "no" });
 const side2 = await a.call("sessions.side", { side: side.side, text: `TOOL:write_file:${write}:END` }, 150_000);
 need(side2.side === side.side && !existsSync(`${path}/side.txt`), "a side chat can't change files");
 need(!(await a.call("list")).sessions.some((s: any) => s.session === side.side), "a side chat is not a task in the list");
+need(JSON.parse(readFileSync(settingsPath, "utf8")).permission_mode === "auto", "a side chat asks first without changing the saved permission mode");
+setMode("ask");
 need((await a.call("sessions.side_close", { side: side.side })) && true, "a side chat closes");
 await nap(2500);
 const index = readFileSync(`${root}/data/home/.vouy/sessions/v2/index.jsonl`, "utf8");
@@ -197,6 +202,10 @@ const list = (await a.call("list")).sessions.map((s: any) => s.session);
 need(!list.includes(copy.session) && list.includes(session), "the engine's list no longer has it");
 need(!existsSync(`${root}/data/home/.vouy/sessions/v2/${copy.session}`), "its folder is gone");
 need((await a.call("sessions.pin", { session: copy.session })).error, "a deleted task can't be pinned");
+need((await a.call("sessions.delete", { sessions: [session] })).deleted === 1, "an open task that rests can be deleted");
+await nap(2500);
+need(!(await a.call("list")).sessions.some((s: any) => s.session === session), "it leaves the list even though it was open");
+need(!existsSync(`${root}/data/home/.vouy/sessions/v2/${session}`), "and its folder stays gone");
 
 console.log("all sessions checks passed");
 stop();

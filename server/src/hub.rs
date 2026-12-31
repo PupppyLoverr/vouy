@@ -423,6 +423,11 @@ impl Hub {
         lock(&self.runs).get(id).filter(|r| r.owner == owner).cloned().ok_or_else(|| "This task closed. Open it again.".into())
     }
 
+    pub fn close(&self, who: &WsIdentity, session: &str) -> bool {
+        let id = lock(&self.runs).values().find(|r| r.owner == owner(who) && lock(&r.inner).session == session).map(|r| r.id.clone());
+        id.inspect(|id| self.drop_run(id)).is_some()
+    }
+
     fn drop_run(&self, id: &str) {
         if let Some(run) = lock(&self.runs).remove(id) {
             run.engine.close();
