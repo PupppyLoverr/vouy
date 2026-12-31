@@ -60,6 +60,11 @@ impl Phone {
                         page.items.remove(id);
                     }
                     for item in patch.put {
+                        if let Kind::Shape { shape, .. } = item.kind
+                            && !self.shapes.contains(&shape)
+                        {
+                            self.missing.push(format!("icon {shape} was used before its drawing arrived"));
+                        }
                         page.items.insert(item.id, item);
                     }
                     for n in patch.nudges {
