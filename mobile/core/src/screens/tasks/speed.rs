@@ -67,3 +67,4 @@ fn a_long_task_streams_quickly() {
     eprintln!("{} updates, middle {:?}, slowest {:?}", took.len(), middle, took[took.len() - 1]);
     assert!(middle < Duration::from_millis(4), "a streamed update took {middle:?}");
 }
+

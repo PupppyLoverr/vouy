@@ -50,6 +50,14 @@ impl Plan {
         Self { id: id.into(), stopping: Vec::new() }
     }
 
+    fn show_helpers(&mut self, cx: &mut Cx) {
+        let row = cx.task(&self.id).and_then(|t| super::chat::helper_steps(&t.view(0)));
+        cx.back();
+        if let Some(row) = row {
+            cx.open(Route::Steps(self.id.clone(), row));
+        }
+    }
+
     fn stop(&mut self, cx: &mut Cx, what: &str, args: serde_json::Value, mark: String) {
         self.stopping.push(mark.clone());
         cx.post_at(server_of(&self.id), what, args, move |s: &mut Plan, cx, got| {
@@ -110,10 +118,11 @@ impl Screen for Plan {
                         let (id, run) = (h.id.clone(), run.clone());
                         let face = kit::face(&t, mood, 28.);
                         let n = line(&t, "subagents", &h.name, &h.doing, face).say(format!("{}, {}", h.name, h.doing)).role(Role::Button);
+                        let n = n.tap(|s: &mut Plan, cx| s.show_helpers(cx));
                         kids.push(if mood == Mood::Work && !busy {
-                            n.hold(move |s: &mut Plan, cx| s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone())).go(Route::Task(self.id.clone()))
+                            n.hold(move |s: &mut Plan, cx| s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone()))
                         } else {
-                            n.go(Route::Task(self.id.clone()))
+                            n
                         });
                     }
                 }

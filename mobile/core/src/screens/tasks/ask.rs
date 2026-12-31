@@ -84,12 +84,20 @@ pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
     }
     let about = if a.about.is_empty() { String::new() } else { a.about.clone() };
     inside = inside.when(!about.is_empty(), |n| n.child(div().pad(10., 16., 14., 16.).child(text(about).font(15., 21.).color(t.muted)))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
-    inside = inside.child(
-        row()
-            .gap(8.)
-            .child(button(no.map_or("Don't allow", |c| if c.name.is_empty() { "Don't allow" } else { &c.name }), Look::Fill, no.map(|c| c.id.clone())))
-            .child(button(yes.map_or("Allow", |c| if c.name.is_empty() { "Allow" } else { &c.name }), Look::Main, yes.map(|c| c.id.clone()))),
-    );
+    let named = |c: &crate::view::AskChoice, plain: &str| if c.name.is_empty() { plain.to_string() } else { c.name.clone() };
+    let mut buttons = row().gap(8.);
+    if no.is_none() && yes.is_none() {
+        for c in a.choices.iter().filter(|c| c.kind != "allow_always") {
+            buttons = buttons.child(button(&named(c, "OK"), Look::Fill, Some(c.id.clone())));
+        }
+    }
+    if let Some(c) = no {
+        buttons = buttons.child(button(&named(c, "Don't allow"), Look::Fill, Some(c.id.clone())));
+    }
+    if let Some(c) = yes {
+        buttons = buttons.child(button(&named(c, "Allow"), Look::Main, Some(c.id.clone())));
+    }
+    inside = inside.child(buttons);
     if let Some(c) = always {
         let what = if a.kind == "execute" { format!("Always allow {} in {project}", command_word(&a.detail)) } else { format!("Always allow this in {project}") };
         let (id, choice) = (a.id.clone(), c.id.clone());

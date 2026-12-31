@@ -1,14 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use super::ask::{self, Asking};
 use super::compose::{self, Bar, Writes, Writing};
 use super::rows::{self, Look};
-use crate::app::{Cmd, Cx, Event, Route, Screen};
+use crate::app::{Cmd, Cx, Draft, Event, Route, Screen};
 use crate::core::{TaskState, TaskView};
 use crate::kit::{self, Tab};
-use crate::ui::{Node, On, act, col, div, icon, later, rgba, scroll, text};
+use crate::ui::{Node, On, Row as StackRow, act, col, div, hash, icon, one, rgba, scroll, stack, text};
 use crate::view::{Row, RowKind};
 
 const KEEP: usize = 80;
@@ -17,10 +16,14 @@ pub fn first_steps(v: &TaskView) -> Option<i64> {
     v.changed.iter().find(|r| matches!(r.kind, RowKind::Steps { running: false, .. })).map(|r| r.id)
 }
 
+pub fn helper_steps(v: &TaskView) -> Option<i64> {
+    v.changed.iter().rev().find(|r| matches!(&r.kind, RowKind::Steps { steps, .. } if steps.iter().any(|s| s.icon == crate::view::StepIcon::Agent))).map(|r| r.id)
+}
+
 struct Turn {
     edits: Vec<crate::view::FileChange>,
     end: i64,
-    answer: Option<String>,
+    answer: Option<i64>,
 }
 
 pub struct Chat {
@@ -247,7 +250,7 @@ impl Chat {
                     turn.answer = None;
                     turn.edits.extend(steps.iter().flat_map(|s| s.files.iter().cloned()));
                 }
-                RowKind::Answer { text, .. } => turn.answer = Some(text.clone()),
+                RowKind::Answer { .. } => turn.answer = Some(*id),
                 RowKind::User { .. } => turn.answer = None,
                 _ => {}
             }
@@ -276,9 +279,10 @@ impl Chat {
         let turns = self.turns(&order);
         let ends: HashMap<i64, usize> = turns.iter().enumerate().map(|(i, turn)| (turn.end, i)).collect();
         let busy = matches!(v.state, TaskState::Working | TaskState::Waiting) && self.upto.is_none();
-        let mut kids = Vec::with_capacity(order.len() + turns.len() + 2);
+        let room = (cx.room.w.min(800.) - 40.).max(0.) as u16;
+        let mut kids: Vec<StackRow> = Vec::with_capacity(order.len() + turns.len() + 2);
         if v.older && self.loading && self.upto.is_none() {
-            kids.push(rows::older(&t));
+            kids.push(one("older", u64::from(t.dark), move || rows::older(&t)));
         }
         for id in &order {
             let Some((r, rev)) = self.rows.get(id) else { continue };
@@ -286,11 +290,11 @@ impl Chat {
                 open: self.open.contains(id),
                 details: if self.details.is_empty() { vec![] } else { step_ids(r).into_iter().filter(|s| self.details.contains(s)).collect() },
                 cwd: cwd.to_string(),
-                room: (cx.room.w.min(800.) - 40.).max(0.) as u16,
+                room,
             };
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (rev, &look, t.dark).hash(&mut h);
-            kids.push(rows::later_row(t, r.clone(), h.finish(), look));
+            let h = hash((rev, &look, t.dark));
+            let r = r.clone();
+            kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
             let Some(&i) = ends.get(id) else { continue };
             let last = i + 1 == turns.len();
             if last && busy {
@@ -299,23 +303,27 @@ impl Chat {
             let turn = &turns[i];
             let (files, added, removed) = rows::sums(&turn.edits);
             let undo = (files > 0).then(|| self.id.clone());
-            if let Some(words) = turn.answer.clone().filter(|_| files > 0 || (last && v.state == TaskState::Idle)) {
+            let words = turn.answer.and_then(|a| match self.rows.get(&a).map(|(r, _)| &r.kind) {
+                Some(RowKind::Answer { text, .. }) => Some(text.clone()),
+                _ => None,
+            });
+            if let Some(words) = words.filter(|_| files > 0 || (last && v.state == TaskState::Idle)) {
                 let speaking = self.speaking == Some(*id);
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                (&words, files, speaking, t.dark).hash(&mut h);
-                let key = *id;
-                kids.push(later(("acts", key), h.finish(), move || rows::actions(&t, words.clone(), undo.clone(), speaking)).mt(-4.));
+                let h = hash((&words, files, speaking, t.dark));
+                kids.push(one(("acts", *id), h, move || div().child(rows::actions(&t, words.clone(), undo.clone(), speaking).mt(-4.))));
             }
             if files > 0 {
-                kids.push(rows::changes(&t, files, added, removed, cwd.to_string()));
+                let cwd = cwd.to_string();
+                let h = hash((files, added, removed, &cwd, t.dark));
+                kids.push(one(("changes", *id), h, move || rows::changes(&t, files, added, removed, cwd.clone())));
             }
         }
         if order.is_empty() && !v.opening {
-            kids.push(text("Nothing here yet. Tell Vouy what to do.").font(17., 26.).color(t.muted));
+            kids.push(one("empty", u64::from(t.dark), move || text("Nothing here yet. Tell Vouy what to do.").font(17., 26.).color(t.muted)));
         }
         let top = cx.room.top + 69. + if v.online { 0. } else { 34. };
         let side = ((cx.room.w - 760.) / 2.).max(20.);
-        let body = col().min_h(cx.room.h).at_end().gap(16.).pad(top, side, pad, side).kids(kids);
+        let body = col().min_h(cx.room.h).at_end().pad(top, side, pad, side).child(stack(16., kids));
         scroll()
             .inset(0.)
             .key("chat")
@@ -358,16 +366,29 @@ impl Writes for Chat {
         &mut self.writing
     }
 
-    fn send(&mut self, cx: &mut Cx, words: String) {
+    fn send(&mut self, cx: &mut Cx, d: Draft) {
         if self.upto.is_some() {
             let id = self.id.clone();
             cx.swap(Route::Task(id));
-            cx.under(|c: &mut Chat, cx| c.send(cx, words.clone()));
+            cx.under(move |c: &mut Chat, cx| c.send(cx, d.clone()));
             return;
         }
-        let Some(task) = cx.task(&self.id) else { return cx.sorry("This task isn't here any more.") };
+        let Some(task) = cx.task(&self.id) else {
+            compose::put_back(cx, &self.id, &d);
+            return cx.sorry("This task isn't here any more.");
+        };
         self.away = false;
-        task.send(words, vec![]);
+        if d.files.is_empty() {
+            return task.send(crate::screens::write::plain(&d), vec![]);
+        }
+        let key = self.id.clone();
+        cx.wait(crate::screens::write::prepare(d.clone()), move |_: &mut Chat, cx, got| match got {
+            Ok(ready) => task.clone().send(ready.text, ready.pictures),
+            Err(why) => {
+                compose::put_back(cx, &key, &d);
+                cx.sorry(why);
+            }
+        });
     }
 
     fn stop(&mut self, cx: &mut Cx) {
@@ -381,13 +402,6 @@ impl Writes for Chat {
 }
 
 impl Screen for Chat {
-    fn open(&mut self, cx: &mut Cx) {
-        if let Some(task) = cx.task(&self.id) {
-            task.watch();
-            self.watched = true;
-        }
-    }
-
     fn close(&mut self, cx: &mut Cx) {
         if self.speaking.take().is_some() {
             cx.cmd(Cmd::Hush);
@@ -406,15 +420,23 @@ impl Screen for Chat {
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
+        if !self.watched
+            && let Some(task) = cx.task(&self.id)
+        {
+            task.watch();
+            self.watched = true;
+        }
         let Some(v) = self.pull(cx) else { return Self::gone(cx) };
+        let key = self.id.clone();
+        self.writing.settle(cx, &key);
         let t = cx.t;
         let cwd = cx.task(&self.id).map(|task| task.cwd()).unwrap_or_default();
         let ask = if self.upto.is_none() { v.asks.first().cloned() } else { None };
         if let Some(a) = &ask {
             self.asking.fit(a);
         }
-        let pad = if self.writing.on && cx.keyboard > 0. {
-            cx.keyboard + 110.
+        let pad = if self.writing.on {
+            crate::screens::write::low(cx) + 120. + if cx.draft(&key).files.is_empty() { 0. } else { 76. }
         } else {
             ask.as_ref().map_or(206., ask::room)
         };
@@ -527,7 +549,7 @@ mod tests {
         let c = chat(vec![user(1), steps(2, 3), answer(3), user(4), answer(5)], None);
         let turns = c.turns(&c.order);
         assert_eq!(turns.len(), 2);
-        assert_eq!((turns[0].end, turns[0].edits.len(), turns[0].answer.as_deref()), (3, 1, Some("a3")));
+        assert_eq!((turns[0].end, turns[0].edits.len(), turns[0].answer), (3, 1, Some(3)));
         assert_eq!((turns[1].end, turns[1].edits.len()), (5, 0));
     }
 

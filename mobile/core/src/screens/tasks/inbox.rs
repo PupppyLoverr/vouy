@@ -63,6 +63,7 @@ struct Done {
 #[serde(default)]
 struct History {
     items: Vec<Done>,
+    more: bool,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -74,7 +75,7 @@ struct Paper {
     at: i64,
     rows: Option<u32>,
     done: Option<u32>,
-    grouped: Option<String>,
+    group: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -88,6 +89,7 @@ pub struct Inbox {
     part: Part,
     what: Option<&'static str>,
     busy: Vec<String>,
+    older: Vec<i64>,
 }
 
 const KINDS: [(&str, &str); 6] =
@@ -95,7 +97,7 @@ const KINDS: [(&str, &str); 6] =
 
 impl Inbox {
     pub fn new(part: Part) -> Self {
-        Self { part, what: None, busy: Vec::new() }
+        Self { part, what: None, busy: Vec::new(), older: Vec::new() }
     }
 
     fn id(cx: &mut Cx, session: &str) -> String {
@@ -126,6 +128,26 @@ impl Inbox {
         cx.open(Route::Task(id));
     }
 
+    fn show(&mut self, what: Option<&'static str>) {
+        self.what = what;
+        self.older.clear();
+    }
+
+    fn dismiss(&mut self, cx: &mut Cx, session: &str) {
+        let mark = format!("{session}:dismiss");
+        if self.busy.contains(&mark) {
+            return;
+        }
+        self.busy.push(mark.clone());
+        cx.post("sessions.dismiss", json!({"session": session}), move |s: &mut Inbox, cx, got: Result<Value, String>| {
+            s.busy.retain(|m| *m != mark);
+            cx.forget("sessions");
+            if let Err(why) = got {
+                cx.sorry(why);
+            }
+        });
+    }
+
     fn need(&self, cx: &mut Cx, n: &Need, last: bool) -> Node {
         let t = cx.t;
         let id = Self::id(cx, &n.session);
@@ -152,10 +174,11 @@ impl Inbox {
         match n.kind.as_str() {
             "failed" => {
                 buttons = buttons.child(button("Open", false).go(Route::Task(id.clone())));
-                if let Some(f) = n.fix.clone() {
-                    let need = n.clone();
-                    buttons = buttons.child(button(&f.label, false).tap(move |s: &mut Inbox, cx| s.fix(cx, &need, &f)));
-                }
+                let need = n.clone();
+                buttons = match n.fix.clone() {
+                    Some(f) => buttons.child(button(&f.label, false).tap(move |s: &mut Inbox, cx| s.fix(cx, &need, &f))),
+                    None => buttons.child(button("Dismiss", false).tap(move |s: &mut Inbox, cx| s.dismiss(cx, &need.session))),
+                };
             }
             _ => {
                 for c in &n.choices {
@@ -189,16 +212,44 @@ impl Inbox {
 
     fn history(&mut self, cx: &mut Cx) -> Vec<Node> {
         let t = cx.t;
-        let args = self.what.map_or_else(|| json!({}), |w| json!({"what": w}));
-        let asked = cx.get::<History>("sessions.history", args);
-        let items = match (&asked.data, asked.error) {
+        let ask = |what: Option<&str>, before: Option<i64>| {
+            let mut args = json!({});
+            if let Some(w) = what {
+                args["what"] = json!(w);
+            }
+            if let Some(b) = before {
+                args["before"] = json!(b);
+            }
+            args
+        };
+        let asked = cx.get::<History>("sessions.history", ask(self.what, None));
+        let (mut items, mut more) = match (&asked.data, asked.error) {
             (Some(d), _) if d.items.is_empty() => {
                 return vec![kit::empty(&t, Mood::Idle, "Nothing yet", if self.what.is_some() { "Nothing of this kind happened lately." } else { "What your tasks did will show up here." })];
             }
-            (Some(d), _) => d.items.clone(),
+            (Some(d), _) => (d.items.clone(), d.more),
             (None, Some(why)) => return vec![kit::failed(&t, &why)],
             (None, None) => return vec![kit::loading(&t)],
         };
+        let (mut loading, mut failed) = (false, None);
+        for before in self.older.clone() {
+            if !more || items.last().is_none_or(|l| l.at != before) {
+                break;
+            }
+            let page = cx.get::<History>("sessions.history", ask(self.what, Some(before)));
+            match page.data {
+                Some(p) => {
+                    items.extend(p.items.iter().cloned());
+                    more = p.more;
+                }
+                None => {
+                    loading = page.error.is_none();
+                    failed = page.error;
+                    break;
+                }
+            }
+        }
+        let last = items.last().map(|l| l.at);
         let mut out = Vec::new();
         let mut day = i64::MIN;
         let count = items.len();
@@ -228,6 +279,20 @@ impl Inbox {
                     .go(Route::Task(id)),
             );
         }
+        if let Some(why) = failed {
+            out.push(kit::failed(&t, &why));
+        } else if loading {
+            out.push(kit::loading(&t));
+        } else if more && let Some(at) = last {
+            out.push(
+                center()
+                    .h(52.)
+                    .role(Role::Button)
+                    .say("Show older")
+                    .child(text("Show older").font(16., 22.).weight(500).color(t.muted))
+                    .tap(move |s: &mut Inbox, _| s.older.push(at)),
+            );
+        }
         out
     }
 
@@ -235,7 +300,7 @@ impl Inbox {
         let sub = if table {
             let rows = p.rows.unwrap_or(0);
             let mut s = format!("{rows} row{}", if rows == 1 { "" } else { "s" });
-            if let Some(g) = &p.grouped {
+            if let Some(g) = &p.group {
                 s.push_str(&format!(", grouped by {g}"));
             } else if let Some(done) = p.done {
                 s.push_str(&format!(", {done} done"));
@@ -309,7 +374,7 @@ impl Screen for Inbox {
                     .pb(6.)
                     .gap(8.)
                     .child(text(format!("Showing: {label}")).font(15., 21.).color(t.muted))
-                    .child(text("Show all").font(15., 21.).weight(500).role(Role::Button).tap(|s: &mut Inbox, _| s.what = None)),
+                    .child(text("Show all").font(15., 21.).weight(500).role(Role::Button).tap(|s: &mut Inbox, _| s.show(None))),
             );
         }
         kids.extend(match self.part {
@@ -367,12 +432,12 @@ impl Screen for InboxMenu {
             Part::History => {
                 inside = inside.child(kit::menu_row(&t, "list", "Everything", false).say("Everything").does(|cx| {
                     cx.close_over();
-                    cx.under(|s: &mut Inbox, _| s.what = None);
+                    cx.under(|s: &mut Inbox, _| s.show(None));
                 }));
                 for (w, label) in KINDS {
                     inside = inside.child(kit::menu_row(&t, "filter", label, false).say(label).does(move |cx| {
                         cx.close_over();
-                        cx.under(|s: &mut Inbox, _| s.what = Some(w));
+                        cx.under(|s: &mut Inbox, _| s.show(Some(w)));
                     }));
                 }
             }

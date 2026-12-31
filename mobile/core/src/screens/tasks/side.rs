@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::compose::{self, Bar, Writes, Writing};
 use super::{md, server_of};
-use crate::app::{Cx, Screen};
+use crate::app::{Cx, Draft, Screen};
 use crate::kit;
 use crate::markdown::blocks;
 use crate::ui::{Node, act, col, div, row, scroll, spinner, text};
@@ -32,13 +32,14 @@ pub fn remember(id: &str, asked: &str, answer: &str) {
 
 pub struct SideChat {
     id: String,
+    key: String,
     writing: Writing,
     waiting: bool,
 }
 
 impl SideChat {
     pub fn new(id: &str) -> Self {
-        Self { id: id.into(), writing: Writing::default(), waiting: false }
+        Self { id: id.into(), key: format!("side:{id}"), writing: Writing::default(), waiting: false }
     }
 
     fn forget(&mut self, cx: &mut Cx) {
@@ -57,12 +58,35 @@ impl Writes for SideChat {
         &mut self.writing
     }
 
-    fn send(&mut self, cx: &mut Cx, words: String) {
+    fn send(&mut self, cx: &mut Cx, d: Draft) {
         if self.waiting {
+            return compose::put_back(cx, &self.key, &d);
+        }
+        if d.files.is_empty() {
+            return self.ask(cx, d.text.trim().to_string());
+        }
+        let key = self.key.clone();
+        cx.wait(crate::screens::write::prepare(d.clone()), move |s: &mut SideChat, cx, got| match got {
+            Ok(ready) if ready.pictures.is_empty() => s.ask(cx, ready.text),
+            Ok(_) => {
+                compose::put_back(cx, &key, &d);
+                cx.sorry("The side chat reads text only. Send pictures in the task.");
+            }
+            Err(why) => {
+                compose::put_back(cx, &key, &d);
+                cx.sorry(why);
+            }
+        });
+    }
+}
+
+impl SideChat {
+    fn ask(&mut self, cx: &mut Cx, words: String) {
+        if words.is_empty() {
             return;
         }
         let session = super::menu::session(cx, &self.id);
-        let cwd = cx.task(&self.id).map(|t| t.cwd()).unwrap_or_default();
+        let cwd = cx.task(&self.id).map(|t| t.cwd()).filter(|c| !c.is_empty()).or_else(|| cx.tasks().into_iter().find(|r| r.id == self.id).map(|r| r.cwd)).unwrap_or_default();
         let side = with(&self.id, |t| {
             t.lines.push((true, words.clone()));
             t.side.clone()
@@ -73,17 +97,17 @@ impl Writes for SideChat {
             args["side"] = json!(side);
         }
         let id = self.id.clone();
-        cx.post_at(server_of(&self.id), "sessions.side", args, move |s: &mut SideChat, cx, got| {
+        cx.post_at(server_of(&self.id), "sessions.side", args, move |s: &mut SideChat, _, got| {
             s.waiting = false;
             match got {
                 Ok(v) => with(&id, |t| {
                     t.side = v["side"].as_str().map(str::to_string).or(t.side.take());
                     t.lines.push((false, v["reply"].as_str().unwrap_or("No answer came back.").to_string()));
                 }),
-                Err(why) => {
-                    with(&id, |t| t.side = None);
-                    cx.sorry(why);
-                }
+                Err(why) => with(&id, |t| {
+                    t.side = None;
+                    t.lines.push((false, format!("{why} Ask again to try once more.")));
+                }),
             }
         });
     }
@@ -114,8 +138,9 @@ impl Screen for SideChat {
         }
         let most = (cx.room.h * 0.55).max(200.);
         let body = scroll().key("side").starts_at_end().max_h(most).child(lines);
-        let bar = Bar { hint: "Ask on the side", key: &self.id, running: false, voice: None };
-        let pill = div().px(18.).child(compose::pill::<SideChat>(&t, &self.writing, bar));
+        let key = self.key.clone();
+        let bar = Bar { hint: "Ask on the side", key: &key, running: false, voice: None };
+        let pill = div().px(18.).child(compose::pill::<SideChat>(cx, &self.writing, bar));
         let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8. + cx.keyboard).clip().pb(22.), &t, 34.).key("panel").flag(act::PANEL).child(head).child(body).child(pill);
         div().child(kit::scrim(0.45, 6.)).child(panel)
     }

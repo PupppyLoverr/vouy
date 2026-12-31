@@ -56,10 +56,12 @@ impl TaskMenu {
     fn fork(&mut self, cx: &mut Cx) {
         let (s, server) = (session(cx, &self.id), server_of(&self.id).to_string());
         self.post(cx, "sessions.fork", json!({"session": s}), move |cx, v| {
-            cx.close_over();
-            if let Some(new) = v["session"].as_str() {
-                cx.open(Route::Task(format!("{server}/{new}")));
-            }
+            let Some(new) = v["session"].as_str().map(|n| format!("{server}/{n}")) else { return cx.close_over() };
+            let core = cx.core.clone();
+            cx.wait(async move { core.refresh().await }, move |_: &mut TaskMenu, cx, ()| {
+                cx.close_over();
+                cx.open(Route::Task(new.clone()));
+            });
         });
     }
 
@@ -188,36 +190,56 @@ impl Screen for Rename {
 
 pub struct Delete {
     ids: Vec<String>,
+    all: Vec<String>,
+    left: usize,
     busy: bool,
 }
 
 impl Delete {
     pub fn new(ids: Vec<String>) -> Self {
-        Self { ids, busy: false }
+        Self { all: ids.clone(), ids, left: 0, busy: false }
     }
 
     fn go(&mut self, cx: &mut Cx) {
         if self.busy || self.ids.is_empty() {
             return;
         }
-        self.busy = true;
-        let server = server_of(&self.ids[0]).to_string();
-        let sessions: Vec<String> = self.ids.iter().map(|id| session(cx, id)).collect();
-        let ids = self.ids.clone();
-        cx.post_at(&server, "sessions.delete", json!({"sessions": sessions}), move |s: &mut Delete, cx, got| {
-            s.busy = false;
-            match got {
-                Ok(_) => {
-                    cx.back();
-                    for id in &ids {
-                        closed(cx, id);
-                    }
-                    super::refresh(cx);
-                    cx.toast(if ids.len() == 1 { "Deleted".to_string() } else { format!("Deleted {}", ids.len()) });
-                }
-                Err(why) => cx.sorry(why),
+        let mut by: Vec<(String, Vec<String>)> = Vec::new();
+        for id in &self.ids {
+            let server = server_of(id).to_string();
+            match by.iter_mut().find(|(s, _)| *s == server) {
+                Some((_, ids)) => ids.push(id.clone()),
+                None => by.push((server, vec![id.clone()])),
             }
-        });
+        }
+        self.busy = true;
+        self.left = by.len();
+        for (server, ids) in by {
+            let sessions: Vec<String> = ids.iter().map(|id| session(cx, id)).collect();
+            cx.post_at(&server, "sessions.delete", json!({"sessions": sessions}), move |s: &mut Delete, cx, got| {
+                s.left = s.left.saturating_sub(1);
+                match got {
+                    Ok(_) => s.ids.retain(|id| !ids.contains(id)),
+                    Err(why) => cx.sorry(why),
+                }
+                if s.left > 0 {
+                    return;
+                }
+                s.busy = false;
+                let gone = s.all.len() - s.ids.len();
+                super::refresh(cx);
+                if gone == 0 {
+                    return;
+                }
+                cx.toast(if gone == 1 { "Deleted".to_string() } else { format!("Deleted {gone}") });
+                if s.ids.is_empty() {
+                    cx.back();
+                    for id in s.all.clone() {
+                        closed(cx, &id);
+                    }
+                }
+            });
+        }
     }
 }
 

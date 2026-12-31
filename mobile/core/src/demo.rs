@@ -190,14 +190,16 @@ fn day(hour: i64, minute: i64, back: i64) -> i64 {
     NOW - NOW.rem_euclid(86_400) - back * 86_400 + hour * 3600 + minute * 60
 }
 
-fn history() -> Value {
-    json!({"items": [
+fn history(what: Option<&str>, before: Option<i64>) -> Value {
+    let all = json!([
         {"at": day(9, 32, 0), "session": "release", "title": "Release 0.4.2", "project": "aurora", "what": "allowed", "text": "You allowed", "code": "cargo test", "by": "Sam's iPhone"},
         {"at": day(9, 16, 0), "session": "login", "title": "Fix the login redirect", "project": "aurora", "what": "finished", "text": "Finished, 3 files changed", "code": null, "seconds": 95, "files": 3},
         {"at": day(8, 0, 0), "session": "brief", "title": "Morning brief", "project": "work", "what": "finished", "text": "Finished in 41 seconds", "code": null, "seconds": 41, "files": 0},
         {"at": day(17, 40, 1), "session": "readme", "title": "Tidy the readme", "project": "notes", "what": "denied", "text": "You didn't allow", "code": "git push"},
         {"at": day(14, 3, 1), "session": "settings", "title": "Polish the settings", "project": "aurora", "what": "finished", "text": "Finished, 5 files changed", "code": null, "seconds": 312, "files": 5},
-    ], "more": false})
+    ]);
+    let items: Vec<&Value> = all.as_array().into_iter().flatten().filter(|i| what.is_none_or(|w| i["what"] == w) && before.is_none_or(|b| i["at"].as_i64().unwrap_or(0) < b)).collect();
+    json!({"items": items, "more": false})
 }
 
 fn pages() -> Value {
@@ -205,8 +207,8 @@ fn pages() -> Value {
         {"path": "/work/aurora/notes/decided.md", "title": "What we decided", "project": "aurora", "by": "Vouy", "at": day(9, 12, 0)},
         {"path": "/work/aurora/release-questions.md", "title": "Questions for the release", "project": "aurora", "by": "You", "at": day(16, 20, 2)},
     ], "tables": [
-        {"path": "/work/aurora/bugs.csv", "title": "Bugs to fix", "project": "aurora", "by": "Vouy", "rows": 9, "done": null, "at": day(9, 5, 0), "grouped": "owner"},
-        {"path": "/work/aurora/release-steps.csv", "title": "Release steps", "project": "aurora", "by": "Vouy", "rows": 14, "done": 6, "at": day(8, 50, 0)},
+        {"path": "/work/aurora/bugs.csv", "title": "Bugs to fix", "project": "aurora", "by": "Vouy", "rows": 9, "done": null, "at": day(9, 5, 0), "group": "owner"},
+        {"path": "/work/aurora/release-steps.csv", "title": "Release steps", "project": "aurora", "by": "Vouy", "rows": 14, "done": 6, "group": null, "at": day(8, 50, 0)},
     ]})
 }
 
@@ -485,7 +487,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                 let needs = d.needs();
                 ok(&d, needs);
             }
-            "sessions.history" => ok(&d, history()),
+            "sessions.history" => ok(&d, history(v["what"].as_str(), v["before"].as_i64())),
             "sessions.pages" => ok(&d, pages()),
             "sessions.plan" => {
                 let plan = d.plan(&run);
@@ -526,7 +528,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
             }
             "sessions.delete" => {
                 let names: Vec<String> = v["sessions"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect();
-                if d.tasks.iter().any(|t| names.iter().any(|n| n == t.session) && t.state == "working") {
+                if d.tasks.iter().any(|t| names.iter().any(|n| n == t.session) && matches!(t.state, "working" | "waiting")) {
                     d.say(json!({"id": id, "error": "Stop this task before you delete it."}));
                 } else {
                     let before = d.tasks.len();

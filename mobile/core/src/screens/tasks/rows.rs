@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use super::chat::Chat;
 use super::md;
@@ -184,11 +183,6 @@ pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
         RowKind::Notice { warning, title, detail } => notice(t, *warning, title, detail.as_deref()),
         RowKind::Error { text: words } => error(t, words),
     }
-}
-
-pub fn later_row(t: Theme, r: Arc<Row>, rev: u64, look: Look) -> Node {
-    let key = r.id;
-    crate::ui::later(("row", key), rev, move || draw(&t, &r, &look))
 }
 
 pub fn actions(t: &Theme, words: String, undo: Option<String>, speaking: bool) -> Node {
