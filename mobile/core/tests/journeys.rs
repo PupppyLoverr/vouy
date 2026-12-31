@@ -327,17 +327,21 @@ fn room() -> Room {
     Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() }
 }
 
-fn open_app(dir: &Path, phone: &Arc<Phone>) -> App {
+fn open_app(dir: &Path, phone: &Arc<Phone>, device: &str) -> App {
     let at = dir.display().to_string();
     let host: Arc<dyn vouy_mobile::app::Host> = phone.clone();
-    let mut app = App::new(host, &at, &format!("{at}/cache"), "Test phone").expect("the app opens");
+    let mut app = App::new(host, &at, &format!("{at}/cache"), device).expect("the app opens");
     app.event(Event::Start { room: room(), dark: true, still: true, tablet: false, zone: 0, screen: None });
     app
 }
 
 impl Person {
     fn new(dir: &Path, phone: &Arc<Phone>) -> Self {
-        let app = open_app(dir, phone);
+        Self::named(dir, phone, "Test phone")
+    }
+
+    fn named(dir: &Path, phone: &Arc<Phone>, device: &str) -> Self {
+        let app = open_app(dir, phone, device);
         let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), cmds: Vec::new(), step: String::new() };
         p.settle(300);
         p
@@ -817,4 +821,64 @@ fn j03_a_second_message_while_it_works_then_stop_and_send_again() {
     let replied = p.until(Duration::from_secs(30), |p| p.words().contains("done: hello") && state(p, &id) == Some(TaskState::Idle));
     p.check(replied, "the new message gets an answer");
     p.done("second message, stop, send again");
+}
+
+fn ask_words(q: &str, a: &str, b: &str) -> String {
+    format!("TOOL:ask_user_question:{{\"questions\": [{{\"question\": \"{q}\", \"options\": [{{\"label\": \"{a}\"}}, {{\"label\": \"{b}\"}}]}}]}}:END")
+}
+
+#[test]
+fn j04_answer_from_needs_and_from_two_phones_at_once() {
+    let Some((_l, rig, phone, dir)) = begin("answer from Needs, two phones at once") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("a task asks");
+    let id = start_task(&mut p, &ask_words("Keep the yearly toggle?", "Keep it", "Drop it"));
+    p.see("Keep the yearly toggle?", 20);
+    p.home();
+    p.step("answer from the Needs list");
+    p.see("1 task is waiting for you", 10);
+    p.tap("1 task is waiting for you");
+    p.see("Keep the yearly toggle?", 5);
+    p.read();
+    p.tap("Drop it");
+    let answered = p.until(Duration::from_secs(15), |p| row_state(p, &id).is_some_and(|s| s != TaskState::Waiting) && !p.words().contains("Keep the yearly toggle?"));
+    p.check(answered, "the answer from the list reaches the task");
+    let said = p.until(Duration::from_secs(15), |_| rig.model_log().contains("Drop it"));
+    p.check(said, "Vouy hears the answer");
+    p.step("a second phone");
+    let phone2 = Arc::new(Phone::default());
+    let mut q = Person::named(&rig.top.join("phone2"), &phone2, "Noor's iPad");
+    q.pair(&rig.new_link());
+    p.step("both phones open the same question");
+    let id2 = start_task(&mut p, &ask_words("Ship it today?", "Yes", "Not yet"));
+    p.see("Ship it today?", 20);
+    q.see("1 task is waiting for you", 15);
+    q.tap("1 task is waiting for you");
+    q.see("Ship it today?", 10);
+    p.read();
+    q.read();
+    p.step("both answer at once");
+    let (pa, qa) = (p.find("Send"), q.find("Not yet"));
+    if let (Some((ps, pi, _)), Some((qs, qi, _))) = (pa, qa) {
+        p.send(Event::Did { surface: ps, item: pi, what: Did::Tap });
+        q.send(Event::Did { surface: qs, item: qi, what: Did::Tap });
+    } else {
+        p.fault("both phones show the answers");
+    }
+    p.until(Duration::from_secs(3), |_| false);
+    q.until(Duration::from_secs(3), |_| false);
+    let log = rig.model_log();
+    let (yes, not) = (log.contains("\\\"answer\\\":\\\"Yes\\\""), log.contains("\\\"answer\\\":\\\"Not yet\\\""));
+    p.check(yes != not, &format!("exactly one answer wins (yes {yes}, not yet {not})"));
+    let told: Vec<String> = p.toasts.iter().chain(q.toasts.iter()).cloned().collect();
+    let why = if yes { "Test phone answered first" } else { "Noor's iPad answered first" };
+    p.check(told.iter().any(|t| t == why), &format!("the other phone learns why, it was told {told:?}"));
+    p.check(row_state(&p, &id2) != Some(TaskState::Waiting), "the task goes on");
+    q.done("second phone");
+    p.done("needs");
+}
+
+fn row_state(p: &Person, id: &str) -> Option<TaskState> {
+    let session = p.app.task(id).and_then(|t| t.session_id()).unwrap_or_else(|| id.rsplit('/').next().unwrap_or_default().to_string());
+    p.app.tasks().iter().find(|r| r.id.ends_with(&format!("/{session}"))).map(|r| r.state)
 }

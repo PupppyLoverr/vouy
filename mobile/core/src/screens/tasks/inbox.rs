@@ -145,8 +145,10 @@ impl Inbox {
         cx.post("answer", json!({"run": run, "ask": ask, "option": c.id}), move |s: &mut Inbox, cx, got| {
             s.busy.retain(|m| *m != mark);
             cx.forget("sessions");
-            if let Err(why) = got {
-                cx.sorry(why);
+            match got {
+                Ok(v) if v["gone"] == true => cx.toast(super::ask::late(v["by"].as_str().map(|b| crate::safe::name(b, "")).as_deref().filter(|b| !b.is_empty()))),
+                Ok(_) => {}
+                Err(why) => cx.sorry(why),
             }
         });
     }

@@ -164,10 +164,10 @@ pub struct Pick {
     pub value: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Answered {
     Sent,
-    Late,
+    Late(Option<String>),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1157,7 +1157,7 @@ impl Task {
         let v = self.ask(json!({"op": "answer", "run": run, "ask": ask, "option": choice})).await?;
         lock(&self.data).asks.remove(&ask);
         self.tell();
-        Ok(if v["gone"] == true { Answered::Late } else { Answered::Sent })
+        Ok(if v["gone"] == true { Answered::Late(v["by"].as_str().map(|b| crate::safe::name(b, "")).filter(|b| !b.is_empty())) } else { Answered::Sent })
     }
 
     pub async fn set_option(self: Arc<Self>, option: String, value: String) -> CoreResult<()> {
