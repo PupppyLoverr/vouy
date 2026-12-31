@@ -15,6 +15,9 @@ pub fn thick(n: Node, t: &Theme, r: f32) -> Node {
 }
 
 pub fn tinted(n: Node, t: &Theme, tint: Color, blur: f32, r: f32) -> Node {
+    if t.solid {
+        return n.bg(if t.dark { hex(0x2c2c2e) } else { hex(0xececef) }).round(r);
+    }
     n.fill(Fill::Glass { tint, blur, rim: true, light: !t.dark }).round(r)
 }
 
@@ -77,6 +80,7 @@ pub fn top_fade(cx: &App) -> Node {
 }
 
 pub fn wave(cx: &App, name: &str) -> Node {
+    let name = if name == "blue" { cx.t.wave } else { name };
     let (a, b) = if cx.t.dark { (0.8, 0.42) } else { (0.5, 0.28) };
     let strip = |side: &str, drift: f32, o: f32| {
         tile(format!("asset:wave-{name}-{side}"), 390., 260., drift).abs().left(0.).right(0.).bottom(-56.).h(260.).opacity(o)
@@ -547,7 +551,7 @@ pub fn crew_color(id: &str) -> Color {
     }
 }
 
-fn crew_back(id: &str, dark: bool) -> Color {
+pub fn crew_back(id: &str, dark: bool) -> Color {
     let (d, l) = match id {
         "scout" => (0x3a210e, 0xf7e2cd),
         "maker" => (0x0e2542, 0xd6e6f8),
