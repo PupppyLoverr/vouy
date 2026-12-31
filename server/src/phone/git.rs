@@ -126,7 +126,14 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     }
 }
 
+fn theirs(at: &Live, ask: &Value) -> bool {
+    !super::sessions::may_open(&at.server.config.data, &text_of(ask, "session"), &super::crew::kit::owner(&at.who))
+}
+
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
+    if matches!(verb, "undo" | "undo_back" | "undo_redo") && theirs(at, ask) {
+        return Err("That task is not there anymore.".into());
+    }
     match verb {
         "message" => remote::message(at, ask).await,
         "undo" => {

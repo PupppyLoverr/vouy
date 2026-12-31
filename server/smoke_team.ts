@@ -79,6 +79,13 @@ need((await member.call("texts.may", { commands: "always" })).error === "Only an
 need((await member.call("imports.bring", { tools: ["claude"] })).error === "Only an admin can bring chats in.", "a member can't bring chats");
 need((await member.call("flock.get")).error === "Your admin turned off Flock for members.", "a feature that is off is closed to members");
 need((await boss.call("team.member", { member: ann.member.id, on: true })).error, "the old socket is a member too");
+const theirs = await owner.call("new", { cwd: `${folders.work}/aurora` });
+await owner.call("prompt", { run: theirs.run, key: "o1", prompt: [{ type: "text", text: "the owner's own words" }] });
+await owner.find((v) => v.turn === "end" && v.run === theirs.run, "the end of the owner's turn");
+need((await owner.call("git.undo", { session: theirs.session })).turns, "the owner sees the Undo list of their task");
+for (const op of ["git.undo", "git.undo_back", "git.undo_redo"]) {
+  need((await member.call(op, { session: theirs.session, ord: -1 })).error === "That task is not there anymore.", `a member can't reach ${op} on someone else's task`);
+}
 const device = "phone-of-ann";
 const k = Buffer.alloc(32, 7).toString("base64");
 need(!(await owner.call("push.register", { device, token: "ab".repeat(32), key: k })).error, "the owner registers a phone");
