@@ -1,19 +1,109 @@
+mod compose;
+mod fake;
+mod listen;
+mod new;
+mod pick;
+mod place;
+mod search;
+mod send;
+
 use serde_json::Value;
 
 use super::Answer;
-use crate::app::{App, Route, Screen};
+use crate::app::{App, Attached, Event, Route, Screen};
+
+pub use compose::{Ask, composer, low};
+pub use send::{Ready, plain, prepare};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
-    let _ = route;
-    None
+    Some(match route {
+        Route::Write => Box::new(new::Write::default()),
+        Route::Who => Box::new(pick::Who { key: new::KEY.into() }),
+        Route::Attach(key) => Box::new(pick::Attach { key: key.clone(), wants: false }),
+        Route::Model(key) => Box::new(pick::Model { key: key.clone() }),
+        Route::Commands(key) => Box::new(pick::Commands { key: key.clone() }),
+        Route::Search => Box::new(search::Search),
+        _ => return None,
+    })
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let _ = (op, ask);
-    None
+    fake::mine(op, ask)
+}
+
+pub fn fallback(op: &str, ask: &Value) -> Answer {
+    fake::late(op, ask)
+}
+
+pub fn heard(event: &Event, app: &mut App) {
+    listen::heard(event, app);
+}
+
+fn typing(app: &mut App, key: &str, words: &str) {
+    app.draft(key).text = words.into();
+    app.keyboard = 302.;
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
-    let _ = (name, app);
-    false
+    if let Some(dark) = name.strip_suffix("Light") {
+        app.set_style(|s| s.mode = crate::app::Mode::Light);
+        return preview(dark, app);
+    }
+    let key = new::KEY;
+    listen::reset();
+    match name {
+        "XWrite" => {
+            typing(app, key, "give the save button a press animation and fix the failing test");
+            app.open(Route::Write);
+        }
+        "XWriteNew" => {
+            typing(app, key, "");
+            app.open(Route::Write);
+        }
+        "XWriteFiles" => {
+            typing(app, key, "the save button feels dead when you press it. can you make it shrink a bit and spring back? the picture is how it looks now. then look at the failing test, i think it checks before the save has finished");
+            let d = app.draft(key);
+            d.plan = true;
+            d.files = vec![
+                Attached { name: "now.png".into(), mime: "image/png".into(), path: "asset:demo-shot".into(), size: 48_000 },
+                Attached { name: "button.rs".into(), mime: send::REMOTE.into(), path: "/work/aurora/src/ui/button.rs".into(), size: 4010 },
+                Attached { name: "save.rs".into(), mime: send::REMOTE.into(), path: "/work/aurora/tests/save.rs".into(), size: 1980 },
+            ];
+            app.open(Route::Write);
+        }
+        "XDictate" => {
+            listen::pretend(key, "give the save button a press animation and fix the", 7);
+            app.open(Route::Write);
+        }
+        "XWho" => {
+            app.open(Route::Write);
+            app.open(Route::Who);
+        }
+        "XAttach" => {
+            app.open(Route::Home);
+            app.open(Route::Attach(key.into()));
+        }
+        "XModel" => {
+            app.open(Route::Home);
+            app.open(Route::Model(key.into()));
+        }
+        "XCommands" => {
+            typing(app, key, "/");
+            app.open(Route::Write);
+        }
+        "XTalkWrite" => {
+            typing(app, "crew:scout", "did anyone ask for it back?");
+            app.open(Route::Chat("crew:scout".into()));
+        }
+        "XMention" => {
+            typing(app, "everyone", "ok, bring it back then @");
+            app.open(Route::Everyone);
+        }
+        "XSearch" => {
+            typing(app, search::KEY, "login");
+            app.open(Route::Search);
+        }
+        _ => return false,
+    }
+    true
 }
