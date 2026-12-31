@@ -107,7 +107,7 @@ impl Tides {
         let n = list.tides.len();
         for (i, tide) in list.tides.iter().enumerate() {
             let (id, on) = (tide.id.clone(), tide.on);
-            let toggle = kit::tog(&t, on).say(tide.name.clone()).switched(move |_: &mut Tides, cx, now| {
+            let toggle = kit::tog(&t, on).say(format!("Run {} on its schedule", tide.name)).switched(move |_: &mut Tides, cx, now| {
                 let args = json!({"tide": id, "on": now});
                 let key = id.clone();
                 cx.guess("tides.list", &json!({}), |v| {
@@ -117,7 +117,7 @@ impl Tides {
                 });
                 cx.save("tides.set", args);
             });
-            let when = if tide.on || tide.when.is_empty() { tide.when.clone() } else { format!("{}, paused", tide.when) };
+            let when = tide.when.clone();
             kids.push(row_line(&t, &tide.name, &when, Some(toggle), i + 1 == n).key(&tide.id).go(Route::Tide(Some(tide.id.clone()))));
         }
         if !list.runs.is_empty() {

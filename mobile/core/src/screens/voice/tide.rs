@@ -189,6 +189,16 @@ impl Sheet {
     }
 }
 
+fn soon_day(cx: &crate::app::App, at: i64) -> String {
+    let d = kit::date(cx, at);
+    match -kit::days_ago(cx, at) {
+        ..=0 => "today".into(),
+        1 => "tomorrow".into(),
+        2..7 => d.weekday().into(),
+        _ => format!("{} {}", d.date, d.month_name()),
+    }
+}
+
 pub fn clock_of(at: &str) -> Option<(i64, i64)> {
     let (h, m) = at.trim().split_once(':')?;
     let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
@@ -352,7 +362,7 @@ impl Screen for Sheet {
         if let Some(id) = self.id.clone() {
             let next = match (self.running, self.next) {
                 (true, _) => "Running now".to_string(),
-                (_, Some(at)) => format!("Next {} at {}", kit::day_name(cx, at).to_lowercase(), kit::date(cx, at).clock()),
+                (_, Some(at)) => format!("Next {} at {}", soon_day(cx, at), kit::date(cx, at).clock()),
                 _ => "Paused".into(),
             };
             let run_id = id.clone();
