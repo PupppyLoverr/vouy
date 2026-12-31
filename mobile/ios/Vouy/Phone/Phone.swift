@@ -13,6 +13,7 @@ import UIKit
     let picker = Picker()
     let live = Live()
     var signing: AnyObject?
+    weak var toastView: UIView?
 
     init(window: UIWindow, cache: URL) {
         self.window = window
@@ -26,7 +27,7 @@ import UIKit
 
     func owns(_ cmd: Cmd) -> Bool {
         switch cmd {
-        case .open, .close, .root, .bars, .draw, .scrollTo, .focus, .blur, .pulled, .toast, .web: false
+        case .open, .close, .root, .bars, .draw, .scrollTo, .focus, .blur, .pulled, .web: false
         default: true
         }
     }
@@ -35,6 +36,7 @@ import UIKit
         guard owns(cmd) else { return false }
         switch cmd {
         case .haptic(let tap): haptic(tap)
+        case .toast(let text, let bad): toast(text, bad: bad)
         case .copy(let text): UIPasteboard.general.string = text
         case .share(let text, let url, let path): share(text: text, url: url, path: path)
         case .visit(let url): visit(url)
@@ -65,12 +67,7 @@ import UIKit
         center.addObserver(self, selector: #selector(front), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        center.addObserver(self, selector: #selector(still), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(zone), name: .NSSystemTimeZoneDidChange, object: nil)
-        window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (view: UIWindow, old: UITraitCollection) in
-            guard let self, view.traitCollection.userInterfaceStyle != old.userInterfaceStyle else { return }
-            self.send(.dark(on: view.traitCollection.userInterfaceStyle != .light))
-        }
         notes.start()
     }
 
@@ -97,10 +94,6 @@ import UIKit
 
     @objc private func back() {
         send(.back)
-    }
-
-    @objc private func still() {
-        send(.still(on: UIAccessibility.isReduceMotionEnabled))
     }
 
     @objc private func zone() {

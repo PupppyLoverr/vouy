@@ -67,11 +67,4 @@ final class Bridge: Host, @unchecked Sendable {
     private func base(_ name: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
     }
-
-    static func register(_ files: [Data]) {
-        for data in files {
-            guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider) else { continue }
-            CTFontManagerRegisterGraphicsFont(font, nil)
-        }
-    }
 }
