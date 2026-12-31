@@ -79,6 +79,10 @@ final class Press: UIGestureRecognizer {
         state = .failed
     }
 
+    func drop() {
+        if state == .possible { state = .failed }
+    }
+
     @objc func light() {
         guard !shown else { return }
         shown = true
@@ -101,6 +105,8 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
     var slots: [UIView?] = [nil, nil, nil, nil, nil]
     var shades: [CALayer] = []
     var rounding = false
+    var solidPath = false
+    var wordless = false
     var baseAlpha: CGFloat = 1
     var glowing = false
     var swipeX: CGFloat = 0
@@ -147,7 +153,7 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         }
         if was == nil || was?.kind != n.kind || sized { show(n.kind, was: was?.kind) }
         if was == nil || was?.acts != n.acts { arm(n.acts) }
-        if was == nil || was?.label != n.label || was?.role != n.role || was?.value != n.value || was?.on != n.on || was?.kind != n.kind {
+        if was == nil || was?.label != n.label || was?.role != n.role || was?.value != n.value || was?.on != n.on || was?.kind != n.kind || was?.swipes != n.swipes || was?.acts != n.acts {
             speak(n)
         }
         if was?.swipes != n.swipes, tray != nil { dropTray() }
@@ -178,6 +184,31 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         for g in gestureRecognizers ?? [] { g.isEnabled = false }
         isAccessibilityElement = false
         accessibilityLabel = nil
+        accessibilityCustomActions = nil
+        wordless = false
+    }
+
+    func tappableKid() -> Bool {
+        for case let kid as ItemView in host.subviews {
+            if kid.acts & (Acts.tap | Acts.touchy) != 0 || kid is InputItem || kid.tappableKid() { return true }
+        }
+        return false
+    }
+
+    override var isAccessibilityElement: Bool {
+        get { wordless ? !tappableKid() : super.isAccessibilityElement }
+        set { super.isAccessibilityElement = newValue }
+    }
+
+    override var accessibilityLabel: String? {
+        get {
+            if let own = super.accessibilityLabel { return own }
+            guard wordless else { return nil }
+            var words: [String] = []
+            gather(&words, skipping: self)
+            return words.isEmpty ? nil : words.joined(separator: ", ")
+        }
+        set { super.accessibilityLabel = newValue }
     }
 
     func place() {
@@ -203,32 +234,6 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
 
     func dress(_ l: Look) {
         layer.backgroundColor = nil
-        var paint: UIView?
-        switch l.fill {
-        case .none:
-            break
-        case .solid(let c):
-            layer.backgroundColor = cgColor(c)
-        case .linear, .radial:
-            let g = (slots[0] as? GradientView) ?? GradientView()
-            g.isUserInteractionEnabled = false
-            g.frame = bounds
-            g.set(l.fill)
-            paint = g
-        case .glass(let tint, let blur, let rim, let light):
-            let g = (slots[0] as? GlassView) ?? GlassView()
-            g.isUserInteractionEnabled = false
-            g.set(tint: tint, blur: blur, rim: rim, light: light, lively: acts & Acts.tap != 0)
-            paint = g
-        }
-        if paint == nil && l.blur > 0 {
-            let g = (slots[0] as? GlassView) ?? GlassView()
-            g.isUserInteractionEnabled = false
-            g.set(tint: 0, blur: l.blur, rim: false, light: !(surface?.dark ?? true), lively: false)
-            paint = g
-        }
-        slot(0, paint)
-
         let c = l.corners
         let all = [c.tl, c.tr, c.br, c.bl]
         let big = all.max() ?? 0
@@ -249,7 +254,50 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
             layer.cornerRadius = 0
             rounding = true
         }
-        if let p = paint { round(p, l.corners) }
+
+        var paint: UIView?
+        solidPath = false
+        let light = !(surface?.dark ?? true)
+        switch l.fill {
+        case .none:
+            break
+        case .solid(let color):
+            if l.blur > 0 {
+                let g = (slots[0] as? GlassView) ?? GlassView()
+                g.set(tint: color, blur: l.blur, rim: false, light: light, lively: false, glass: false)
+                paint = g
+            } else if rounding && !l.clip && l.fade == nil {
+                let v = (slots[0] as? PathView) ?? PathView()
+                v.isUserInteractionEnabled = false
+                v.shape.fillColor = cgColor(color)
+                v.shape.strokeColor = nil
+                v.shape.lineDashPattern = nil
+                v.shape.fillRule = .nonZero
+                v.make = { r in roundRect(r, c) }
+                v.setNeedsLayout()
+                solidPath = true
+                paint = v
+            } else {
+                layer.backgroundColor = cgColor(color)
+            }
+        case .linear, .radial:
+            let g = (slots[0] as? GradientView) ?? GradientView()
+            g.isUserInteractionEnabled = false
+            g.frame = bounds
+            g.set(l.fill)
+            paint = g
+        case .glass(let tint, let blur, let rim, let glassLight):
+            let g = (slots[0] as? GlassView) ?? GlassView()
+            g.set(tint: tint, blur: blur, rim: rim, light: glassLight, lively: acts & Acts.tap != 0, glass: true)
+            paint = g
+        }
+        if paint == nil && l.blur > 0 {
+            let g = (slots[0] as? GlassView) ?? GlassView()
+            g.set(tint: 0, blur: l.blur, rim: false, light: light, lively: false, glass: false)
+            paint = g
+        }
+        slot(0, paint)
+        if let p = paint, !solidPath { round(p, l.corners) }
 
         var edgeView: UIView?
         layer.borderWidth = 0
@@ -350,6 +398,11 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         redress()
     }
 
+    var plainBack: CGColor? {
+        guard let l = item?.look, case .solid(let c) = l.fill, l.blur == 0, !solidPath else { return nil }
+        return cgColor(c)
+    }
+
     func round(_ v: UIView, _ c: Corners) {
         v.clipsToBounds = true
         v.layer.cornerRadius = layer.cornerRadius
@@ -388,13 +441,13 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         var mask: CALayer?
         if let f = l.fade {
             mask = fadeMask(f, box.size)
-        } else if rounding {
+        } else if rounding && l.clip {
             let m = CAShapeLayer()
             m.path = roundRect(box, l.corners)
             mask = m
         }
         if mask != nil || layer.mask != nil { layer.mask = mask }
-        if let p = slots[0], rounding { round(p, l.corners) }
+        if let p = slots[0], rounding, !solidPath { round(p, l.corners) }
     }
 
     override func layoutSubviews() {
@@ -405,6 +458,7 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
     func speak(_ n: Item) {
         let words = n.label.isEmpty ? spoken : n.label
         let element = !n.label.isEmpty || n.role != .none || (spoken != nil && n.acts & Acts.touchy == 0) || n.acts & Acts.tap != 0
+        wordless = words == nil && n.acts & Acts.tap != 0
         isAccessibilityElement = element && words != nil
         accessibilityLabel = words
         accessibilityValue = n.value.isEmpty ? nil : n.value
@@ -423,6 +477,20 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         }
         if n.on { traits.insert(.selected) }
         accessibilityTraits = traits
+        var more: [UIAccessibilityCustomAction] = n.swipes.enumerated().map { i, s in
+            UIAccessibilityCustomAction(name: s.label) { [weak self] _ in
+                self?.swipeChose(i)
+                return true
+            }
+        }
+        if n.acts & Acts.hold != 0 {
+            more.append(UIAccessibilityCustomAction(name: "More") { [weak self] _ in
+                guard let self, let id = self.item?.id else { return false }
+                self.surface?.did(id, .hold)
+                return true
+            })
+        }
+        accessibilityCustomActions = more.isEmpty ? nil : more
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -433,6 +501,12 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
             if let hit = sub.hitTest(convert(point, to: sub), with: event) { return hit }
         }
         return inside && catches ? self : nil
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard acts & (Acts.tap | Acts.scrim) != 0 || wantsTaps else { return false }
+        pressed()
+        return true
     }
 
     func glow(_ on: Bool) {

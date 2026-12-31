@@ -151,6 +151,7 @@ extension ItemView {
 
     @objc func held(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, let n = item else { return }
+        press?.drop()
         surface?.did(n.id, .hold)
     }
 
@@ -166,13 +167,18 @@ extension ItemView {
     @objc func dragged(_ g: UIPanGestureRecognizer) {
         guard let n = item else { return }
         let p = g.location(in: self)
-        let t = g.translation(in: self)
+        let t = g.translation(in: surface?.view ?? superview)
         let d = Drag(phase: phase(g), x: Float(p.x), y: Float(p.y), dx: Float(t.x), dy: Float(t.y), w: n.w, h: n.h, zoom: 1, turn: 0)
         surface?.move(n.id, .drag(drag: d), live: g.state == .changed)
     }
 
     @objc func pinched(_ g: UIGestureRecognizer) {
         guard let n = item else { return }
+        if g === turnG, let p = pinchG, p.state == .began || p.state == .changed {
+            if g.state == .changed { pinched(p) }
+            return
+        }
+        if g === pinchG, let r = turnG, g.state == .ended || g.state == .cancelled, r.state == .began || r.state == .changed { return }
         let p = g.location(in: self)
         let zoom = Float(pinchG?.scale ?? 1)
         let turn = Float((turnG?.rotation ?? 0) * 180 / .pi)
@@ -224,7 +230,7 @@ extension ItemView {
             swipeX = 0
             place()
         }
-        if let l = item?.look, case .solid(let c) = l.fill { layer.backgroundColor = cgColor(c) } else if item?.look == nil || item?.look?.fill == Fill.none { layer.backgroundColor = nil }
+        layer.backgroundColor = plainBack
     }
 
     @objc func swiped(_ g: UIPanGestureRecognizer) {
