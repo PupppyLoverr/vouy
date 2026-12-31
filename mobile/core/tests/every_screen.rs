@@ -503,6 +503,9 @@ fn every_screen_works_against_a_real_server() {
     let link = rig.link();
     let cmds = app.event(Event::Url { url: link });
     w.take(cmds);
+    assert!(w.wait(&mut app, Duration::from_secs(5), |a| screen_words(a).contains("Continue")), "a link from outside asks first:\n{}", screen_words(&app));
+    assert!(app.asking().is_empty() && app.servers().is_empty(), "nothing is paired before a yes");
+    w.press(&mut app, "Continue");
     assert!(w.wait(&mut app, Duration::from_secs(15), |a| screen_words(a).contains("Agree and connect")), "the app pairs:\n{}", screen_words(&app));
     w.press(&mut app, "Agree and connect");
     assert!(w.wait(&mut app, Duration::from_secs(10), |a| a.top_route() == Some(Route::Home)), "home opens after pairing");
