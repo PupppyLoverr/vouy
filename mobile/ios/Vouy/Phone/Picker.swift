@@ -89,7 +89,7 @@ import VisionKit
     }
 
     nonisolated func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        let providers = results.map(\.itemProvider)
+        nonisolated(unsafe) let providers = results.map(\.itemProvider)
         MainActor.assumeIsolated {
             picker.dismiss(animated: true)
             guard !providers.isEmpty else { return done([]) }
@@ -150,7 +150,8 @@ import VisionKit
         MainActor.assumeIsolated { done([]) }
     }
 
-    nonisolated func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+    nonisolated func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith found: VNDocumentCameraScan) {
+        nonisolated(unsafe) let scan = found
         MainActor.assumeIsolated {
             controller.dismiss(animated: true)
             let pages = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }

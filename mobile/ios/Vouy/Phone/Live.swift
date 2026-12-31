@@ -8,9 +8,13 @@ import Foundation
         }
         let content = ActivityContent(state: note.state, staleDate: nil)
         let running = Activity<TaskActivity>.activities
-        if let same = running.first(where: { $0.attributes.task == note.task }) {
+        if let found = running.first(where: { $0.attributes.task == note.task }) {
+            nonisolated(unsafe) let same = found
             Task { await same.update(content) }
-            for other in running where other.id != same.id { Task { await other.end(nil, dismissalPolicy: .immediate) } }
+            for each in running where each.id != same.id {
+                nonisolated(unsafe) let other = each
+                Task { await other.end(nil, dismissalPolicy: .immediate) }
+            }
             return
         }
         endAll()
@@ -19,7 +23,8 @@ import Foundation
     }
 
     private func endAll() {
-        for activity in Activity<TaskActivity>.activities {
+        for each in Activity<TaskActivity>.activities {
+            nonisolated(unsafe) let activity = each
             Task { await activity.end(nil, dismissalPolicy: .default) }
         }
     }
