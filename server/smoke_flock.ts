@@ -33,6 +33,7 @@ const call = async (op: string, more: object = {}) => {
   return v.error ? { error: v.error } : v.ok;
 };
 const { path } = await call("new_folder", { name: "aurora" });
+if (typeof path !== "string" || !path) fail("the new folder has no path");
 const git = (...a: string[]) => { const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: path }); if (r.exitCode !== 0) fail(`git ${a.join(" ")}: ${r.stderr}`); return String(r.stdout); };
 git("init", "-q", "-b", "main");
 await Bun.write(`${path}/readme.md`, "Aurora\n");
