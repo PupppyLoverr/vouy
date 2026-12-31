@@ -109,7 +109,7 @@ pub fn dock(cx: &App, on: Tab, hint: &str, wall: &Wall) -> Node {
         .child(div().abs().left(kit::EDGE).right(kit::EDGE).bottom(kit::low(cx)).child(kit::pill(t, p)).child(kit::tab_row(t, on)))
 }
 
-fn card(t: &Theme, r: &TaskRow, two: bool, wall: bool) -> Node {
+fn card(t: &Theme, r: &TaskRow, two: bool, wall: bool, ink: Color) -> Node {
     let line = if t.dark { white(0.08) } else { rgba(0, 0, 0, 0.06) };
     let (front, back) = match (wall, t.dark) {
         (true, _) => (rgba(38, 38, 42, 0.72), rgba(38, 38, 42, 0.72)),
@@ -126,11 +126,10 @@ fn card(t: &Theme, r: &TaskRow, two: bool, wall: bool) -> Node {
         .corners(0., 0., 18., 18.)
         .edge(0., 1., 1., 1., line)
         .when(wall, |n| n.opacity(0.7));
-    let sub = if wall { hex(0xece8ec) } else { t.muted };
     let words = col()
         .flex1()
         .child(text(r.title.clone()).font(17., 23.).weight(500).one_line())
-        .child(text(words::wants(r)).font(15., 21.).color(sub).one_line());
+        .child(text(words::wants(r)).font(15., 21.).color(ink).one_line());
     let face = eyes(Mood::Need, 36.).color(kit::mood_color(t, Mood::Need));
     let front = row()
         .abs()
@@ -198,7 +197,7 @@ impl Screen for Home {
             .child(text(words::hello(hour, name.as_deref())).one_line())
             .child(text(sub).color(ink).one_line().role(Role::Button).go(to));
         let w = (cx.room.w - 40.).min(520.);
-        let stack = need.first().map(|r| div().abs().left((cx.room.w - w) / 2.).w(w).top(top + 132.).child(card(&t, r, need.len() > 1, shown_wall)));
+        let stack = need.first().map(|r| div().abs().left((cx.room.w - w) / 2.).w(w).top(top + 132.).child(card(&t, r, need.len() > 1, shown_wall, ink)));
         let circle = |icon: &str, label: &str| {
             let n = kit::circ(&t, icon, label);
             if wall.photo.is_some() { n.fill(crate::ui::Fill::Glass { tint: white(0.14), blur: 10., rim: true, light: false }) } else { n }

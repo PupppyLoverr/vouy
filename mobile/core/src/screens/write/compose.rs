@@ -440,7 +440,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
             let bar = row()
                 .gap(8.)
                 .child(round(&t, "close", "Cancel").does(move |cx| listen::stop(cx, &k, false)))
-                .child(div().flex1().h(40.).px(6.).child(level(44, 3., t.info, t.faint).h(40.).w_full()))
+                .child(row().flex1().h(40.).px(6.).child(level(44, 3., t.info, t.faint).h(29.).w_full()))
                 .child(sure(&t, "check", "Use it", true).does(move |cx| listen::stop(cx, &k2, true)));
             col().child(words).child(bar)
         }

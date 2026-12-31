@@ -266,11 +266,12 @@ impl Line {
     }
 
     pub fn node(self, t: &Theme) -> Node {
-        let words = col().flex1().child(text(self.title).font(17., 24.).weight(self.weight).color(t.text).one_line());
+        let words = col().flex1().child(text(self.title).font(17., 24.).weight(self.weight).one_line());
         let words = if self.sub.is_empty() { words } else { words.child(text(self.sub).font(15., 21.).color(t.muted).one_line()) };
         row()
             .min_h(self.high)
             .px(self.pad)
+            .color(t.text)
             .kids(self.left.map(|l| l.mr(16.)))
             .child(words)
             .kids(self.right.map(|r| row().ml(12.).shrink0().text_size(15.).color(t.muted).child(r)))
