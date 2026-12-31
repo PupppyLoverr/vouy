@@ -222,16 +222,3 @@ impl Screen for Home {
             .child(bar)
     }
 }
-
-#[allow(dead_code)]
-pub fn chat_wall(cx: &mut App) -> Vec<Node> {
-    let Some(wall) = cx.style().chat_wall else {
-        return vec![];
-    };
-    let mut out: Vec<Node> = kit::wall(cx, &wall).into_iter().chain(grain(&wall)).collect();
-    if wall.photo.is_none() && wall.name == "vouy" && cx.t.dark {
-        let c = rgba(8, 11, 30, 1.);
-        out.push(div().abs().left(0.).right(0.).top(0.).h(180.).gradient(180., &[(0., c.alpha(0.42)), (84. / 180., c.alpha(0.38)), (1., c.alpha(0.))]));
-    }
-    out
-}

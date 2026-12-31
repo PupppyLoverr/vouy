@@ -33,10 +33,6 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     fake::mine(op, ask)
 }
 
-pub fn fallback(op: &str, ask: &Value) -> Answer {
-    fake::late(op, ask)
-}
-
 pub fn listening(key: &str) -> bool {
     listen::state(key).is_some()
 }

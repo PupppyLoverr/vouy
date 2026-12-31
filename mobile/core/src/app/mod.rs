@@ -816,6 +816,10 @@ impl App {
         std::mem::take(&mut self.answers.refused)
     }
 
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
+
     pub fn asking(&self) -> Vec<String> {
         self.answers.busy()
     }

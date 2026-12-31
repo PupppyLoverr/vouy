@@ -272,6 +272,7 @@ struct Inner {
     tasks: Mutex<HashMap<String, Arc<Task>>>,
     away: Mutex<bool>,
     rt: tokio::runtime::Handle,
+    calls: Mutex<Vec<String>>,
 }
 
 pub struct Core {
@@ -1210,7 +1211,7 @@ impl Core {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vouy").build().map_err(|e| e.to_string())?;
-        let inner = Arc::new(Inner { dir, vault, listener, servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone() });
+        let inner = Arc::new(Inner { dir, vault, listener, servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default() });
         inner.trim();
         for saved in read::<Vec<Saved>>(&inner.dir.join("servers.json")).unwrap_or_default() {
             let shelf = read(&inner.dir.join(format!("shelf-{}.json", saved.id))).unwrap_or_default();
@@ -1226,6 +1227,12 @@ impl Core {
     }
 
     pub fn call(&self, server: &str, ask: Value) -> impl Future<Output = Result<Value, String>> + Send + use<> {
+        let mut calls = lock(&self.inner.calls);
+        if calls.len() >= 50 {
+            calls.remove(0);
+        }
+        calls.push(ask["op"].as_str().unwrap_or_default().to_string());
+        drop(calls);
         let server = self.inner.server(server);
         async move {
             match server {
@@ -1233,6 +1240,10 @@ impl Core {
                 None => Err("That server was removed.".into()),
             }
         }
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.inner.calls))
     }
 
     pub fn start_demo(&self) {
