@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import UIKit
 
 @MainActor final class Ears {
     weak var phone: Phone?
@@ -42,7 +43,10 @@ import Speech
         nonisolated(unsafe) let feed = request
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
             feed.append(buffer)
+            let loud = Loud.measure(buffer)
+            DispatchQueue.main.async { Loud.push(loud) }
         }
+        Loud.begin()
         engine.prepare()
         do {
             try engine.start()
@@ -69,6 +73,7 @@ import Speech
     }
 
     private func end() {
+        Loud.finish()
         if engine.isRunning {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
@@ -80,5 +85,42 @@ import Speech
     private func fail(_ reason: String) {
         end()
         phone?.send(.heardError(reason: reason))
+    }
+}
+
+@MainActor enum Loud {
+    static var heard: [Float]?
+    private static let shown = NSHashTable<LevelItem>.weakObjects()
+
+    static func follow(_ item: LevelItem) {
+        shown.add(item)
+    }
+
+    static func begin() {
+        heard = []
+        redraw()
+    }
+
+    static func finish() {
+        heard = nil
+    }
+
+    static func push(_ loud: Float) {
+        guard heard != nil else { return }
+        heard?.append(loud)
+        if let n = heard?.count, n > 200 { heard?.removeFirst(n - 200) }
+        redraw()
+    }
+
+    private static func redraw() {
+        for item in shown.allObjects where item.window != nil { item.place() }
+    }
+
+    nonisolated static func measure(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0 ..< Int(buffer.frameLength) { sum += samples[i] * samples[i] }
+        let decibels = 10 * log10(max(sum / Float(buffer.frameLength), 1e-9))
+        return min(max((decibels + 52) / 40, 0), 1)
     }
 }

@@ -137,6 +137,8 @@ fn count(n: usize, one: &str, many: &str) -> String {
 pub fn file_change(d: &Diff) -> FileChange {
     let old = d.old.as_deref().unwrap_or_default();
     let diff = TextDiff::from_lines(old, &d.new);
+    let whole = diff.ops().iter().find(|op| op.tag() != similar::DiffTag::Equal).is_some_and(|op| op.new_range().start as u32 + 1 == d.at);
+    let skip = if whole { 0 } else { d.at.saturating_sub(1) };
     let (mut added, mut removed, mut lines) = (0, 0, Vec::new());
     for group in diff.grouped_ops(3) {
         if !lines.is_empty() {
@@ -151,7 +153,7 @@ pub fn file_change(d: &Diff) -> FileChange {
             added += u32::from(sign == 1);
             removed += u32::from(sign == -1);
             if lines.len() < 400 {
-                lines.push(DiffLine { sign, number: number.map_or(0, |n| n as u32 + 1), text: change.value().trim_end_matches(['\n', '\r']).replace('\t', "    ") });
+                lines.push(DiffLine { sign, number: number.map_or(0, |n| skip.saturating_add(n as u32 + 1)), text: change.value().trim_end_matches(['\n', '\r']).replace('\t', "    ") });
             }
         }
     }
@@ -462,6 +464,16 @@ mod tests {
         assert_eq!((next.order.len(), next.changed.len()), (3, 1));
         let f = &changes(&s)[0];
         assert_eq!((f.added, f.removed), (4, 2));
+    }
+
+    #[test]
+    fn an_edit_shows_where_it_is_in_the_file() {
+        let first = |d: &Diff| file_change(d).lines.iter().map(|l| l.number).next();
+        let part = Diff { path: "a".into(), old: Some("a\nb\n".into()), new: "a\nc\n".into(), at: 41 };
+        assert_eq!(first(&part), Some(41));
+        let file: String = (1..=50).map(|n| format!("{n}\n")).collect();
+        let whole = Diff { path: "a".into(), new: file.replace("41\n", "x\n"), old: Some(file), at: 41 };
+        assert_eq!(first(&whole), Some(38));
     }
 
     #[test]

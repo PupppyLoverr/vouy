@@ -1590,6 +1590,23 @@ async fn main() {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_that_stops_reading_is_let_go() {
+        let (_, server, dir) = spawn_test_server("slow").await;
+        let key = server.gate.pair(&server.gate.new_code().unwrap(), "slow").unwrap();
+        let (near, _far) = tokio::io::duplex(1024);
+        let mut ws = WebSocketStream::from_raw_socket(near, tokio_tungstenite::tungstenite::protocol::Role::Server, None).await;
+        let s = server.clone();
+        let who = WsIdentity::GateKey(key);
+        let task = tokio::spawn(async move { hub::serve_phone(s, &mut ws, who).await });
+        for n in 0..400 {
+            server.hub.tell(&WsIdentity::GateKey(String::new()), json!({"news": "files", "n": n, "pad": "x".repeat(200)}));
+            tokio::task::yield_now().await;
+        }
+        assert!(timeout(Duration::from_secs(600), task).await.is_ok(), "the phone that stopped reading was never let go");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     async fn spawn_test_server(name: &str) -> (SocketAddr, Arc<Server>, PathBuf) {
         let dir = std::env::temp_dir().join(format!("vouy-srv-{name}-{}", org::random_token(8).unwrap()));
         let work = dir.join("work");

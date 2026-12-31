@@ -35,6 +35,7 @@ pub enum Route {
     Project(String),
     Worktrees(String),
     Changes(String),
+    Review(String),
     Commit(String),
     Undo(String),
     Files(String, String),

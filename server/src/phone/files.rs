@@ -361,12 +361,14 @@ fn write(at: &Place, raw: &str, text: &str, was: &str) -> Answer {
         return Err("Only files in your projects can be changed.".into());
     }
     let target = dir.join(&name);
+    if target.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        let real = reach(at, &target.to_string_lossy())?;
+        return write(at, &real.to_string_lossy(), text, was);
+    }
+    let _one = std::fs::File::open(&dir).ok().filter(|f| f.lock().is_ok());
     let meta = target.symlink_metadata();
     let mode = match &meta {
-        Ok(m) if m.file_type().is_symlink() => {
-            let real = reach(at, &target.to_string_lossy())?;
-            return write(at, &real.to_string_lossy(), text, was);
-        }
+        Ok(m) if m.file_type().is_symlink() => return Err("This file was moved or deleted since you opened it.".into()),
         Ok(m) if !m.is_file() => return Err("That is not a file.".into()),
         Ok(m) => {
             let now = std::fs::read(&target).map_err(|_| "This file can't be read.".to_string())?;
@@ -429,6 +431,23 @@ mod tests {
         std::fs::create_dir_all(dir.join("home")).unwrap();
         let place = Place { home: dir.join("home"), work: dir.join("work") };
         (dir, place)
+    }
+
+    #[test]
+    fn two_saves_of_the_same_version_do_not_both_win() {
+        let (dir, at) = lab("race");
+        let at = std::sync::Arc::new(at);
+        for round in 0..20 {
+            std::fs::write(dir.join("work/aurora/notes.md"), format!("start {round}")).unwrap();
+            let was = hash(format!("start {round}").as_bytes());
+            let all: Vec<_> = (0..4).map(|n| {
+                let (at, was) = (at.clone(), was.clone());
+                std::thread::spawn(move || write(&at, "aurora/notes.md", &format!("phone {n}"), &was).is_ok())
+            }).collect();
+            let won = all.into_iter().filter_map(|t| t.join().ok()).filter(|ok| *ok).count();
+            assert_eq!(won, 1, "round {round}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

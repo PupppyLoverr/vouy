@@ -144,6 +144,9 @@ fn step(t: &Theme, s: &StepView, look: &Look, live: bool) -> Node {
 }
 
 fn steps(t: &Theme, id: i64, summary: &str, running: bool, list: &[StepView], look: &Look) -> Node {
+    if let [only] = list {
+        return div().child(step(t, only, look, running));
+    }
     let open = running || look.open;
     let head = kit::summary(t, summary, open).say(summary.to_string()).tap(move |c: &mut Chat, cx| c.toggle_steps(cx, id));
     if !open {

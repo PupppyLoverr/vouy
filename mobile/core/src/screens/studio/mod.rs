@@ -6,6 +6,7 @@ mod doc;
 mod list;
 mod model;
 mod save;
+mod review;
 mod sheet;
 mod tablet;
 
@@ -24,6 +25,7 @@ pub use tablet::wide;
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
+        Route::Review(id) => Box::new(review::Review::new(id)),
         Route::Studio => Box::new(list::Studio::default()),
         Route::Sheet(p) => Box::new(sheet::Sheet::new(p)),
         Route::Doc(p) => Box::new(doc::Doc::new(p)),
@@ -142,6 +144,10 @@ pub fn bar(cx: &App, title: &str, sub: &str, share: Do, more: Do) -> Node {
     kit::top(cx, left, title, sub, Some(tools))
 }
 
+pub fn haze(cx: &App) -> Node {
+    div().abs().left(0.).right(0.).top(0.).h(cx.room.top + 57.).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]).key("haze")
+}
+
 pub fn share_file(cx: &mut Cx, got: Result<Value, String>) {
     let saved = got.and_then(|v| {
         let name = file_name(v["name"].as_str().unwrap_or("file"));
@@ -212,9 +218,13 @@ pub fn tools(t: &Theme, kids: impl IntoIterator<Item = Node>) -> Node {
     kit::tinted(row().h(44.).px(4.).shrink0().color(t.text), t, kit::pill_tint(t), 10., 22.).kids(kids)
 }
 
-pub fn tool(name: &str, label: &str, on: bool) -> Node {
+pub fn lit(t: &Theme) -> crate::ui::Color {
+    if t.dark { rgba(255, 255, 255, 0.16) } else { rgba(0, 0, 0, 0.08) }
+}
+
+pub fn tool(t: &Theme, name: &str, label: &str, on: bool) -> Node {
     let n = center().wh(45., if on { 36. } else { 44. }).say(label).role(Role::Button).picked(on).child(icon(name, 22.));
-    if on { n.bg(rgba(255, 255, 255, 0.16)).round(18.) } else { n }
+    if on { n.bg(lit(t)).round(18.) } else { n }
 }
 
 pub fn chip(t: &Theme, name: &str, words: &str) -> Node {
@@ -222,7 +232,7 @@ pub fn chip(t: &Theme, name: &str, words: &str) -> Node {
         .role(Role::Button)
         .say(words)
         .child(icon(name, 17.))
-        .child(text(words).nowrap())
+        .child(text(words).nowrap().track(0.))
 }
 
 pub fn waiting(cx: &App, title: &str, error: Option<String>, retry: Do) -> Node {

@@ -11,6 +11,15 @@ pub struct Diff {
     pub path: String,
     pub old: Option<String>,
     pub new: String,
+    #[serde(default)]
+    pub at: u32,
+}
+
+fn place(diffs: &mut [Diff], locations: &Value) {
+    let lines: Vec<u32> = locations.as_array().into_iter().flatten().map(|l| l["line"].as_u64().map_or(0, |n| n.min(u64::from(u32::MAX)) as u32)).collect();
+    if lines.len() == diffs.len() || diffs.len() == 1 {
+        diffs.iter_mut().zip(lines).for_each(|(d, at)| d.at = at);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -130,7 +139,7 @@ fn tool_text(content: &Value) -> String {
 
 fn tool_diffs(content: &Value) -> Vec<Diff> {
     content.as_array().into_iter().flatten().filter(|c| c["type"] == "diff")
-        .map(|c| Diff { path: s(&c["path"]), old: c["oldText"].as_str().map(str::to_string), new: s(&c["newText"]) })
+        .map(|c| Diff { path: s(&c["path"]), old: c["oldText"].as_str().map(str::to_string), new: s(&c["newText"]), at: 0 })
         .collect()
 }
 
@@ -139,12 +148,12 @@ fn input_diffs(kind: &str, input: &Value) -> Vec<Diff> {
         return vec![];
     }
     let path = s(input.get("path").or_else(|| input.get("file_path")).unwrap_or(&Value::Null));
-    let pair = |v: &Value| Some(Diff { path: path.clone(), old: Some(v["old_string"].as_str()?.into()), new: v["new_string"].as_str()?.into() });
+    let pair = |v: &Value| Some(Diff { path: path.clone(), old: Some(v["old_string"].as_str()?.into()), new: v["new_string"].as_str()?.into(), at: 0 });
     if let Some(list) = input["edits"].as_array() {
         return list.iter().filter_map(pair).collect();
     }
     if let Some(content) = input["content"].as_str() {
-        return vec![Diff { path, old: None, new: content.into() }];
+        return vec![Diff { path, old: None, new: content.into(), at: 0 }];
     }
     pair(input).into_iter().collect()
 }
@@ -395,6 +404,7 @@ impl Session {
                 if call.diffs.is_empty() {
                     call.diffs = input_diffs(&call.kind, &call.input);
                 }
+                place(&mut call.diffs, &u["locations"]);
                 clip(&mut call.output);
                 let rev = self.touch();
                 match self.items.iter_mut().rev().find(|i| matches!(&i.kind, Kind::Tool(c) if c.id == id)) {
@@ -442,6 +452,7 @@ impl Session {
                 if c.status == "failed" {
                     c.diffs.clear();
                 }
+                place(&mut c.diffs, &u["locations"]);
                 if let Some(l) = u["locations"].as_array() {
                     c.locations = l.iter().filter_map(|l| l["path"].as_str().map(str::to_string)).collect();
                 }

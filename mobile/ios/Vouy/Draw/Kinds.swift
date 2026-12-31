@@ -835,28 +835,41 @@ final class SpinnerItem: ItemView {
 
 final class LevelItem: ItemView {
     var bars: [CALayer] = []
+    private var look: (color: Color, rest: Color, width: CGFloat) = (0, 0, 3)
 
     override var sort: Sort { .level }
 
     override func show(_ kind: Kind, was: Kind?) {
         guard case .level(let color, let rest, let count, let width) = kind else { return }
         let n = Int(count)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        look = (color, rest, cg(width))
         while bars.count < n {
             let b = CALayer()
             layer.addSublayer(b)
             bars.append(b)
         }
         while bars.count > n { bars.removeLast().removeFromSuperlayer() }
+        Loud.follow(self)
+        place()
+    }
+
+    func place() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let n = bars.count
         let step = bounds.width / CGFloat(max(n, 1))
         let h = bounds.height
+        let full = Int((CGFloat(n) * 0.77).rounded(.up))
+        let heard = Loud.heard.map { Array($0.suffix(full)) }
         for (i, b) in bars.enumerated() {
             let f = CGFloat(i)
-            let high = 5 + (h - 5) * abs(sin(f * 0.62) * cos(f * 0.23 + 0.4))
-            b.frame = CGRect(x: f * step, y: (h - high) / 2, width: cg(width), height: high)
-            b.cornerRadius = cg(width) / 2
-            b.backgroundColor = cgColor(f < CGFloat(n) * 0.77 ? color : rest)
+            let spoken = i < (heard?.count ?? full)
+            var part = abs(sin(f * 0.62) * cos(f * 0.23 + 0.4))
+            if let heard { part = spoken ? CGFloat(heard[i]) : 0 }
+            let high = 5 + (h - 5) * part
+            b.frame = CGRect(x: f * step, y: (h - high) / 2, width: look.width, height: high)
+            b.cornerRadius = look.width / 2
+            b.backgroundColor = cgColor(spoken ? look.color : look.rest)
         }
         CATransaction.commit()
     }

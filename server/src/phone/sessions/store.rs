@@ -238,7 +238,13 @@ pub fn save_marks(home: &Path, v: &Value) -> Result<(), String> {
     super::super::studio::write_atomic(&path, serde_json::to_string_pretty(v).unwrap_or_default().as_bytes(), None)
 }
 
+pub fn hold_marks(home: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(home.join(".vouy")).ok()?;
+    std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(home.join(".vouy/tasks.lock")).ok().filter(|f| f.lock().is_ok())
+}
+
 pub fn set_mark(home: &Path, key: &str, ids: &[String], on: bool) -> Result<(), String> {
+    let _one = hold_marks(home);
     let mut v = marks(home);
     let mut set = marked(&v, key);
     for id in ids {
@@ -341,6 +347,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(root(&d)).unwrap();
         d
+    }
+
+    #[test]
+    fn pins_made_at_once_are_all_kept() {
+        let home = temp("pins");
+        let all: Vec<_> = (0..8).map(|n| {
+            let home = home.clone();
+            std::thread::spawn(move || set_mark(&home, "pinned_threads", &[format!("s{n}")], true).unwrap())
+        }).collect();
+        for t in all {
+            t.join().unwrap();
+        }
+        assert_eq!(marked(&marks(&home), "pinned_threads").len(), 8);
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

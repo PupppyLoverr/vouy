@@ -95,6 +95,28 @@ fn button_cards() -> Vec<Value> {
     ]
 }
 
+fn change(id: &str, path: &str, line: u32, old: &str, new: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": "edit", "title": "Edit", "status": "completed", "rawInput": {"path": path},
+        "locations": [{"path": path, "line": line}], "content": [{"type": "diff", "path": path, "oldText": old, "newText": new}]})
+}
+
+fn button_desk() -> Vec<Value> {
+    let mut log = [button_before(), button_first(), button_cards()].concat();
+    let put = |log: &mut Vec<Value>, id: &str, with: Value| {
+        if let Some(u) = log.iter_mut().find(|u| u["toolCallId"] == id) {
+            *u = with;
+        }
+    };
+    put(&mut log, "b3", change("b3", "/work/aurora/src/ui/button.rs", 41, "fn draw(&self, f: &mut Frame) {\n    f.scale(1.0);\n    f.text(&self.label);\n}\n",
+        "fn draw(&self, f: &mut Frame) {\n    let size = if self.pressed\n        { 0.97 } else { 1.0 };\n    f.scale(spring(size));\n    f.text(&self.label);\n}\n"));
+    put(&mut log, "b4", change("b4", "/work/aurora/tests/save.rs", 12, "    click(\"Save\");\n    assert!(saved());\n    close();\n",
+        "    click_button(\"Save\");\n    wait_for_save();\n    assert_eq!(text(), \"hello\");\n}\n\nfn wait_for_save() {\n    let started = Instant::now();\n    let most = Duration::from_secs(2);\n    while started.elapsed() < most {\n        if saved() {\n            return;\n        }\n        sleep(Duration::from_millis(10));\n    }\n    panic!(\"not saved\");\n}\n"));
+    let last = log.len() - 1;
+    log[last]["rawInput"] = json!({"path": "/work/aurora/src/ui/card.rs"});
+    log.insert(last, chunk("agent_message_chunk", "The cards use the same spring, so it's one change in `card.rs`. I'm adding it now."));
+    log
+}
+
 fn button_live() -> Vec<Value> {
     let mut log = [button_before(), button_first()].concat();
     log.truncate(log.len() - 2);
@@ -181,6 +203,11 @@ fn options() -> Value {
 }
 
 static BIG: AtomicBool = AtomicBool::new(false);
+static DESK: AtomicBool = AtomicBool::new(false);
+
+pub fn on_a_desk(on: bool) {
+    DESK.store(on, Ordering::Relaxed);
+}
 
 pub fn with_big_task(on: bool) {
     BIG.store(on, Ordering::Relaxed);
@@ -394,7 +421,7 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
     let mut all = vec![
         task("release", "/work/aurora", "Release 0.4.2", "waiting", 60, release(), json!({"files": 2})),
         task("pricing", "/work/site", "Pricing pages", "waiting", 140, pricing(), json!({"question": true})),
-        task("button", "/work/aurora", "Save button", "working", 0, [button_before(), button_first(), button_cards()].concat(), json!({"started": NOW - 84, "files": 3, "doing": "Editing card.rs"})),
+        task("button", "/work/aurora", "Save button", "working", 0, if DESK.load(Ordering::Relaxed) { button_desk() } else { [button_before(), button_first(), button_cards()].concat() }, json!({"started": NOW - 84, "files": 3, "doing": "Editing card.rs"})),
         task("changes", "/work/aurora", "What changed in aurora", "working", 0, vec![chunk("user_message_chunk", "Tell me what changed in aurora since yesterday")], json!({"started": NOW - 12, "from": "tide", "doing": "Reading the commits"})),
         task("login", "/work/aurora", "Fix the login redirect", "idle", 1500, login(), json!({"files": 3, "added": 28, "removed": 3})),
         task("rain", "/work/umbrella", "Rain charts", "failed", 3600, rain(), json!({"why": "Build failed"})),

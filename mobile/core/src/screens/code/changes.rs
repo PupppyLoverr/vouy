@@ -81,7 +81,7 @@ fn marks(t: &Theme) -> (Color, Color, Color) {
     if t.dark { (hex(0x88888c), hex(0x62d26f), hex(0xff6b63)) } else { (hex(0x8c8c92), hex(0x1a7f37), hex(0xc93026)) }
 }
 
-fn diff_row(t: &Theme, l: &Line) -> Node {
+pub fn diff_row(t: &Theme, l: &Line) -> Node {
     let (num, good, bad) = marks(t);
     let (bg, sign, ink) = match l.kind.as_str() {
         "add" => (Some(t.good_bg), "+", good),
@@ -222,7 +222,7 @@ impl Screen for Changes {
     }
 }
 
-fn open_commit(cx: &mut Cx, path: &str, pr: bool) {
+pub fn open_commit(cx: &mut Cx, path: &str, pr: bool) {
     cx.open(Route::Commit(path.into()));
     cx.under::<Commit>(|c, _| c.pr = Some(pr));
 }

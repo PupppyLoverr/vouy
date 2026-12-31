@@ -403,6 +403,19 @@ impl App {
         self.room.w >= 900.
     }
 
+    fn rewide(&mut self) {
+        let ids: Vec<u32> = self.surfaces.iter().filter(|(_, s)| matches!(s.route, Some(Route::Tasks | Route::Task(_)))).map(|(id, _)| *id).collect();
+        for id in ids {
+            let Some(route) = self.surfaces.get(&id).and_then(|s| s.route.clone()) else { continue };
+            let screen = self.build(&route);
+            if let Some(s) = self.surfaces.get_mut(&id) {
+                s.screen = screen;
+                s.last = None;
+                s.dirty = true;
+            }
+        }
+    }
+
     fn build(&mut self, route: &Route) -> Box<dyn Screen> {
         crate::screens::wide(route, self).unwrap_or_else(|| route.build())
     }
@@ -577,7 +590,11 @@ impl App {
                 }
             }
             Event::Room { room } => {
+                let was = self.wide();
                 self.room = room;
+                if was != self.wide() {
+                    self.rewide();
+                }
                 self.epoch += 1;
                 self.dirty();
             }
