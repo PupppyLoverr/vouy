@@ -423,7 +423,7 @@ mod tests {
         let v = read(moved.as_bytes()).unwrap();
         assert_eq!(v["title"], "Pricing");
         assert_eq!(v["items"][0], json!({"id": "z", "kind": "unknown"}));
-        assert!(moved.contains("{\"art\":7,\"id\":\"z\",\"kind\":\"sticker\"}"));
+        assert!(moved.contains("{\"id\":\"z\",\"kind\":\"sticker\",\"art\":7}"));
         assert_eq!(v["items"][1]["x"], 60);
         assert_eq!(v["items"][1]["text"], "");
         assert!(!moved.contains("\"id\": \"b\""));

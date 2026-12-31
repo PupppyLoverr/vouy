@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(all.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Release 0.4.2", "Fix the login redirect"]);
         assert_eq!(all[0].updated, 2_000_000_000);
         assert!(!root(&home).join("c").exists());
-        assert_eq!(index_line(&json!({"op": "del", "id": "a", "ts": 1})), "{\"id\":\"a\",\"op\":\"del\",\"ts\":1,\"crc\":\"%\"}\n".replace('%', &format!("{:08x}", crc32c(b"{\"id\":\"a\",\"op\":\"del\",\"ts\":1"))));
+        assert_eq!(index_line(&json!({"op": "del", "id": "a", "ts": 1})), "{\"op\":\"del\",\"id\":\"a\",\"ts\":1,\"crc\":\"%\"}\n".replace('%', &format!("{:08x}", crc32c(b"{\"op\":\"del\",\"id\":\"a\",\"ts\":1"))));
         assert_eq!(crc32c(b"123456789"), 0xe306_9283);
     }
 
