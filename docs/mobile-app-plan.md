@@ -160,7 +160,7 @@ mobile/
     tests/wired.rs           controls that must reach the phone (mic, share, pull)
     tests/mirror.rs          the phone is told everything that is drawn
     tests/safety.rs          links, keys and paths that must not leak or open
-    tests/settings.rs        every setting kept on the phone changes what the app does
+    tests/settings.rs        tabs, names, start, steps, light and dark, glass, motion, lock and crew look change what the app does
     tests/contract.rs        every op the app sends is in phone-api.md and answered by the server
     tests/engine.rs          layout speed of long lists
     tests/every_screen.rs    the same walk against a real server

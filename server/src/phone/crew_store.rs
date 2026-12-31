@@ -1063,7 +1063,7 @@ pub fn task_done(c: &mut Crew, ask: &Value) -> Result<Value, String> {
     c.save_relay(&r)?;
     let mut lines = vec![];
     let quiet = |from: &String| c.mate(from).is_ok_and(|m| !m.first);
-    for (from, said) in [r.leg_message().filter(|(f, _)| !quiet(f)), r.end_message()].into_iter().flatten() {
+    for (from, said) in [r.leg_message(), r.end_message().filter(|(f, _)| !quiet(f))].into_iter().flatten() {
         let mut m = new_message(Some(&from), &said);
         m["about"] = json!(r.id);
         lines.push(m);
@@ -1189,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mate_that_may_not_write_first_keeps_its_notes_to_itself() {
+    fn a_mate_that_may_not_write_first_does_not_open_with_the_end_of_a_task() {
         for first in [true, false] {
             let (mut c, dir) = crew(if first { "first-on" } else { "first-off" });
             edit(&mut c, &json!({"id": "crew:maker", "first": first})).unwrap();
@@ -1197,11 +1197,12 @@ mod tests {
             let mid = sent["message"]["id"].as_str().unwrap().to_string();
             reply(&c, &json!({"with": "crew:maker", "mate": "crew:maker", "reply_to": mid, "text": "Sure.\n[[task:Bring the toggle back]]"})).unwrap();
             let card = chat(&mut c, &json!({"with": "crew:maker"})).unwrap()["messages"][1].clone();
-            let r = task_new(&mut c, &json!({"from": card["id"], "people": ["crew:maker", "crew:critic"], "project": "site"})).unwrap();
+            let r = task_new(&mut c, &json!({"from": card["id"], "people": ["crew:maker"], "project": "site"})).unwrap();
             task_next(&mut c, &r.id).unwrap();
             task_done(&mut c, &json!({"id": r.id, "text": "done\n```baton\n{\"status\":\"pass\",\"note\":\"made the toggle\"}\n```"})).unwrap();
             let all = chat(&mut c, &json!({"with": "everyone"})).unwrap().to_string();
-            assert_eq!(all.contains("made the toggle"), first, "{all}");
+            assert!(all.contains("made the toggle"), "{all}");
+            assert_eq!(all.contains("We finished"), first, "{all}");
             let _ = std::fs::remove_dir_all(dir);
         }
     }

@@ -143,6 +143,11 @@ fn every_phone_setting_changes_what_the_app_does() {
     open(&mut app, Route::Colour);
     flip(&mut app, "Less glass");
     assert!(app.t.solid, "less glass draws solid buttons");
+    app.event(Event::Still { on: false });
+    calm(&mut app);
+    assert!(!app.still);
+    flip(&mut app, "Less motion");
+    assert!(app.still, "less motion stills the app even when the phone moves");
 
     open(&mut app, Route::Security);
     let cmds = flip(&mut app, "Hide in the app switcher");

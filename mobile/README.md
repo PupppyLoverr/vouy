@@ -24,7 +24,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --test walk
 ```
 
-`walk` opens every screen at a small phone size, in light and on an iPad, and presses everything it can. `buttons`, `wired`, `mirror`, `safety`, `settings` and `contract` run with plain `cargo test` too: every control does something, the phone is told what is drawn, nothing private leaks, every setting has an effect, and every op the app sends is in the contract and answered by the server.
+`walk` opens every screen at a small phone size, in light and on an iPad, and presses everything it can. `buttons`, `wired`, `mirror`, `safety`, `settings` and `contract` run with plain `cargo test` too: every control does something, the phone is told what is drawn, nothing private leaks, the main settings kept on the phone have an effect, and every op the app sends is in the contract and answered by the server.
 
 Look at screens without a Mac (needs Chromium through Node, and the design pictures for the compare step):
 
