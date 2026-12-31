@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::knows::memory::{db, pref, set_pref};
-use super::knows::{admin, edit_json, only_admin, read_json, server_name, vouy, words};
+use super::knows::{edit_json, only_admin, read_json, server_name, vouy, words};
 use super::{Answer, Live, Place, helper, unknown};
 
 const ASK: [(&str, &str, &str); 3] = [
@@ -15,11 +15,11 @@ const SHORTEN: [u64; 3] = [45, 65, 80];
 const PICTURE: [(&str, &str); 3] = [("openai/gpt-image-1", "GPT Image"), ("openai/dall-e-3", "DALL-E 3"), ("openrouter/black-forest-labs/flux.2-pro", "Flux 2 Pro")];
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
-    if verb == "set" && !admin(&at.who) {
+    if verb == "set" && !at.admin() {
         return Err(only_admin());
     }
     let mut got = helper(at, &format!("prefs.{verb}"), ask).await?;
-    got["can_set"] = json!(admin(&at.who));
+    got["can_set"] = json!(at.admin());
     if verb == "set" {
         at.tell("prefs");
     }
