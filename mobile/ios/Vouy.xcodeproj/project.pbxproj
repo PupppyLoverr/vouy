@@ -57,15 +57,38 @@
 			);
 			target = A80000000000000000000002 /* VouyWidgets */;
 		};
+		A60000000000000000000002 /* Exceptions for "Fonts" folder in "Shots" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Geist-Light.ttf,
+			);
+			target = A80000000000000000000003 /* Shots */;
+		};
+		A60000000000000000000003 /* Exceptions for "Widgets" folder in "Shots" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Controls.swift,
+				PrivacyInfo.xcprivacy,
+				Widgets.swift,
+			);
+			target = A80000000000000000000003 /* Shots */;
+		};
+		A60000000000000000000004 /* Exceptions for "Shared" folder in "Shots" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Open.swift,
+			);
+			target = A80000000000000000000003 /* Shots */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A70000000000000000000001 /* Vouy */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Vouy; sourceTree = "<group>"; };
-		A70000000000000000000002 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
-		A70000000000000000000003 /* Widgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Widgets; sourceTree = "<group>"; };
+		A70000000000000000000002 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000004 /* Exceptions for "Shared" folder in "Shots" target */, ); path = Shared; sourceTree = "<group>"; };
+		A70000000000000000000003 /* Widgets */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000003 /* Exceptions for "Widgets" folder in "Shots" target */, ); path = Widgets; sourceTree = "<group>"; };
 		A70000000000000000000004 /* Shots */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shots; sourceTree = "<group>"; };
 		A70000000000000000000005 /* Pictures */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Pictures; path = ../assets/pictures; sourceTree = "<group>"; };
-		A70000000000000000000006 /* Fonts */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000001 /* Exceptions for "Fonts" folder in "VouyWidgets" target */, ); name = Fonts; path = ../../app/assets/fonts; sourceTree = "<group>"; };
+		A70000000000000000000006 /* Fonts */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A60000000000000000000001 /* Exceptions for "Fonts" folder in "VouyWidgets" target */, A60000000000000000000002 /* Exceptions for "Fonts" folder in "Shots" target */, ); name = Fonts; path = ../../app/assets/fonts; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -190,6 +213,10 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A70000000000000000000004 /* Shots */,
+				A70000000000000000000003 /* Widgets */,
+				A70000000000000000000002 /* Shared */,
+				A70000000000000000000006 /* Fonts */,
+				A70000000000000000000005 /* Pictures */,
 			);
 			name = Shots;
 			productName = Shots;

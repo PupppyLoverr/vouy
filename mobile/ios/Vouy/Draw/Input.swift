@@ -5,7 +5,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     var area: UITextView?
     let hint = UILabel()
     var said: [String] = []
-    var focused = false
+    var typing = false
     var ret: Return = .line
     var lineHeight: CGFloat = 24
     var attrs: [NSAttributedString.Key: Any] = [:]
@@ -84,12 +84,12 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             configure(f, keys: keys, ret: r)
             if text != (f.text ?? "") && !said.contains(text) { f.text = text }
         }
-        if focus && !focused && editor?.isFirstResponder == false {
+        if focus && !typing && editor?.isFirstResponder == false {
             editor?.becomeFirstResponder()
-        } else if !focus && focused && editor?.isFirstResponder == true {
+        } else if !focus && typing && editor?.isFirstResponder == true {
             editor?.resignFirstResponder()
         }
-        focused = focus
+        typing = focus
     }
 
     func sameInk(_ was: Kind?, _ ink: Ink) -> Bool {
@@ -207,12 +207,12 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     }
 
     func began() {
-        focused = true
+        typing = true
         if let n = item { surface?.did(n.id, .focus(on: true)) }
     }
 
     func ended() {
-        focused = false
+        typing = false
         if let n = item { surface?.did(n.id, .focus(on: false)) }
     }
 
@@ -246,7 +246,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         if editor?.isFirstResponder == true { editor?.resignFirstResponder() }
         super.recycle()
         said.removeAll()
-        focused = false
+        typing = false
         field?.text = ""
         area?.text = ""
     }

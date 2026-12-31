@@ -53,7 +53,7 @@ final class TextCanvas: UIView {
     }
 }
 
-final class TextItem: ItemView, UIEditMenuInteractionDelegate {
+final class TextItem: ItemView, @preconcurrency UIEditMenuInteractionDelegate {
     let canvas = TextCanvas()
     var words = ""
     var menu: UIEditMenuInteraction?
@@ -476,7 +476,7 @@ final class EyesItem: ItemView {
         }
         waiting[k] = [done]
         let most = max(px, 64)
-        let scale = UIScreen.main.scale
+        let scale: CGFloat = 3
         let target = url(src)
         Task {
             var data: Data?
@@ -525,7 +525,7 @@ final class EyesItem: ItemView {
 }
 
 enum Blur {
-    nonisolated(unsafe) static let context = CIContext(options: [.cacheIntermediates: false])
+    static let context = CIContext(options: [.cacheIntermediates: false])
 }
 
 final class CGImageBox {
@@ -570,7 +570,7 @@ final class ImageItem: ItemView {
             motion = move
             Motion.play(frameView.layer, move, still: still)
         }
-        let px = max(bounds.width, bounds.height) * UIScreen.main.scale
+        let px = max(bounds.width, bounds.height) * max(traitCollection.displayScale, 1)
         let want = "\(s)/\(blur)"
         if want != src || pic.contents == nil {
             src = want
@@ -669,7 +669,7 @@ final class TileItem: ItemView {
             spec = want
             ticket += 1
             let mine = ticket
-            Pictures.get(src, px: max(tw, th) * UIScreen.main.scale, blur: 0) { [weak self] img in
+            Pictures.get(src, px: max(tw, th) * max(traitCollection.displayScale, 1), blur: 0) { [weak self] img in
                 guard let self, self.ticket == mine else { return }
                 self.image = img
                 self.lay()

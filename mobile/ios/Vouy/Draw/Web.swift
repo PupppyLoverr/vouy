@@ -2,7 +2,7 @@ import Network
 import UIKit
 import WebKit
 
-@MainActor final class Relay: NSObject, @preconcurrency WKScriptMessageHandler {
+@MainActor final class Relay: NSObject, WKScriptMessageHandler {
     weak var to: WebItem?
 
     init(_ to: WebItem) {
@@ -14,7 +14,7 @@ import WebKit
     }
 }
 
-final class WebItem: ItemView, @preconcurrency WKNavigationDelegate, @preconcurrency WKUIDelegate {
+final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var web: WKWebView?
     var net = ""
     var loaded = ""
@@ -39,7 +39,7 @@ final class WebItem: ItemView, @preconcurrency WKNavigationDelegate, @preconcurr
         config.allowsInlineMediaPlayback = true
         if let proxy, let endpoint = WebItem.endpoint(proxy) {
             let store = WKWebsiteDataStore.nonPersistent()
-            var p = ProxyConfiguration(httpCONNECTProxy: endpoint)
+            let p = ProxyConfiguration(httpCONNECTProxy: endpoint)
             if let pass, let cut = pass.firstIndex(of: ":") {
                 p.applyCredential(username: String(pass[..<cut]), password: String(pass[pass.index(after: cut)...]))
             }

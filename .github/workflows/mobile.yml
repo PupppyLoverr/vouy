@@ -53,16 +53,23 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             mobile/core/target
-          key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}
+          key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
           restore-keys: core-ios-
       - name: Core for the simulator
         run: scripts/ios/build-core.sh iphonesimulator
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
       - name: Pick a simulator
         id: sim
         run: |
@@ -107,6 +114,17 @@ jobs:
             sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
             base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"
           done
+      - name: Size on a device
+        if: always()
+        run: |
+          xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | { grep -E "error: |\*\* " || true; }
+          app=build/Build/Products/Release-iphoneos/Vouy.app
+          if [ -d "$app" ]; then
+            scripts/ios/size.sh "$app" | sed 's/^/device /' | tee -a out-size.txt
+            ditto -c -k --keepParent "$app" device.zip && echo "device zipped: $(( $(stat -f %z device.zip) / 1024 )) KB" | tee -a out-size.txt
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

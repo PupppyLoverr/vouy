@@ -112,10 +112,6 @@ final class Deck: UIViewController {
         shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }
 
-    static func fonts(_ files: [Data]) {
-        Fonts.register(files)
-    }
-
     func measure() -> Room {
         let b = deck.view.bounds.size == .zero ? window.bounds.size : deck.view.bounds.size
         let s = window.safeAreaInsets

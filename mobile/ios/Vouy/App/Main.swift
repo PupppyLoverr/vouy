@@ -3,47 +3,55 @@ import os
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-    var core: Core?
-    let log = Logger(subsystem: "uy.vo.mobile", category: "start")
+    static var core: Core?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let born = Start.processAge()
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        self.window = window
-        do {
-            core = try Core(window: window)
-        } catch {
-            log.error("core failed: \(error.localizedDescription, privacy: .public)")
-            return false
-        }
-        window.makeKeyAndVisible()
-        guard let core else { return false }
-        let room = core.stage.room()
-        let screen = UserDefaults.standard.string(forKey: "screen")
-        core.send(.start(room: room, dark: window.traitCollection.userInterfaceStyle != .light, still: UIAccessibility.isReduceMotionEnabled, tablet: UIDevice.current.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
-        Start.firstFrame(after: born, log: log)
-        core.phone.watch()
-        return true
-    }
-
-    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        core?.send(.url(url: url.absoluteString))
-        return true
-    }
-
-    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool {
-        guard let url = userActivity.webpageURL else { return false }
-        core?.send(.url(url: url.absoluteString))
+        Start.born = Start.processAge()
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
         #if DEBUG
-        core?.send(.token(token: token, sandbox: true))
+        Self.core?.send(.token(token: token, sandbox: true))
         #else
-        core?.send(.token(token: token, sandbox: false))
+        Self.core?.send(.token(token: token, sandbox: false))
         #endif
+    }
+}
+
+final class Scene: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    let log = Logger(subsystem: "uy.vo.mobile", category: "start")
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        self.window = window
+        let core: Core
+        do {
+            core = try Core(window: window)
+        } catch {
+            log.error("core failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        AppDelegate.core = core
+        window.makeKeyAndVisible()
+        let screen = UserDefaults.standard.string(forKey: "screen")
+        let dark = scene.traitCollection.userInterfaceStyle != .light
+        core.send(.start(room: core.stage.room(), dark: dark, still: UIAccessibility.isReduceMotionEnabled, tablet: scene.traitCollection.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
+        Start.firstFrame(log: log)
+        core.phone.watch()
+        for context in connectionOptions.urlContexts { core.send(.url(url: context.url.absoluteString)) }
+        if let link = connectionOptions.userActivities.first?.webpageURL { core.send(.url(url: link.absoluteString)) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts { AppDelegate.core?.send(.url(url: context.url.absoluteString)) }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        guard let link = userActivity.webpageURL else { return }
+        AppDelegate.core?.send(.url(url: link.absoluteString))
     }
 }
