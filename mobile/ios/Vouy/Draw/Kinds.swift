@@ -853,7 +853,7 @@ final class LevelItem: ItemView {
         place()
     }
 
-    func place() {
+    override func place() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let n = bars.count
