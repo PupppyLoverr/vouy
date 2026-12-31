@@ -222,7 +222,7 @@ impl Host {
         let mut heard = crate::pet_link::follow();
         cx.spawn(async move |this, cx| {
             while let Some(on) = futures::StreamExt::next(&mut heard).await {
-                if this.update(cx, |h, cx| h.follow(on, cx)).is_err() {
+                if this.update(cx, |h, cx| h.show_as_told(on, cx)).is_err() {
                     break;
                 }
             }
@@ -250,7 +250,7 @@ impl Host {
         }
     }
 
-    fn follow(&mut self, on: bool, cx: &mut Context<Self>) {
+    fn show_as_told(&mut self, on: bool, cx: &mut Context<Self>) {
         self.told = on;
         if self.den.on != on {
             self.den.switch(on);
