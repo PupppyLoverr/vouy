@@ -37,6 +37,14 @@ fn fill(t: &mut Value) {
     let shown = format!("{h}:{m:02}");
     t["when"] = json!(match repeat.as_str() {
         "weekdays" => format!("Weekdays at {shown}"),
+        "days" => {
+            const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            let names: Vec<&str> = t["days"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|d| NAMES.get((d as usize).wrapping_sub(1)).copied()).collect();
+            match names.split_last() {
+                Some((last, rest)) if !rest.is_empty() => format!("{} and {last} at {shown}", rest.join(", ")),
+                _ => format!("{} at {shown}", names.join("")),
+            }
+        }
         "every" => every_words(every),
         _ => format!("Every day at {shown}"),
     });
@@ -194,6 +202,9 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
                 let (prompt, repeat, every, at) = read(arg(&ask, "text"));
                 ask = json!({"prompt": prompt, "repeat": repeat, "every": every, "at": at, "project": ask["project"]});
             }
+            if ask["repeat"] == "days" && ask["days"].as_array().is_none_or(Vec::is_empty) {
+                return Some(Err("Pick at least one day.".into()));
+            }
             if arg(&ask, "prompt").trim().is_empty() {
                 return Some(Err("A Tide needs something to do.".into()));
             }
@@ -213,6 +224,9 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
                 t["on"] = json!(ask["on"].as_bool().unwrap_or(true));
                 fill(t);
             } else {
+                if ask["repeat"] == "days" && ask["days"].as_array().is_none_or(Vec::is_empty) {
+                    return Some(Err("Pick at least one day.".into()));
+                }
                 change(t, ask);
             }
             json!({"tide": t})
@@ -330,6 +344,9 @@ mod tests {
         assert_eq!(list["tides"][0]["when"], "Every day at 8:00");
         assert_eq!(list["tides"][2]["when"], "Every 2 hours");
         assert_eq!(list["tides"][2]["next"], Value::Null);
+        let t = demo("tides.new", &json!({"prompt": "Water", "repeat": "days", "days": [1, 3, 5], "at": "09:00"})).and_then(Result::ok).unwrap_or_default();
+        assert_eq!(t["tide"]["when"], "Mon, Wed and Fri at 9:00");
+        assert!(demo("tides.new", &json!({"prompt": "Water", "repeat": "days", "days": []})).is_some_and(|r| r.is_err()));
         let f = demo("flock.get", &json!({"flock": "flock-19a3f-1"})).and_then(Result::ok).unwrap_or_default();
         assert_eq!(f["parts"][0]["model_name"], "Opus 5.5");
         assert!(demo("flock.merge", &json!({"flock": "flock-19a3f-1"})).is_some_and(|r| r.is_err()));

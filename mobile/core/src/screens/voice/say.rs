@@ -1,6 +1,6 @@
 use crate::app::{Cmd, Cx, Event, Screen};
 use crate::kit::{self, Look};
-use crate::ui::{Node, Role, black, center, div, icon, input, row, text, white};
+use crate::ui::{Node, Role, center, div, icon, input, row, text, white};
 
 pub type Send = fn(&mut Cx, String);
 
@@ -50,7 +50,7 @@ impl Say {
 
 impl Screen for Say {
     fn open(&mut self, cx: &mut Cx) {
-        if self.listen {
+        if self.listen && !super::live::on() {
             self.mic(cx);
         }
     }
@@ -105,7 +105,8 @@ impl Screen for Say {
             .when(!on, |n| n.color(t.muted))
             .child(icon("mic", 19.))
             .tap(|s: &mut Say, cx| s.mic(cx));
-        let boxed = div().mx(18.).mb(14.).pad(13., 40., 13., 16.).min_h(76.).round(14.).bg(black(0.34)).child(words).child(mic);
+        let can = on || !super::live::on();
+        let boxed = div().mx(18.).mb(14.).pad(13., if can { 40. } else { 16. }, 13., 16.).min_h(76.).round(14.).bg(super::tides::well(&t)).child(words).when(can, |n| n.child(mic));
         let pair = row()
             .gap(8.)
             .px(18.)

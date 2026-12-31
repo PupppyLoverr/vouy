@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::app::{App, Cx, Route, Screen, Theme};
 use crate::core::TaskState;
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, Role, center, col, div, icon, row, text};
+use crate::ui::{Color, Mood, Node, Role, black, center, col, div, icon, row, text, white};
 
 pub static LISTEN: AtomicBool = AtomicBool::new(false);
 
@@ -96,6 +96,14 @@ pub fn pill(t: &Theme, hint: &str, add: impl FnOnce(Node) -> Node, words: impl F
     let hint = words(text(hint.to_string()).font(17., 24.).color(t.soft).text_center().one_line().flex1().role(Role::Button));
     let right = mic(center().wh(44., 46.).say("Dictate").role(Role::Button).color(t.text).child(icon("mic", 23.)));
     kit::tinted(row().h(48.).px(4.), t, kit::pill_tint(t), 10., 24.).child(left).child(hint).child(right)
+}
+
+pub fn well(t: &Theme) -> Color {
+    if t.dark { black(0.34) } else { black(0.05) }
+}
+
+pub fn glow(t: &Theme) -> Color {
+    if t.dark { white(0.10) } else { black(0.06) }
 }
 
 pub struct Tides;

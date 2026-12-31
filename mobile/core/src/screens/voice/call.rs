@@ -32,7 +32,7 @@ pub struct Ask {
     pub no: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Line {
     You(String),
     Did(String),
@@ -74,6 +74,7 @@ pub struct Call {
     skip: Option<String>,
     asked: Option<String>,
     speaker: Option<String>,
+    wait: bool,
 }
 
 impl Call {
@@ -103,6 +104,7 @@ impl Call {
             skip: None,
             asked: None,
             speaker: None,
+            wait: false,
         };
         (call, vec![Out::Listen(true)])
     }
@@ -112,6 +114,9 @@ impl Call {
             return vec![];
         }
         let mut out = vec![];
+        if self.phase == Phase::Asking && self.interrupt && self.heard.is_empty() {
+            out.push(Out::Hush);
+        }
         if self.phase == Phase::Speaking {
             if !self.interrupt {
                 return out;
@@ -167,8 +172,10 @@ impl Call {
             out.push(Out::Hush);
             self.queue.clear();
             self.skip = self.key.clone();
+            self.done = true;
         }
         self.heard.clear();
+        self.sure.clear();
         out.extend(self.send(words));
         out
     }
@@ -178,7 +185,15 @@ impl Call {
         self.said = words.clone();
         self.who = None;
         self.phase = Phase::Thinking;
+        self.wait = true;
         vec![Out::Send(words)]
+    }
+
+    pub fn failed(&mut self) {
+        self.wait = false;
+        if matches!(self.phase, Phase::Thinking | Phase::Working) {
+            self.phase = Phase::Listening;
+        }
     }
 
     pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
@@ -212,6 +227,7 @@ impl Call {
         self.queue.extend(more.into_iter().map(|m| (m, by.clone())));
         if !text.is_empty() {
             self.said = text;
+            self.wait = false;
         }
         self.next()
     }
@@ -245,9 +261,12 @@ impl Call {
     pub fn work(&mut self, busy: bool, doing: Option<String>) {
         self.busy = busy;
         self.doing = doing.filter(|_| busy);
+        if busy {
+            self.wait = false;
+        }
         match self.phase {
             Phase::Thinking if busy && self.doing.is_some() => self.phase = Phase::Working,
-            Phase::Working | Phase::Thinking if !busy && self.done && self.queue.is_empty() => self.phase = Phase::Listening,
+            Phase::Working | Phase::Thinking if !busy && !self.wait && self.done && self.queue.is_empty() => self.phase = Phase::Listening,
             _ => {}
         }
     }
@@ -281,7 +300,7 @@ impl Call {
 
     pub fn choose(&mut self, yes: bool) -> Vec<Out> {
         let Some(ask) = self.ask.take() else { return vec![] };
-        self.log.push(Line::You(if yes { ask.yes.clone() } else { ask.no.clone() }));
+        self.log.push(Line::You(if yes { "Yes" } else { "No" }.into()));
         self.phase = Phase::Working;
         self.busy = true;
         let choice = if yes { ask.yes } else { ask.no };
@@ -391,6 +410,21 @@ mod tests {
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.asked(Some(ask()));
         assert_eq!(c.choose(false), vec![Out::Hush, Out::Answer { ask: "a1".into(), choice: "reject_once".into() }]);
+        assert_eq!(c.log.last(), Some(&Line::You("No".into())));
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.asked(Some(ask()));
+        assert_eq!(c.heard("yes", false, 10), vec![Out::Hush]);
+        assert!(c.heard("yes go", false, 20).is_empty());
+    }
+
+    #[test]
+    fn typing_over_an_answer_drops_the_rest_of_it() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("go");
+        c.answer("r1", None, "One. Two. Three", false);
+        assert_eq!(c.typed("stop"), vec![Out::Hush, Out::Send("stop".into())]);
+        assert_eq!(c.answer("r2", None, "Okay.", true), vec![Out::Speak("Okay.".into())]);
+        assert!(c.spoke().is_empty());
     }
 
     #[test]
@@ -418,10 +452,15 @@ mod tests {
     fn working_shows_what_it_does() {
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.typed("run the tests");
+        c.work(false, None);
+        assert_eq!(c.phase, Phase::Thinking);
         c.work(true, Some("cargo test cards".into()));
         assert_eq!(c.phase, Phase::Working);
         c.work(false, None);
         assert_eq!(c.phase, Phase::Listening);
         assert_eq!(c.doing, None);
+        c.typed("again");
+        c.failed();
+        assert_eq!(c.phase, Phase::Listening);
     }
 }
