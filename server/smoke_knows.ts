@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync } from "node:fs";
+import { commands } from "./smoke_commands.ts";
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
 const [home, work] = [process.argv[3]!, process.argv[4]!];
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
@@ -152,5 +153,6 @@ need((await a.call("knows.helpers")).items.every((h: any) => "working" in h), "h
 const cmds = await a.call("knows.commands");
 need(cmds.items.some((c: any) => c.name === "compact") && cmds.items.some((c: any) => c.kind === "skill"), "slash commands are listed");
 need(a.all.some((v) => v.news === "knows"), "other phones hear about changes");
+await commands(a, need, home, path);
 console.log("All good");
 process.exit(0);

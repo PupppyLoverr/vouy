@@ -33,6 +33,11 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     if !READS.contains(&verb) && !at.admin() {
         return Err(only_admin());
     }
+    let mut ask = ask.clone();
+    if verb == "commands" {
+        ask["own"] = json!(matches!(at.who, crate::WsIdentity::GateKey(_)));
+    }
+    let ask = &ask;
     let done = match verb {
         "connect" | "login" | "login_finish" => mcp::live(at, verb, ask).await,
         _ => helper(at, &format!("knows.{verb}"), ask).await,
