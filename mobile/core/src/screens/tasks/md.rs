@@ -160,6 +160,6 @@ mod tests {
     fn every_kind_draws() {
         let t = crate::app::DARK;
         let b = blocks("# H\n\ntext `x`\n\n- a\n- b\n\n```rs\nfn a() {}\n```\n\n| a | b |\n|--|--|\n| 1 | 2 |\n\n> q\n\n---\n\n![p](https://x.y/p.png)");
-        assert_eq!(answer(&t, &b).kids.len(), 7);
+        assert_eq!(answer(&t, &b).kids.len(), 8);
     }
 }

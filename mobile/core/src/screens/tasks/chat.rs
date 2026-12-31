@@ -11,6 +11,8 @@ use crate::kit::{self, Tab};
 use crate::ui::{Node, On, act, col, div, icon, later, rgba, scroll, text};
 use crate::view::{Row, RowKind};
 
+const KEEP: usize = 80;
+
 pub fn first_steps(v: &TaskView) -> Option<i64> {
     v.changed.iter().find(|r| matches!(r.kind, RowKind::Steps { running: false, .. })).map(|r| r.id)
 }
@@ -36,6 +38,7 @@ pub struct Chat {
     asking: Asking,
     writing: Writing,
     watched: bool,
+    keep: usize,
 }
 
 impl Chat {
@@ -55,6 +58,7 @@ impl Chat {
             asking: Asking::default(),
             writing: Writing::default(),
             watched: false,
+            keep: KEEP,
         }
     }
 
@@ -84,7 +88,10 @@ impl Chat {
             self.rows.clear();
             self.merge(&mut all);
         }
-        self.rows.retain(|id, _| v.order.is_empty() || self.order.contains(id));
+        if !v.order.is_empty() && self.rows.len() > self.order.len() {
+            let keep: HashSet<i64> = self.order.iter().copied().collect();
+            self.rows.retain(|id, _| keep.contains(id));
+        }
         Some(v)
     }
 
@@ -210,12 +217,20 @@ impl Chat {
             self.asking.step += 1;
             let step = self.asking.step;
             if self.asking.picks.get(step).copied().flatten().is_none() && self.asking.other.get(step).is_none_or(|o| o.is_empty()) {
-                self.asking.picks[step] = Some(0).filter(|_| !a.questions[step].options.is_empty());
+                self.asking.picks[step] = (!a.questions[step].options.is_empty()).then_some(0);
             }
             return;
         }
         let words = ask::reply(&a, &self.asking);
         self.answer(cx, a.id, words);
+    }
+
+    fn more(&mut self, cx: &mut Cx) {
+        if self.upto.is_none() && self.order.len() > self.keep {
+            self.keep += KEEP;
+        } else {
+            self.older(cx);
+        }
     }
 
     fn turns(&self, order: &[i64]) -> Vec<Turn> {
@@ -241,7 +256,13 @@ impl Chat {
     }
 
     fn shown(&self) -> Vec<i64> {
-        let Some(at) = self.upto.and_then(|u| self.order.iter().position(|id| *id == u)) else { return self.order.clone() };
+        let Some(at) = self.upto.and_then(|u| self.order.iter().position(|id| *id == u)) else {
+            let mut from = self.order.len().saturating_sub(self.keep);
+            while from > 0 && !self.rows.get(&self.order[from]).is_some_and(|(r, _)| matches!(r.kind, RowKind::User { .. })) {
+                from -= 1;
+            }
+            return self.order[from..].to_vec();
+        };
         let mut end = at;
         while end + 1 < self.order.len() && !self.rows.get(&self.order[end + 1]).is_some_and(|(r, _)| matches!(r.kind, RowKind::User { .. })) {
             end += 1;
@@ -298,7 +319,7 @@ impl Chat {
             .inset(0.)
             .key("chat")
             .starts_at_end()
-            .act(On::Top, act(|s: &mut Chat, cx, _| s.older(cx)))
+            .act(On::Top, act(|s: &mut Chat, cx, _| s.more(cx)))
             .act(On::Scrolled, act(|s: &mut Chat, _, said| s.away = !said.on))
             .child(body)
     }

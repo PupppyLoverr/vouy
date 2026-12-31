@@ -20,19 +20,19 @@ impl Asking {
             let n = a.questions.len();
             *self = Asking { id: a.id.clone(), picks: vec![None; n], other: vec![String::new(); n], ..Asking::default() };
             if let Some(p) = self.picks.first_mut() {
-                *p = Some(0).filter(|_| a.questions.first().is_some_and(|q| !q.options.is_empty()));
+                *p = a.questions.first().is_some_and(|q| !q.options.is_empty()).then_some(0);
             }
         }
     }
 }
 
 pub fn reply(a: &AskView, s: &Asking) -> String {
-    if a.questions.len() == 1 {
-        if let Some(Some(i)) = s.picks.first() {
-            let label = a.questions[0].options.get(*i).map(|o| o.label.as_str()).unwrap_or_default();
-            if let Some(c) = a.choices.iter().find(|c| c.name == label) {
-                return c.id.clone();
-            }
+    if a.questions.len() == 1
+        && let Some(Some(i)) = s.picks.first()
+    {
+        let label = a.questions[0].options.get(*i).map(|o| o.label.as_str()).unwrap_or_default();
+        if let Some(c) = a.choices.iter().find(|c| c.name == label) {
+            return c.id.clone();
         }
     }
     let mut lines = Vec::new();

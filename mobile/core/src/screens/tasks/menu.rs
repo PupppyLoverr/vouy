@@ -38,6 +38,7 @@ impl TaskMenu {
         self.post(cx, "sessions.pin", json!({"session": s, "on": on}), move |cx, _| {
             cx.toast(if on { "Pinned" } else { "Unpinned" });
             cx.close_over();
+            super::refresh(cx);
         });
     }
 
