@@ -1,0 +1,386 @@
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::app::{Cx, How, Route, Screen, Theme};
+use crate::kit::{self, Tab};
+use crate::ui::{Mood, Node, Role, center, col, div, icon, rich, row, span, text};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Now,
+    History,
+    Pages,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Choice {
+    id: String,
+    label: String,
+    kind: String,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Fix {
+    label: String,
+    prompt: String,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Need {
+    kind: String,
+    run: Option<String>,
+    session: String,
+    title: String,
+    ask: Option<String>,
+    what: String,
+    why: Option<String>,
+    code: Option<String>,
+    choices: Vec<Choice>,
+    reply: bool,
+    fix: Option<Fix>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Needs {
+    items: Vec<Need>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Done {
+    at: i64,
+    session: String,
+    title: String,
+    text: String,
+    code: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct History {
+    items: Vec<Done>,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Paper {
+    path: String,
+    title: String,
+    by: String,
+    at: i64,
+    rows: Option<u32>,
+    done: Option<u32>,
+    grouped: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Pages {
+    docs: Vec<Paper>,
+    tables: Vec<Paper>,
+}
+
+pub struct Inbox {
+    part: Part,
+    what: Option<&'static str>,
+    busy: Vec<String>,
+}
+
+const KINDS: [(&str, &str); 6] =
+    [("allowed", "Allowed"), ("denied", "Not allowed"), ("answered", "Answered"), ("finished", "Finished"), ("failed", "Failed"), ("stopped", "Stopped")];
+
+impl Inbox {
+    pub fn new(part: Part) -> Self {
+        Self { part, what: None, busy: Vec::new() }
+    }
+
+    fn id(cx: &mut Cx, session: &str) -> String {
+        format!("{}/{session}", cx.here())
+    }
+
+    fn answer(&mut self, cx: &mut Cx, n: &Need, c: &Choice) {
+        let (Some(run), Some(ask)) = (n.run.clone(), n.ask.clone()) else { return };
+        let mark = format!("{}:{}", n.session, c.id);
+        if self.busy.contains(&mark) {
+            return;
+        }
+        self.busy.push(mark.clone());
+        cx.post("answer", json!({"run": run, "ask": ask, "option": c.id}), move |s: &mut Inbox, cx, got| {
+            s.busy.retain(|m| *m != mark);
+            cx.forget("sessions");
+            if let Err(why) = got {
+                cx.sorry(why);
+            }
+        });
+    }
+
+    fn fix(&mut self, cx: &mut Cx, n: &Need, f: &Fix) {
+        let id = Self::id(cx, &n.session);
+        let Some(task) = cx.task(&id) else { return cx.sorry("This task isn't here any more.") };
+        task.send(f.prompt.clone(), vec![]);
+        cx.post("sessions.dismiss", json!({"session": n.session}), |_: &mut Inbox, cx, _| cx.forget("sessions"));
+        cx.open(Route::Task(id));
+    }
+
+    fn need(&self, cx: &mut Cx, n: &Need, last: bool) -> Node {
+        let t = cx.t;
+        let id = Self::id(cx, &n.session);
+        let mood = if n.kind == "failed" { Mood::Fail } else { Mood::Need };
+        let mut sub = vec![span(n.what.clone())];
+        if let Some(code) = &n.code {
+            sub.push(span(" "));
+            sub.push(span(code.clone()).mono().text_size(14.));
+        }
+        if let Some(why) = n.why.as_ref().filter(|_| n.kind == "failed") {
+            sub.push(span(format!(", {why}")));
+        }
+        let head = col()
+            .role(Role::Button)
+            .say(n.title.clone())
+            .child(row().between().child(text(n.title.clone()).font(17., 22.).weight(600).one_line().flex1()).child(kit::face(&t, mood, 28.)))
+            .child(rich(sub).font(15., 21.).color(t.muted).mt(1.))
+            .go(Route::Task(id.clone()));
+        let button = |words: &str, main: bool| {
+            let (bg, ink) = if main { (t.text, t.on) } else { (t.fill2, t.text) };
+            center().flex1().h(44.).px(8.).round(14.).bg(bg).role(Role::Button).say(words).child(text(words.to_string()).font(16., 22.).weight(500).color(ink).nowrap())
+        };
+        let mut buttons = row().gap(8.).mt(14.);
+        match n.kind.as_str() {
+            "failed" => {
+                buttons = buttons.child(button("Open", false).go(Route::Task(id.clone())));
+                if let Some(f) = n.fix.clone() {
+                    let need = n.clone();
+                    buttons = buttons.child(button(&f.label, false).tap(move |s: &mut Inbox, cx| s.fix(cx, &need, &f)));
+                }
+            }
+            _ => {
+                for c in &n.choices {
+                    let busy = self.busy.contains(&format!("{}:{}", n.session, c.id));
+                    let (need, choice) = (n.clone(), c.clone());
+                    let main = n.kind == "ask" && c.kind.starts_with("allow");
+                    buttons = buttons.child(button(&c.label, main).when(busy, |b| b.opacity(0.5)).tap(move |s: &mut Inbox, cx| s.answer(cx, &need, &choice)));
+                }
+                if n.reply {
+                    buttons = buttons.child(button("Reply", false).go(Route::Task(id.clone())));
+                }
+            }
+        }
+        col().mx(24.).pad(16., 0., 18., 0.).when(!last, |c| c.edge(0., 0., 1., 0., t.line)).child(head).child(buttons)
+    }
+
+    fn now(&mut self, cx: &mut Cx) -> Vec<Node> {
+        let t = cx.t;
+        let asked = cx.get::<Needs>("sessions.needs", json!({}));
+        match (&asked.data, asked.error) {
+            (Some(d), _) if d.items.is_empty() => vec![kit::empty(&t, Mood::Done, "Nothing needs you", "When a task asks before doing something, it shows up here.")],
+            (Some(d), _) => {
+                let n = d.items.len();
+                let items = d.items.clone();
+                items.iter().enumerate().map(|(i, item)| self.need(cx, item, i + 1 == n)).collect()
+            }
+            (None, Some(why)) => vec![kit::failed(&t, &why)],
+            (None, None) => vec![kit::loading(&t)],
+        }
+    }
+
+    fn history(&mut self, cx: &mut Cx) -> Vec<Node> {
+        let t = cx.t;
+        let args = self.what.map_or_else(|| json!({}), |w| json!({"what": w}));
+        let asked = cx.get::<History>("sessions.history", args);
+        let items = match (&asked.data, asked.error) {
+            (Some(d), _) if d.items.is_empty() => {
+                return vec![kit::empty(&t, Mood::Idle, "Nothing yet", if self.what.is_some() { "Nothing of this kind happened lately." } else { "What your tasks did will show up here." })];
+            }
+            (Some(d), _) => d.items.clone(),
+            (None, Some(why)) => return vec![kit::failed(&t, &why)],
+            (None, None) => return vec![kit::loading(&t)],
+        };
+        let mut out = Vec::new();
+        let mut day = i64::MIN;
+        for d in items {
+            let n = kit::days_ago(cx, d.at);
+            if n != day {
+                let first = day == i64::MIN;
+                day = n;
+                out.push(row().mt(if first { 0. } else { 4. }).px(24.).h(28.).items_end().text_size(16.).color(t.muted).child(text(kit::day_name(cx, d.at))));
+            }
+            let mut sub = vec![span(d.text.clone())];
+            if let Some(code) = &d.code {
+                sub.push(span(" "));
+                sub.push(span(code.clone()).mono().text_size(14.));
+            }
+            let id = Self::id(cx, &d.session);
+            let words = col().flex1().child(text(d.title.clone()).font(17., 24.).weight(500).one_line()).child(rich(sub).font(15., 21.).color(t.muted).one_line());
+            out.push(
+                row()
+                    .min_h(71.)
+                    .px(24.)
+                    .role(Role::Button)
+                    .say(format!("{}, {}", d.title, d.text))
+                    .child(words)
+                    .child(text(kit::date(cx, d.at).clock()).text_size(15.).color(t.muted).tabular().ml(12.).shrink0())
+                    .child(kit::hair(&t, 24., 24.))
+                    .go(Route::Task(id)),
+            );
+        }
+        out
+    }
+
+    fn paper(cx: &Cx, t: &Theme, p: &Paper, table: bool) -> Node {
+        let sub = if table {
+            let rows = p.rows.unwrap_or(0);
+            let mut s = format!("{rows} row{}", if rows == 1 { "" } else { "s" });
+            if let Some(g) = &p.grouped {
+                s.push_str(&format!(", grouped by {g}"));
+            } else if let Some(done) = p.done {
+                s.push_str(&format!(", {done} done"));
+            }
+            s
+        } else {
+            format!("{}, {}", p.by, kit::day_name(cx, p.at).to_lowercase())
+        };
+        let to = if table { Route::Sheet(p.path.clone()) } else { Route::Doc(p.path.clone()) };
+        row()
+            .min_h(71.)
+            .px(24.)
+            .role(Role::Button)
+            .say(p.title.clone())
+            .child(icon(if table { "st-sheet" } else { "st-doc" }, 24.).color(t.soft))
+            .child(div().w(16.).shrink0())
+            .child(col().flex1().child(text(p.title.clone()).font(17., 24.).weight(500).one_line()).child(text(sub).font(15., 21.).color(t.muted).one_line()))
+            .child(row().ml(12.).shrink0().child(kit::chev(t)))
+            .child(kit::hair(t, 64., 24.))
+            .go(to)
+    }
+
+    fn pages(&mut self, cx: &mut Cx) -> Vec<Node> {
+        let t = cx.t;
+        let asked = cx.get::<Pages>("sessions.pages", json!({}));
+        let Some(d) = asked.data else {
+            return vec![asked.error.map_or_else(|| kit::loading(&t), |why| kit::failed(&t, &why))];
+        };
+        if d.docs.is_empty() && d.tables.is_empty() {
+            return vec![kit::empty(&t, Mood::Idle, "No pages yet", "Notes and tables that Vouy or you write show up here.")];
+        }
+        let mut out: Vec<Node> = d.docs.iter().map(|p| Self::paper(cx, &t, p, false)).collect();
+        if !d.tables.is_empty() {
+            out.push(row().mt(12.).px(24.).h(28.).items_end().text_size(16.).color(t.muted).child(text("Tables")));
+            out.extend(d.tables.iter().map(|p| Self::paper(cx, &t, p, true)));
+        }
+        out
+    }
+
+    fn right(&self, t: &Theme) -> Node {
+        match self.part {
+            Part::Now => kit::circ(t, "more", "More").tap(|_: &mut Inbox, cx| cx.present(InboxMenu { part: Part::Now }, How::Menu)),
+            Part::History => kit::circ(t, "filter", "Filter").tap(|_: &mut Inbox, cx| cx.present(InboxMenu { part: Part::History }, How::Menu)),
+            Part::Pages => kit::circ(t, "plus", "New page").tap(|_: &mut Inbox, cx| cx.present(InboxMenu { part: Part::Pages }, How::Menu)),
+        }
+    }
+}
+
+impl Screen for Inbox {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let on = match self.part {
+            Part::Now => 0,
+            Part::History => 1,
+            Part::Pages => 2,
+        };
+        let seg = kit::seg(&t, &["Now", "History", "Pages"], on, |s: &mut Inbox, cx, i| {
+            s.part = [Part::Now, Part::History, Part::Pages][i.min(2)];
+            cx.dirty();
+        });
+        let mut kids = vec![
+            row().min_h(40.).px(24.).child(kit::title("Inbox").flex1()),
+            div().h(12.),
+            div().pad(14., 16., 8., 16.).child(seg),
+        ];
+        if let (Part::History, Some(w)) = (self.part, self.what) {
+            let label = KINDS.iter().find(|k| k.0 == w).map_or(w, |k| k.1);
+            kids.push(
+                row()
+                    .px(24.)
+                    .pb(6.)
+                    .gap(8.)
+                    .child(text(format!("Showing: {label}")).font(15., 21.).color(t.muted))
+                    .child(text("Show all").font(15., 21.).weight(500).role(Role::Button).tap(|s: &mut Inbox, _| s.what = None)),
+            );
+        }
+        kids.extend(match self.part {
+            Part::Now => self.now(cx),
+            Part::History => self.history(cx),
+            Part::Pages => self.pages(cx),
+        });
+        let list = crate::ui::scroll().inset(0.).key(("inbox", on)).child(col().pt(cx.room.top + 63.).pb(200.).kids(kids));
+        let hint = if self.part == Part::Pages { "Tell Vouy what to write" } else { "Tell Vouy" };
+        let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(kit::back(&t)).child(crate::ui::space()).child(self.right(&t));
+        kit::page(cx, list, [top, kit::dock(cx, Tab::Home, hint)])
+    }
+}
+
+struct InboxMenu {
+    part: Part,
+}
+
+impl InboxMenu {
+    fn new_page(cx: &mut Cx, kind: &str) {
+        let cwd = cx.tasks().into_iter().max_by_key(|r| r.updated.unwrap_or(0)).map(|r| r.cwd).unwrap_or_default();
+        if cwd.is_empty() {
+            return cx.sorry("Start a task in a project first, so the page has a folder.");
+        }
+        let table = kind == "sheet";
+        cx.post("studio.new", json!({"cwd": cwd, "kind": kind}), move |_: &mut InboxMenu, cx, got: Result<Value, String>| match got {
+            Ok(v) => {
+                cx.close_over();
+                cx.forget("sessions");
+                if let Some(path) = v["path"].as_str() {
+                    cx.open(if table { Route::Sheet(path.into()) } else { Route::Doc(path.into()) });
+                }
+            }
+            Err(why) => cx.sorry(why),
+        });
+    }
+}
+
+impl Screen for InboxMenu {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let mut inside = col().right(16.).top(cx.room.top + 51.).w(262.);
+        match self.part {
+            Part::Now => {
+                inside = inside
+                    .child(kit::menu_row(&t, "history", "Refresh", false).say("Refresh").does(|cx| {
+                        cx.forget("sessions");
+                        cx.close_over();
+                    }))
+                    .child(kit::menu_row(&t, "bell", "Alerts", false).say("Alerts").does(|cx| {
+                        cx.close_over();
+                        cx.open(Route::Alerts);
+                    }));
+            }
+            Part::History => {
+                inside = inside.child(kit::menu_row(&t, "list", "Everything", false).say("Everything").does(|cx| {
+                    cx.close_over();
+                    cx.under(|s: &mut Inbox, _| s.what = None);
+                }));
+                for (w, label) in KINDS {
+                    inside = inside.child(kit::menu_row(&t, "filter", label, false).say(label).does(move |cx| {
+                        cx.close_over();
+                        cx.under(|s: &mut Inbox, _| s.what = Some(w));
+                    }));
+                }
+            }
+            Part::Pages => {
+                inside = inside
+                    .child(kit::menu_row(&t, "st-doc", "New page", false).say("New page").tap(|_: &mut InboxMenu, cx| Self::new_page(cx, "doc")))
+                    .child(kit::menu_row(&t, "st-sheet", "New table", false).say("New table").tap(|_: &mut InboxMenu, cx| Self::new_page(cx, "sheet")));
+            }
+        }
+        kit::menu(cx, inside)
+    }
+}

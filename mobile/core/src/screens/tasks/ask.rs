@@ -1,0 +1,250 @@
+use super::chat::Chat;
+use crate::app::{Cx, Theme};
+use crate::kit::{self, Look};
+use crate::ui::{Mood, Node, Role, black, col, div, icon, input, row, text};
+use crate::view::AskView;
+
+#[derive(Default)]
+pub struct Asking {
+    pub id: String,
+    pub step: usize,
+    pub picks: Vec<Option<usize>>,
+    pub other: Vec<String>,
+    pub typing: bool,
+    pub sending: bool,
+}
+
+impl Asking {
+    pub fn fit(&mut self, a: &AskView) {
+        if self.id != a.id {
+            let n = a.questions.len();
+            *self = Asking { id: a.id.clone(), picks: vec![None; n], other: vec![String::new(); n], ..Asking::default() };
+            if let Some(p) = self.picks.first_mut() {
+                *p = Some(0).filter(|_| a.questions.first().is_some_and(|q| !q.options.is_empty()));
+            }
+        }
+    }
+}
+
+pub fn reply(a: &AskView, s: &Asking) -> String {
+    if a.questions.len() == 1 {
+        if let Some(Some(i)) = s.picks.first() {
+            let label = a.questions[0].options.get(*i).map(|o| o.label.as_str()).unwrap_or_default();
+            if let Some(c) = a.choices.iter().find(|c| c.name == label) {
+                return c.id.clone();
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for (i, q) in a.questions.iter().enumerate() {
+        let typed = s.other.get(i).map(|t| t.trim()).filter(|t| !t.is_empty());
+        let picked = s.picks.get(i).copied().flatten().and_then(|p| q.options.get(p)).map(|o| o.label.as_str());
+        match typed.or(picked) {
+            Some(answer) => lines.push(format!("{}: {answer}", q.question)),
+            None => lines.push(format!("{}: skipped", q.question)),
+        }
+    }
+    format!("__text__:{}", lines.join("\n"))
+}
+
+fn well(t: &Theme) -> crate::ui::Color {
+    if t.dark { black(0.34) } else { black(0.05) }
+}
+
+fn pick(c: &mut Chat, cx: &mut Cx, id: String, option: String) {
+    c.answer(cx, id, option);
+}
+
+fn command_word(detail: &str) -> String {
+    detail.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
+}
+
+pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
+    let t = &cx.t;
+    let find = |kind: &str| a.choices.iter().find(|c| c.kind == kind);
+    let no = find("reject_once").or_else(|| a.choices.iter().find(|c| c.kind.starts_with("reject")));
+    let yes = find("allow_once").or_else(|| a.choices.iter().find(|c| c.kind.starts_with("allow") && c.kind != "allow_always"));
+    let always = find("allow_always");
+    let button = |words: &str, look: Look, choice: Option<String>| {
+        let id = a.id.clone();
+        kit::bt(t, words, look).say(words).when(sending, |n| n.opacity(0.5)).maybe(choice, |n, c| n.tap(move |s: &mut Chat, cx| pick(s, cx, id.clone(), c.clone())))
+    };
+    let head = row().gap(12.).pad(8., 14., 12., 14.).child(kit::face(t, Mood::Need, 40.)).child(
+        text(a.question.clone()).font(20., 26.).weight(600).track(-0.3).flex1().role(crate::ui::Role::Header),
+    );
+    let mut inside = col().child(head);
+    if !a.detail.is_empty() {
+        let mono = matches!(a.kind.as_str(), "execute" | "edit" | "delete" | "read" | "fetch");
+        inside = inside.child(
+            text(a.detail.clone()).font(15., 22.).when(mono, |n| n.mono()).pad(15., 16., 15., 16.).round(14.).bg(well(t)).can_pick(),
+        );
+    }
+    if let Some(f) = a.files.first() {
+        inside = inside.child(div().mt(8.).child(super::rows::diff(t, f)));
+    }
+    let about = if a.about.is_empty() { String::new() } else { a.about.clone() };
+    inside = inside.when(!about.is_empty(), |n| n.child(text(about).font(15., 21.).color(t.muted).pad(10., 16., 14., 16.))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
+    inside = inside.child(
+        row()
+            .gap(8.)
+            .child(button(no.map_or("Don't allow", |c| if c.name.is_empty() { "Don't allow" } else { &c.name }), Look::Fill, no.map(|c| c.id.clone())))
+            .child(button(yes.map_or("Allow", |c| if c.name.is_empty() { "Allow" } else { &c.name }), Look::Main, yes.map(|c| c.id.clone()))),
+    );
+    if let Some(c) = always {
+        let what = if a.kind == "execute" { format!("Always allow {} in {project}", command_word(&a.detail)) } else { format!("Always allow this in {project}") };
+        let (id, choice) = (a.id.clone(), c.id.clone());
+        inside = inside.child(
+            div()
+                .h(44.)
+                .items_center()
+                .middle()
+                .role(Role::Button)
+                .child(text(what.clone()).text_size(15.).color(t.muted).one_line())
+                .say(what)
+                .tap(move |s: &mut Chat, cx| pick(s, cx, id.clone(), choice.clone())),
+        );
+    } else {
+        inside = inside.child(div().h(4.));
+    }
+    kit::grown(cx, "amber", 36., inside)
+}
+
+fn radio(t: &Theme, on: bool) -> Node {
+    let n = div().size(22.).round(11.).shrink0();
+    if on { n.border(7., t.text) } else { n.border(1.5, t.faint) }
+}
+
+pub fn question(cx: &Cx, a: &AskView, s: &Asking) -> Node {
+    let t = &cx.t;
+    let n = a.questions.len().max(1);
+    let step = s.step.min(n - 1);
+    let Some(q) = a.questions.get(step) else { return div() };
+    let head = row()
+        .gap(12.)
+        .items_start()
+        .pad(8., 16., 14., 14.)
+        .child(div().pt(5.).child(kit::face(t, Mood::Need, 40.)))
+        .child(text(q.question.clone()).font(20., 26.).weight(600).track(-0.3).flex1().mr(-12.).role(Role::Header))
+        .when(n > 1, |h| h.child(text(format!("{} of {n}", step + 1)).font(15., 26.).color(t.muted).nowrap()));
+    let picked = s.picks.get(step).copied().flatten();
+    let mut group = col().round(14.).clip().bg(well(t)).mb(10.).role(Role::None);
+    for (i, o) in q.options.iter().enumerate() {
+        let on = picked == Some(i) && !s.typing;
+        let words = col()
+            .flex1()
+            .child(text(o.label.clone()).font(17., 23.).weight(500).color(t.text))
+            .when(!o.detail.is_empty(), |w| w.child(text(o.detail.clone()).font(15., 20.).color(t.muted)));
+        group = group.child(
+            row()
+                .gap(14.)
+                .min_h(60.)
+                .px(16.)
+                .py(6.)
+                .edge(0., 0., 1., 0., t.line)
+                .role(Role::Button)
+                .picked(on)
+                .say(o.label.clone())
+                .child(words)
+                .child(radio(t, on))
+                .tap(move |c: &mut Chat, cx| c.pick_option(cx, i)),
+        );
+    }
+    let typed = s.other.get(step).cloned().unwrap_or_default();
+    let other = if s.typing {
+        row().min_h(52.).px(16.).gap(14.).child(
+            input(typed, "Type your answer")
+                .flex1()
+                .font(17., 23.)
+                .py(14.)
+                .focus_now(true)
+                .typed(|c: &mut Chat, _, words| c.type_other(words))
+                .submit(|c: &mut Chat, cx| c.next_question(cx)),
+        )
+    } else {
+        let label = if typed.trim().is_empty() { "Something else".to_string() } else { typed };
+        row()
+            .gap(14.)
+            .min_h(52.)
+            .px(16.)
+            .role(Role::Button)
+            .say("Something else")
+            .child(text(label).font(17., 23.).weight(500).color(t.muted).flex1().one_line())
+            .child(icon("edit", 20.).color(t.muted))
+            .tap(|c: &mut Chat, cx| c.start_other(cx))
+    };
+    group = group.child(other);
+    let last = step + 1 >= n;
+    let ready = picked.is_some() || s.other.get(step).is_some_and(|o| !o.trim().is_empty());
+    let skip = kit::bt(t, "Skip", Look::Fill).say("Skip").tap(|c: &mut Chat, cx| c.skip_question(cx));
+    let go = kit::bt(t, if last { "Send" } else { "Next" }, Look::Main)
+        .say(if last { "Send" } else { "Next" })
+        .when(!ready || s.sending, |b| b.opacity(0.5))
+        .tap(|c: &mut Chat, cx| c.next_question(cx));
+    let inside = col().child(head).child(group).child(row().gap(8.).child(skip).child(go));
+    kit::grown(cx, "amber", 36., inside)
+}
+
+pub fn room(a: &AskView) -> f32 {
+    if a.kind == "question" {
+        let n = a.questions.iter().map(|q| q.options.len()).max().unwrap_or(0) as f32;
+        return 456. + (n - 3.) * 60.;
+    }
+    let mut h = 320.;
+    if a.about.is_empty() {
+        h -= 31.;
+    }
+    if !a.choices.iter().any(|c| c.kind == "allow_always") {
+        h -= 40.;
+    }
+    if !a.files.is_empty() {
+        h += 160.;
+    }
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{AskChoice, Pickable, QuestionView};
+
+    fn asked(n: usize) -> AskView {
+        let q = |w: &str| QuestionView { question: w.into(), options: vec![Pickable { label: "Keep it".into(), detail: String::new() }, Pickable { label: "Drop it".into(), detail: String::new() }] };
+        AskView {
+            id: "a".into(),
+            kind: "question".into(),
+            question: "Keep?".into(),
+            detail: String::new(),
+            about: String::new(),
+            choices: vec![AskChoice { id: "q0".into(), name: "Keep it".into(), kind: "allow_once".into() }],
+            files: vec![],
+            questions: (0..n).map(|i| q(&format!("Q{i}"))).collect(),
+        }
+    }
+
+    #[test]
+    fn one_question_sends_the_choice() {
+        let a = asked(1);
+        let mut s = Asking::default();
+        s.fit(&a);
+        assert_eq!(reply(&a, &s), "q0");
+        s.other[0] = "Both".into();
+        s.picks[0] = None;
+        assert_eq!(reply(&a, &s), "__text__:Q0: Both");
+    }
+
+    #[test]
+    fn many_questions_send_words() {
+        let a = asked(2);
+        let mut s = Asking::default();
+        s.fit(&a);
+        s.picks[1] = Some(1);
+        assert_eq!(reply(&a, &s), "__text__:Q0: Keep it\nQ1: Drop it");
+        s.picks[0] = None;
+        assert_eq!(reply(&a, &s), "__text__:Q0: skipped\nQ1: Drop it");
+    }
+
+    #[test]
+    fn always_names_the_command() {
+        assert_eq!(command_word("git push origin main"), "git push");
+    }
+}
