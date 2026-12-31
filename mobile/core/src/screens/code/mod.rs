@@ -13,6 +13,8 @@ mod worktrees;
 #[cfg(test)]
 mod fuzz;
 
+pub use projects::dropped as projects_dropped;
+
 use serde_json::Value;
 
 use super::Answer;

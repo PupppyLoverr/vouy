@@ -46,6 +46,15 @@ pub fn tell(app: &mut App, server: &str, names: Vec<String>) {
     });
 }
 
+pub fn dropped(app: &mut App, server: &str) {
+    let mine = format!("{server}/");
+    app.parts.set::<Told>(|t| t.by.retain(|(s, _)| s != server));
+    app.parts.set::<Seen>(|s| {
+        s.shut.clear();
+        s.task = s.task.take().filter(|k| !k.starts_with(&mine));
+    });
+}
+
 fn told(app: &mut App, server: &str, name: &str) -> bool {
     if name == "This server" {
         return true;

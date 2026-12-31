@@ -67,11 +67,14 @@ pub fn leave(app: &mut App, id: &str) {
     if s.demo || s.line != crate::core::Connection::Online {
         return app.remove_server(id);
     }
-    app.parts.set::<Push>(|p| p.said.retain(|s| s != id));
     let device = device(app);
     let work = app.core.call(id, json!({"op": "machine.leave", "device": device}));
     let id = id.to_string();
     app.spawn(async move { tokio::time::timeout(std::time::Duration::from_secs(5), work).await }, move |app, _| app.remove_server(&id));
+}
+
+pub fn dropped(app: &mut App, server: &str) {
+    app.parts.set::<Push>(|p| p.said.retain(|s| s != server));
 }
 
 pub fn device(app: &mut App) -> String {

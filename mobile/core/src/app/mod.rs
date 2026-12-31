@@ -338,6 +338,7 @@ impl App {
                 h.cwd = None;
             });
         }
+        crate::screens::dropped(id, self);
         let _ = std::fs::remove_dir_all(self.cache.join("code"));
         let _ = std::fs::remove_file(self.cache.join("Vouy chats.md"));
         for e in std::fs::read_dir(&self.cache).into_iter().flatten().flatten() {
@@ -1159,11 +1160,15 @@ mod tests {
             h.server = Some("office".into());
             h.cwd = Some("/work/aurora".into());
         });
+        crate::screens::agreed(&mut app, "office", vec!["OpenAI".into()]);
+        crate::screens::agreed(&mut app, "home", vec!["Anthropic".into()]);
         std::fs::create_dir_all(app.cache.join("code")).expect("a cache");
         std::fs::write(app.cache.join("code").join("a-file.png"), b"x").expect("a file");
         std::fs::write(app.cache.join("crew-1.png"), b"x").expect("a file");
         app.remove_server("office");
         assert!(!app.cache.join("code").exists() && !app.cache.join("crew-1.png").exists());
+        let file = std::fs::read_to_string(dir.join("app.json")).expect("the kept settings");
+        assert!(!file.contains("office") && file.contains("Anthropic"), "{file}");
         let mut left: Vec<&String> = app.drafts.keys().collect();
         left.sort();
         assert_eq!(left, vec!["home/s1"]);

@@ -52,6 +52,16 @@ impl Part for Seen {
     const NAME: &'static str = "code-seen";
 }
 
+pub fn dropped(app: &mut crate::app::App, server: &str) {
+    let last = app.servers().iter().all(|s| s.id == server);
+    app.parts.set::<Seen>(|k| {
+        k.servers.remove(server);
+        if last {
+            k.covers.clear();
+        }
+    });
+}
+
 pub fn mood(state: TaskState) -> Mood {
     match state {
         TaskState::Working => Mood::Work,

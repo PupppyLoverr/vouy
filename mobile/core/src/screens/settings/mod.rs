@@ -14,7 +14,7 @@ mod texts;
 
 use serde_json::Value;
 
-pub use alerts::{Choices, alerts_now, leave, note};
+pub use alerts::{Choices, alerts_now, dropped as alerts_dropped, leave, note};
 pub use parts::Phone;
 pub use report::report;
 pub use sheets::{choose, confirm};

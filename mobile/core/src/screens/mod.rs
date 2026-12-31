@@ -71,6 +71,17 @@ pub fn heard(event: &Event, app: &mut App) {
     voice::heard(event, app);
 }
 
+#[cfg(test)]
+pub fn agreed(app: &mut App, server: &str, names: Vec<String>) {
+    home::tell(app, server, names);
+}
+
+pub fn dropped(server: &str, app: &mut App) {
+    home::dropped(app, server);
+    code::projects_dropped(app, server);
+    settings::alerts_dropped(app, server);
+}
+
 pub fn tick(app: &mut App) {
     voice::tick(app);
 }
