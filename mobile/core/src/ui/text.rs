@@ -22,6 +22,7 @@ static FACES: LazyLock<Vec<rustybuzz::Face<'static>>> =
 pub const UP: f32 = 1.005;
 pub const DOWN: f32 = 0.295;
 const KEEP: usize = 6000;
+const PART: usize = 96;
 
 pub type Ruler = dyn Fn(&str, Face, f32) -> f32 + Send + Sync;
 static RULER: OnceLock<Box<Ruler>> = OnceLock::new();
@@ -121,6 +122,23 @@ fn features(ink: &Ink) -> Vec<rustybuzz::Feature> {
 
 impl Shaper {
     fn shape(&mut self, text: &str, ink: &Ink) -> Shaped {
+        if text.len() > PART * 2 {
+            let mut all = Vec::with_capacity(text.len());
+            let mut from = 0;
+            while from < text.len() {
+                let mut to = (from + PART).min(text.len());
+                while to < text.len() && !(text.is_char_boundary(to) && text[..to].ends_with([' ', '\n'])) {
+                    to += 1;
+                }
+                all.extend(self.shape_one(&text[from..to], ink).iter().map(|g| Glyph { at: g.at + from, wide: g.wide }));
+                from = to;
+            }
+            return Arc::new(all);
+        }
+        self.shape_one(text, ink)
+    }
+
+    fn shape_one(&mut self, text: &str, ink: &Ink) -> Shaped {
         let mut h = DefaultHasher::new();
         (text, ink.face, ink.tabular).hash(&mut h);
         let key = h.finish();
