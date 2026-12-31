@@ -553,7 +553,7 @@ pub fn empty(t: &Theme, mood: Mood, head: &str, words: &str) -> Node {
 }
 
 pub fn loading(t: &Theme) -> Node {
-    center().h(120.).child(spinner(20., t.muted, 2.))
+    center().h(120.).say("Loading").child(spinner(20., t.muted, 2.))
 }
 
 const BODY: &str = "M7 47C5 31 11 19 21 17C19 9 28 5 33 11C38 4 48 9 45 17C54 21 59 32 57 47C56 58 47 60 32 60C17 60 8 58 7 47Z";

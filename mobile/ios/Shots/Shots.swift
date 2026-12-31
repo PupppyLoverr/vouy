@@ -32,6 +32,11 @@ final class Shots: XCTestCase {
                 allow.tap()
                 Thread.sleep(forTimeInterval: 0.6)
             }
+            var tries = 0
+            while tries < 20, app.descendants(matching: .any)["Loading"].firstMatch.exists {
+                Thread.sleep(forTimeInterval: 0.5)
+                tries += 1
+            }
             let shot = settled()
             let keep = XCTAttachment(screenshot: shot)
             keep.name = name

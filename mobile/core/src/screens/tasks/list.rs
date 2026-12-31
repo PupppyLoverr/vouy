@@ -144,9 +144,11 @@ fn line(t: &Theme, now: i64, r: TaskRow, on: Option<&str>, (main, last): (bool, 
     };
     let (pinned, archived) = (r.more.pinned, r.more.archived);
     let (a, b) = (r.id.clone(), r.id.clone());
-    kit::task_row(t, mood(r.state), &r.title, &sub(&r, on), right, last)
-        .key(&r.id)
-        .swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
+    let line = kit::task_row(t, mood(r.state), &r.title, &sub(&r, on), right, last).key(&r.id);
+    if r.id.contains("/new-") {
+        return line.swipe("Delete", "trash", t.bad, move |_: &mut Tasks, cx| cx.present(Delete::new(vec![a.clone()]), How::Sheet)).go(Route::Task(r.id));
+    }
+    line.swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
             set(cx, vec![a.clone()], "sessions.pin", !pinned, if pinned { "Unpinned" } else { "Pinned" });
         })
         .swipe(if archived { "Restore" } else { "Archive" }, if archived { "archive-restore" } else { "archive" }, t.wait, move |_: &mut Tasks, cx| {

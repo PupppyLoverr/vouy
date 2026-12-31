@@ -30,8 +30,8 @@ const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
 const SLOW: &str = "Your server is taking too long to answer.";
 const LIST_PATIENCE: Duration = Duration::from_secs(15);
-const ANSWER_LINE: Duration = Duration::from_secs(20);
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+const ANSWER_LINE: Duration = Duration::from_secs(12);
+const ANSWER_WAIT: Duration = Duration::from_secs(6);
 const WAITS: &str = "Waits for your server";
 
 #[derive(Debug, thiserror::Error)]
@@ -718,6 +718,15 @@ impl Inner {
         task
     }
 
+    fn attach_all(&self, server: &Arc<Server>) {
+        let away = *lock(&self.away);
+        for task in self.tasks_of(server) {
+            if !(away && task.unborn()) {
+                task.attach();
+            }
+        }
+    }
+
     fn requeue(self: &Arc<Self>, server: &Arc<Server>) {
         let id = server.id();
         let rows = std::mem::take(&mut lock(&server.shelf).queued);
@@ -868,9 +877,7 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
                 core.set_line(&server, Connection::Online);
                 let (c, s) = (core.clone(), server.clone());
                 tokio::spawn(async move { c.refresh(&s).await });
-                for task in core.tasks_of(&server) {
-                    task.attach();
-                }
+                core.attach_all(&server);
                 drop(core);
                 let mut cut = None;
                 loop {
@@ -1108,6 +1115,7 @@ impl Task {
             }
         }
         drop(d);
+        self.save();
         self.tell();
     }
 
@@ -1185,6 +1193,10 @@ impl Task {
 
     fn queued(&self) -> Option<&str> {
         self.id.split_once('/').map(|(_, s)| s).filter(|s| s.starts_with("new-"))
+    }
+
+    fn unborn(&self) -> bool {
+        self.queued().is_some() && lock(&self.data).sid.is_none()
     }
 
     fn waits(&self, failed: Option<String>) {
@@ -1353,8 +1365,7 @@ impl Task {
         async move {
             let (Some(key), Some(errand)) = (key, errand) else { return Err(OFFLINE.into()) };
             if !errand.line().await {
-                self.discard(key);
-                self.save();
+                self.held_back(&key);
                 return Err(OFFLINE.into());
             }
             let end = Instant::now() + ANSWER_WAIT;
@@ -1387,6 +1398,17 @@ impl Task {
         if let Some((blocks, text, n)) = again {
             let _ = self.put(blocks, &text, n);
         }
+    }
+
+    fn held_back(&self, key: &str) {
+        let mut d = lock(&self.data);
+        if let Some(at) = d.outbox.iter().position(|o| o.key == key) {
+            let out = d.outbox.remove(at);
+            d.fail(out, None);
+        }
+        drop(d);
+        self.save();
+        self.tell();
     }
 
     pub fn discard(&self, key: String) {
@@ -1752,8 +1774,12 @@ impl Core {
 
     pub fn on_foreground(&self) {
         *lock(&self.inner.away) = false;
-        for s in lock(&self.inner.servers).iter() {
+        let servers = lock(&self.inner.servers).clone();
+        for s in servers {
             s.wake.notify_one();
+            if s.online() {
+                self.inner.attach_all(&s);
+            }
         }
     }
 
@@ -2043,6 +2069,55 @@ mod tests {
         let d = lock(&task.data);
         assert!(d.outbox.is_empty() && d.failed.is_empty(), "the reply was only kept on the phone");
         drop(d);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reply_that_cannot_leave_stays_on_the_task_to_try_again() {
+        let dir = std::env::temp_dir().join(format!("vouy-heldback-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        let task = core.noted_task("far/s9".into(), "/w/aurora").unwrap();
+        assert_eq!(core.handle().block_on(task.clone().reply("Ship it".into())), Err(OFFLINE.into()));
+        let d = lock(&task.data);
+        assert!(d.outbox.is_empty(), "it would go out later without being asked");
+        assert_eq!(d.failed.len(), 1, "the words were lost");
+        assert_eq!(d.failed[0].blocks[0]["text"], "Ship it");
+        drop(d);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_message_the_server_has_is_not_kept_to_be_sent_again() {
+        let dir = std::env::temp_dir().join(format!("vouy-once-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        let task = core.noted_task("far/s9".into(), "/w/aurora").unwrap();
+        let key = task.clone().put(blocks("Ship it", &[]), "Ship it", 0).unwrap();
+        task.save();
+        let file = core.inner.task_file("far", "s9");
+        assert_eq!(read::<Data>(&file).unwrap().outbox.len(), 1);
+        task.prompted(&key, Ok(json!({})));
+        assert!(read::<Data>(&file).unwrap().outbox.is_empty(), "it would be sent twice");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_answer_from_a_notification_does_not_start_the_waiting_tasks() {
+        let dir = std::env::temp_dir().join(format!("vouy-unborn-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let demo = away_from_demo(&core);
+        let task = core.new_task(demo::ID.into(), "/work/aurora".into(), "Make the footer blue".into(), vec![], vec![]).unwrap();
+        let rt = core.handle();
+        let errand = Errand::new(&core.inner, demo.clone());
+        assert!(rt.block_on(errand.line()));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(task.unborn() && !lock(&task.data).opening, "the waiting task was started on a line that is about to close");
+        core.on_foreground();
+        assert!(until(|| task.session_id().is_some() && lock(&task.data).outbox.is_empty()), "it never went out");
+        drop(errand);
         let _ = std::fs::remove_dir_all(dir);
     }
 

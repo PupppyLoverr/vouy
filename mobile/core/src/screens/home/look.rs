@@ -536,14 +536,14 @@ impl Screen for CrewLook {
         let first = mates.as_ref().map(|c| c.mates.iter().all(|m| m.first));
         let ids: Vec<String> = mates.map(|c| c.mates.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
         let write_first = kit::line("Let them write to you first", "").right(kit::tog(&t, first.unwrap_or(true))).node(&t).switched(move |_: &mut CrewLook, cx, on| {
-            for id in &ids {
-                cx.save("crew.edit", json!({"mate": id, "first": on}));
-            }
             cx.guess("crew.list", &json!({}), |v| {
                 if let Some(all) = v.get_mut("mates").and_then(|m| m.as_array_mut()) {
                     all.iter_mut().for_each(|m| m["first"] = json!(on));
                 }
             });
+            for id in &ids {
+                cx.save("crew.edit", json!({"mate": id, "first": on}));
+            }
         });
         let group = kit::grp(
             &t,
