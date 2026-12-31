@@ -9,7 +9,7 @@ use serde_json::json;
 use super::call::{Ask, Call, Line, Out, Phase, QUIET, To};
 use crate::app::{App, Cmd, Event, Need, Part, Route};
 use crate::core::{Task, TaskState};
-use crate::view::{RowKind, StepIcon};
+use crate::view::{Row, RowKind, StepIcon};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,18 +35,20 @@ pub const RATES: [f32; 3] = [0.42, 0.5, 0.58];
 pub struct Live {
     pub call: Call,
     pub name: String,
+    pub server: String,
     armed: bool,
     from: usize,
     old: Option<HashSet<String>>,
     done: HashSet<String>,
     seen: u64,
+    told: HashSet<String>,
     task: Option<Arc<Task>>,
     pub look: super::look::Look,
 }
 
 impl Live {
-    fn new(call: Call, name: String, task: Option<Arc<Task>>) -> Self {
-        Self { call, name, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, task, look: super::look::Look::default() }
+    fn new(call: Call, name: String, server: String, task: Option<Arc<Task>>) -> Self {
+        Self { call, name, server, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, told: HashSet::new(), task, look: super::look::Look::default() }
     }
 }
 
@@ -59,6 +61,11 @@ pub fn live() -> MutexGuard<'static, Option<Live>> {
 
 fn ms() -> u64 {
     BASE.elapsed().as_millis() as u64
+}
+
+pub fn here(app: &mut App) -> String {
+    let kept = live().as_ref().map(|l| l.server.clone());
+    kept.unwrap_or_else(|| app.here())
 }
 
 pub fn on() -> bool {
@@ -93,6 +100,10 @@ pub fn start(app: &mut App, to: To) {
     let (mut call, out) = Call::new(to.clone(), app.now());
     call.interrupt = set.interrupt;
     call.think = app.parts.get::<crate::screens::settings::Phone>().answers == "think";
+    let server = match &to {
+        To::Vouy(Some(id)) => id.split_once('/').map_or_else(|| app.here(), |(s, _)| s.to_string()),
+        _ => app.here(),
+    };
     let (name, task) = match &to {
         To::Vouy(Some(id)) => match app.task(id) {
             Some(t) => {
@@ -102,11 +113,11 @@ pub fn start(app: &mut App, to: To) {
             }
             None => ("Vouy".into(), None),
         },
-        To::Vouy(None) => (project(app).map_or_else(|| "Vouy".into(), |c| crate::view::base(&c).to_string()), None),
+        To::Vouy(None) => (project(app, &server).map_or_else(|| "Vouy".into(), |c| crate::view::base(&c).to_string()), None),
         To::Mate(id) => (mate_name(id), None),
         To::Everyone => ("Everyone".into(), None),
     };
-    *live() = Some(Live::new(call, name, task));
+    *live() = Some(Live::new(call, name, server, task));
     app.cmd(Cmd::Call { on: true, speaker: set.speaker });
     app.cmd(Cmd::Awake { on: true });
     run(app, out);
@@ -135,9 +146,8 @@ pub fn with(app: &mut App, f: impl FnOnce(&mut Call) -> Vec<Out>) {
     app.dirty();
 }
 
-fn project(app: &mut App) -> Option<String> {
-    let here = app.here();
-    if let Some(c) = app.folder() {
+fn project(app: &mut App, here: &str) -> Option<String> {
+    if let Some(c) = app.on_server(Some(here.to_string()), App::folder) {
         return Some(c);
     }
     let mut rows: Vec<_> = app.tasks().into_iter().filter(|r| r.server == here && !r.cwd.is_empty()).collect();
@@ -145,7 +155,7 @@ fn project(app: &mut App) -> Option<String> {
     if let Some(r) = rows.first() {
         return Some(r.cwd.clone());
     }
-    let got = app.get::<serde_json::Value>("files.projects", json!({})).data;
+    let got = app.get_at::<serde_json::Value>(here, "files.projects", json!({})).data;
     got.and_then(|v| v["projects"][0]["path"].as_str().map(str::to_string))
 }
 
@@ -189,8 +199,8 @@ fn send(app: &mut App, text: String) {
             }
         }
         To::Vouy(None) => {
-            let server = app.here();
-            let Some(cwd) = project(app).filter(|_| !server.is_empty()) else {
+            let server = here(app);
+            let Some(cwd) = project(app, &server).filter(|_| !server.is_empty()) else {
                 with(app, |c| {
                     c.failed();
                     vec![]
@@ -237,17 +247,17 @@ fn arm(app: &mut App) -> Option<Arc<Task>> {
 }
 
 fn crew_send(app: &mut App, with: &str, text: String) {
-    let old = app.get::<Chat>("crew.chat", json!({"with": with})).data.map(|c| c.messages.iter().map(|m| m.id.clone()).collect());
+    let server = here(app);
+    let old = app.get_at::<Chat>(&server, "crew.chat", json!({"with": with})).data.map(|c| c.messages.iter().map(|m| m.id.clone()).collect());
     if let Some(l) = live().as_mut()
         && !l.armed
     {
         l.armed = true;
         l.old = old;
     }
-    let server = app.here();
     let work = app.core.call(&server, json!({"op": "crew.send", "to": with, "text": text}));
-    app.spawn(work, |app, got| {
-        app.forget("crew");
+    app.spawn(work, move |app, got| {
+        app.forget_at(&server, "crew");
         if let Err(why) = got {
             self::with(app, |c| {
                 c.failed();
@@ -378,19 +388,7 @@ fn watch_task() -> Vec<Out> {
     let busy = v.state == TaskState::Working;
     let rows = &v.changed;
     let start = if l.armed { l.from.min(rows.len()) } else { rows.len() };
-    let mut lines = Vec::new();
-    let mut doing = None;
-    for r in &rows[start..] {
-        match &r.kind {
-            RowKind::User { text, .. } => lines.push(Line::You(super::look::plain(text))),
-            RowKind::Steps { summary, steps, .. } => {
-                lines.push(Line::Did(summary.clone()));
-                doing = steps.iter().rev().find(|s| s.running).map(|s| if s.icon == StepIcon::Terminal { s.label.clone() } else { format!("{} {}", s.verb, s.label) });
-            }
-            RowKind::Answer { text, .. } => lines.push(Line::Said(super::speech::plain(text))),
-            _ => {}
-        }
-    }
+    let (lines, faults, doing) = read(&rows[start..], v.note.as_deref());
     let mut out = Vec::new();
     if l.armed {
         let last_user = rows.iter().rposition(|r| matches!(r.kind, RowKind::User { .. })).unwrap_or(0).max(start);
@@ -407,6 +405,7 @@ fn watch_task() -> Vec<Out> {
                 l.done.insert(key);
             }
         }
+        out.extend(tell(&mut l.call, &mut l.told, faults));
     }
     l.call.work(busy, doing);
     let (auto, rest) = super::look::sort(&mut l.look, &v.asks);
@@ -422,6 +421,47 @@ fn watch_task() -> Vec<Out> {
     out
 }
 
+type Read = (Vec<Line>, Vec<(String, String)>, Option<String>);
+
+fn read(rows: &[Row], note: Option<&str>) -> Read {
+    let mut lines = Vec::new();
+    let mut doing = None;
+    let mut faults = Vec::new();
+    for r in rows {
+        match &r.kind {
+            RowKind::User { text, failed, .. } => {
+                lines.push(Line::You(super::look::plain(text)));
+                if *failed {
+                    let why = note.unwrap_or("Your message was not sent.").to_string();
+                    lines.push(Line::Failed(why.clone()));
+                    faults.push((format!("u{}", r.id), why));
+                }
+            }
+            RowKind::Error { text } => {
+                lines.push(Line::Failed(text.clone()));
+                faults.push((format!("e{}", r.id), text.clone()));
+            }
+            RowKind::Steps { summary, steps, .. } => {
+                lines.push(Line::Did(summary.clone()));
+                doing = steps.iter().rev().find(|s| s.running).map(|s| if s.icon == StepIcon::Terminal { s.label.clone() } else { format!("{} {}", s.verb, s.label) });
+            }
+            RowKind::Answer { text, .. } => lines.push(Line::Said(super::speech::plain(text))),
+            _ => {}
+        }
+    }
+    (lines, faults, doing)
+}
+
+fn tell(call: &mut Call, told: &mut HashSet<String>, faults: Vec<(String, String)>) -> Vec<Out> {
+    let mut out = Vec::new();
+    for (key, why) in faults {
+        if told.insert(key) {
+            out.extend(call.fault(&why));
+        }
+    }
+    out
+}
+
 fn picks(choices: &[crate::view::AskChoice]) -> (String, String) {
     let find = |kind: &str| choices.iter().find(|c| c.kind == kind);
     let mut some = choices.iter().filter(|c| !c.kind.ends_with("_always"));
@@ -433,7 +473,8 @@ fn picks(choices: &[crate::view::AskChoice]) -> (String, String) {
 }
 
 fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
-    let got = app.get::<Chat>("crew.chat", json!({"with": with}));
+    let server = here(app);
+    let got = app.get_at::<Chat>(&server, "crew.chat", json!({"with": with}));
     let Some(chat) = got.data else { return vec![] };
     let mut g = live();
     let Some(l) = g.as_mut() else { return vec![] };
@@ -464,12 +505,16 @@ fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
 }
 
 pub fn pretend(call: Call, name: &str) {
-    *live() = Some(Live::new(call, name.into(), None));
+    *live() = Some(Live::new(call, name.into(), crate::demo::ID.into(), None));
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::view::AskChoice;
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    use super::{Call, Line, Out, Phase, To};
+    use crate::view::{AskChoice, Row, RowKind};
 
     fn c(id: &str, kind: &str) -> AskChoice {
         AskChoice { id: id.into(), name: String::new(), kind: kind.into() }
@@ -482,5 +527,65 @@ mod tests {
         let odd = [c("always", "allow_always"), c("no", "reject_always")];
         assert_eq!(super::picks(&odd).0, "");
         assert_eq!(super::picks(&[c("a", "other"), c("b", "other")]), ("a".to_string(), "b".to_string()));
+    }
+
+    fn user(id: i64, failed: bool) -> Row {
+        Row { id, kind: RowKind::User { text: "run the tests".into(), pictures: 0, key: None, waiting: false, failed } }
+    }
+
+    #[test]
+    fn a_failed_turn_is_shown_and_said_once() {
+        let (lines, faults, _) = super::read(&[user(1, true)], Some("The model is busy. Try again soon."));
+        assert_eq!(lines, vec![Line::You("run the tests".into()), Line::Failed("The model is busy. Try again soon.".into())]);
+        let (mut c, _) = Call::new(To::Vouy(Some("demo/t".into())), 0);
+        c.typed("run the tests");
+        let mut told = HashSet::new();
+        assert_eq!(super::tell(&mut c, &mut told, faults.clone()), vec![Out::Speak("That didn't work. The model is busy.".into())]);
+        assert!(c.spoke().is_empty());
+        assert_eq!(c.phase, Phase::Listening);
+        assert!(super::tell(&mut c, &mut told, faults).is_empty());
+        let error = Row { id: 2, kind: RowKind::Error { text: "The engine stopped.".into() } };
+        let (lines, faults, _) = super::read(&[user(1, false), error], None);
+        assert_eq!(lines.last(), Some(&Line::Failed("The engine stopped.".into())));
+        assert_eq!(super::tell(&mut c, &mut told, faults).len(), 1);
+        let (_, faults, _) = super::read(&[user(3, true)], None);
+        assert_eq!(faults, vec![("u3".to_string(), "Your message was not sent.".to_string())]);
+    }
+
+    struct Quiet;
+
+    impl crate::app::Host for Quiet {
+        fn wake(&self) {}
+
+        fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+            text.chars().count() as f32 * size * 0.6
+        }
+
+        fn key_get(&self, _: String) -> Option<String> {
+            None
+        }
+
+        fn key_set(&self, _: String, _: String) -> bool {
+            true
+        }
+
+        fn key_remove(&self, _: String) {}
+    }
+
+    #[test]
+    fn a_call_from_a_task_stays_on_that_server() {
+        let dir = std::env::temp_dir().join(format!("vouy-call-server-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let mut app = crate::app::App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        app.core.start_demo();
+        assert_eq!(app.here(), "demo");
+        super::start(&mut app, To::Vouy(Some("office/s1".into())));
+        assert_eq!(super::here(&mut app), "office");
+        super::end(&mut app);
+        super::start(&mut app, To::Mate("crew:scout".into()));
+        assert_eq!(super::here(&mut app), "demo");
+        super::end(&mut app);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

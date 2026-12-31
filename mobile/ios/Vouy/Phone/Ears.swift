@@ -19,11 +19,11 @@ import UIKit
         SFSpeechRecognizer.requestAuthorization { @Sendable state in
             Task { @MainActor in
                 guard mine == self.round else { return }
-                guard state == .authorized else { return self.fail("Speech recognition is off for Vouy in Settings.") }
+                guard state == .authorized else { return self.deny(.speech) }
                 AVAudioApplication.requestRecordPermission { @Sendable yes in
                     Task { @MainActor in
                         guard mine == self.round else { return }
-                        yes ? self.begin() : self.fail("The microphone is off for Vouy in Settings.")
+                        yes ? self.begin() : self.deny(.microphone)
                     }
                 }
             }
@@ -100,6 +100,11 @@ import UIKit
     private func fail(_ reason: String) {
         end()
         phone?.send(.heardError(reason: reason))
+    }
+
+    private func deny(_ need: Need) {
+        end()
+        phone?.send(.allowed(need: need, yes: false))
     }
 }
 

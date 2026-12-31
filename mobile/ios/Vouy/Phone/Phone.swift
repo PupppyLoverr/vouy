@@ -92,11 +92,14 @@ import UIKit
     }
 
     @objc private func front() {
+        if away {
+            away = false
+            Stage.sudden = true
+            send(.front)
+            Stage.sudden = false
+        }
         cover?.removeFromSuperview()
         cover = nil
-        guard away else { return }
-        away = false
-        send(.front)
     }
 
     @objc private func leaving() {

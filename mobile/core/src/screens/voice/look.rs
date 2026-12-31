@@ -40,14 +40,15 @@ pub fn shown() -> bool {
 }
 
 fn call(app: &mut App, ask: Value, then: impl FnOnce(&mut App, Result<Value, String>) + Send + 'static) {
-    let server = app.here();
+    let server = live::here(app);
     let work = app.core.call(&server, ask);
     app.spawn(work, then);
 }
 
 fn watch(app: &mut App, seconds: u64) {
+    let server = live::here(app);
     call(app, json!({"op": "screen.watch", "seconds": seconds}), move |app, got| {
-        app.forget("screen");
+        app.forget_at(&server, "screen");
         if seconds == 0 {
             return;
         }
@@ -90,7 +91,8 @@ pub fn start(app: &mut App) {
     if fresh.is_none() {
         return;
     }
-    app.forget("screen");
+    let server = live::here(app);
+    app.forget_at(&server, "screen");
     watch(app, 30);
 }
 
@@ -175,7 +177,8 @@ pub fn attach(app: &mut App, text: String) -> (String, Vec<Picture>) {
     if let Some(p) = fresh.as_ref().and_then(decode) {
         return (text, vec![p]);
     }
-    let shot = app.get::<Shot>("screen.shot", json!({})).data;
+    let server = live::here(app);
+    let shot = app.get_at::<Shot>(&server, "screen.shot", json!({})).data;
     (text, shot.and_then(|s| decode(&s)).into_iter().collect())
 }
 
@@ -262,7 +265,7 @@ pub fn allowed(command: &str, base: &str) -> bool {
 }
 
 fn offline(app: &mut App) -> bool {
-    let here = app.here();
+    let here = live::here(app);
     app.servers().iter().any(|s| s.id == here && matches!(s.line, Connection::Offline | Connection::Refused { .. }))
 }
 
@@ -306,7 +309,8 @@ pub fn card(app: &mut App, t: &Theme) -> Node {
     let h = card_h(w, app.room.h);
     let top = app.room.top + 65.;
     let (error, click) = with(|k| (k.error.clone(), k.click)).unwrap_or_default();
-    let shot = app.get::<Shot>("screen.shot", json!({}));
+    let server = live::here(app);
+    let shot = app.get_at::<Shot>(&server, "screen.shot", json!({}));
     let path = shot.data.as_ref().and_then(|s| with(|k| k.shots.keep(&app.cache.join("voice"), "screen", s)).flatten());
     let lost = offline(app);
     let quiet = |words: String| text(words).font(15., 21.).color(t.muted).text_center().balance();
