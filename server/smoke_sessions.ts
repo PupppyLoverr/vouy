@@ -203,6 +203,8 @@ await nap(300);
 const list = (await a.call("list")).sessions.map((s: any) => s.session);
 need(!list.includes(copy.session) && list.includes(session), "the engine's list no longer has it");
 need(!existsSync(`${root}/data/home/.vouy/sessions/v2/${copy.session}`), "its folder is gone");
+const kept = (name: string) => existsSync(`${root}/data/phone/${name}`) ? JSON.parse(readFileSync(`${root}/data/phone/${name}`, "utf8")) : {};
+need(kept("owners.json")[session] !== undefined && ["owners.json", "from.json", "inbox.json"].every((n) => kept(n)[copy.session] === undefined), "the server forgets who owned it");
 need((await a.call("sessions.pin", { session: copy.session })).error, "a deleted task can't be pinned");
 need((await a.call("sessions.delete", { sessions: [session] })).deleted === 1, "an open task that rests can be deleted");
 await nap(2500);
