@@ -26,7 +26,8 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
         Route::Studio => Box::new(list::Studio::default()),
         Route::Sheet(p) => Box::new(sheet::Sheet::new(p)),
-        Route::Doc(p) => Box::new(doc::Doc::new(p)),
+        Route::Page(p) if p.ends_with(".csv") => Box::new(sheet::Sheet::new(p)),
+        Route::Doc(p) | Route::Page(p) => Box::new(doc::Doc::new(p)),
         Route::Board(p) => Box::new(board::Board::new(p)),
         Route::Design(p) => Box::new(design::Design::new(p)),
         Route::Model3(p) => Box::new(model::Model::new(p)),

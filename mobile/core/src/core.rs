@@ -425,11 +425,16 @@ fn words(v: &Value) -> Option<String> {
 
 fn listed(v: &Value) -> Option<Listed> {
     let ask = (!v["ask"].is_null()).then(|| view::ask("", &json!({"toolCall": v["ask"], "options": []})));
+    let why = words(&v["why"]);
+    let state = match state_of(&v["state"]) {
+        TaskState::Idle if why.is_some() => TaskState::Failed,
+        s => s,
+    };
     Some(Listed {
         session: v["session"].as_str()?.into(),
         title: v["title"].as_str().map(crate::session::visible).filter(|t| !t.is_empty()).map(str::to_string),
         cwd: v["cwd"].as_str().unwrap_or_default().into(),
-        state: state_of(&v["state"]),
+        state,
         detail: ask.map(|a| a.detail),
         updated: v["epoch"].as_i64().or_else(|| epoch(v["updated"].as_str()?)),
         more: RowMore {
@@ -440,7 +445,7 @@ fn listed(v: &Value) -> Option<Listed> {
             files: small(&v["files"]),
             added: small(&v["added"]),
             removed: small(&v["removed"]),
-            why: words(&v["why"]),
+            why,
             doing: words(&v["doing"]),
             from: words(&v["from"]),
         },
@@ -1377,6 +1382,14 @@ mod tests {
         assert_eq!(epoch("1970-01-02T00:00:01.000Z"), Some(86_401));
         assert_eq!(epoch("2026-12-31T05:04:44Z"), Some(1_798_693_484));
         assert_eq!(epoch("soon"), None);
+    }
+
+    #[test]
+    fn a_row_with_why_failed() {
+        let state = |v: Value| listed(&v).map(|r| r.state);
+        assert_eq!(state(json!({"session": "s", "state": "idle", "why": "Invalid request"})), Some(TaskState::Failed));
+        assert_eq!(state(json!({"session": "s", "state": "idle", "why": null})), Some(TaskState::Idle));
+        assert_eq!(state(json!({"session": "s", "state": "working"})), Some(TaskState::Working));
     }
 
     #[test]

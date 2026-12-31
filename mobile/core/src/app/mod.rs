@@ -771,6 +771,18 @@ impl App {
         true
     }
 
+    pub fn faults(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.answers.faults)
+    }
+
+    pub fn refused(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.answers.refused)
+    }
+
+    pub fn asking(&self) -> Vec<String> {
+        self.answers.busy()
+    }
+
     pub fn top_route(&self) -> Option<Route> {
         self.surfaces.get(&self.at_top()?)?.route.clone()
     }

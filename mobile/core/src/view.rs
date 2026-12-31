@@ -399,7 +399,8 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
             })).collect(),
         })
     }).collect();
-    let kind = if !questions.is_empty() || call.kind == "question" { "question" } else { call.kind.as_str() };
+    let marked = msg["toolCall"]["_meta"]["vouy"]["question"] == true;
+    let kind = if !questions.is_empty() || marked || call.kind == "question" { "question" } else { call.kind.as_str() };
     let (question, detail) = match kind {
         "execute" => ("Run this command?", command),
         "edit" => ("Edit this file?", path),
@@ -477,6 +478,13 @@ mod tests {
             {"question": "And the old pages?", "options": ["Send them on"]}]}}, "options": [{"optionId": "q0", "name": "Keep it", "kind": "allow_once"}]}));
         assert_eq!((q.kind.as_str(), q.question.as_str(), q.questions.len()), ("question", "Keep the toggle?", 2));
         assert_eq!((q.questions[0].options[0].detail.as_str(), q.questions[1].options[0].label.as_str()), ("Most use it", "Send them on"));
+    }
+
+    #[test]
+    fn a_question_from_the_engine_is_a_question() {
+        let q = ask("1", &json!({"toolCall": {"toolCallId": "c1", "kind": "other", "title": "Keep the yearly toggle?", "_meta": {"vouy": {"question": true}}}, "options": [
+            {"optionId": "q0", "name": "Keep it", "kind": "allow_once"}, {"optionId": "q1", "name": "Drop it", "kind": "allow_once"}]}));
+        assert_eq!((q.kind.as_str(), q.question.as_str(), q.questions[0].options.len()), ("question", "Keep the yearly toggle?", 2));
     }
 
     #[test]

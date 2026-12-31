@@ -33,6 +33,15 @@ struct Entry {
 #[derive(Default)]
 pub struct Answers {
     all: HashMap<String, Entry>,
+    pub faults: Vec<String>,
+    pub refused: Vec<String>,
+}
+
+fn keep(list: &mut Vec<String>, line: String) {
+    if list.len() >= 50 {
+        list.remove(0);
+    }
+    list.push(line);
 }
 
 pub fn name(server: &str, op: &str, args: &Value) -> String {
@@ -53,6 +62,7 @@ impl Answers {
             e.busy = true;
         }
         let mut error = e.error.clone();
+        let mut bad = None;
         let data = match e.typed.get(&TypeId::of::<T>()) {
             Some(d) => d.clone().downcast::<T>().ok(),
             None => match e.raw.as_ref().map(|raw| serde_json::from_value::<T>(raw.clone())) {
@@ -62,14 +72,18 @@ impl Answers {
                     Some(v)
                 }
                 Some(Err(why)) => {
-                    debug_assert!(false, "{key} answered in another shape: {why}");
+                    bad = Some(format!("{key}: {why}"));
                     error.get_or_insert_with(|| "The server answered something this app can't read. Update both.".into());
                     None
                 }
                 None => None,
             },
         };
-        (Asked { data, error, busy: e.busy }, wants)
+        let busy = e.busy;
+        if let Some(bad) = bad.filter(|b| !self.faults.contains(b)) {
+            keep(&mut self.faults, bad);
+        }
+        (Asked { data, error, busy }, wants)
     }
 
     pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
@@ -86,6 +100,7 @@ impl Answers {
                 !same
             }
             Err(why) => {
+                keep(&mut self.refused, format!("{key}: {why}"));
                 e.error = Some(why);
                 true
             }
@@ -110,6 +125,10 @@ impl Answers {
                 e.stale = true;
             }
         }
+    }
+
+    pub fn busy(&self) -> Vec<String> {
+        self.all.iter().filter(|(_, e)| e.busy).map(|(k, _)| k.clone()).collect()
     }
 
     pub fn retry_failed(&mut self) {
