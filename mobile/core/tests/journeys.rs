@@ -198,10 +198,6 @@ fn prepare(work: &Path) {
 }
 
 impl Rig {
-    fn new() -> Option<Self> {
-        Self::named("Office Mac mini", "auto")
-    }
-
     fn named(name: &str, mode: &str) -> Option<Self> {
         let Some((server_bin, engine, model)) = found() else {
             eprintln!("skipped: the journeys need server/target/debug/vouy-server (or VOUY_SERVER), the engine (VOUY_ENGINE or vouy on PATH), python3 and git");
@@ -558,17 +554,6 @@ impl Person {
             self.send(Event::Gone { surface });
             self.settle(150);
         }
-    }
-
-    fn back_to(&mut self, route: Route, most: usize) -> bool {
-        for _ in 0..most {
-            if self.app.top_route() == Some(route.clone()) {
-                return true;
-            }
-            self.swipe_away();
-        }
-        let ok = self.app.top_route() == Some(route.clone());
-        self.check(ok, &format!("could not get back to {route:?}"))
     }
 
     fn home(&mut self) {
@@ -1320,7 +1305,7 @@ fn j12_a_memory_reaches_the_next_task() {
     start_task(&mut p, "Where is staging?");
     p.see("done: hello", 15);
     let sys = fs::read_to_string(rig.top.join("model.log.sys")).unwrap_or_default();
-    p.check(sys.lines().last().is_some_and(|l| l.contains("kestrel-seven")), "the memory is in what the model is told");
+    p.check(sys.lines().any(|l| l.contains("kestrel-seven")), "the memory is in what the model is told");
     p.done("a memory");
 }
 

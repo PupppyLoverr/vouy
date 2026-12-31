@@ -275,7 +275,7 @@ pub struct Design {
     pan: (f32, f32),
     from: (f32, f32, f32),
     saves: Saves,
-    seen: usize,
+    seen: Option<Arc<DesignFile>>,
     pic: Arc<Pic>,
     ids: Vec<Option<u64>>,
 }
@@ -312,16 +312,15 @@ pub fn ids(pic: &Pic, layers: &[Value]) -> Vec<Option<u64>> {
 
 impl Design {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), sel: None, zoom: 1., pan: (0., 0.), from: (1., 0., 0.), saves: Saves::default(), seen: 0, pic: Arc::default(), ids: Vec::new() }
+        Self { path: path.into(), sel: None, zoom: 1., pan: (0., 0.), from: (1., 0., 0.), saves: Saves::default(), seen: None, pic: Arc::default(), ids: Vec::new() }
     }
 
     fn pic_of(&mut self, f: &Arc<DesignFile>) -> Arc<Pic> {
-        let at = Arc::as_ptr(f) as usize;
-        if at != self.seen {
+        if self.seen.as_ref().is_none_or(|s| !Arc::ptr_eq(s, f)) {
             let pic = read(&f.svg);
             self.ids = ids(&pic, &f.layers);
             self.pic = Arc::new(pic);
-            self.seen = at;
+            self.seen = Some(f.clone());
         }
         self.pic.clone()
     }

@@ -66,7 +66,7 @@ fn file_id(name: &str, data: &str) -> String {
 }
 
 struct Ready {
-    key: usize,
+    key: Arc<Text>,
     lines: Arc<Vec<String>>,
     changed: Arc<HashSet<u32>>,
     most: f32,
@@ -80,7 +80,7 @@ pub struct File {
     draft: String,
     hash: Option<String>,
     saving: bool,
-    shown: Option<(usize, String)>,
+    shown: Option<(Arc<Pic>, String)>,
 }
 
 impl File {
@@ -132,8 +132,8 @@ impl File {
 
     fn code(&mut self, cx: &Cx, d: &Arc<Text>, wrap: bool) -> Node {
         let t = cx.t;
-        let key = Arc::as_ptr(d) as usize;
-        if self.ready.as_ref().is_none_or(|r| r.key != key) {
+        if self.ready.as_ref().is_none_or(|r| !Arc::ptr_eq(&r.key, d)) {
+            let key = d.clone();
             let lines: Vec<String> = d.text.lines().map(|l| l.replace('\t', "    ")).collect();
             let changed = if d.fresh { (1..=lines.len() as u32).collect() } else { d.changed.iter().copied().collect() };
             let most = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
@@ -192,9 +192,8 @@ impl Screen for File {
             let got = cx.get::<Pic>("files.picture", json!({"path": full}));
             match &got.data {
                 Some(p) => {
-                    let key = Arc::as_ptr(p) as usize;
-                    if self.shown.as_ref().is_none_or(|s| s.0 != key) {
-                        self.shown = keep(cx, &name, &p.data).map(|path| (key, path));
+                    if self.shown.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.0, p)) {
+                        self.shown = keep(cx, &name, &p.data).map(|path| (p.clone(), path));
                     }
                     size = p.size;
                     match &self.shown {

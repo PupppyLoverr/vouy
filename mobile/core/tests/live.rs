@@ -186,7 +186,7 @@ fn an_approval_answered_elsewhere_leaves_the_phone() {
     until("the approval leaves the first phone", 30, || phone.view(0).asks.is_empty());
     until("not stuck", 60, || phone.view(0).state == TaskState::Idle);
     let late = cores[0].handle().block_on(phone.clone().answer(ask.id.clone(), ask.choices[0].id.clone()));
-    assert!(matches!(late, Ok(vouy_mobile::core::Answered::Late)), "{late:?}");
+    assert!(matches!(late, Ok(vouy_mobile::core::Answered::Late(_))), "{late:?}");
     for d in dirs {
         let _ = std::fs::remove_dir_all(d);
     }
