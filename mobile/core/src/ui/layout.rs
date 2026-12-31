@@ -5,7 +5,7 @@ use std::sync::Arc;
 use taffy::prelude::*;
 use taffy::{TaffyTree, compute_leaf_layout};
 
-use super::node::{Act, Font, InputSpec, Inside, Later, Node, On, ScrollSpec};
+use super::node::{Act, Font, InputSpec, Inside, Later, Node, On, ScrollSpec, Stack};
 use super::out::{Axis, Color, Face, Ink, Item, Kind, Look, Role, Shape, SwipeView, act, white};
 use super::shape;
 use super::text::{Align, Para, Piece, Shaper, Wrap};
@@ -71,6 +71,7 @@ pub struct Canvas {
 enum Leaf {
     Text(Box<Para>),
     Later(u64, Later, Font),
+    Stack(u64, Stack, Font),
     Fixed,
 }
 
@@ -182,6 +183,7 @@ impl Pen<'_> {
             }
             Inside::Input(spec) => Some(Leaf::Text(Box::new(input_para(self.shaper, spec, &font)))),
             Inside::Later(l) => Some(Leaf::Later(path, l.clone(), font.clone())),
+            Inside::Stack(s) => Some(Leaf::Stack(path, s.clone(), font.clone())),
             Inside::Box | Inside::Scroll(_) if !kids.is_empty() => None,
             _ => Some(Leaf::Fixed),
         };
@@ -218,6 +220,16 @@ impl Pen<'_> {
                         });
                         let Some(w) = width else { return taffy::Size::ZERO };
                         taffy::Size { width: w, height: self.row(*path, later, font, w) }
+                    }
+                    Some(Leaf::Stack(path, stack, font)) => {
+                        let width = known.width.or(match avail.width {
+                            AvailableSpace::Definite(w) => Some(w),
+                            _ => None,
+                        });
+                        let Some(w) = width else { return taffy::Size::ZERO };
+                        let gaps = stack.gap * stack.rows.len().saturating_sub(1) as f32;
+                        let high: f32 = stack.rows.iter().map(|(key, later)| self.row(step(*path, key), later, font, w)).sum();
+                        taffy::Size { width: w, height: high + gaps }
                     }
                     _ => taffy::Size { width: known.width.unwrap_or(0.), height: known.height.unwrap_or(0.) },
                 },
@@ -279,6 +291,16 @@ impl Pen<'_> {
             self.lay_later(plan, view, (x, y, w, h), out);
             return;
         }
+        if let Inside::Stack(stack) = &node.inside {
+            let mut top = y + spot.padding.top;
+            for (key, _) in stack.rows.iter() {
+                let path = step(plan.path, key);
+                let high = self.kept.get(&path).map_or(0., |k| k.high);
+                self.lay_row(path, view, (x, top, w, high), out);
+                top += high + stack.gap;
+            }
+            return;
+        }
         let (left, top) = (spot.padding.left, spot.padding.top);
         let wide = w - left - spot.padding.right;
         let mut look = node.look.as_deref().cloned();
@@ -323,7 +345,7 @@ impl Pen<'_> {
                 dark: color.parts().0 > 128,
             },
             Inside::Scroll(spec) => self.scroll(tree, plan, spec),
-            Inside::Later(_) => return,
+            Inside::Later(_) | Inside::Stack(_) => return,
         };
         if matches!(kind, Kind::Scroll { .. })
             && let Some(l) = &mut look
@@ -396,21 +418,53 @@ impl Pen<'_> {
         }
     }
 
+    fn near(&mut self, path: u64, view: View, y: f32, h: f32) -> bool {
+        let Some((from, high, more)) = view.window else { return true };
+        if y + h >= from
+            && view.roll != 0
+            && let Some(roll) = self.rolls.get_mut(&view.roll)
+            && roll.anchor.is_none()
+        {
+            roll.anchor = Some((path, y));
+        }
+        y + h >= from - more && y <= from + high + more
+    }
+
+    fn lay_row(&mut self, path: u64, view: View, (x, y, w, h): (f32, f32, f32, f32), out: &mut Sheet) {
+        if !self.near(path, view, y, h) {
+            return;
+        }
+        let Some(kept) = self.kept.get(&path) else { return };
+        out.items.push(Arc::new(Item {
+            id: path,
+            parent: view.parent,
+            x: neat(x),
+            y: neat(y),
+            w: neat(w),
+            h: neat(h),
+            look: None,
+            kind: Kind::Box,
+            acts: 0,
+            role: Role::default(),
+            label: String::new(),
+            value: String::new(),
+            on: false,
+            swipes: Vec::new(),
+        }));
+        out.items.extend(kept.items.iter().cloned());
+        out.acts.extend(kept.acts.iter().cloned());
+        out.says.extend(kept.says.iter().cloned());
+    }
+
     fn lay_later(&mut self, plan: &Plan, view: View, (x, y, w, h): (f32, f32, f32, f32), out: &mut Sheet) {
-        if let Some((from, high, more)) = view.window {
-            if y + h >= from
-                && view.roll != 0
-                && let Some(roll) = self.rolls.get_mut(&view.roll)
-                && roll.anchor.is_none()
-            {
-                roll.anchor = Some((plan.path, y));
-            }
-            if y + h < from - more || y > from + high + more {
-                return;
-            }
+        let node = plan.node;
+        if node.look.is_none() && node.on.is_empty() && node.flags == 0 && node.label.is_empty() {
+            return self.lay_row(plan.path, view, (x, y, w, h), out);
+        }
+        if !self.near(plan.path, view, y, h) {
+            return;
         }
         let Some(kept) = self.kept.get(&plan.path) else { return };
-        let node = plan.node;
         let mut item = Item {
             id: plan.path,
             parent: view.parent,
@@ -439,6 +493,26 @@ impl Pen<'_> {
         out.says.extend(kept.says.iter().cloned());
     }
 
+    fn find_rows(&self, tree: &TaffyTree<Leaf>, kids: &[Plan], y: f32, out: &mut Vec<(u64, f32)>) {
+        for kid in kids {
+            let Ok(spot) = tree.layout(kid.id) else { continue };
+            let at = y + spot.location.y;
+            match &kid.node.inside {
+                Inside::Later(_) => out.push((kid.path, at)),
+                Inside::Box => self.find_rows(tree, &kid.kids, at, out),
+                Inside::Stack(stack) => {
+                    let mut top = at + spot.padding.top;
+                    for (key, _) in stack.rows.iter() {
+                        let path = step(kid.path, key);
+                        out.push((path, top));
+                        top += self.kept.get(&path).map_or(0., |k| k.high) + stack.gap;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn scroll(&mut self, tree: &TaffyTree<Leaf>, plan: &Plan, spec: &ScrollSpec) -> Kind {
         let Ok(spot) = tree.layout(plan.id) else { return Kind::Box };
         let (w, h) = (spot.size.width, spot.size.height);
@@ -458,7 +532,7 @@ impl Pen<'_> {
         }
         let (cw, ch) = (neat(cw.max(w)), neat(ch.max(h)));
         let mut places = Vec::new();
-        find_rows(tree, &plan.kids, 0., &mut places);
+        self.find_rows(tree, &plan.kids, 0., &mut places);
         let roll = self.rolls.entry(plan.path).or_default();
         let fresh = roll.ch == 0.;
         if fresh {
@@ -485,18 +559,6 @@ impl Pen<'_> {
             bars: spec.bars,
             pull: plan.node.on.iter().any(|(on, _)| *on == On::Pull),
             zoom: spec.zoom,
-        }
-    }
-}
-
-fn find_rows(tree: &TaffyTree<Leaf>, kids: &[Plan], y: f32, out: &mut Vec<(u64, f32)>) {
-    for kid in kids {
-        let Ok(spot) = tree.layout(kid.id) else { continue };
-        let at = y + spot.location.y;
-        if matches!(kid.node.inside, Inside::Later(_)) {
-            out.push((kid.path, at));
-        } else if matches!(kid.node.inside, Inside::Box) {
-            find_rows(tree, &kid.kids, at, out);
         }
     }
 }

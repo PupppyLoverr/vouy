@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use vouy_mobile::ui::layout::base_font;
 use vouy_mobile::ui::text::Shaper;
-use vouy_mobile::ui::{Canvas, Kind, Node, Patch, col, div, hex, later, scroll, text};
+use vouy_mobile::ui::{Canvas, Kind, Node, Patch, div, hex, one, scroll, stack, text};
 
 struct Chat {
     canvas: Canvas,
@@ -20,10 +20,11 @@ impl Chat {
     fn tree(&self) -> Node {
         let rows = (self.first..self.last).map(|i| {
             let tail = if i + 1 == self.last { self.tail.clone() } else { String::new() };
-            let rev = tail.len() as u64;
-            later(i, rev, move || div().py(6.).child(text(format!("Row {i} says something that is long enough to need a second line on a phone. {tail}"))))
+            one(i, tail.len() as u64, move || {
+                div().py(6.).child(text(format!("Row {i} says something that is long enough to need a second line on a phone. {tail}")))
+            })
         });
-        div().child(scroll().inset(0.).key("list").starts_at_end().child(col().px(20.).kids(rows)))
+        div().child(scroll().inset(0.).key("list").starts_at_end().child(div().px(20.).child(stack(0., rows))))
     }
 
     fn draw(&mut self) -> Patch {
@@ -96,4 +97,15 @@ fn older_rows_on_top_do_not_move_the_page() {
     let by = patch.nudges.first().expect("a nudge").by;
     assert!(by > 1000.);
     assert!((chat.canvas.offset(id) - 2000. - by).abs() < 1.);
+}
+
+#[test]
+fn rows_keep_their_places_and_gaps() {
+    let mut canvas = Canvas::default();
+    let mut shaper = Shaper::default();
+    let rows = (0..4).map(|i| one(i, 0, move || div().h(30. + i as f32)));
+    let tree = div().child(scroll().inset(0.).child(div().px(20.).pt(10.).child(stack(8., rows))));
+    canvas.draw(&tree, 390., 844., &base_font(hex(0xffffff)), 0, &mut shaper);
+    let places: Vec<(f32, f32, f32)> = canvas.list().iter().filter(|i| i.w == 350.).map(|i| (i.x, i.y, i.h)).collect();
+    assert_eq!(places, [(20., 10., 30.), (20., 48., 31.), (20., 87., 32.), (20., 127., 33.)]);
 }
