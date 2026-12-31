@@ -325,9 +325,20 @@ impl Chat {
                 room,
                 scale,
             };
-            let h = hash((rev, &look, t.dark));
-            let r = r.clone();
-            kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
+            match &r.kind {
+                RowKind::Answer { blocks, .. } if blocks.len() > rows::PART => {
+                    for (k, at) in rows::parts(blocks).into_iter().enumerate() {
+                        let h = hash((&blocks[at.0..at.1], &look, t.dark, k == 0));
+                        let (r, look) = (r.clone(), look.clone());
+                        kids.push(one(("row", *id, k), h, move || rows::part(&t, &r, &look, at)));
+                    }
+                }
+                _ => {
+                    let h = hash((rev, &look, t.dark));
+                    let r = r.clone();
+                    kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
+                }
+            }
             let Some(&i) = ends.get(id) else { continue };
             let last = i + 1 == turns.len();
             if last && busy {
