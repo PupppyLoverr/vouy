@@ -409,7 +409,9 @@ impl Writes for Chat {
             return task.send(crate::screens::write::plain(&d), vec![]);
         }
         let key = self.id.clone();
-        cx.wait(crate::screens::write::prepare(d.clone()), move |_: &mut Chat, cx, got| match got {
+        let server = self.id.split_once('/').map_or_else(|| cx.here(), |(s, _)| s.to_string());
+        let up = crate::screens::write::Up { core: cx.core.clone(), server, cwd: task.cwd(), all: false };
+        cx.wait(crate::screens::write::prepare(d.clone(), Some(up)), move |_: &mut Chat, cx, got| match got {
             Ok(ready) => task.clone().send(ready.text, ready.pictures),
             Err(why) => {
                 compose::put_back(cx, &key, &d);

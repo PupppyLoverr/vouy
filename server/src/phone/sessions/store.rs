@@ -144,6 +144,7 @@ pub struct Turn {
     pub why: Option<String>,
     pub seconds: Option<u64>,
     pub ended: bool,
+    pub hint: Option<String>,
 }
 
 fn failure_words(f: &Value) -> Option<String> {
@@ -184,6 +185,8 @@ pub fn last_turn(text: &str) -> Turn {
                 if let (Some(a), Some(r)) = (p["additions"].as_u64(), p["deletions"].as_u64()) {
                     exact = (exact.0 + a, exact.1 + r, true);
                 }
+                let out = ["preview", "output"].iter().find_map(|k| d[*k].as_str()).unwrap_or_default();
+                t.hint = Some(out.chars().rev().take(2_000).collect::<Vec<_>>().into_iter().rev().collect()).filter(|o: &String| !o.trim().is_empty());
                 results.insert(d["call_id"].as_str().unwrap_or_default().into(), d.clone());
             }
             "model_call" => t.why = (d["outcome"] != "completed").then(|| failure_words(&d["failure"])).flatten().or(t.why.filter(|_| d["outcome"] != "completed")),
@@ -390,13 +393,13 @@ mod tests {
             line(json!({"kind": "item", "type": "tool_call", "data": {"call_id": "c1", "tool_name": "edit_file", "arguments_json": "{\"path\":\"a.rs\",\"old_string\":\"a\\nb\",\"new_string\":\"a\\nc\\nd\"}"}})),
             line(json!({"kind": "item", "type": "tool_result", "data": {"call_id": "c1", "status": "success"}})),
             line(json!({"kind": "item", "type": "tool_call", "data": {"call_id": "c2", "tool_name": "write_file", "arguments_json": "{\"path\":\"b.md\",\"content\":\"x\\ny\"}"}})),
-            line(json!({"kind": "item", "type": "tool_result", "data": {"call_id": "c2", "status": "error"}})),
+            line(json!({"kind": "item", "type": "tool_result", "data": {"call_id": "c2", "status": "error", "preview": "No module named 'yaml'"}})),
             line(json!({"kind": "item", "type": "model_call", "data": {"outcome": "failed", "failure": {"message": "Cannot find module d3-scale\nmore"}}})),
             line(json!({"kind": "item", "type": "turn_end", "data": {"files": [{"path": "a.rs", "action": "edit", "status": "success"}, {"path": "a.rs", "action": "edit", "status": "success"}, {"path": "c.rs", "action": "read"}], "turn_summary": {"turn_duration_ms": 40_200}}})),
         ]
         .concat();
         let t = last_turn(&log);
-        assert_eq!(t, Turn { started: Some(1_798_712_400), files: 1, added: Some(2), removed: Some(1), why: Some("Cannot find module d3-scale".into()), seconds: Some(41), ended: true });
+        assert_eq!(t, Turn { started: Some(1_798_712_400), files: 1, added: Some(2), removed: Some(1), why: Some("Cannot find module d3-scale".into()), seconds: Some(41), ended: true, hint: Some("No module named 'yaml'".into()) });
         let exact = log.clone() + &line(json!({"kind": "item", "type": "tool_result", "data": {"call_id": "c3", "status": "success", "committed_file_presentation": {"additions": 7, "deletions": 3}}}));
         assert_eq!(last_turn(&exact).added, Some(7));
         assert_eq!(keep_turns(&log, 1).unwrap().lines().count(), 2);

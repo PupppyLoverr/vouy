@@ -59,11 +59,17 @@ fn put_back(cx: &mut Cx, key: &str, d: Draft) {
 }
 
 fn send<S: Talks>(s: &mut S, cx: &mut Cx, key: String, d: Draft) {
+    let phone = d.files.iter().any(|f| write::needs_upload(f, true));
+    let cwd = if phone { write::crew_place(cx, &d) } else { String::new() };
+    if phone && cwd.is_empty() {
+        put_back(cx, &key, d);
+        return cx.sorry("Pick a project first, so the files have a place on the server.");
+    }
     cx.blur();
     s.say().open = false;
-    cx.wait(write::prepare(d.clone()), move |s: &mut S, cx, got| {
+    let up = phone.then(|| write::Up { core: cx.core.clone(), server: cx.here(), cwd, all: true });
+    cx.wait(write::prepare(d.clone(), up), move |s: &mut S, cx, got| {
         let why = match got {
-            Ok(r) if !r.pictures.is_empty() => Some("Teammates can't see pictures from the phone yet. Remove them or send this to Vouy.".to_string()),
             Ok(r) => match too_long(&r.text) {
                 None => return s.sent(cx, r.text, write::picked_model(&d)),
                 why => why,

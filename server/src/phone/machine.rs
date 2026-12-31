@@ -251,8 +251,30 @@ fn remove(at: &Live, id: &str) -> Answer {
     Ok(json!({"removed": name}))
 }
 
+fn leave(at: &Live, ask: &Value) -> Answer {
+    let device = ask["device"].as_str().filter(|d| !d.is_empty());
+    let push = match device {
+        Some(d) => super::push::forget(&at.server, d, &at.me())?,
+        None => false,
+    };
+    let key = match &at.who {
+        WsIdentity::GateKey(k) => at.server.gate.leave(k),
+        WsIdentity::OrgUser(_) => false,
+    };
+    if key {
+        at.tell_all("machine");
+        let server = at.server.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = server.org_tx.send(OrgBroadcast { org: server.org.snapshot().public_summary_json(), revoked_emails: Vec::new() });
+        });
+    }
+    Ok(json!({"left": true, "key": key, "push": push}))
+}
+
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     match verb {
+        "leave" => leave(at, ask),
         "info" => info(at).await,
         "devices" => Ok(json!({"items": devices(at)})),
         "ping" => Ok(json!({"at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)})),

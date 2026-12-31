@@ -121,24 +121,34 @@ impl Crew {
         self.settings["characters"][id]["look"].as_str().filter(|l| look::valid(l)).unwrap_or(kind.key()).to_string()
     }
 
+    fn ready_mate(&self, k: Kind, talks_first: bool) -> Mate {
+        let own = &self.settings["characters"][k.id()];
+        Mate {
+            id: k.id(),
+            name: nonempty(&own["name"]).unwrap_or_else(|| k.name().into()),
+            kind: k,
+            ready: true,
+            job: k.job().into(),
+            rules: nonempty(&own["extra"]).unwrap_or_default(),
+            model: nonempty(&own["model"]),
+            access: own["access"].as_str().map(kit::access_of).unwrap_or(if k.can_write() { "edit" } else { "read" }),
+            first: own["first"].as_bool().unwrap_or(talks_first),
+            look: self.look_of(&k.id(), k),
+        }
+    }
+
+    pub fn away(&self) -> Vec<Mate> {
+        let hidden = self.hidden();
+        let talks_first = self.settings["talks_first"].as_bool().unwrap_or(true);
+        Kind::ALL.iter().filter(|k| hidden.contains(&k.id())).map(|k| self.ready_mate(*k, talks_first)).collect()
+    }
+
     pub fn cast(&self) -> Vec<Mate> {
         let hidden = self.hidden();
         let talks_first = self.settings["talks_first"].as_bool().unwrap_or(true);
         let mut all: Vec<Mate> = vec![];
         for k in Kind::ALL.iter().filter(|k| !hidden.contains(&k.id())) {
-            let own = &self.settings["characters"][k.id()];
-            all.push(Mate {
-                id: k.id(),
-                name: nonempty(&own["name"]).unwrap_or_else(|| k.name().into()),
-                kind: *k,
-                ready: true,
-                job: k.job().into(),
-                rules: nonempty(&own["extra"]).unwrap_or_default(),
-                model: nonempty(&own["model"]),
-                access: own["access"].as_str().map(kit::access_of).unwrap_or(if k.can_write() { "edit" } else { "read" }),
-                first: own["first"].as_bool().unwrap_or(talks_first),
-                look: self.look_of(&k.id(), *k),
-            });
+            all.push(self.ready_mate(*k, talks_first));
         }
         for b in self.bots() {
             let id = b["id"].as_str().unwrap_or_default().trim().to_string();
@@ -924,6 +934,11 @@ pub fn remove(c: &mut Crew, id: &str) -> Result<Value, String> {
     Ok(json!({}))
 }
 
+pub fn away(c: &Crew) -> Value {
+    let (talk, _) = c.talk();
+    json!({"mates": c.away().iter().map(|m| mate_row(c, m, &talk)).collect::<Vec<_>>()})
+}
+
 pub fn bring(c: &mut Crew, id: &str) -> Result<Value, String> {
     if Kind::from_id(id).is_none() {
         return Err("Only a ready teammate can come back.".into());
@@ -1133,7 +1148,11 @@ mod tests {
         assert_eq!((e["rules"].as_str(), e["access"].as_str(), e["job"].as_str()), (Some("Be brief"), Some("full"), Some("Finds the code and facts")));
         remove(&mut c, "crew:keeper").unwrap();
         assert!(c.mate("crew:keeper").is_err());
+        let gone = away(&c);
+        assert_eq!(gone["mates"].as_array().map(Vec::len), Some(1));
+        assert_eq!((gone["mates"][0]["id"].as_str(), gone["mates"][0]["ready"].as_bool()), (Some("crew:keeper"), Some(true)));
         bring(&mut c, "crew:keeper").unwrap();
+        assert_eq!(away(&c)["mates"], json!([]));
         remove(&mut c, "pixel").unwrap();
         assert!(c.mate("pixel").is_err());
         assert!(create(&mut c, &json!({"name": " "})).is_err());

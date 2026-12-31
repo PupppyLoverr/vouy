@@ -44,6 +44,7 @@ pub struct Shot {
 pub struct Picked {
     pub sim: Option<String>,
     pub turned: bool,
+    pub from: Option<String>,
 }
 
 impl Part for Picked {
@@ -94,7 +95,11 @@ impl Simulator {
         }
         self.watching = Some(id.into());
         self.since = now;
-        cx.save("sims.watch", json!({"sim": id, "seconds": 30}));
+        let mut ask = json!({"sim": id, "seconds": 30});
+        if let Some(from) = cx.parts.get::<Picked>().from.clone() {
+            ask["cwd"] = json!(from);
+        }
+        cx.save("sims.watch", ask);
         cx.again(25_000);
     }
 
@@ -260,7 +265,11 @@ fn start(me: &mut Simulator, cx: &mut Cx, id: &str) {
         return;
     }
     me.starting = true;
-    cx.post::<Simulator>("sims.start", json!({"sim": id}), |me, cx, got| {
+    let mut ask = json!({"sim": id});
+    if let Some(from) = cx.parts.get::<Picked>().from.clone() {
+        ask["cwd"] = json!(from);
+    }
+    cx.post::<Simulator>("sims.start", ask, |me, cx, got| {
         me.starting = false;
         match got {
             Ok(v) => {
@@ -316,12 +325,15 @@ impl Screen for Devices {
         let turn = kit::menu_row(&t, "retry", "Rotate", false).does(|cx| {
             let (sim, _, _) = Simulator::sim(cx);
             let turned = !cx.parts.get::<Picked>().turned;
-            cx.parts.set::<Picked>(|p| p.turned = turned);
-            if let Some(s) = sim {
-                cx.save("sims.rotate", json!({"sim": s.id, "turn": if turned { "left" } else { "up" }}));
-            }
             cx.back();
-            cx.dirty();
+            let Some(s) = sim.filter(|s| s.on) else { return cx.toast("Start it first") };
+            cx.post::<Simulator>("sims.rotate", json!({"sim": s.id, "turn": if turned { "left" } else { "up" }}), move |_, cx, got| match got {
+                Ok(_) => {
+                    cx.parts.set::<Picked>(|p| p.turned = turned);
+                    cx.dirty();
+                }
+                Err(why) => cx.sorry(why),
+            });
         });
         let home = kit::menu_row(&t, "home", "Home", false).does(|cx| {
             let (sim, _, _) = Simulator::sim(cx);
@@ -346,6 +358,15 @@ mod tests {
         assert_eq!(gesture((119., 259.), (119., 259.), 238., 518.), Some((0.5, 0.5, 0.5, 0.5)));
         assert_eq!(gesture((0., 0.), (300., -5.), 238., 518.), Some((0., 0., 1., 0.)));
         assert_eq!(gesture((1., 1.), (2., 2.), 0., 10.), None);
+    }
+
+    #[test]
+    fn real_list_rows_say_their_project() {
+        let raw = r#"{"machine":"vm","sims":[{"id":"android:emulator-5554","kind":"android","name":"Pixel 9","os":"Android","on":true,"project":"umbrella","cwd":"/work/umbrella"},{"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false,"project":null,"cwd":null}],"note":"iPhone simulators need a Mac with Xcode."}"#;
+        let got: Sims = serde_json::from_str(raw).unwrap();
+        assert_eq!((got.sims[0].project.as_deref(), got.sims[0].cwd.as_deref()), (Some("umbrella"), Some("/work/umbrella")));
+        assert_eq!((got.sims[1].project.as_deref(), got.sims[1].on), (None, false));
+        assert!(got.note.is_some());
     }
 
     #[test]

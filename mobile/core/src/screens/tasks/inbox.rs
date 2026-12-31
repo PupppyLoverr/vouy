@@ -450,3 +450,21 @@ impl Screen for InboxMenu {
         kit::menu(cx, inside)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_real_failed_item_offers_its_fix() {
+        let raw = r#"{"items":[{"kind":"failed","run":null,"session":"WkMboLOtuSe4","title":"done: hello","project":"aurora","cwd":"/work/aurora","what":"It stopped with a problem","why":"Invalid request","fix":{"label":"Install it","prompt":"It stopped because d3-scale is missing. Install d3-scale the way this project installs its packages, then try again."},"at":1798720019}]}"#;
+        let got: Needs = serde_json::from_str(raw).unwrap();
+        let n = &got.items[0];
+        assert_eq!((n.kind.as_str(), n.session.as_str(), n.why.as_deref()), ("failed", "WkMboLOtuSe4", Some("Invalid request")));
+        let f = n.fix.clone().unwrap();
+        assert_eq!(f.label, "Install it");
+        assert!(f.prompt.contains("Install d3-scale"));
+        let ask: Needs = serde_json::from_str(r#"{"items":[{"kind":"ask","run":"bc688996852d05c0","session":"s","title":"t","project":"aurora","ask":"1","what":"Wants to run","code":"ls","choices":[{"id":"allow_once","label":"Allow once","kind":"allow_once"}],"reply":false,"at":1}]}"#).unwrap();
+        assert!(ask.items[0].fix.is_none() && ask.items[0].choices.len() == 1);
+    }
+}

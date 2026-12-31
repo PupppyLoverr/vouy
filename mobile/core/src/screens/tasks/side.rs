@@ -66,7 +66,7 @@ impl Writes for SideChat {
             return self.ask(cx, d.text.trim().to_string());
         }
         let key = self.key.clone();
-        cx.wait(crate::screens::write::prepare(d.clone()), move |s: &mut SideChat, cx, got| match got {
+        cx.wait(crate::screens::write::prepare(d.clone(), None), move |s: &mut SideChat, cx, got| match got {
             Ok(ready) if ready.pictures.is_empty() => s.ask(cx, ready.text),
             Ok(_) => {
                 compose::put_back(cx, &key, &d);

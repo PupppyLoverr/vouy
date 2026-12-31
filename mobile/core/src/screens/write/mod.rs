@@ -14,7 +14,8 @@ use crate::app::{App, Attached, Event, Route, Screen};
 
 pub use compose::{Ask, composer, low};
 pub use listen::start as dictate;
-pub use send::{Ready, plain, prepare};
+pub use new::crew_place;
+pub use send::{Ready, Up, needs_upload, plain, prepare};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {

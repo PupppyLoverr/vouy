@@ -62,6 +62,18 @@ fn random_bytes<const N: usize>() -> Option<[u8; N]> {
     getrandom::fill(&mut b).ok().map(|()| b)
 }
 
+pub fn leave(app: &mut App, id: &str) {
+    let Some(s) = app.servers().into_iter().find(|s| s.id == id) else { return };
+    if s.demo || s.line != crate::core::Connection::Online {
+        return app.remove_server(id);
+    }
+    app.parts.set::<Push>(|p| p.said.retain(|s| s != id));
+    let device = device(app);
+    let work = app.core.call(id, json!({"op": "machine.leave", "device": device}));
+    let id = id.to_string();
+    app.spawn(async move { tokio::time::timeout(std::time::Duration::from_secs(5), work).await }, move |app, _| app.remove_server(&id));
+}
+
 pub fn device(app: &mut App) -> String {
     let id = app.parts.get::<Push>().device.clone();
     if !id.is_empty() {
@@ -131,7 +143,9 @@ fn register(app: &mut App, all: bool) {
     let ask = json!({"op": "push.register", "device": id, "token": token, "key": key, "env": if p.sandbox { "sandbox" } else { "production" },
         "topic": TOPIC, "tz": tz, "name": app.device.clone()});
     for s in app.servers().into_iter().filter(|s| !s.demo && (all || !p.said.contains(&s.id))) {
-        let work = app.core.call(&s.id, ask.clone());
+        let mut ask = ask.clone();
+        ask["server"] = json!(s.id);
+        let work = app.core.call(&s.id, ask);
         let server = s.id.clone();
         app.spawn(work, move |app, got| {
             if got.is_ok() {
@@ -144,14 +158,6 @@ fn register(app: &mut App, all: bool) {
             }
         });
     }
-}
-
-pub fn forget(app: &mut App, server: &str) {
-    let device = device(app);
-    let work = app.core.call(server, json!({"op": "push.forget", "device": device}));
-    app.spawn(work, |_, _| {});
-    let gone = server.to_string();
-    app.parts.set::<Push>(|p| p.said.retain(|s| *s != gone));
 }
 
 pub fn heard(event: &Event, app: &mut App) {
@@ -359,7 +365,8 @@ fn open_note(app: &App, id: &str) -> Value {
 }
 
 fn note_server(app: &mut App, data: &Value, session: &str) -> String {
-    if let Some(s) = data["server"].as_str() {
+    let known = app.servers();
+    if let Some(s) = data["server"].as_str().filter(|s| known.iter().any(|k| k.id == *s)) {
         return s.to_string();
     }
     let here = app.here();

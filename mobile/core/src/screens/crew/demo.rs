@@ -523,6 +523,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             }
             None => Err("No teammate has that id.".into()),
         },
+        "crew.away" => Ok(json!({"mates": st.away})),
         "crew.bring" => match st.away.iter().position(|m| m.id == id) {
             Some(i) => {
                 let m = st.away.remove(i);

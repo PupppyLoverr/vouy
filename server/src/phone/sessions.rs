@@ -8,6 +8,7 @@ use super::sites::procs;
 use super::{Answer, Live, Place, unknown};
 use crate::{Server, WsIdentity};
 
+mod ideas;
 mod inbox;
 pub mod now;
 mod side;
@@ -128,6 +129,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     let owner = me(&at.who);
     match verb {
         "needs" => needs(at, &owner),
+        "ideas" => ideas(at, &owner).await,
         "dismiss" => {
             let id = ask["session"].as_str().filter(|s| store::safe_id(s) && mine(&at.server, &owner, s)).ok_or("That task is not there anymore.")?;
             inbox::change(&at.server.config.data, "inbox.json", |v| v[id] = json!(store::now()));
@@ -235,6 +237,23 @@ fn needs(at: &Live, owner: &str) -> Answer {
     let since = store::now().saturating_sub(FAILED_FOR);
     items.extend(inbox::failures(&all, owner, &inbox::state(data, "inbox.json"), since).into_iter().take(super::studio::MOST_ROWS));
     Ok(json!({"items": items}))
+}
+
+async fn ideas(at: &Live, owner: &str) -> Answer {
+    let data = at.server.config.data.clone();
+    let since = store::now().saturating_sub(FAILED_FOR);
+    let all = inbox::lines(&data);
+    let owners = inbox::state(&data, "owners.json");
+    let seen = ideas::Seen {
+        owner: owner.to_string(),
+        home: home(&at.server),
+        root: super::crew::kit::root(&home(&at.server), owner),
+        work: at.server.config.work.clone(),
+        failed: inbox::failures(&all, owner, &inbox::state(&data, "inbox.json"), since),
+        mine: owners.as_object().into_iter().flatten().filter(|(_, o)| o.as_str() == Some(owner)).map(|(id, _)| id.clone()).collect(),
+    };
+    let owner = owner.to_string();
+    Ok(tokio::task::spawn_blocking(move || ideas::cached(&owner, || ideas::make(&seen))).await.unwrap_or_else(|_| json!({"ideas": []})))
 }
 
 fn forget(server: Arc<Server>, s: Arc<side::Side>) {
