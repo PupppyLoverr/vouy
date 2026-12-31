@@ -43,7 +43,7 @@ VOUY_ENGINE=/path/to/vouy ./smoke_phone.sh            # every phone area, or nam
 cd ../mobile/core && VOUY_ENGINE=/path/to/vouy cargo test --test every_screen
 ```
 
-`every_screen` starts `server/target/debug/vouy-server` with a fake model and walks every screen on it. It skips with a message when the server or engine is missing. `tests/live.rs` holds ignored checks of reconnecting, two servers, a changed certificate and approvals answered elsewhere; run them by hand with `VOUY_LIVE_LINK` (and `VOUY_LIVE_LINK_TWO`) set to fresh links, `VOUY_LIVE_BOUNCE` to a command that restarts the server, and `cargo test --test live -- --ignored`.
+`every_screen` starts `server/target/debug/vouy-server` with a fake model and walks every screen on it. It also needs `python3` and `git`, and skips with a message when one of them, the server or the engine is missing. `tests/live.rs` holds ignored checks of reconnecting, two servers, a changed certificate and approvals answered elsewhere; run them by hand with `VOUY_LIVE_LINK` (and `VOUY_LIVE_LINK_TWO`) set to fresh links, `VOUY_LIVE_BOUNCE` to a command that restarts the server, and `cargo test --test live -- --ignored`.
 
 ## Build on a Mac
 
@@ -56,7 +56,7 @@ open mobile/ios/Vouy.xcodeproj
 
 The project's first build phase runs `scripts/ios/build-core.sh`, which builds the core for the phone or the simulator and makes the Swift bindings in `mobile/ios/Core/` (not in git). Pick your team under Signing for the Vouy, VouyWidgets and VouyNotify targets to run it on a phone.
 
-From the command line, as CI does:
+From the command line (CI does the same with a Release build, on a simulator picked by `scripts/ios/pick-sim.py`):
 
 ```sh
 scripts/ios/build-core.sh iphonesimulator

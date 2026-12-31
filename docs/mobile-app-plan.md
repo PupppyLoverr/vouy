@@ -208,7 +208,7 @@ This draws the screens in Chromium and prints how many pixels differ from the de
 
 - Lock Screen buttons: **Allow** and **Don't allow**. Allow uses `.authenticationRequired`, so the phone must be unlocked. "Always allow" exists only in the app.
 - The notification shows the command. If it was shortened, there is no Allow button, only **Open**.
-- Answering from the Lock Screen gets one short connection to the hub. If that fails, say "Not sent. Open Vouy to answer."
+- Answering from the Lock Screen opens the task on the server and sends the answer. If that fails, a new alert says "Vouy couldn't send your answer" with the reason.
 - Not built: reports through the relay. "Report a problem" in About opens GitHub issues instead, and the relay takes only `/push`.
 - `VOUY_PUSH_RELAY` on the server names the relay. Without it the server says notifications are off. A self-hoster can run their own relay with their own app build.
 - Permission is asked only when the person taps Allow notifications in Settings, never at launch.
@@ -239,9 +239,9 @@ Behaviour that must be right:
 - A `vouy://` link opened from elsewhere always shows the server name and asks first.
 - "Remove" on a server also tells the server to forget the device (`machine.leave`) when it can reach it.
 - "Open with Face ID" locks the app behind Face ID or the passcode. Allow on the Lock Screen always needs the phone unlocked.
-- Model keys stay on the server. The app never asks for one.
+- Model keys stay on the server. Settings, AI accounts can send a key to the server, but the phone does not keep it.
 - No analytics, no crash service.
-- The app switcher hides the transcript when "Hide in app switcher" is on.
+- The app switcher hides the transcript when "Hide in the app switcher" is on.
 
 ## 10. State
 

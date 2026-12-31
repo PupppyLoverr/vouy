@@ -149,14 +149,33 @@ for (const p of list) {
 
 if (write) writeFileSync(join(here, "..", "app", "assets", "licenses", "phone-crates.txt"), notices(list));
 
-const ofl = readFileSync(join(here, "..", "app", "assets", "licenses", "geist-OFL.txt"), "utf8");
+const assets = join(here, "..", "app", "assets");
+const ofl = readFileSync(join(assets, "licenses", "geist-OFL.txt"), "utf8");
 if (!/SIL OPEN FONT LICENSE/i.test(ofl)) bad.push("Geist fonts: geist-OFL.txt does not hold the OFL");
+
+const phone = readFileSync(join(assets, "licenses", "phone.txt"), "utf8");
+for (const f of readdirSync(join(assets, "fonts"))) {
+  const family = f.replace(/\.(ttf|otf)$/i, "").replace(/-.*$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+  if (!phone.includes(family)) bad.push(`font ${f}: phone.txt does not name ${family}`);
+}
+for (const [root, shown] of [[join(assets, "icons"), "app/assets/icons"], [join(here, "core", "icons"), "mobile/core/icons"]]) {
+  for (const d of readdirSync(root, { withFileTypes: true })) {
+    if (d.isDirectory() && !phone.includes(`${shown}/${d.name}`)) bad.push(`icons in ${shown}/${d.name}: not in phone.txt`);
+  }
+}
+for (const name of new Set(phone.match(/(?<![\w/.-])[\w.-]+\.txt/g) ?? [])) {
+  try {
+    readFileSync(join(assets, "licenses", name));
+  } catch {
+    bad.push(`phone.txt names ${name}, which is not in app/assets/licenses`);
+  }
+}
 
 console.error(`${list.length} crates ship in the phone app for ${target}.`);
 if (careful.length) console.error(`Fit, with a duty:\n  ${careful.join("\n  ")}`);
 if (noText.length) console.error(`No licence file in the crate folder (take the text from the licence named): ${noText.join(", ")}`);
 if (bad.length) {
-  console.error(`Does not fit the list of allowed licences:\n  ${bad.join("\n  ")}`);
+  console.error(`Does not fit:\n  ${bad.join("\n  ")}`);
   process.exit(1);
 }
 console.error("Every licence fits.");
