@@ -17,6 +17,10 @@ mod run;
 
 use when::When;
 
+pub fn schedule(raw: &str) -> Option<(&'static str, String, Vec<u8>, i64)> {
+    When::parse(raw).map(|w| w.phone())
+}
+
 pub const LIVE: &[&str] = &["list", "new", "edit", "set", "delete", "run", "ask"];
 const MAX_TIDES: usize = 16;
 const MAX_RUNS: usize = 50;

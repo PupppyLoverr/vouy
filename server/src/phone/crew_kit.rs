@@ -194,12 +194,14 @@ pub struct Job {
     pub session: String,
     pub options: Value,
     pub rx: broadcast::Receiver<Arc<str>>,
+    _slot: crate::phone::tools::slots::Slot,
 }
 
 pub async fn start(at: &Live, cwd: &str, model: &str, title: &str, prompt: &str, from: &str) -> Result<Job, String> {
+    let _slot = crate::phone::tools::slots::take(&at.server, &owner(&at.who)).await;
     let (run, session, options, rx) = at.hub.job(&at.server, &at.who, cwd, model, title, prompt).await?;
     crate::phone::sessions::now::came(&at.server.config.data, &session, from);
-    Ok(Job { run, session, options, rx })
+    Ok(Job { run, session, options, rx, _slot })
 }
 
 pub fn model_name(options: &Value, model: &str) -> String {

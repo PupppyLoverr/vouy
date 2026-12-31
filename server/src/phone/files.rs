@@ -332,6 +332,10 @@ fn picture_type(name: &str) -> Option<&'static str> {
         "bmp" => "image/bmp",
         "ico" => "image/x-icon",
         "pdf" => "application/pdf",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "aiff" => "audio/aiff",
         _ => return None,
     })
 }

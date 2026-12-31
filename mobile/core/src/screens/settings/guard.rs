@@ -160,6 +160,7 @@ fn export(cx: &mut Cx) {
                 RowKind::Steps { summary, .. } => out.push_str(&format!("\n_{summary}_\n")),
                 RowKind::Notice { title, .. } => out.push_str(&format!("\n_{title}_\n")),
                 RowKind::Error { text } => out.push_str(&format!("\n_{text}_\n")),
+                RowKind::Media { path, .. } => out.push_str(&format!("\n_{path}_\n")),
             }
         }
     }

@@ -59,6 +59,44 @@ with the plain reason (the same words as the row's `why`), `{"run","ask","open":
 
 A task whose first turn failed keeps its first words as its `title` (the engine would call it "Untitled session").
 
+## tools: what a phone task can use
+
+When the hub starts the engine for a person's task it offers these tools from the server
+(`server/src/phone/tools*.rs`). They have the same names, arguments, words and refusals as the desktop app's.
+The engine calls them with `libvouy/tool_call`; the server runs each one as the engine's user, in a short-lived
+`vouy-server phone tool.<name>` child, inside the task's folder, with a time limit, and stops it, and anything it started, with the task.
+
+| tool | offered | asks first | what it does on the server |
+|---|---|---|---|
+| `media_generate` | always | yes, every call | Pictures with the Picture model, speech with the Speech model, `image_search` on Wikimedia. Files go to `<task folder>/.vouy-media/`, at most 8 MB each; a `.vouy-media` that is a link is refused. Video is refused as on the desktop. |
+| `document_create` | always | yes | Markdown, HTML, slides, charts and 3D cubes, as on the desktop, only inside the task's folder (no `..`, no links, not in `.git`), at most 4 MB. |
+| `team_ask` | while `several` is on | yes | Asks up to 12 of the server's AI accounts at once. `several` is read again when it runs: "Ask several models is off. Turn it on on your phone in Settings, How Vouy works." |
+| `memory_manage` | admins only | no | The same store as `knows.memory`. Only words the person typed can be saved. A member gets "Only an admin can change what Vouy remembers on this server." |
+| `tides` | unless the admin turned Tides off | `run`, `resume`, `delete`, `remove`, `create` and `set_access` ask; `list` and `pause` don't | The same Tides as [tides](#tides-tasks-that-run-on-a-schedule). |
+
+The desktop does not ask before `media_generate` or `team_ask`; the server does, because both can cost money.
+The phone shows the question with its own words: "Make this picture?", "Make this sound?", "Write this document?",
+"Ask several models?", "Make this Tide?", "Run this Tide now?", "Delete this Tide?", with the prompt, path or Tide name under it.
+
+Settings and keys are read when a tool runs. Keys come from where the desktop reads them on that computer:
+`~/.vouy/keys.json` (only when the account still points at the vendor), else `OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
+`XAI_API_KEY`. No key is ever sent to a phone. With no key the tool answers, for example:
+"Making pictures with openai/gpt-image-1 needs an OpenAI key. Add one on your phone in Settings, AI accounts.
+Or pick another picture model on your phone in Settings, How Vouy works."
+Speech "On <server>" uses `espeak-ng` on the server; without it: "Speech on this server needs espeak-ng installed. Or pick
+OpenAI as the speech model on your phone in Settings, How Vouy works."
+
+A finished `media_generate` call ends with `{"status":"ok","path":"<task folder>/.vouy-media/<name>.png"}`. The phone
+then shows the picture in the chat (tap opens it full screen) or a row that plays the sound; both come through
+[`files.picture`](#filespicture), which also serves mp3, wav, m4a and aiff.
+
+Left out because they need the desktop itself: `bg_task` (the background tasks panel), `browser_inspect` and
+`browser_screenshot` (browser panes), `computer_use`, `imessage_send`, `email_send`, `voice_call`, `toolkit`
+and `crew_delegate` (the phone has [crew](#crew-the-teammates) and [flock](#flock-several-models-on-one-goal)).
+
+For tests only: `VOUY_MEDIA_URL` (an `http://127.0.0.1` or `http://localhost` address) replaces the picture and
+speech services, so `server/smoke_phone.sh tools` runs against a local stand-in.
+
 ## sessions
 
 Everything about tasks beyond `hub.rs`'s own ops (`list`, `new`, `open`, `prompt`, `answer`, `stop`, `rename`, `history`).
@@ -279,7 +317,7 @@ A text file. Request: `{"path": "aurora/src/ui/card.rs"}`
 
 ### files.picture
 
-A picture or PDF. Request: `{"path": "aurora/src/ui/empty.png"}`
+A picture, a PDF or a sound (mp3, wav, m4a, aiff, as `media_generate` makes them). Request: `{"path": "aurora/src/ui/empty.png"}`
 
 ```json
 {"path": "/work/aurora/src/ui/empty.png", "name": "empty.png", "type": "image/png", "size": 90112, "limit": 8388608, "data": "iVBORw0KGgo..."}
@@ -1888,14 +1926,17 @@ Ask: `{}`.
 - `ask_before`: what Vouy asks before. `effort`: the usual effort ("auto" when none is set).
   It can be a name the model supports that isn't in `effort_choices` (set in the
   terminal, such as "minimal"); `effort_title` then shows it in words ("Minimal").
-- `helpers`: helpers at once. `keep_going`: keep going until it's done.
+- `helpers`: helpers at once. The desktop reads it, and the server also uses it
+  as the most Crew and Flock workers it runs side by side for one person.
+  `keep_going`: keep going until it's done.
 - `shorten_at`: "When a chat is 65% full". Vouy always shortens long chats, so
   `shorten` is always true; only the percent can change.
-- `several`: ask several models (combines the best of each answer).
+- `several`: ask several models (combines the best of each answer). Phone tasks
+  get the `team_ask` tool only while it is on (see [tools](#tools-what-a-phone-task-can-use)).
 - `computer`: use the mouse and keyboard.
 - `picture`, `speech`: the models for pictures and speech. "On <server name>"
   means it runs on this server; the name is the same as `machine.info` `name`
-  ("On this server" when there is none).
+  ("On this server" when there is none). Phone tasks use them in `media_generate`.
 
 #### prefs.set
 Ask: `{"key": "effort", "value": "medium"}`. Keys and values:
@@ -2236,6 +2277,7 @@ Plaintext JSON, ready to show:
 - `server`: the phone's own id for the server this came from, as the phone gave it in `push.register` (null if it gave none). Every message has it, also with "Hide details" on, so a tapped notification opens the right server.
 
 - `kind`: `ask`, `done`, `failed`, `tide`.
+- `body` for a phone task's tool says what the tool will do, like the approval card: "Make this picture: a red fox?", "Write this document: notes/plan.md?".
 - `cut`: true when the command was shortened. Then show no Allow button, only Open (plan section 7).
 - With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` (whatever the kind) and has no task fields,
   and the `ASK` category is left out, so the notification has no Allow buttons (it opens the app instead).

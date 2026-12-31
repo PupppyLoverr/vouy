@@ -54,6 +54,7 @@ pub enum RowKind {
     Steps { summary: String, running: bool, failed: bool, steps: Vec<StepView> },
     Notice { warning: bool, title: String, detail: Option<String> },
     Error { text: String },
+    Media { path: String, sound: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,6 +333,20 @@ fn note(c: &Call) -> Option<String> {
     }
 }
 
+pub fn made(c: &Call) -> Option<(String, bool)> {
+    if c.name != "media_generate" || c.status != "completed" {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(c.output.trim()).ok()?;
+    let path = v["path"].as_str().filter(|p| v["status"] == "ok" && p.contains("/.vouy-media/"))?;
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" => Some((path.to_string(), false)),
+        "mp3" | "wav" | "m4a" | "aiff" => Some((path.to_string(), true)),
+        _ => None,
+    }
+}
+
 pub struct Rows {
     pub order: Vec<i64>,
     pub changed: Vec<Row>,
@@ -364,6 +379,12 @@ pub fn rows_with(session: &Session, since: u64, grown: &mut Option<(i64, Grown)>
                     let running = steps.iter().any(|s| s.running);
                     let failed = !running && steps.last().is_some_and(|s| s.failed);
                     changed.push(Row { id: item.id, kind: RowKind::Steps { summary: summary(&group, running), running, failed, steps } });
+                }
+                for (made, (path, sound)) in group.iter().filter_map(|g| if let Kind::Tool(c) = &g.kind { made(c).map(|m| (g, m)) } else { None }) {
+                    order.push(-made.id);
+                    if made.rev > since {
+                        changed.push(Row { id: -made.id, kind: RowKind::Media { path, sound } });
+                    }
                 }
             }
             kind => {
@@ -441,8 +462,9 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
         "read" => ("Read this file?", path),
         "fetch" => ("Open this link?", call.input["url"].as_str()),
         "question" => ("", None),
-        _ => ("Allow this?", command),
+        _ => tool_words(&call).map_or(("Allow this?", command), |(q, d, _)| (q, d)),
     };
+    let about = tool_words(&call).and_then(|w| w.2).unwrap_or(call.input["description"].as_str().unwrap_or_default());
     let question = if kind == "question" { questions.first().map_or_else(|| call.title.clone(), |q| q.question.clone()) } else { question.to_string() };
     let choices: Vec<AskChoice> = msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
         id: o["optionId"].as_str().unwrap_or_default().into(),
@@ -459,12 +481,33 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
         kind: kind.into(),
         question: shown(&question),
         detail: detail.filter(|d| !d.is_empty()).map_or_else(|| if kind == "question" { String::new() } else { shown(&call.title) }, shown),
-        about: shown(call.input["description"].as_str().unwrap_or_default()),
+        about: shown(about),
         choices,
         files: call.diffs.iter().map(file_change).collect(),
         questions,
         run: if kind == "execute" { plain_run(&msg["toolCall"]["rawInput"]) } else { None },
     }
+}
+
+fn tool_words(c: &Call) -> Option<(&'static str, Option<&str>, Option<&'static str>)> {
+    let i = &c.input;
+    let say = |k: &str| i[k].as_str().filter(|v| !v.trim().is_empty());
+    let tide = say("name").or(say("id"));
+    Some(match (c.name.as_str(), i["modality"].as_str().or(i["action"].as_str()).unwrap_or_default()) {
+        ("media_generate", "audio") => ("Make this sound?", say("prompt"), Some("Your speech service may charge for this.")),
+        ("media_generate", "video") => ("Make this video?", say("prompt"), Some("Your video service may charge for this.")),
+        ("media_generate", "image_search") => ("Look for pictures on the web?", say("prompt"), None),
+        ("media_generate", _) => ("Make this picture?", say("prompt"), Some("Your picture service may charge for this.")),
+        ("document_create", _) => ("Write this document?", say("output_path"), Some("Vouy saves it in this task's folder.")),
+        ("team_ask", _) => ("Ask several models?", say("prompt"), Some("Each model it asks may charge for this.")),
+        ("tides", "create") => ("Make this Tide?", say("prompt"), say("schedule").map(|_| "It runs on its own on the schedule you see in Tides.")),
+        ("tides", "run") => ("Run this Tide now?", tide, None),
+        ("tides", "resume") => ("Turn this Tide back on?", tide, None),
+        ("tides", "delete" | "remove") => ("Delete this Tide?", tide, None),
+        ("tides", "set_access") => ("Change what this Tide may do?", tide, None),
+        ("memory_manage", _) => ("Change what Vouy remembers?", say("content"), None),
+        _ => return None,
+    })
 }
 
 pub fn asks(open: &BTreeMap<String, Value>) -> Vec<AskView> {
@@ -475,6 +518,39 @@ pub fn asks(open: &BTreeMap<String, Value>) -> Vec<AskView> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tool_questions_say_what_happens() {
+        let msg = |name: &str, input: Value| json!({"toolCall": {"toolCallId": "c1", "name": name, "title": name, "kind": "other", "status": "pending", "rawInput": input}, "options": [{"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"}]});
+        let a = ask("1", &msg("media_generate", json!({"modality": "image", "prompt": "a red fox"})));
+        assert_eq!((a.question.as_str(), a.detail.as_str(), a.about.as_str()), ("Make this picture?", "a red fox", "Your picture service may charge for this."));
+        let a = ask("1", &msg("media_generate", json!({"modality": "audio", "prompt": "hello"})));
+        assert_eq!(a.question, "Make this sound?");
+        let a = ask("1", &msg("document_create", json!({"output_path": "notes/plan.md"})));
+        assert_eq!((a.question.as_str(), a.detail.as_str()), ("Write this document?", "notes/plan.md"));
+        let a = ask("1", &msg("team_ask", json!({"prompt": "Which cache?"})));
+        assert_eq!((a.question.as_str(), a.about.as_str()), ("Ask several models?", "Each model it asks may charge for this."));
+        let a = ask("1", &msg("tides", json!({"action": "delete", "name": "Check the build"})));
+        assert_eq!((a.question.as_str(), a.detail.as_str()), ("Delete this Tide?", "Check the build"));
+        let a = ask("1", &msg("tides", json!({"action": "create", "prompt": "Check the build", "schedule": "daily 09:00"})));
+        assert_eq!(a.question, "Make this Tide?");
+        let a = ask("1", &msg("something_else", json!({})));
+        assert_eq!((a.question.as_str(), a.detail.as_str()), ("Allow this?", "something_else"));
+    }
+
+    #[test]
+    fn a_made_picture_and_sound_get_their_own_rows() {
+        let mut s = Session::default();
+        let made = |id: &str, path: &str| json!({"sessionUpdate": "tool_call", "toolCallId": id, "name": "media_generate", "kind": "other", "title": "media_generate", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": json!({"status": "ok", "path": path}).to_string()}}]});
+        s.apply(&made("p", "/work/aurora/.vouy-media/fox-1.png"));
+        s.apply(&made("a", "/work/aurora/.vouy-media/hello-2.mp3"));
+        s.apply(&made("x", "/etc/passwd"));
+        let r = rows(&s, 0);
+        let media: Vec<&RowKind> = r.changed.iter().map(|r| &r.kind).filter(|k| matches!(k, RowKind::Media { .. })).collect();
+        assert_eq!(media, [&RowKind::Media { path: "/work/aurora/.vouy-media/fox-1.png".into(), sound: false }, &RowKind::Media { path: "/work/aurora/.vouy-media/hello-2.mp3".into(), sound: true }]);
+        assert_eq!(r.order.len(), 3);
+        assert!(rows(&s, s.rev).changed.iter().all(|r| !matches!(r.kind, RowKind::Media { .. })));
+    }
 
     #[test]
     fn steps_in_a_row_become_one_line() {

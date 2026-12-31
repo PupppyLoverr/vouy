@@ -52,6 +52,7 @@ import UIKit
         case .hide(let on): hiding = on
         case .speak(let text, let name, let rate): voice.speak(text, voice: name, rate: rate)
         case .hush: voice.hush()
+        case .play(let path): voice.play(path)
         case .listen(let on): on ? ears.start() : ears.stop()
         case .call(let on, let speaker): voice.call(on, speaker: speaker)
         case .badge(let n): notes.badge(Int(n))

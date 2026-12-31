@@ -33,6 +33,7 @@ mod team;
 mod texts;
 mod texts_bot;
 mod tides;
+pub mod tools;
 mod usage;
 
 pub use git::undo::{mark_begin, mark_end};
@@ -157,6 +158,9 @@ pub async fn helper_on(server: &Server, op: &str, ask: &Value) -> Answer {
 }
 
 pub fn child(op: &str) {
+    if let Some(name) = op.strip_prefix("tool.") {
+        return tools::child_main(name);
+    }
     let mut line = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut line);
     let ask: Value = serde_json::from_str(&line).unwrap_or_default();

@@ -314,7 +314,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             let place = at.trim_start_matches("/work/").rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
             json!({"path": at, "name": look::base(&at), "where": place, "text": text, "language": super::paint::language(&at), "size": text.len(), "hash": hash(&text), "changed": changed, "fresh": false, "lines": lines})
         }
-        "files.picture" if path.contains("/shots/") => return None,
+        "files.picture" if path.contains("/shots/") || path.contains("/.vouy-media/") => return None,
         "files.picture" => {
             let at = abs(path);
             let Some(f) = s.files.get(&at) else { return Some(Err("This file is not there anymore.".into())) };

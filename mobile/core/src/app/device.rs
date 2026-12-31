@@ -160,6 +160,7 @@ pub enum Cmd {
     Hide { on: bool },
     Speak { text: String, voice: String, rate: f32 },
     Hush,
+    Play { path: String },
     Listen { on: bool },
     Call { on: bool, speaker: bool },
     Badge { n: u32 },
