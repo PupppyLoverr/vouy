@@ -1273,6 +1273,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
         "new_folder" => new_folder(&server.config, word("name")).await,
         "new_code" => new_code(&server, &identity),
         "hub" => return hub::serve_phone(server, &mut ws, identity).await,
+        "pet" => return phone::pet::link(server, &mut ws, identity).await,
         "engine" => {
             if matches!(identity, WsIdentity::OrgUser(_)) && !server.org.snapshot().features.allow_desktop_app {
                 Err("Desktop App access is disabled by your organization admin.".into())

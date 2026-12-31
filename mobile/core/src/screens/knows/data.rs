@@ -411,6 +411,13 @@ pub struct PetOne {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
+pub struct PetComputer {
+    pub computer: bool,
+    pub computers: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct Place {
     pub name: String,
 }
@@ -451,5 +458,7 @@ mod tests {
         assert_eq!((hook.project.as_deref(), hook.state.as_str()), (Some("aurora"), "trusted"));
         let s: Scan = strict(json!({"machine": "Office Mac mini", "tools": [{"id": "codex", "name": "Codex", "chats": 3, "projects": 1, "new": 3, "on": false, "picked": true}], "none": ["Aider"], "running": false}));
         assert_eq!((s.tools[0].id.as_str(), s.tools[0].on), ("codex", false));
+        let pet: PetComputer = strict(json!({"computer": true, "computers": 0}));
+        assert!(pet.computer && pet.computers == 0);
     }
 }
