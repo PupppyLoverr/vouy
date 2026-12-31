@@ -269,8 +269,8 @@ pub fn preview(t: &Theme, p: &Value, w: f32, h: f32) -> Node {
     let items: Vec<Value> = p["items"].as_array().cloned().unwrap_or_default();
     let b = &p["box"];
     let (bx, by, bw, bh) = (num(&b[0]), num(&b[1]), num(&b[2]).max(1.), num(&b[3]).max(1.));
-    let z = ((w - 24.) / bw).min((h - 24.) / bh);
-    let v = View { z, x: (w - bw * z) / 2. - bx * z, y: (h - bh * z) / 2. - by * z };
+    let z = ((w - 40.) / bw).min(2. * (h - 24.) / bh);
+    let v = View { z, x: 12. - bx * z, y: 12. - by * z };
     let shape = Shape { id: 0, x: 0., y: 0., w, h, strokes: strokes(t, &items, &v, None) };
     div().inset(0.).child(dots(w, h, 11., 0., 0., hex(0x34343a))).child(drawing(shape).inset(0.)).kids(notes(&items, &v, z < 0.25))
 }
@@ -383,8 +383,8 @@ impl Board {
             [x, y, w, _] => (*x, *y, w.max(1.)),
             _ => (0., 0., cx.room.w),
         };
-        let z = (((cx.room.w - 36.) / bw * 20.).floor() / 20.).clamp(0.1, 1.);
-        let v = View { z, x: 20. - bx * z, y: cx.room.top + 73. - by * z };
+        let z = (((cx.room.w - 36.) / bw * 20.).round() / 20.).min((cx.room.w - 8.) / bw).clamp(0.1, 1.);
+        let v = View { z, x: 19. - bx * z, y: cx.room.top + 75. - by * z };
         self.view = Some(v);
         v
     }

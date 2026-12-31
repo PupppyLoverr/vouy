@@ -60,6 +60,12 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         let id = format!("{}/button", crate::demo::ID);
         app.parts.set::<crate::screens::home::Seen>(|s| s.task = Some(id));
     }
+    if let Route::Design(p) = &route {
+        let mut d = design::Design::new(p);
+        d.sel = Some(1);
+        app.present(d, route.how());
+        return true;
+    }
     app.open(route);
     true
 }

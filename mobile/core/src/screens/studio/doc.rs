@@ -197,17 +197,17 @@ impl Doc {
         }
     }
 
-    fn block(&self, t: &Theme, i: usize, b: &Block) -> Node {
+    fn block(&self, t: &Theme, i: usize, b: &Block, above: f32) -> Node {
         let editing = self.edit.as_ref().filter(|e| e.at == i);
-        let (size, line, weight, ink, top, bottom) = match editing.map_or(b.kind.as_str(), |e| e.kind.as_str()) {
-            "h1" => (30., 36., 600, t.text, 0., 12.),
-            "h2" => (21., 27., 600, t.text, 24., 8.),
-            "h3" => (18., 25., 600, t.text, 18., 6.),
-            "p" => (17., 27., 400, t.soft, 0., 16.),
-            "quote" => (17., 27., 400, t.muted, 0., 12.),
-            "check" => (17., 36., 400, t.soft, 0., 0.),
-            "code" => (14., 21., 400, t.text, 4., 14.),
-            _ => (17., 27., 400, t.soft, 0., 0.),
+        let (size, line, weight, ink, top): (f32, f32, u16, _, f32) = match editing.map_or(b.kind.as_str(), |e| e.kind.as_str()) {
+            "h1" => (30., 36., 600, t.text, 0.),
+            "h2" => (21., 27., 600, t.text, 24.),
+            "h3" => (18., 25., 600, t.text, 18.),
+            "p" => (17., 27., 400, t.soft, 0.),
+            "quote" => (17., 27., 400, t.muted, 0.),
+            "check" => (17., 36., 400, t.soft, 0.),
+            "code" => (14., 21., 400, t.text, 4.),
+            _ => (17., 27., 400, t.soft, 0.),
         };
         let b2 = b.clone();
         let words: Node = match editing {
@@ -246,7 +246,7 @@ impl Doc {
             "image" => image(b.src.clone()).w_full().h(200.).round(12.),
             _ => words,
         };
-        div().mt(top).mb(bottom).key(("b", b.line, i)).child(body)
+        div().mt(top.max(above)).key(("b", b.line, i)).child(body)
     }
 }
 
@@ -258,10 +258,25 @@ impl Screen for Doc {
             return super::waiting(cx, &super::stem(&self.path), got.error, act(|cx| cx.forget("studio")));
         };
         self.saves.sync(&f.stamp);
-        let mut kids: Vec<Node> = f.blocks.iter().enumerate().map(|(i, b)| self.block(&t, i, b)).collect();
+        let mut kids: Vec<Node> = Vec::new();
+        let mut above = 0.;
+        for (i, b) in f.blocks.iter().enumerate() {
+            kids.push(self.block(&t, i, b, above));
+            let next = f.blocks.get(i + 1).map_or("", |x| x.kind.as_str());
+            above = match b.kind.as_str() {
+                "bullet" | "number" | "check" if next != b.kind => 16.,
+                "bullet" | "number" | "check" => 0.,
+                "h1" => 12.,
+                "h2" => 8.,
+                "h3" => 6.,
+                "quote" => 12.,
+                "code" => 14.,
+                _ => 16.,
+            };
+        }
         let n = f.blocks.len();
         if self.edit.as_ref().is_some_and(|e| e.at >= n) {
-            kids.push(self.block(&t, n, &Block { kind: self.edit.as_ref().map_or("p".into(), |e| e.kind.clone()), line: usize::MAX, ..Default::default() }));
+            kids.push(self.block(&t, n, &Block { kind: self.edit.as_ref().map_or("p".into(), |e| e.kind.clone()), line: usize::MAX, ..Default::default() }, above));
         }
         if f.blocks.is_empty() && self.edit.is_none() {
             kids.push(text("Tap to start writing").font(17., 27.).color(t.muted));

@@ -9,8 +9,7 @@ const GAP: f32 = 14.;
 fn chosen(app: &mut App) -> Option<String> {
     let seen = app.parts.get::<crate::screens::home::Seen>().task.clone();
     let rows = app.tasks();
-    seen.filter(|id| rows.iter().any(|r| r.id == *id))
-        .or_else(|| rows.iter().find(|r| r.state == TaskState::Working).or(rows.first()).map(|r| r.id.clone()))
+    seen.or_else(|| rows.iter().find(|r| r.state == TaskState::Working).or(rows.first()).map(|r| r.id.clone()))
 }
 
 fn widths(app: &App) -> Vec<f32> {

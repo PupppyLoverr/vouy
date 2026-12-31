@@ -255,7 +255,7 @@ pub struct DesignFile {
 
 pub struct Design {
     path: String,
-    sel: Option<usize>,
+    pub sel: Option<usize>,
     zoom: f32,
     pan: (f32, f32),
     from: (f32, f32, f32),
@@ -427,14 +427,14 @@ impl Screen for Design {
             stage = stage.child(art);
             if let Some(l) = self.sel.and_then(|i| pic.layers.get(i)) {
                 let (lx, ly, lw, lh) = frame(l, k);
-                let (bx, by) = (x + lx - pic.x * k - 6., y + ly - pic.y * k - 2.);
+                let (bx, by) = (x + lx - pic.x * k - 6., y + ly - pic.y * k);
                 let knob = |n: Node| n.size(10.).bg(white(1.)).border(2., t.info).round(2.);
                 stage = stage.child(
                     div()
                         .abs()
                         .left(bx)
                         .top(by)
-                        .wh(lw + 12., lh + 16.)
+                        .wh(lw + 9., lh + 12.)
                         .border(2., t.info)
                         .key("pick")
                         .child(knob(div().abs().left(-6.).top(-6.)))
@@ -445,7 +445,7 @@ impl Screen for Design {
             }
             names = pic.layers.iter().map(words_of).collect();
         }
-        let fade = div().abs().left(0.).right(0.).top(cx.room.h - 244.).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (116. / 244., t.bg), (1., t.bg)]).key("fade");
+        let fade = div().abs().left(0.).right(0.).top(cx.room.h - 206.).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (90. / 206., t.bg), (1., t.bg)]).key("fade");
         let path = self.path.clone();
         let sel = self.sel;
         let above = (f.format != "html").then(|| {

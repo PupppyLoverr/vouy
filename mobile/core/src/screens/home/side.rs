@@ -205,7 +205,7 @@ impl Screen for Side {
         let foot = row().abs().left(10.).right(10.).bottom(10.).gap(8.).child(search).child(gear);
         let body = scroll().abs().left(0.).right(0.).top(0.).bottom(70.).key("side").child(col().pt(16.).pb(16.).kids(kids));
         if cx.pane {
-            return div().inset(0.).pt(cx.room.top).child(div().abs().left(0.).right(0.).top(cx.room.top).bottom(0.).child(body).child(foot));
+            return div().inset(0.).child(div().abs().left(0.).right(0.).top(cx.room.top - 18.).bottom(0.).child(body).child(foot));
         }
         let w = (cx.room.w - 72.).clamp(248., 318.);
         let panel = kit::thick(div().abs().left(8.).top(cx.room.top + 1.).bottom(8.).w(w).clip(), &t, 34.).key("panel").flag(crate::ui::act::PANEL).child(body).child(foot);

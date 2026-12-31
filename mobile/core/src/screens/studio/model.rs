@@ -85,7 +85,7 @@ pub struct Cam {
 
 impl Default for Cam {
     fn default() -> Self {
-        Self { yaw: 135., pitch: 35.26, zoom: 1., light: 0, inside: false }
+        Self { yaw: 45., pitch: 35.26, zoom: 1.18, light: 0, inside: false }
     }
 }
 
@@ -99,7 +99,7 @@ impl Cam {
     }
 }
 
-const LIGHTS: [V3; 3] = [[-0.2, 1., -0.5], [0.6, 0.8, 0.2], [-0.7, 0.4, -0.6]];
+const LIGHTS: [V3; 3] = [[-0.2, 1., 0.5], [0.6, 0.8, -0.2], [-0.7, 0.4, 0.6]];
 
 pub fn shade(b: f32, t: &Theme) -> Color {
     let (lo, mid, hi) = if t.dark { (hex(0xa8652a), hex(0xd9944a), hex(0xffe3b8)) } else { (hex(0x9c5a22), hex(0xd08a40), hex(0xffd8a0)) };
@@ -240,7 +240,7 @@ pub fn sizes(size: &[f32]) -> String {
     if words.is_empty() { String::new() } else { format!("{} mm", words.join(" × ")) }
 }
 
-const TURNS: [(f32, f32); 4] = [(135., 35.26), (225., 35.26), (180., 10.), (135., 80.)];
+const TURNS: [(f32, f32); 4] = [(45., 35.26), (-45., 35.26), (0., 10.), (45., 80.)];
 
 pub struct Model {
     path: String,
@@ -342,7 +342,7 @@ impl Screen for Model {
         if let Some(m) = f.mesh.as_ref().filter(|m| m.indices.len() / 3 <= 20_000 && !m.positions.is_empty()) {
             can_part = tris == 32;
             let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
-            let shadow = div().abs().left(w / 2. - 120.).top(top + stage_h * 0.72).wh(240., 60.).round(120.).bg(hex(0).alpha(0.35)).blur(22.).key("shadow");
+            let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
             let pick = self.part.filter(|_| can_part).map(|i| part_range(i, tris));
             let s = render(&t, &Mesh { p: &m.positions, i: &m.indices }, &self.cam, w, stage_h, pick);
             stage = stage
@@ -412,7 +412,7 @@ mod tests {
         let s = render(&t, &Mesh { p: &p, i: &i }, &cam, 300., 300., None);
         assert!(!s.is_empty() && s.len() < 32);
         let (f, _, _) = cam.basis();
-        assert!(f[1] > 0. && f[0] > 0. && f[2] < 0.);
+        assert!(f[1] > 0. && f[0] > 0. && f[2] > 0.);
         let top = [0., 1., 0.];
         let a = [0., 12., 0.];
         let b = [0., 12., 30.];
