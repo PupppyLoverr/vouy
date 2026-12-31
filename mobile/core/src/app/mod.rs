@@ -346,6 +346,9 @@ impl App {
     }
 
     pub fn draft(&mut self, key: &str) -> &mut Draft {
+        if self.drafts.len() > 64 && !self.drafts.contains_key(key) {
+            self.drafts.retain(|_, d| *d != Draft::default());
+        }
         self.drafts.entry(key.into()).or_default()
     }
 

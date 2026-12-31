@@ -27,7 +27,8 @@ pub struct Outside {
 
 pub fn start(app: &mut App) {
     app.outside.on = true;
-    front(app, true);
+    app.outside.front = true;
+    app.soon(300, |app| look(app, true));
 }
 
 pub fn front(app: &mut App, on: bool) {
