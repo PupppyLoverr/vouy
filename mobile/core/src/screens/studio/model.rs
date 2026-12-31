@@ -381,21 +381,23 @@ fn grid_lines(w: f32, h: f32, cam: &Cam, ink: Color) -> Stroke {
     Stroke { points: pts, fill: Paint::None, line: Paint::Fixed { color: ink }, width: 1., round: false, even_odd: false, opacity: 1., dash: Vec::new() }
 }
 
-pub fn preview(p: &Value, w: f32, h: f32) -> Node {
+fn preview_mesh(p: &Value) -> (Vec<f32>, Vec<u32>) {
+    let small = Mesh3::deserialize(&p["mesh"]).ok().filter(|m| !m.positions.is_empty() && m.positions.len() <= 36_000 && m.indices.len() / 3 <= 4000);
+    if let Some(m) = small {
+        return (m.positions, m.indices);
+    }
     let size: Vec<f32> = p["size"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(1.) as f32).collect()).unwrap_or_default();
     let (sx, sy, sz) = match size.as_slice() {
         [x, y, z] => (*x, *y, *z),
         _ => (1., 1., 1.),
     };
-    let small = serde_json::from_value::<Mesh3>(p["mesh"].clone()).ok().filter(|m| !m.positions.is_empty() && m.indices.len() / 3 <= 4000);
-    let (pos, idx) = match small {
-        Some(m) => (m.positions, m.indices),
-        None => {
-            let (mut pos, mut idx) = (Vec::new(), Vec::new());
-            cube(&mut pos, &mut idx, [0., 0., 0.], [sx, sy, sz]);
-            (pos, idx)
-        }
-    };
+    let (mut pos, mut idx) = (Vec::new(), Vec::new());
+    cube(&mut pos, &mut idx, [0., 0., 0.], [sx, sy, sz]);
+    (pos, idx)
+}
+
+pub fn preview(p: &Value, w: f32, h: f32) -> Node {
+    let (pos, idx) = preview_mesh(p);
     let t = crate::app::DARK;
     let cam = Cam { zoom: 0.86, ..Default::default() };
     let s = render(&t, &Mesh { p: &pos, i: &idx }, &cam, w, h, None, &Marks::default());
@@ -653,6 +655,24 @@ mod tests {
         assert!(marks.deep.iter().filter(|d| **d).count() >= 32);
         let s = render(&crate::app::DARK, &m, &Cam::default(), 300., 300., Some(1), &marks);
         assert!(!s.is_empty() && s.len() < i.len() / 3);
+    }
+
+    #[test]
+    fn a_tile_draws_a_small_mesh_and_falls_back_to_the_box() {
+        let (p, i) = super::super::demo::bracket();
+        let got = preview_mesh(&serde_json::json!({"size": [80, 120, 30], "mesh": {"positions": p, "indices": i}}));
+        assert_eq!(got.1.len(), i.len());
+        let boxed = preview_mesh(&serde_json::json!({"size": [80, 120, 30]}));
+        assert_eq!(boxed.1.len(), 36);
+        let big = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": vec![0.; 40_000], "indices": vec![0; 30]}}));
+        assert_eq!(big.1.len(), 36);
+        let many = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": [0., 0., 0.], "indices": vec![0; 12_003]}}));
+        assert_eq!(many.1.len(), 36);
+        let odd = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": [0., 0., 0., 1., 0., 0.], "indices": [0, 1, 9, 4_000_000_000u32]}}));
+        let s = render(&crate::app::DARK, &Mesh { p: &odd.0, i: &odd.1 }, &Cam::default(), 100., 100., None, &Marks::default());
+        assert!(s.is_empty());
+        let junk = preview_mesh(&serde_json::json!({"size": "x", "mesh": "y"}));
+        assert_eq!(junk.1.len(), 36);
     }
 
     #[test]
