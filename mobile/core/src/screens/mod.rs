@@ -23,7 +23,7 @@ pub fn build(route: &Route) -> Box<dyn Screen> {
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
     let all = [home::demo, write::demo, tasks::demo, voice::demo, code::demo, studio::demo, crew::demo, knows::demo, settings::demo];
-    all.iter().find_map(|d| d(op, ask)).or_else(|| write::fallback(op, ask))
+    all.iter().find_map(|d| d(op, ask)).or_else(|| home::spare(op, ask)).or_else(|| write::fallback(op, ask))
 }
 
 pub fn preview(name: &str, app: &mut App) {
@@ -36,11 +36,14 @@ pub fn preview(name: &str, app: &mut App) {
     }
 }
 
-pub fn url(_url: &str, _app: &mut App) {}
+pub fn url(url: &str, app: &mut App) {
+    home::url(url, app);
+}
 
 pub fn note(_id: &str, _action: &str, _text: &str, _app: &mut App) {}
 
 pub fn heard(event: &Event, app: &mut App) {
+    home::heard(event, app);
     write::heard(event, app);
 }
 
