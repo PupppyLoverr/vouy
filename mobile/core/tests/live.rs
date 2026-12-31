@@ -191,3 +191,16 @@ fn an_approval_answered_elsewhere_leaves_the_phone() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+#[ignore]
+fn a_server_without_a_trusted_certificate_says_so() {
+    let link = std::env::var("VOUY_LIVE_LINK").expect("VOUY_LIVE_LINK");
+    let bare = link.split("&pin=").next().unwrap().to_string();
+    let dir = std::env::temp_dir().join(format!("vouy-live-bare-{}", std::process::id()));
+    let core = Core::new(dir.to_string_lossy().into(), Arc::new(Vault::default()), Arc::new(Quiet)).unwrap();
+    let said = core.handle().block_on(core.connect(bare, "live".into())).unwrap_err().to_string();
+    assert!(!said.contains("than before"), "{said}");
+    assert!(said.contains("certificate"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

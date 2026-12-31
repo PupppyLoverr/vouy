@@ -141,6 +141,14 @@ fn tls(pin: Option<&str>) -> Result<tokio_rustls::TlsConnector, String> {
     Ok(tokio_rustls::TlsConnector::from(Arc::new(config)))
 }
 
+fn untrusted(pinned: bool) -> &'static str {
+    if pinned {
+        "This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link."
+    } else {
+        "This server's certificate is not one Vouy can trust, so Vouy did not connect. Use the link your server shows: vouy-server link"
+    }
+}
+
 pub async fn open(to: &Address, ask: Value) -> Result<(Line, Value), Refused> {
     let gone = || Refused::Away(format!("{} can't be reached.", to.host));
     let work = async {
@@ -149,7 +157,7 @@ pub async fn open(to: &Address, ask: Value) -> Result<(Line, Value), Refused> {
         let name = ServerName::try_from(to.host.clone()).map_err(|_| Refused::No(BAD.into()))?;
         let stream = tls(to.pin.as_deref()).map_err(Refused::No)?.connect(name, tcp).await.map_err(|e| {
             if e.to_string().contains("certificate") {
-                Refused::No("This server shows another certificate than before, so Vouy did not connect. If you set the server up again, connect with a new link.".into())
+                Refused::No(untrusted(to.pin.is_some()).into())
             } else {
                 gone()
             }
@@ -203,5 +211,11 @@ mod tests {
         let a = Address::read("https://a.example/#token=sekret-token&code=sekret-code").unwrap();
         let shown = format!("{a:?}");
         assert!(!shown.contains("sekret") && shown.contains("a.example"), "{shown}");
+    }
+
+    #[test]
+    fn a_link_without_a_pin_is_not_told_the_certificate_changed() {
+        assert!(untrusted(true).contains("than before"));
+        assert!(!untrusted(false).contains("before"));
     }
 }
