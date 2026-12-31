@@ -339,7 +339,7 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
 
         let outer = l.shadows.filter { !$0.inset }
         let inner = l.shadows.filter { $0.inset }
-        if let s = outer.first {
+        if let s = outer.last {
             layer.shadowColor = solid(s.color)
             layer.shadowOpacity = alphaOf(s.color)
             layer.shadowOffset = CGSize(width: cg(s.x), height: cg(s.y))
@@ -349,7 +349,7 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
             layer.shadowPath = nil
         }
         shades.forEach { $0.removeFromSuperlayer() }
-        shades = outer.dropFirst().map { s in
+        shades = outer.dropLast().map { s in
             let shade = CALayer()
             shade.shadowColor = solid(s.color)
             shade.shadowOpacity = alphaOf(s.color)
@@ -419,11 +419,11 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
     func redress() {
         let l = item?.look ?? plainLook()
         let box = bounds
-        if layer.shadowOpacity > 0, let s = l.shadows.first(where: { !$0.inset }) {
+        if layer.shadowOpacity > 0, let s = l.shadows.last(where: { !$0.inset }) {
             let sp = cg(s.spread)
             layer.shadowPath = roundRect(box.insetBy(dx: -sp, dy: -sp), grown(l.corners, by: s.spread))
         }
-        let extra = Array(l.shadows.filter { !$0.inset }.dropFirst())
+        let extra = Array(l.shadows.filter { !$0.inset }.dropLast())
         for (shade, s) in zip(shades, extra) {
             let sp = cg(s.spread)
             shade.frame = box

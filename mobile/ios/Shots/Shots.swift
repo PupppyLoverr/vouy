@@ -11,7 +11,7 @@ final class Shots: XCTestCase {
             app.launch()
             Thread.sleep(forTimeInterval: 1.2)
             if ["XBrowser"].contains(name) {
-                _ = app.webViews.firstMatch.waitForExistence(timeout: 20)
+                _ = app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 40)
                 Thread.sleep(forTimeInterval: 2)
             }
             let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]

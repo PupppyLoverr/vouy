@@ -124,7 +124,7 @@ final class InsetView: UIView {
             r.shadowOpacity = alphaOf(s.color)
             r.shadowOffset = CGSize(width: cg(s.x), height: cg(s.y))
             r.shadowRadius = cg(s.blur) / 2
-            layer.addSublayer(r)
+            layer.insertSublayer(r, at: 0)
             return r
         }
         setNeedsLayout()
