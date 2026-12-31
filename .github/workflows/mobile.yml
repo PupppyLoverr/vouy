@@ -92,6 +92,9 @@ jobs:
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
           xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance dark || true
           xcrun simctl privacy "${{ steps.sim.outputs.udid }}" grant all uy.vo.mobile || true
+          for tip in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
+            xcrun simctl spawn "${{ steps.sim.outputs.udid }}" defaults write com.apple.keyboard.preferences "$tip" -bool true || true
+          done
           xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
           start="$(date +"%Y-%m-%d %H:%M:%S")"
           export TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')"
