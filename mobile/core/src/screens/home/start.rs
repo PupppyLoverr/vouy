@@ -45,7 +45,7 @@ impl Screen for Welcome {
             .child(kit::mark(64.).color(t.text))
             .child(
                 col()
-                    .mt(36.)
+                    .mt(37.)
                     .font(32., 38.)
                     .weight(600)
                     .track(-0.8)
@@ -344,7 +344,7 @@ impl Screen for Confirm {
         let t = cx.t;
         let back = kit::circ(&t, "back", "Back").tap(|s: &mut Confirm, cx| s.cancel(cx));
         let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).child(back).child(space());
-        let body = div().abs().left(24.).right(24.).top(cx.room.top + 69.);
+        let body = col().px(24.).pt(cx.room.top + 69.).pb(cx.room.bottom + 140.);
         let (body, main) = match &self.step {
             Step::Wait => {
                 let place = cx.core.read_link(self.what.clone()).map(|v| v.place).unwrap_or_default();
@@ -387,6 +387,6 @@ impl Screen for Confirm {
         };
         let cancel = kit::bt(&t, "Cancel", Look::Fill).tap(|s: &mut Confirm, cx| s.cancel(cx));
         let buttons = col().abs().left(20.).right(20.).bottom(cx.room.bottom).gap(10.).kids(main.map(wide)).child(wide(cancel));
-        div().bg(t.bg).child(body).child(top).child(buttons)
+        div().bg(t.bg).child(crate::ui::scroll().inset(0.).key("body").child(body)).child(top).child(buttons)
     }
 }

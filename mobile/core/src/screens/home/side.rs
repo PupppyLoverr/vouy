@@ -121,13 +121,15 @@ impl Screen for Side {
         let mut kids = vec![header];
         if !mates.is_empty() {
             kids.push(text("Talk to").text_size(15.).color(t.muted).pad(2., 18., 6., 18.));
+            let size = ((cx.room.w - 72.).clamp(248., 318.) - 36. - 30.) / 6.;
+            let size = size.min(38.).floor();
             let heads: Vec<Node> = mates
                 .iter()
                 .take(6)
                 .map(|m| {
                     let look = if m.look.is_empty() { m.id.trim_start_matches("crew:").to_string() } else { m.look.clone() };
                     let id = m.id.clone();
-                    kit::head(cx, &look, 38., m.state == "working").say(look.clone()).role(Role::Button).does(move |cx| cx.open(Route::Chat(id.clone())))
+                    kit::head(cx, &look, size, m.state == "working").say(look.clone()).role(Role::Button).does(move |cx| cx.open(Route::Chat(id.clone())))
                 })
                 .collect();
             kids.push(row().between().pad(0., 18., 18., 18.).kids(heads));
