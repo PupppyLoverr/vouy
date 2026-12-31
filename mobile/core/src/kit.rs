@@ -64,6 +64,10 @@ pub fn top(cx: &App, left: Node, title: &str, sub: &str, right: Option<Node>) ->
     row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(left).child(words).kids(right)
 }
 
+pub fn edge(cx: &App) -> f32 {
+    if cx.pane { 24. } else { EDGE }
+}
+
 pub fn hi(words: impl Into<String>, size: f32) -> Node {
     text(words.into()).font(size, (size * 1.06).round()).weight(600).track(-0.022 * size).balance().role(Role::Header)
 }

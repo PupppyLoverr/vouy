@@ -279,7 +279,7 @@ impl Chat {
         let turns = self.turns(&order);
         let ends: HashMap<i64, usize> = turns.iter().enumerate().map(|(i, turn)| (turn.end, i)).collect();
         let busy = matches!(v.state, TaskState::Working | TaskState::Waiting) && self.upto.is_none();
-        let room = (cx.room.w.min(800.) - 40.).max(0.) as u16;
+        let room = (cx.room.w.min(800.) - 2. * kit::edge(cx)).max(0.) as u16;
         let mut kids: Vec<StackRow> = Vec::with_capacity(order.len() + turns.len() + 2);
         if v.older && self.loading && self.upto.is_none() {
             kids.push(one("older", u64::from(t.dark), move || rows::older(&t)));
@@ -312,7 +312,7 @@ impl Chat {
                 let h = hash((&words, files, speaking, t.dark));
                 kids.push(one(("acts", *id), h, move || div().child(rows::actions(&t, words.clone(), undo.clone(), speaking).mt(-4.))));
             }
-            if files > 0 {
+            if files > 0 && !cx.pane {
                 let cwd = cwd.to_string();
                 let h = hash((files, added, removed, &cwd, t.dark));
                 kids.push(one(("changes", *id), h, move || rows::changes(&t, files, added, removed, cwd.clone())));
@@ -322,7 +322,7 @@ impl Chat {
             kids.push(one("empty", u64::from(t.dark), move || text("Nothing here yet. Tell Vouy what to do.").font(17., 26.).color(t.muted)));
         }
         let top = cx.room.top + 69. + if v.online { 0. } else { 34. };
-        let side = ((cx.room.w - 760.) / 2.).max(20.);
+        let side = ((cx.room.w - 760.) / 2.).max(kit::edge(cx));
         let body = col().min_h(cx.room.h).at_end().pad(top, side, pad, side).child(stack(16., kids));
         scroll()
             .inset(0.)
@@ -438,7 +438,7 @@ impl Screen for Chat {
         let pad = if self.writing.on {
             crate::screens::write::low(cx) + 120. + if cx.draft(&key).files.is_empty() { 0. } else { 76. }
         } else {
-            ask.as_ref().map_or(206., ask::room)
+            ask.as_ref().map_or(if cx.pane { 198. } else { 206. }, ask::room)
         };
         let wall = cx.style().chat_wall.clone();
         let mut page = div().key("task");
@@ -458,8 +458,13 @@ impl Screen for Chat {
             page = page.child(kit::top_fade(cx));
         }
         let sub = format!("{} on {}", v.project, super::short(&v.server));
-        let tools = kit::clus(&t, [kit::part("todo", "Plan").go(Route::Plan(self.id.clone())), kit::part("more", "More").go(Route::TaskMenu(self.id.clone()))]);
-        page = page.child(kit::top(cx, kit::back(&t), &v.title, &sub, Some(tools)));
+        if cx.pane {
+            let words = col().abs().left(24.).right(14.).top(20.).key("top").child(text(v.title.clone()).font(17., 21.).weight(600).one_line());
+            page = page.child(words.child(text(sub).font(14., 19.).color(t.muted).one_line()));
+        } else {
+            let tools = kit::clus(&t, [kit::part("todo", "Plan").go(Route::Plan(self.id.clone())), kit::part("more", "More").go(Route::TaskMenu(self.id.clone()))]);
+            page = page.child(kit::top(cx, kit::back(&t), &v.title, &sub, Some(tools)));
+        }
         if !v.online {
             page = page.child(
                 text("Offline. You're seeing what was saved.")

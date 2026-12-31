@@ -404,7 +404,7 @@ impl App {
     }
 
     fn rewide(&mut self) {
-        let ids: Vec<u32> = self.surfaces.iter().filter(|(_, s)| matches!(s.route, Some(Route::Tasks | Route::Task(_) | Route::Changes(_)))).map(|(id, _)| *id).collect();
+        let ids: Vec<u32> = self.surfaces.iter().filter(|(_, s)| matches!(s.route, Some(Route::Tasks | Route::Task(_)))).map(|(id, _)| *id).collect();
         for id in ids {
             let Some(route) = self.surfaces.get(&id).and_then(|s| s.route.clone()) else { continue };
             let screen = self.build(&route);

@@ -136,7 +136,7 @@ pub fn composer<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar, tab: kit::Tab, wall
     }
     let t = cx.t;
     let inside = div().child(pill::<S>(cx, w, b)).child(kit::tab_row(&t, tab));
-    let side = ((cx.room.w - 760.) / 2.).max(kit::EDGE);
+    let side = ((cx.room.w - 760.) / 2.).max(kit::edge(cx));
     let back = if wall { kit::foot_soft(206., crate::ui::rgba(10, 10, 12, 1.)) } else { kit::foot_fade(cx, 232.) };
     div()
         .abs()

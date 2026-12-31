@@ -1,10 +1,10 @@
 mod browser;
-mod changes;
+pub mod changes;
 mod commit;
 mod demo;
 mod file;
 mod files;
-mod look;
+pub mod look;
 mod paint;
 mod projects;
 mod sim;

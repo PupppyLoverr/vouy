@@ -6,6 +6,7 @@ mod doc;
 mod list;
 mod model;
 mod save;
+mod review;
 mod sheet;
 mod tablet;
 
@@ -24,6 +25,7 @@ pub use tablet::wide;
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
+        Route::Review(id) => Box::new(review::Review::new(id)),
         Route::Studio => Box::new(list::Studio::default()),
         Route::Sheet(p) => Box::new(sheet::Sheet::new(p)),
         Route::Doc(p) => Box::new(doc::Doc::new(p)),
