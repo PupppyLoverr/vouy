@@ -10,6 +10,7 @@ struct State {
     stamp: Option<String>,
     busy: bool,
     queue: Vec<Value>,
+    held: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -28,8 +29,12 @@ impl Saves {
     }
 
     pub fn push(&self, app: &mut App, path: &str, edit: Value) {
-        self.now().queue.push(edit);
         let server = app.here();
+        let held = app.guess_hold(&server, "studio");
+        let mut me = self.now();
+        me.queue.push(edit);
+        me.held.extend(held);
+        drop(me);
         self.pump(app, server, path.to_string());
     }
 
@@ -54,16 +59,21 @@ impl Saves {
                 Ok(v) => {
                     me.stamp = v["stamp"].as_str().map(str::to_string);
                     let last = me.queue.is_empty();
+                    let mut held = if last { std::mem::take(&mut me.held) } else { Vec::new() };
                     drop(me);
                     if last {
                         app.guess_at(&server, "studio.read", &args(&path), |old| *old = v);
+                        held.extend(app.guess_hold(&server, "studio"));
+                        app.guess_done(&held, true);
                     }
                     saves.pump(app, server, path);
                 }
                 Err(why) => {
                     me.stamp = None;
                     me.queue.clear();
+                    let held = std::mem::take(&mut me.held);
                     drop(me);
+                    app.guess_done(&held, false);
                     app.sorry(why);
                 }
             }

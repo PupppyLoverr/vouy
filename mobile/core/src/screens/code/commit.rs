@@ -47,11 +47,20 @@ pub struct Commit {
     skip: HashSet<String>,
     busy: bool,
     tries: u8,
+    only: bool,
 }
 
 impl Commit {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, fresh: false, skip: HashSet::new(), busy: false, tries: 0 }
+        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, fresh: false, skip: HashSet::new(), busy: false, tries: 0, only: false }
+    }
+
+    pub fn pull(path: &str) -> Self {
+        Self { pr: Some(true), only: true, ..Self::new(path) }
+    }
+
+    fn kept_key(&self) -> String {
+        format!("{}:{}", if self.only { "pr" } else { "commit" }, self.path)
     }
 
     fn files(&self, all: &Changed) -> Vec<String> {
@@ -102,23 +111,7 @@ impl Commit {
                     return;
                 }
                 cx.post::<Self>("git.push", json!({"path": s.path}), move |s, cx, got| match got {
-                    Ok(_) if pr => {
-                        let ask = json!({"path": s.path, "title": s.title.trim(), "body": s.body.trim()});
-                        cx.post::<Self>("git.pr", ask, |s, cx, got| {
-                            s.busy = false;
-                            match got {
-                                Ok(v) => {
-                                    let n = v["number"].as_u64().unwrap_or(0);
-                                    cx.toast(if v["existing"].as_bool() == Some(true) { format!("Pull request #{n} is up to date") } else { format!("Opened pull request #{n}") });
-                                    if let Some(url) = v["url"].as_str() {
-                                        cx.cmd(Cmd::Visit { url: url.into() });
-                                    }
-                                    cx.back();
-                                }
-                                Err(why) => cx.sorry(format!("Committed and pushed. {why}")),
-                            }
-                        });
-                    }
+                    Ok(_) if pr => s.ask_pr(cx, "Committed and pushed. "),
                     Ok(_) => {
                         s.busy = false;
                         cx.toast(format!("Committed and pushed {}", look::many(n, "file", "files")));
@@ -135,6 +128,33 @@ impl Commit {
                 cx.sorry(why);
             }
         });
+    }
+
+    fn ask_pr(&self, cx: &mut Cx, done: &'static str) {
+        let ask = json!({"path": self.path, "title": self.title.trim(), "body": self.body.trim()});
+        cx.post::<Self>("git.pr", ask, move |s, cx, got| {
+            s.busy = false;
+            match got {
+                Ok(v) => {
+                    s.editing = false;
+                    let n = v["number"].as_u64().unwrap_or(0);
+                    cx.toast(if v["existing"].as_bool() == Some(true) { format!("Pull request #{n} is up to date") } else { format!("Opened pull request #{n}") });
+                    if let Some(url) = v["url"].as_str() {
+                        cx.cmd(Cmd::Visit { url: url.into() });
+                    }
+                    cx.back();
+                }
+                Err(why) => cx.sorry(format!("{done}{why}")),
+            }
+        });
+    }
+
+    fn pull_request(&mut self, cx: &mut Cx) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.ask_pr(cx, "");
     }
 
     fn message(&self, cx: &Cx) -> Node {
@@ -167,27 +187,35 @@ impl Commit {
 
 impl Screen for Commit {
     fn open(&mut self, cx: &mut Cx) {
-        if let Some(words) = kit::kept(cx, &format!("commit:{}", self.path)) {
+        if let Some(words) = kit::kept(cx, &self.kept_key()) {
             let (title, body) = words.split_once('\n').unwrap_or((&words, ""));
             (self.title, self.body, self.editing) = (title.to_string(), body.to_string(), true);
             return;
         }
-        self.write(cx);
+        if !self.only {
+            self.write(cx);
+        }
     }
 
     fn close(&mut self, cx: &mut Cx) {
         let words = format!("{}\n{}", self.title, self.body);
-        kit::keep(cx, &format!("commit:{}", self.path), self.editing.then_some(words.as_str()));
+        kit::keep(cx, &self.kept_key(), self.editing.then_some(words.as_str()));
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        if self.title.is_empty() && !self.writing && !self.editing && (1..3).contains(&self.tries) {
+        if !self.only && self.title.is_empty() && !self.writing && !self.editing && (1..3).contains(&self.tries) {
             self.write(cx);
         }
         let got = cx.get::<Changed>("git.changes", json!({"path": self.path}));
         let all = got.data.clone().unwrap_or_default();
         let branch = all.branch.clone().unwrap_or_default();
+        if self.only && self.tries == 0 && got.data.is_some() {
+            self.tries = 1;
+            if self.title.is_empty() && !self.editing {
+                self.title = titled(&branch);
+            }
+        }
         let pr = self.pr.unwrap_or(all.remote && !matches!(branch.as_str(), "main" | "master" | ""));
         let total = all.files.len();
         let picked = total - all.files.iter().filter(|f| self.skip.contains(&f.file)).count();
@@ -229,6 +257,22 @@ impl Screen for Commit {
             let all = cx.get::<Changed>("git.changes", json!({"path": s.path})).data.map(|d| (*d).clone()).unwrap_or_default();
             s.send(cx, &all, pr && all.remote);
         });
+        if self.only {
+            let ready = !self.title.trim().is_empty() && !self.busy && all.remote;
+            let go = kit::bt(&t, if self.busy { "Working" } else { "Open pull request" }, kit::Look::Main).when(!ready, |n| n.opacity(0.45)).tap(move |s: &mut Self, cx| {
+                if ready {
+                    s.pull_request(cx);
+                }
+            });
+            let mut kids = vec![col().px(18.).pb(10.).child(self.message(cx))];
+            if let (None, Some(why)) = (&got.data, &got.error) {
+                kids.push(text(why.clone()).font(15., 21.).color(t.muted).px(18.).pb(4.));
+                kids.push(row().px(18.).pb(10.).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("git"))));
+            }
+            kids.push(rows.into_iter().next().unwrap_or_else(div));
+            kids.push(look::foot_buttons(&t, cx.room.w, "Cancel", go));
+            return kit::sheet(cx, "Pull request", None, kids);
+        }
         let mut kids = vec![col().px(18.).child(self.message(cx)).child(again)];
         if let (None, Some(why)) = (&got.data, &got.error) {
             kids.push(text(why.clone()).font(15., 21.).color(t.muted).px(18.).pb(4.));
@@ -238,6 +282,15 @@ impl Screen for Commit {
         kids.push(look::foot_buttons(&t, cx.room.w, "Cancel", go));
         kit::sheet(cx, "Commit", None, kids)
     }
+}
+
+fn titled(branch: &str) -> String {
+    if matches!(branch, "" | "main" | "master") {
+        return String::new();
+    }
+    let words = branch.rsplit('/').next().unwrap_or(branch).replace(['-', '_'], " ");
+    let mut chars = words.trim().chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 struct Stage {
@@ -329,5 +382,17 @@ impl Screen for Pick {
         });
         rows.push(make);
         kit::sheet(cx, "Branch", None, [crate::ui::scroll().max_h(420.).child(col().kids(rows))])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::titled;
+
+    #[test]
+    fn a_branch_name_becomes_a_title() {
+        assert_eq!(titled("fix-login"), "Fix login");
+        assert_eq!(titled("vouy/card_spring"), "Card spring");
+        assert_eq!(titled("main"), "");
     }
 }

@@ -419,3 +419,35 @@ fn typing_goes_on_after_a_sheet_with_a_keyboard_of_its_own() {
     assert_eq!(asks(&did(&mut app, item, Did::Tap)), Some(false), "the field rests under the sheet");
     assert_eq!(asks(&leave(&mut app)), Some(true), "and types again after it");
 }
+
+#[test]
+fn an_edit_kept_on_one_server_does_not_show_on_another() {
+    let dir = std::env::temp_dir().join(format!("vouy-commands-{}-kept", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let servers = r#"[{"id":"office","url":"vouy://127.0.0.1:9/?pin=abc","name":"Office","provider":null,"agreed":true},{"id":"home","url":"vouy://127.0.0.2:9/?pin=abd","name":"Home","provider":null,"agreed":true}]"#;
+    std::fs::write(dir.join("servers.json"), servers).expect("servers");
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let rule = "rule:everywhere/AGENTS.md";
+    let on = |app: &mut App, server: &str, f: &dyn Fn(&mut App) -> Option<String>| app.on_server(Some(server.into()), f);
+    on(&mut app, "office", &|a| {
+        vouy_mobile::kit::keep(a, rule, Some("office words"));
+        None
+    });
+    on(&mut app, "home", &|a| {
+        vouy_mobile::kit::keep(a, "commit:/work/aurora", Some("home words"));
+        None
+    });
+    assert_eq!(on(&mut app, "home", &|a| vouy_mobile::kit::kept(a, rule)), None);
+    assert_eq!(on(&mut app, "office", &|a| vouy_mobile::kit::kept(a, rule)).as_deref(), Some("office words"));
+    on(&mut app, "office", &|a| {
+        vouy_mobile::kit::keep(a, rule, Some("again"));
+        None
+    });
+    app.remove_server("office");
+    assert!(!app.drafts.keys().any(|k| k.contains("office")), "removing a server drops what it kept");
+    assert_eq!(on(&mut app, "home", &|a| vouy_mobile::kit::kept(a, "commit:/work/aurora")).as_deref(), Some("home words"));
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -153,6 +153,7 @@ pub struct HelperPage {
     loaded: bool,
     keep: Helper,
     busy: bool,
+    changed: bool,
 }
 
 impl HelperPage {
@@ -162,6 +163,21 @@ impl HelperPage {
 
     pub fn open(name: &str, project: Option<String>) -> Self {
         Self { name: name.into(), project, ..Self::default() }
+    }
+
+    fn kept_key(&self) -> String {
+        if self.fresh { "helper:new".into() } else { format!("helper:{}:{}", self.project.clone().unwrap_or_default(), self.name) }
+    }
+
+    fn take_kept(&mut self, cx: &mut Cx) {
+        let Some(v) = kit::kept(cx, &self.kept_key()).and_then(|w| serde_json::from_str::<Value>(&w).ok()) else { return };
+        let h = &mut self.keep;
+        for (k, field) in [("name", &mut h.name), ("about", &mut h.about), ("prompt", &mut h.prompt)] {
+            if let Some(w) = v[k].as_str() {
+                *field = w.to_string();
+            }
+        }
+        self.changed = true;
     }
 
     fn save(&mut self, cx: &mut Cx) {
@@ -183,6 +199,8 @@ impl HelperPage {
             s.busy = false;
             match got {
                 Ok(_) => {
+                    s.changed = false;
+                    kit::keep(cx, &s.kept_key(), None);
                     cx.toast("Saved");
                     cx.back();
                 }
@@ -236,6 +254,18 @@ impl HelperPage {
 }
 
 impl Screen for HelperPage {
+    fn open(&mut self, cx: &mut Cx) {
+        if self.fresh {
+            self.take_kept(cx);
+        }
+    }
+
+    fn close(&mut self, cx: &mut Cx) {
+        let h = &self.keep;
+        let words = json!({"name": h.name, "about": h.about, "prompt": h.prompt}).to_string();
+        kit::keep(cx, &self.kept_key(), self.changed.then_some(words.as_str()));
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         if !self.loaded {
@@ -247,23 +277,28 @@ impl Screen for HelperPage {
             if let Some(h) = got.data.clone() {
                 self.keep = (*h).clone();
                 self.loaded = true;
+                self.take_kept(cx);
             } else if let Some(n) = super::state(&t, &got, "knows") {
                 return kit::page(cx, kit::list(cx, "", 120., [n]), [top_bar(cx, None)]);
             }
         }
         let h = self.keep.clone();
         let mine = h.place != "project";
-        let field = |head: &str, value: &str, hint: &str, key: &'static str| {
+        let field = |head: &str, value: &str, hint: &str, key: &'static str, pick: fn(&mut Helper) -> &mut String| {
+            let typed = move |s: &mut HelperPage, _: &mut Cx, w: &str| {
+                *pick(&mut s.keep) = w.into();
+                s.changed = true;
+            };
             col()
                 .pad(10., 18., 10., 18.)
                 .child(text(head.to_string()).text_size(14.).color(t.muted))
-                .child(input(value.to_string(), hint.to_string()).font(17., 25.).hint_color(t.faint).key(key))
+                .child(input(value.to_string(), hint.to_string()).font(17., 25.).hint_color(t.faint).key(key).typed(typed))
         };
         let mut card = col().mx(16.).py(4.).round(16.).clip().bg(t.fill);
         if self.fresh {
-            card = card.child(field("Name", &h.name, "test-writer", "name").typed(|s: &mut HelperPage, _cx, w| s.keep.name = w.into())).child(div().h(1.).mx(18.).bg(t.line));
+            card = card.child(field("Name", &h.name, "test-writer", "name", |h| &mut h.name)).child(div().h(1.).mx(18.).bg(t.line));
         }
-        card = card.child(field("What it does", &h.about, "Writes tests for new code", "about").typed(|s: &mut HelperPage, _cx, w| s.keep.about = w.into()));
+        card = card.child(field("What it does", &h.about, "Writes tests for new code", "about", |h| &mut h.about));
         let model = h.model_title.clone().or(h.model.clone()).unwrap_or_else(|| "Same as the task".into());
         let effort = EFFORTS.iter().find(|e| Some(e.0) == h.effort.as_deref()).map_or_else(|| h.effort.clone().unwrap_or_else(|| "Same as the task".into()), |e| e.1.to_string());
         let picks = kit::grp(
@@ -280,7 +315,10 @@ impl Screen for HelperPage {
             .font(16., 23.)
             .hint_color(t.faint)
             .key("prompt")
-            .typed(|s: &mut HelperPage, _cx, w| s.keep.prompt = w.into());
+            .typed(|s: &mut HelperPage, _cx, w| {
+                s.keep.prompt = w.into();
+                s.changed = true;
+            });
         let tools = match &h.tools {
             Some(list) if !list.is_empty() => format!("Tools: {}", list.join(", ")),
             Some(_) => "No tools".into(),
@@ -310,7 +348,10 @@ impl Screen for HelperPage {
                 cx.present(
                     Confirm::new("Delete this helper?", "It goes to the trash on the server.", "Delete", move |cx| {
                         cx.save("knows.helper_delete", json!({"name": name}));
-                        cx.under(|_: &mut HelperPage, cx| cx.back());
+                        cx.under(|s: &mut HelperPage, cx| {
+                            s.changed = false;
+                            cx.back();
+                        });
                     }),
                     How::Sheet,
                 );

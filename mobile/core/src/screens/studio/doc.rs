@@ -122,6 +122,31 @@ pub fn rebuild(text: &str, line: usize, new: &str) -> String {
     lines.join("\n")
 }
 
+fn change(f: &DocFile, at: usize, kind: &str, typed: &str) -> Option<Value> {
+    let words = if kind == "code" { typed.to_string() } else { typed.replace('\n', " ") };
+    match f.blocks.get(at) {
+        Some(b) if b.kind == kind && b.text == words => None,
+        Some(b) if b.kind == "code" => {
+            let mut lines: Vec<String> = f.text.split('\n').map(str::to_string).collect();
+            let start = b.line.min(lines.len());
+            let end = (start + 1..lines.len()).find(|i| lines[*i].trim_start().starts_with("```") || lines[*i].trim_start().starts_with("~~~")).unwrap_or(lines.len());
+            if kind == "code" {
+                lines.splice((start + 1).min(end)..end, words.split('\n').map(str::to_string));
+            } else {
+                lines.splice(start..(end + 1).min(lines.len()), [format!("{}{words}", lead_of(kind, false, 1))]);
+            }
+            Some(json!({"text": lines.join("\n")}))
+        }
+        Some(b) if b.kind == kind => Some(json!({"line": b.line, "text": words})),
+        Some(b) => Some(json!({"text": rebuild(&f.text, b.line, &format!("{}{words}", lead_of(kind, b.done, b.n.max(1))))})),
+        None if !words.trim().is_empty() => {
+            let body = f.text.trim_end_matches('\n');
+            Some(json!({"text": format!("{body}\n\n{}{words}\n", lead_of(kind, false, 1))}))
+        }
+        None => None,
+    }
+}
+
 struct Edit {
     at: usize,
     words: String,
@@ -183,27 +208,12 @@ impl Doc {
         let Some(e) = self.edit.take() else { return };
         cx.blur();
         let Some(f) = Self::data(cx, &self.path).data else { return };
-        let words = e.words.replace('\n', " ");
-        match f.blocks.get(e.at) {
-            Some(b) if b.kind == e.kind && b.text == words => {}
-            Some(b) if b.kind == e.kind => {
-                let (line, w) = (b.line, words.clone());
-                let key = args(&self.path);
-                let at = e.at;
-                cx.guess("studio.read", &key, move |v| v["blocks"][at]["text"] = json!(w));
-                self.send(cx, json!({"line": line, "text": words}));
-            }
-            Some(b) => {
-                let all = rebuild(&f.text, b.line, &format!("{}{words}", lead_of(&e.kind, b.done, b.n.max(1))));
-                self.send(cx, json!({"text": all}));
-            }
-            None if !words.trim().is_empty() => {
-                let body = f.text.trim_end_matches('\n');
-                let all = format!("{body}\n\n{}{words}\n", lead_of(&e.kind, false, 1));
-                self.send(cx, json!({"text": all}));
-            }
-            None => {}
+        let Some(edit) = change(&f, e.at, &e.kind, &e.words) else { return };
+        if let (Some(_), Some(w)) = (edit["line"].as_u64(), edit["text"].as_str()) {
+            let (key, at, w) = (args(&self.path), e.at, w.to_string());
+            cx.guess("studio.read", &key, move |v| v["blocks"][at]["text"] = json!(w));
         }
+        self.send(cx, edit);
     }
 
     fn block(&self, t: &Theme, i: usize, b: &Block, above: f32) -> Node {
@@ -383,5 +393,20 @@ mod tests {
             assert_eq!(parse(&line)[0]["type"], b["type"]);
         }
         assert_eq!(rebuild("a\nb\nc", 1, "## b"), "a\n## b\nc");
+    }
+
+    fn file(text: &str) -> DocFile {
+        let blocks = parse(text).into_iter().filter_map(|b| serde_json::from_value(b).ok()).collect();
+        DocFile { text: text.into(), blocks, ..Default::default() }
+    }
+
+    #[test]
+    fn a_code_block_saves_with_its_line_breaks() {
+        let f = file("# A\n\n```sh\nls\npwd\n```\nend\n");
+        assert_eq!(f.blocks[1].kind, "code");
+        assert_eq!(change(&f, 1, "code", "ls\npwd"), None);
+        assert_eq!(change(&f, 1, "code", "ls -a\npwd\ncd"), Some(json!({"text": "# A\n\n```sh\nls -a\npwd\ncd\n```\nend\n"})));
+        assert_eq!(change(&f, 1, "p", "ls pwd"), Some(json!({"text": "# A\n\nls pwd\nend\n"})));
+        assert_eq!(change(&f, 0, "h1", "B"), Some(json!({"line": 0, "text": "B"})));
     }
 }

@@ -480,7 +480,7 @@ Request: `{"path": "aurora", "title": "Send people back to their page after logi
 {"commit": "3f9a2c1", "title": "Send people back to their page after login", "branch": "fix-login", "files": 3}
 ```
 
-"Commit and push" on XCommit sends `git.commit`, then `git.push`, then `git.pr` when the Open PR switch is on.
+"Commit and push" on XCommit sends `git.commit`, then `git.push`, then `git.pr` when the Open PR switch is on. With nothing to commit, Open PR on XChanges (and More, Open a pull request) shows a sheet with a title made from the branch name and sends only `git.pr`.
 
 ### git.push
 
@@ -492,7 +492,7 @@ Request: `{"path": "aurora"}`. Sets the remote branch the first time.
 
 ### git.pr
 
-Opens a pull request for the current branch. Uses the GitHub CLI when it is installed and signed in on the server, else a GitHub token in the server's environment (`GH_TOKEN` or `GITHUB_TOKEN`; the desktop keeps no GitHub token that can open pull requests). Pushes first when needed. The token is never sent to the phone. Request: `{"path": "aurora", "title": "Send people back to their page after login", "body": "Links to other sites are ignored.\nAdds two tests.", "base": "main"}` (`base` optional: the default branch)
+Opens a pull request for the current branch. Uses the GitHub CLI when it is installed and signed in on the server, else a GitHub token in the server's environment (`GH_TOKEN` or `GITHUB_TOKEN`; the desktop keeps no GitHub token that can open pull requests). Pushes first when needed. The token is never sent to the phone. Request: `{"path": "aurora", "title": "Send people back to their page after login", "body": "Links to other sites are ignored.\nAdds two tests.", "base": "main"}` (`base` optional: the default branch; `title` optional: the last commit's first line)
 
 ```json
 {"url": "https://github.com/sam/aurora/pull/42", "number": 42, "by": "gh"}
