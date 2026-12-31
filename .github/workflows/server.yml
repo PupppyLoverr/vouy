@@ -39,6 +39,8 @@ jobs:
           sleep 4
           LINK=$(docker compose logs vouy | grep -o 'vouy://[^ ]*' | head -1)
           bun smoke.ts "$LINK" boxed || { docker compose logs; exit 1; }
+          LINK=$(docker compose exec -T vouy vouy-server link | grep -o 'vouy://[^ ]*' | head -1)
+          bun smoke_hub.ts "$LINK" docker compose exec -T vouy vouy-server remove smoke-hub || { docker compose logs; exit 1; }
       - name: Publish this half
         if: inputs.publish
         run: |

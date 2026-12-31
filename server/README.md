@@ -50,7 +50,7 @@ In the Vouy app, open **Settings**, **General**, **Your servers**:
 Open **`/admin`** on your server (or the **Admin** view inside `vo.uy/beta` while connected to your server):
 
 - **Hard 10-seat cap**: Enforced server-side on every invite (`POST /api/admin/members`) and Google OAuth login (`403 Org seat limit reached (10/10)`).
-- **Realtime WebSocket sync (`/ws`)**: Toggling features (`allow_web_beta`, `allow_desktop_app`, `allow_terminal`, `allow_browser_preview`, `allow_glide`), toggling providers, or disabling/removing a member immediately broadcasts an `org_update` event and disconnects any active WebSocket session belonging to a disabled or removed user.
+- **Realtime WebSocket sync (`/ws`)**: Toggling features (`allow_web_beta`, `allow_desktop_app`, `allow_mobile_app`, `allow_terminal`, `allow_browser_preview`, `allow_glide`), toggling providers, or disabling/removing a member immediately broadcasts an `org_update` event and disconnects any active WebSocket session belonging to a disabled or removed user.
 - **Last-admin protection**: The server blocks disabling, demoting, or removing the last active admin.
 
 Need a fresh admin session token from the terminal?
@@ -95,6 +95,8 @@ If Caddy, Traefik, Nginx, or Cloudflare Tunnel already gives you `https`, set `V
 | `VOUY_PROVIDER_URL`, `VOUY_PROVIDER_KEY` | Custom OpenAI-compatible provider over `https`. |
 | `VOUY_PROXIED` | `1` when a reverse proxy handles TLS. |
 | `VOUY_LISTEN` | Address and port inside the container (`0.0.0.0:7332` default). |
+| `VOUY_NAME` | The name a phone shows for this server |
+| `VOUY_RUNS` | How many phone tasks may be open at once, 16 if not set |
 
 ## Build it yourself
 

@@ -68,6 +68,7 @@ impl Member {
 pub struct OrgFeatures {
     pub allow_web_beta: bool,
     pub allow_desktop_app: bool,
+    pub allow_mobile_app: bool,
     pub allow_terminal: bool,
     pub allow_browser_preview: bool,
     pub allow_glide: bool,
@@ -78,6 +79,7 @@ impl Default for OrgFeatures {
         Self {
             allow_web_beta: true,
             allow_desktop_app: true,
+            allow_mobile_app: true,
             allow_terminal: true,
             allow_browser_preview: true,
             allow_glide: true,
@@ -90,6 +92,7 @@ impl OrgFeatures {
         json!({
             "allow_web_beta": self.allow_web_beta,
             "allow_desktop_app": self.allow_desktop_app,
+            "allow_mobile_app": self.allow_mobile_app,
             "allow_terminal": self.allow_terminal,
             "allow_browser_preview": self.allow_browser_preview,
             "allow_glide": self.allow_glide,
@@ -101,6 +104,7 @@ impl OrgFeatures {
         Self {
             allow_web_beta: v["allow_web_beta"].as_bool().unwrap_or(d.allow_web_beta),
             allow_desktop_app: v["allow_desktop_app"].as_bool().unwrap_or(d.allow_desktop_app),
+            allow_mobile_app: v["allow_mobile_app"].as_bool().unwrap_or(d.allow_mobile_app),
             allow_terminal: v["allow_terminal"].as_bool().unwrap_or(d.allow_terminal),
             allow_browser_preview: v["allow_browser_preview"].as_bool().unwrap_or(d.allow_browser_preview),
             allow_glide: v["allow_glide"].as_bool().unwrap_or(d.allow_glide),
@@ -1368,6 +1372,9 @@ impl OrgStore {
             if let Some(v) = f.get("allow_desktop_app").and_then(Value::as_bool) {
                 guard.features.allow_desktop_app = v;
             }
+            if let Some(v) = f.get("allow_mobile_app").and_then(Value::as_bool) {
+                guard.features.allow_mobile_app = v;
+            }
             if let Some(v) = f.get("allow_terminal").and_then(Value::as_bool) {
                 guard.features.allow_terminal = v;
             }
@@ -1959,6 +1966,7 @@ let memToken=null,state=null,ws=null,addRole='member';
 const FEATS=[
   ['allow_web_beta','Web Beta'],
   ['allow_desktop_app','Desktop App'],
+  ['allow_mobile_app','Mobile App'],
   ['allow_terminal','Terminal'],
   ['allow_browser_preview','Browser Preview'],
   ['allow_glide','Glide'],

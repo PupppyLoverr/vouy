@@ -1,0 +1,1263 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::time::{sleep, timeout};
+use tokio_tungstenite::tungstenite::{Bytes, Message};
+
+use crate::demo;
+use crate::link::{self, Address, Line, Refused};
+use crate::session::{Kind, Sending, Session};
+use crate::view::{self, AskView, FileChange, OptionView, PlanStep, Row};
+
+const PING: Duration = Duration::from_secs(15);
+const SILENT: Duration = Duration::from_secs(50);
+const CACHED: usize = 100;
+const LIST_PAGES: usize = 4;
+const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
+const OFFLINE: &str = "Not connected to your server.";
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum CoreError {
+    #[error("{reason}")]
+    Failed { reason: String },
+}
+
+pub type CoreResult<T> = Result<T, CoreError>;
+
+impl From<String> for CoreError {
+    fn from(reason: String) -> Self {
+        Self::Failed { reason }
+    }
+}
+
+impl From<&str> for CoreError {
+    fn from(reason: &str) -> Self {
+        Self::Failed { reason: reason.into() }
+    }
+}
+
+#[uniffi::export(with_foreign)]
+pub trait KeyVault: Send + Sync {
+    fn get(&self, server: String) -> Option<String>;
+    fn set(&self, server: String, key: String) -> bool;
+    fn remove(&self, server: String);
+}
+
+#[uniffi::export(with_foreign)]
+pub trait CoreListener: Send + Sync {
+    fn servers_changed(&self);
+    fn tasks_changed(&self);
+    fn task_changed(&self, task: String);
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum Connection {
+    Connecting,
+    Online,
+    Offline,
+    Refused { reason: String },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LinkView {
+    pub place: String,
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ServerView {
+    pub id: String,
+    pub name: String,
+    pub place: String,
+    pub provider: Option<String>,
+    pub line: Connection,
+    pub folders: Vec<String>,
+    pub demo: bool,
+    pub agreed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+pub enum TaskState {
+    Idle,
+    Working,
+    Waiting,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct TaskRow {
+    pub id: String,
+    pub server: String,
+    pub title: String,
+    pub cwd: String,
+    pub project: String,
+    pub state: TaskState,
+    pub detail: Option<String>,
+    pub updated: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CommandView {
+    pub name: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TaskView {
+    pub id: String,
+    pub title: String,
+    pub project: String,
+    pub server: String,
+    pub state: TaskState,
+    pub rev: u64,
+    pub order: Vec<i64>,
+    pub changed: Vec<Row>,
+    pub asks: Vec<AskView>,
+    pub options: Vec<OptionView>,
+    pub commands: Vec<CommandView>,
+    pub plan: Vec<PlanStep>,
+    pub context: Option<u8>,
+    pub added: u32,
+    pub removed: u32,
+    pub older: bool,
+    pub opening: bool,
+    pub online: bool,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct Picture {
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct Pick {
+    pub option: String,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum Answered {
+    Sent,
+    Late,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Saved {
+    id: String,
+    url: String,
+    name: String,
+    provider: Option<String>,
+    #[serde(default)]
+    agreed: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Listed {
+    session: String,
+    title: Option<String>,
+    cwd: String,
+    state: TaskState,
+    detail: Option<String>,
+    updated: Option<i64>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Shelf {
+    rows: Vec<Listed>,
+    folders: Vec<String>,
+    work: String,
+    options: Value,
+}
+
+enum Waits {
+    Reply(oneshot::Sender<Result<Value, String>>),
+    Open(Arc<Task>, bool),
+    Prompt(Arc<Task>, String),
+}
+
+pub(crate) struct Server {
+    saved: Mutex<Saved>,
+    line: Mutex<Connection>,
+    to: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    waits: Mutex<HashMap<u64, Waits>>,
+    next: Mutex<u64>,
+    shelf: Mutex<Shelf>,
+    wake: Notify,
+    hang_up: Notify,
+    gone: Mutex<bool>,
+}
+
+#[derive(Clone)]
+struct Out {
+    key: String,
+    blocks: Value,
+    tried: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Data {
+    cwd: String,
+    sid: Option<String>,
+    run: Option<String>,
+    seq: u64,
+    cursor: Value,
+    state: TaskState,
+    session: Session,
+    #[serde(skip)]
+    fresh: Option<(Session, u64)>,
+    #[serde(skip)]
+    asks: BTreeMap<String, Value>,
+    #[serde(skip)]
+    outbox: Vec<Out>,
+    #[serde(skip)]
+    picks: Vec<(String, String)>,
+    #[serde(skip)]
+    attached: bool,
+    #[serde(skip)]
+    opening: bool,
+    #[serde(skip)]
+    watched: u32,
+    #[serde(skip)]
+    counts: HashMap<i64, (u64, u32, u32)>,
+    #[serde(skip)]
+    note: Option<String>,
+}
+
+#[derive(uniffi::Object)]
+pub struct Task {
+    id: String,
+    server: Arc<Server>,
+    inner: Weak<Inner>,
+    data: Mutex<Data>,
+}
+
+struct Inner {
+    dir: PathBuf,
+    vault: Arc<dyn KeyVault>,
+    listener: Arc<dyn CoreListener>,
+    servers: Mutex<Vec<Arc<Server>>>,
+    tasks: Mutex<HashMap<String, Arc<Task>>>,
+    away: Mutex<bool>,
+    rt: tokio::runtime::Handle,
+}
+
+#[derive(uniffi::Object)]
+pub struct Core {
+    inner: Arc<Inner>,
+    _rt: tokio::runtime::Runtime,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+fn epoch(iso: &str) -> Option<i64> {
+    let n = |a: usize, b: usize| iso.get(a..b)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + n(11, 13)? * 3600 + n(14, 16)? * 60 + n(17, 19)?)
+}
+
+fn random() -> String {
+    let mut raw = [0u8; 16];
+    let _ = getrandom::fill(&mut raw);
+    URL_SAFE_NO_PAD.encode(raw)
+}
+
+fn state_of(v: &Value) -> TaskState {
+    match v.as_str() {
+        Some("working") => TaskState::Working,
+        Some("waiting") => TaskState::Waiting,
+        Some("failed") => TaskState::Failed,
+        _ => TaskState::Idle,
+    }
+}
+
+fn write(path: &Path, value: &impl Serialize) {
+    let Ok(bytes) = serde_json::to_vec(value) else { return };
+    let new = path.with_extension("new");
+    if std::fs::write(&new, bytes).is_ok() {
+        let _ = std::fs::rename(&new, path);
+    }
+}
+
+fn read<T: for<'a> Deserialize<'a>>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+impl Server {
+    fn new(saved: Saved, shelf: Shelf) -> Arc<Self> {
+        Arc::new(Self {
+            saved: Mutex::new(saved),
+            line: Mutex::new(Connection::Connecting),
+            to: Mutex::default(),
+            waits: Mutex::default(),
+            next: Mutex::new(0),
+            shelf: Mutex::new(shelf),
+            wake: Notify::new(),
+            hang_up: Notify::new(),
+            gone: Mutex::new(false),
+        })
+    }
+
+    fn id(&self) -> String {
+        lock(&self.saved).id.clone()
+    }
+
+    fn online(&self) -> bool {
+        *lock(&self.line) == Connection::Online
+    }
+
+    fn send(&self, mut ask: Value, waits: Waits) -> Result<(), String> {
+        let id = {
+            let mut n = lock(&self.next);
+            *n += 1;
+            *n
+        };
+        ask["id"] = json!(id);
+        lock(&self.waits).insert(id, waits);
+        let sent = lock(&self.to).as_ref().is_some_and(|t| t.send(ask.to_string()).is_ok());
+        if !sent {
+            lock(&self.waits).remove(&id);
+            return Err(OFFLINE.into());
+        }
+        Ok(())
+    }
+
+    async fn call(&self, ask: Value) -> Result<Value, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(ask, Waits::Reply(tx))?;
+        rx.await.unwrap_or_else(|_| Err(OFFLINE.into()))
+    }
+
+    fn view(&self) -> ServerView {
+        let (saved, shelf) = (lock(&self.saved), lock(&self.shelf));
+        ServerView {
+            id: saved.id.clone(),
+            name: saved.name.clone(),
+            place: Address::read(&saved.url).map(|a| a.place()).unwrap_or_default(),
+            provider: saved.provider.clone(),
+            line: lock(&self.line).clone(),
+            folders: shelf.folders.iter().map(|f| format!("{}/{f}", shelf.work.trim_end_matches('/'))).collect(),
+            demo: saved.id == demo::ID,
+            agreed: saved.agreed,
+        }
+    }
+}
+
+fn listed(v: &Value) -> Option<Listed> {
+    let ask = (!v["ask"].is_null()).then(|| view::ask("", &json!({"toolCall": v["ask"], "options": []})));
+    Some(Listed {
+        session: v["session"].as_str()?.into(),
+        title: v["title"].as_str().map(crate::session::visible).filter(|t| !t.is_empty()).map(str::to_string),
+        cwd: v["cwd"].as_str().unwrap_or_default().into(),
+        state: state_of(&v["state"]),
+        detail: ask.map(|a| a.detail),
+        updated: v["epoch"].as_i64().or_else(|| epoch(v["updated"].as_str()?)),
+    })
+}
+
+impl Inner {
+    fn server(&self, id: &str) -> Option<Arc<Server>> {
+        lock(&self.servers).iter().find(|s| s.id() == id).cloned()
+    }
+
+    fn save_servers(&self) {
+        let all: Vec<Saved> = lock(&self.servers).iter().map(|s| lock(&s.saved).clone()).filter(|s| s.id != demo::ID).collect();
+        write(&self.dir.join("servers.json"), &all);
+    }
+
+    fn save_shelf(&self, server: &Server) {
+        let id = server.id();
+        if id != demo::ID {
+            write(&self.dir.join(format!("shelf-{id}.json")), &*lock(&server.shelf));
+        }
+    }
+
+    fn tasks_of(&self, server: &Arc<Server>) -> Vec<Arc<Task>> {
+        lock(&self.tasks).values().filter(|t| Arc::ptr_eq(&t.server, server)).cloned().collect()
+    }
+
+    fn task_file(&self, server: &str, session: &str) -> PathBuf {
+        self.dir.join("tasks").join(format!("{}.json", URL_SAFE_NO_PAD.encode(Sha256::digest(format!("{server}/{session}")))))
+    }
+
+    fn start(self: &Arc<Self>, server: Arc<Server>) {
+        let inner = Arc::downgrade(self);
+        self.rt.spawn(async move { keep(inner, server).await });
+    }
+
+    fn set_line(&self, server: &Server, line: Connection) {
+        *lock(&server.line) = line;
+        self.listener.servers_changed();
+    }
+
+    async fn refresh(&self, server: &Arc<Server>) -> Result<(), String> {
+        let folders = server.call(json!({"op": "folders"})).await?;
+        {
+            let mut shelf = lock(&server.shelf);
+            shelf.work = folders["work"].as_str().unwrap_or_default().into();
+            shelf.folders = folders["folders"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
+        }
+        let (mut rows, mut cursor) = (Vec::<Listed>::new(), Value::Null);
+        for _ in 0..LIST_PAGES {
+            let page = server.call(json!({"op": "list", "cursor": cursor})).await?;
+            for row in page["sessions"].as_array().into_iter().flatten().filter_map(listed) {
+                if !rows.iter().any(|r| r.session == row.session) {
+                    rows.push(row);
+                }
+            }
+            cursor = page["next"].clone();
+            if cursor.is_null() {
+                break;
+            }
+        }
+        lock(&server.shelf).rows = rows;
+        self.save_shelf(server);
+        self.listener.tasks_changed();
+        self.listener.servers_changed();
+        Ok(())
+    }
+
+    fn heard(self: &Arc<Self>, server: &Arc<Server>, v: Value) {
+        if let Some(id) = v["id"].as_u64() {
+            let waits = lock(&server.waits).remove(&id);
+            let answer = match v["error"].as_str() {
+                Some(e) => Err(e.to_string()),
+                None => Ok(v["ok"].clone()),
+            };
+            return match waits {
+                Some(Waits::Reply(tx)) => {
+                    let _ = tx.send(answer);
+                }
+                Some(Waits::Open(task, new)) => task.opened(answer, new),
+                Some(Waits::Prompt(task, key)) => task.prompted(&key, answer),
+                None => {}
+            };
+        }
+        if !v["list"].is_null() {
+            if let Some(mut row) = listed(&v["list"]) {
+                let mut shelf = lock(&server.shelf);
+                row.updated = Some(now());
+                shelf.rows.retain(|r| r.session != row.session);
+                shelf.rows.insert(0, row);
+            }
+            return self.listener.tasks_changed();
+        }
+        if let Some(run) = v["run"].as_str() {
+            let task = self.tasks_of(server).into_iter().find(|t| lock(&t.data).run.as_deref() == Some(run));
+            if let Some(task) = task {
+                task.heard(&v);
+            }
+        }
+    }
+
+    fn lost(&self, server: &Arc<Server>) {
+        lock(&server.to).take();
+        let waits: Vec<Waits> = lock(&server.waits).drain().map(|w| w.1).collect();
+        drop(waits);
+        for task in self.tasks_of(server) {
+            let mut d = lock(&task.data);
+            d.attached = false;
+            d.opening = false;
+            d.asks.clear();
+            drop(d);
+            self.listener.task_changed(task.id.clone());
+        }
+    }
+
+    fn task(self: &Arc<Self>, server: &Arc<Server>, session: &str, cwd: &str) -> Arc<Task> {
+        let same = |t: &&Arc<Task>| Arc::ptr_eq(&t.server, server) && lock(&t.data).sid.as_deref() == Some(session);
+        let mut tasks = lock(&self.tasks);
+        if let Some(t) = tasks.values().find(same) {
+            return t.clone();
+        }
+        let id = format!("{}/{session}", server.id());
+        let data = read::<Data>(&self.task_file(&server.id(), session)).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
+        let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
+        tasks.insert(id, task.clone());
+        task
+    }
+
+    fn trim(&self) {
+        let mut files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(self.dir.join("tasks")).into_iter().flatten().flatten()
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+        files.sort();
+        let extra = files.len().saturating_sub(CACHED);
+        for (_, path) in files.into_iter().take(extra) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+type Wire = (mpsc::UnboundedSender<String>, mpsc::UnboundedReceiver<Value>);
+
+fn pump(ws: Line) -> Wire {
+    let (to, mut out) = mpsc::unbounded_channel::<String>();
+    let (into, from) = mpsc::unbounded_channel::<Value>();
+    tokio::spawn(async move {
+        let (mut sink, mut stream) = ws.split();
+        let mut heard = Instant::now();
+        let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+        loop {
+            tokio::select! {
+                line = out.recv() => match line {
+                    Some(line) => if !matches!(timeout(SILENT, sink.send(Message::text(line))).await, Ok(Ok(()))) { break },
+                    None => {
+                        let _ = timeout(Duration::from_secs(1), sink.close()).await;
+                        break;
+                    }
+                },
+                got = stream.next() => match got {
+                    Some(Ok(Message::Text(t))) => {
+                        heard = Instant::now();
+                        if let Ok(v) = serde_json::from_str(&t) && into.send(v).is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                    Some(Ok(_)) => heard = Instant::now(),
+                },
+                _ = ping.tick() => if heard.elapsed() > SILENT || sink.send(Message::Ping(Bytes::new())).await.is_err() { break },
+            }
+        }
+    });
+    (to, from)
+}
+
+async fn dial(inner: &Weak<Inner>, server: &Arc<Server>) -> Result<(Wire, Value), Refused> {
+    let saved = lock(&server.saved).clone();
+    if saved.id == demo::ID {
+        let ((to, out), (into, from)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        tokio::spawn(demo::serve(out, into));
+        return Ok(((to, from), json!({"name": saved.name, "provider": null})));
+    }
+    let key = inner.upgrade().and_then(|i| i.vault.get(saved.id.clone())).ok_or_else(|| Refused::No("The key for this server is not on this phone. Connect with a new link.".into()))?;
+    let to = Address::read(&saved.url).map_err(Refused::No)?;
+    let (ws, hello) = link::open(&to, json!({"do": "hub", "v": 1, "key": key})).await?;
+    Ok((pump(ws), hello))
+}
+
+async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
+    let mut tries = 0;
+    loop {
+        let Some(core) = inner.upgrade() else { return };
+        if *lock(&server.gone) {
+            return;
+        }
+        if *lock(&core.away) {
+            drop(core);
+            server.wake.notified().await;
+            continue;
+        }
+        core.set_line(&server, Connection::Connecting);
+        drop(core);
+        let got = dial(&inner, &server).await;
+        let Some(mut core) = inner.upgrade() else { return };
+        let mut wait = RETRY[tries.min(RETRY.len() - 1)];
+        match got {
+            Ok(((to, mut from), hello)) => {
+                tries = 0;
+                {
+                    let mut saved = lock(&server.saved);
+                    if let Some(n) = hello["name"].as_str().filter(|n| !n.is_empty()) {
+                        saved.name = n.into();
+                    }
+                    saved.provider = hello["provider"].as_str().map(str::to_string);
+                }
+                core.save_servers();
+                *lock(&server.to) = Some(to);
+                core.set_line(&server, Connection::Online);
+                let (c, s) = (core.clone(), server.clone());
+                tokio::spawn(async move { c.refresh(&s).await });
+                for task in core.tasks_of(&server) {
+                    task.attach();
+                }
+                drop(core);
+                let mut cut = None;
+                loop {
+                    tokio::select! {
+                        v = from.recv() => match v {
+                            Some(v) => {
+                                let Some(core) = inner.upgrade() else { return };
+                                if let Some(why) = v["cut"].as_str() {
+                                    cut = Some(why.to_string());
+                                    break;
+                                }
+                                core.heard(&server, v);
+                            }
+                            None => break,
+                        },
+                        _ = server.hang_up.notified() => break,
+                    }
+                }
+                let Some(again) = inner.upgrade() else { return };
+                core = again;
+                core.lost(&server);
+                core.set_line(&server, cut.map_or(Connection::Offline, |reason| Connection::Refused { reason }));
+                wait = 300;
+            }
+            Err(Refused::Away(_)) => {
+                tries += 1;
+                core.set_line(&server, Connection::Offline);
+            }
+            Err(Refused::No(reason)) => {
+                tries += 1;
+                wait = 60_000;
+                core.set_line(&server, Connection::Refused { reason });
+            }
+        }
+        drop(core);
+        tokio::select! { _ = sleep(Duration::from_millis(wait)) => {}, _ = server.wake.notified() => tries = 0 }
+    }
+}
+
+impl Data {
+    fn new(cwd: &str, sid: Option<String>) -> Self {
+        Self {
+            cwd: cwd.into(),
+            sid,
+            run: None,
+            seq: 0,
+            cursor: Value::Null,
+            state: TaskState::Idle,
+            session: Session::default(),
+            fresh: None,
+            asks: BTreeMap::new(),
+            outbox: Vec::new(),
+            picks: Vec::new(),
+            attached: false,
+            opening: false,
+            watched: 0,
+            counts: HashMap::new(),
+            note: None,
+        }
+    }
+
+    fn now(&mut self) -> &mut Session {
+        match &mut self.fresh {
+            Some((s, _)) => s,
+            None => &mut self.session,
+        }
+    }
+
+    fn caught_up(&mut self) {
+        if self.fresh.as_ref().is_some_and(|f| self.seq >= f.1)
+            && let Some((s, _)) = self.fresh.take()
+        {
+            self.session = s;
+            self.counts.clear();
+        }
+    }
+}
+
+impl Task {
+    fn tell(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.listener.task_changed(self.id.clone());
+        }
+    }
+
+    fn attach(self: &Arc<Self>) {
+        let ask = {
+            let mut d = lock(&self.data);
+            let busy = !d.outbox.is_empty() || d.session.items.iter().any(|i| i.waits());
+            if d.attached || d.opening || (d.watched == 0 && !busy) || !self.server.online() {
+                return;
+            }
+            d.opening = true;
+            match &d.sid {
+                Some(sid) => json!({"op": "open", "session": sid, "cwd": d.cwd, "run": d.run, "after": d.seq}),
+                None => json!({"op": "new", "cwd": d.cwd}),
+            }
+        };
+        let new = ask["op"] == "new";
+        if self.server.send(ask, Waits::Open(self.clone(), new)).is_err() {
+            lock(&self.data).opening = false;
+        }
+        self.tell();
+    }
+
+    fn opened(self: &Arc<Self>, answer: Result<Value, String>, new: bool) {
+        let mut d = lock(&self.data);
+        d.opening = false;
+        let v = match answer {
+            Ok(v) => v,
+            Err(e) => {
+                if new {
+                    let keys: Vec<String> = d.outbox.drain(..).map(|o| o.key).collect();
+                    keys.iter().for_each(|k| d.session.mark(k, Sending::Failed));
+                }
+                d.note = Some(e);
+                drop(d);
+                return self.tell();
+            }
+        };
+        d.note = None;
+        d.attached = true;
+        d.sid = v["session"].as_str().map(str::to_string);
+        d.run = v["run"].as_str().map(str::to_string);
+        d.cursor = v["cursor"].clone();
+        d.state = state_of(&v["state"]);
+        if v["reset"] == true {
+            d.seq = 0;
+            let fresh = d.session.fresh();
+            d.fresh = Some((fresh, v["upto"].as_u64().unwrap_or(0)));
+        }
+        let busy = matches!(d.state, TaskState::Working | TaskState::Waiting);
+        let s = d.now();
+        s.running = busy;
+        if let Some(t) = v["title"].as_str().map(crate::session::visible).filter(|t| !t.is_empty()) {
+            s.title = Some(t.into());
+        }
+        s.set_options(&v["options"]);
+        s.commands(&v["commands"]);
+        d.caught_up();
+        let picks = std::mem::take(&mut d.picks);
+        let run = d.run.clone();
+        drop(d);
+        if v["options"].is_array() {
+            lock(&self.server.shelf).options = v["options"].clone();
+        }
+        for (config, value) in picks {
+            let (tx, _) = oneshot::channel();
+            let _ = self.server.send(json!({"op": "option", "run": run, "config": config, "value": value}), Waits::Reply(tx));
+        }
+        self.flush();
+        self.tell();
+    }
+
+    fn flush(self: &Arc<Self>) {
+        let ready: Vec<Value> = {
+            let mut d = lock(&self.data);
+            if !d.attached {
+                return;
+            }
+            let run = d.run.clone();
+            let (go, lost): (Vec<Out>, Vec<Out>) = std::mem::take(&mut d.outbox).into_iter().partition(|o| o.tried.is_none() || o.tried == run);
+            for o in lost {
+                d.now().mark(&o.key, Sending::Failed);
+            }
+            d.outbox = go;
+            d.outbox.iter_mut().for_each(|o| o.tried = run.clone());
+            d.outbox.iter().map(|o| json!({"op": "prompt", "run": run, "key": o.key, "prompt": o.blocks})).collect()
+        };
+        for ask in ready {
+            let key = ask["key"].as_str().unwrap_or_default().to_string();
+            let _ = self.server.send(ask, Waits::Prompt(self.clone(), key));
+        }
+    }
+
+    fn prompted(&self, key: &str, answer: Result<Value, String>) {
+        let mut d = lock(&self.data);
+        d.outbox.retain(|o| o.key != key);
+        match answer {
+            Ok(_) => d.now().mark(key, Sending::Sent),
+            Err(e) => {
+                d.now().mark(key, Sending::Failed);
+                d.note = Some(e);
+            }
+        }
+        drop(d);
+        self.tell();
+    }
+
+    fn heard(&self, v: &Value) {
+        let mut d = lock(&self.data);
+        let mut keep = false;
+        if let Some(seq) = v["seq"].as_u64() {
+            if seq <= d.seq {
+                return;
+            }
+            d.seq = seq;
+            d.now().apply(&v["msg"]["update"]);
+            d.caught_up();
+        } else if let Some(turn) = v["turn"].as_str() {
+            let start = turn == "start";
+            let failed = v["error"].as_str().map(str::to_string);
+            d.state = if start { TaskState::Working } else if failed.is_some() { TaskState::Failed } else { TaskState::Idle };
+            let s = d.now();
+            if start {
+                s.start_turn();
+            } else {
+                s.end_turn();
+                keep = true;
+            }
+            if let Some(e) = failed {
+                s.error(&e);
+            }
+        } else if let Some(ask) = v["ask"].as_str() {
+            if v["open"] == true {
+                d.asks.insert(ask.into(), v["msg"].clone());
+                d.state = TaskState::Waiting;
+            } else {
+                d.asks.remove(ask);
+                if d.asks.is_empty() && d.state == TaskState::Waiting {
+                    d.state = TaskState::Working;
+                }
+            }
+        } else if v["options"].is_array() {
+            d.now().set_options(&v["options"]);
+            lock(&self.server.shelf).options = v["options"].clone();
+        } else if v["over"] == true {
+            d.attached = false;
+            d.asks.clear();
+            if d.now().running {
+                let why = v["error"].as_str().filter(|e| !e.is_empty()).unwrap_or("The engine stopped.").to_string();
+                d.now().end_turn();
+                d.now().error(&why);
+                d.state = TaskState::Failed;
+            }
+        } else if let Some(e) = v["error"].as_str() {
+            d.note = Some(e.into());
+        }
+        drop(d);
+        if keep {
+            self.save();
+        }
+        self.tell();
+    }
+
+    fn save(&self) {
+        let Some(inner) = self.inner.upgrade() else { return };
+        if self.server.id() == demo::ID {
+            return;
+        }
+        let d = lock(&self.data);
+        if let Some(sid) = d.sid.as_deref().filter(|_| d.fresh.is_none()) {
+            write(&inner.task_file(&self.server.id(), sid), &*d);
+        }
+    }
+
+    fn run(&self) -> Result<String, String> {
+        let d = lock(&self.data);
+        d.run.clone().filter(|_| d.attached).ok_or_else(|| OFFLINE.to_string())
+    }
+
+    async fn ask(self: &Arc<Self>, ask: Value) -> CoreResult<Value> {
+        let (tx, rx) = oneshot::channel();
+        self.server.send(ask, Waits::Reply(tx))?;
+        Ok(rx.await.unwrap_or_else(|_| Err("The connection dropped. Try again.".into()))?)
+    }
+}
+
+fn blocks(text: &str, pictures: &[Picture]) -> Value {
+    let mut all: Vec<Value> = pictures.iter().map(|p| json!({"type": "image", "mimeType": p.mime, "data": STANDARD.encode(&p.data)})).collect();
+    if !text.trim().is_empty() {
+        all.push(json!({"type": "text", "text": text}));
+    }
+    Value::Array(all)
+}
+
+#[uniffi::export]
+impl Task {
+    pub fn id(&self) -> String {
+        self.id.clone()
+    }
+
+    pub fn watch(self: Arc<Self>) {
+        lock(&self.data).watched += 1;
+        self.attach();
+    }
+
+    pub fn unwatch(self: Arc<Self>) {
+        self.save();
+        let run = {
+            let mut d = lock(&self.data);
+            d.watched = d.watched.saturating_sub(1);
+            if d.watched > 0 || !d.attached || !d.outbox.is_empty() {
+                return;
+            }
+            d.attached = false;
+            d.run.clone()
+        };
+        let (tx, _) = oneshot::channel();
+        let _ = self.server.send(json!({"op": "leave", "run": run}), Waits::Reply(tx));
+    }
+
+    pub fn view(&self, since: u64) -> TaskView {
+        let mut guard = lock(&self.data);
+        let d = &mut *guard;
+        let rows = view::rows(&d.session, since);
+        let (mut added, mut removed) = (0, 0);
+        for item in &d.session.items {
+            let Kind::Tool(c) = &item.kind else { continue };
+            if c.kind != "edit" || c.status != "completed" {
+                continue;
+            }
+            let entry = d.counts.entry(item.id).or_insert((0, 0, 0));
+            if entry.0 != item.rev {
+                let all: Vec<FileChange> = c.diffs.iter().map(view::file_change).collect();
+                *entry = (item.rev, all.iter().map(|f| f.added).sum(), all.iter().map(|f| f.removed).sum());
+            }
+            added += entry.1;
+            removed += entry.2;
+        }
+        let first = d.session.items.iter().find_map(|i| if let Kind::User { text, .. } = &i.kind { text.lines().next() } else { None });
+        TaskView {
+            id: self.id.clone(),
+            title: d.session.title.clone().or_else(|| first.map(|t| t.chars().take(60).collect())).unwrap_or_else(|| "New task".into()),
+            project: view::base(&d.cwd).into(),
+            server: lock(&self.server.saved).name.clone(),
+            state: d.state,
+            rev: d.session.rev,
+            order: rows.order,
+            changed: rows.changed,
+            asks: view::asks(&d.asks),
+            options: d.session.options.iter().map(view::option_view).collect(),
+            commands: d.session.commands.iter().map(|c| CommandView { name: c.0.clone(), detail: c.1.clone() }).collect(),
+            plan: view::plan(&d.session),
+            context: d.session.usage.filter(|u| u.1 > 0).map(|u| (u.0 * 100 / u.1).min(100) as u8),
+            added,
+            removed,
+            older: !d.cursor.is_null(),
+            opening: d.opening || d.fresh.is_some(),
+            online: self.server.online(),
+            note: d.session.recovery.clone().or_else(|| d.note.clone()),
+        }
+    }
+
+    pub fn changes(&self) -> Vec<FileChange> {
+        view::changes(&lock(&self.data).session)
+    }
+
+    pub fn send(self: Arc<Self>, text: String, pictures: Vec<Picture>) {
+        let blocks = blocks(&text, &pictures);
+        if blocks.as_array().is_none_or(Vec::is_empty) {
+            return;
+        }
+        let key = random();
+        {
+            let mut d = lock(&self.data);
+            d.note = None;
+            let n = pictures.len() as u32;
+            if let Some((fresh, _)) = &mut d.fresh {
+                fresh.queue(&text, n, &key);
+            }
+            d.session.queue(&text, n, &key);
+            d.outbox.push(Out { key, blocks, tried: None });
+        }
+        self.attach();
+        self.flush();
+        self.tell();
+    }
+
+    pub fn retry(self: Arc<Self>, key: String) {
+        let text = {
+            let mut d = lock(&self.data);
+            let text = d.session.items.iter().find_map(|i| match &i.kind {
+                Kind::User { key: Some(k), text, sending: Sending::Failed, .. } if *k == key => Some(text.clone()),
+                _ => None,
+            });
+            d.session.forget(&key);
+            text
+        };
+        if let Some(text) = text {
+            self.send(text, vec![]);
+        }
+    }
+
+    pub fn discard(&self, key: String) {
+        let mut d = lock(&self.data);
+        d.outbox.retain(|o| o.key != key);
+        d.session.forget(&key);
+        drop(d);
+        self.tell();
+    }
+
+    pub fn dismiss_note(&self) {
+        lock(&self.data).note = None;
+        self.tell();
+    }
+
+    pub async fn stop(self: Arc<Self>) -> CoreResult<()> {
+        let run = self.run()?;
+        self.ask(json!({"op": "stop", "run": run})).await.map(drop)
+    }
+
+    pub async fn answer(self: Arc<Self>, ask: String, choice: String) -> CoreResult<Answered> {
+        let run = self.run()?;
+        let v = self.ask(json!({"op": "answer", "run": run, "ask": ask, "option": choice})).await?;
+        lock(&self.data).asks.remove(&ask);
+        self.tell();
+        Ok(if v["gone"] == true { Answered::Late } else { Answered::Sent })
+    }
+
+    pub async fn set_option(self: Arc<Self>, option: String, value: String) -> CoreResult<()> {
+        let run = self.run()?;
+        self.ask(json!({"op": "option", "run": run, "config": option, "value": value})).await.map(drop)
+    }
+
+    pub async fn rename(self: Arc<Self>, title: String) -> CoreResult<()> {
+        let run = self.run()?;
+        self.ask(json!({"op": "rename", "run": run, "title": title})).await?;
+        let mut d = lock(&self.data);
+        d.session.title = Some(title);
+        d.session.touch();
+        drop(d);
+        self.tell();
+        Ok(())
+    }
+
+    pub async fn load_older(self: Arc<Self>) -> CoreResult<bool> {
+        let (run, cursor) = (self.run()?, lock(&self.data).cursor.clone());
+        if cursor.is_null() {
+            return Ok(false);
+        }
+        let v = self.ask(json!({"op": "history", "run": run, "cursor": cursor})).await?;
+        let mut d = lock(&self.data);
+        if d.cursor != cursor {
+            return Ok(true);
+        }
+        d.cursor = v["cursor"].clone();
+        if let Some(updates) = v["updates"].as_array() {
+            d.session.older(updates);
+        }
+        let more = !d.cursor.is_null();
+        drop(d);
+        self.tell();
+        Ok(more)
+    }
+}
+
+#[uniffi::export]
+impl Core {
+    #[uniffi::constructor]
+    pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vouy").build().map_err(|e| e.to_string())?;
+        let inner = Arc::new(Inner { dir, vault, listener, servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone() });
+        inner.trim();
+        for saved in read::<Vec<Saved>>(&inner.dir.join("servers.json")).unwrap_or_default() {
+            let shelf = read(&inner.dir.join(format!("shelf-{}.json", saved.id))).unwrap_or_default();
+            let server = Server::new(saved, shelf);
+            lock(&inner.servers).push(server.clone());
+            inner.start(server);
+        }
+        Ok(Arc::new(Self { inner, _rt: rt }))
+    }
+
+    pub fn start_demo(&self) {
+        if self.inner.server(demo::ID).is_some() {
+            return;
+        }
+        let server = Server::new(Saved { id: demo::ID.into(), url: String::new(), name: "Demo".into(), provider: None, agreed: true }, Shelf::default());
+        lock(&self.inner.servers).push(server.clone());
+        self.inner.start(server);
+    }
+
+    pub fn read_link(&self, link: String) -> CoreResult<LinkView> {
+        let a = Address::read(&link)?;
+        Ok(LinkView { place: a.place(), pinned: a.pin.is_some() })
+    }
+
+    pub async fn connect(&self, link: String, device: String) -> CoreResult<ServerView> {
+        let to = Address::read(&link)?;
+        let inner = self.inner.clone();
+        let (tx, rx) = oneshot::channel();
+        self.inner.rt.spawn(async move {
+            let work = async {
+                let key = link::pair(&to, &device).await.map_err(Refused::text)?;
+                let old = lock(&inner.servers).iter().find(|s| Address::read(&lock(&s.saved).url).is_ok_and(|a| a.place() == to.place())).cloned();
+                let id = old.as_ref().map_or_else(random, |s| s.id());
+                if !inner.vault.set(id.clone(), key.clone()) {
+                    return Err("This phone could not save the key.".to_string());
+                }
+                let (_, hello) = link::open(&to, json!({"do": "hub", "v": 1, "key": key})).await.map_err(|e| {
+                    if old.is_none() {
+                        inner.vault.remove(id.clone());
+                    }
+                    e.text()
+                })?;
+                let saved = Saved { id, url: to.url(), name: hello["name"].as_str().unwrap_or(&to.host).into(), provider: hello["provider"].as_str().map(str::to_string), agreed: false };
+                let server = match old {
+                    Some(s) => {
+                        *lock(&s.saved) = saved;
+                        s.wake.notify_one();
+                        s
+                    }
+                    None => {
+                        let s = Server::new(saved, Shelf::default());
+                        lock(&inner.servers).push(s.clone());
+                        inner.start(s.clone());
+                        s
+                    }
+                };
+                inner.save_servers();
+                inner.listener.servers_changed();
+                Ok(server.view())
+            };
+            let _ = tx.send(work.await);
+        });
+        Ok(rx.await.unwrap_or_else(|_| Err("Connecting stopped.".into()))?)
+    }
+
+    pub fn agree(&self, server: String) {
+        if let Some(s) = self.inner.server(&server) {
+            lock(&s.saved).agreed = true;
+            self.inner.save_servers();
+            self.inner.listener.servers_changed();
+        }
+    }
+
+    pub fn servers(&self) -> Vec<ServerView> {
+        lock(&self.inner.servers).iter().map(|s| s.view()).collect()
+    }
+
+    pub fn remove_server(&self, id: String) {
+        let Some(server) = self.inner.server(&id) else { return };
+        *lock(&server.gone) = true;
+        server.hang_up.notify_one();
+        server.wake.notify_one();
+        lock(&self.inner.servers).retain(|s| !Arc::ptr_eq(s, &server));
+        self.inner.vault.remove(id.clone());
+        let sessions: Vec<String> = lock(&server.shelf).rows.iter().map(|r| r.session.clone()).collect();
+        for session in sessions {
+            let _ = std::fs::remove_file(self.inner.task_file(&id, &session));
+        }
+        let _ = std::fs::remove_file(self.inner.dir.join(format!("shelf-{id}.json")));
+        lock(&self.inner.tasks).retain(|_, t| !Arc::ptr_eq(&t.server, &server));
+        self.inner.save_servers();
+        self.inner.listener.servers_changed();
+        self.inner.listener.tasks_changed();
+    }
+
+    pub fn tasks(&self) -> Vec<TaskRow> {
+        let mut all: Vec<TaskRow> = Vec::new();
+        for server in lock(&self.inner.servers).iter() {
+            let id = server.id();
+            for r in &lock(&server.shelf).rows {
+                all.push(TaskRow {
+                    id: format!("{id}/{}", r.session),
+                    server: id.clone(),
+                    title: r.title.clone().unwrap_or_else(|| "New task".into()),
+                    project: view::base(&r.cwd).into(),
+                    cwd: r.cwd.clone(),
+                    state: r.state,
+                    detail: r.detail.clone(),
+                    updated: r.updated,
+                });
+            }
+        }
+        all.sort_by_key(|r| std::cmp::Reverse(r.updated));
+        all
+    }
+
+    pub async fn refresh(&self) {
+        let (tx, rx) = oneshot::channel();
+        let inner = self.inner.clone();
+        self.inner.rt.spawn(async move {
+            let all = lock(&inner.servers).clone();
+            for server in all {
+                if server.online() {
+                    let _ = timeout(Duration::from_secs(10), inner.refresh(&server)).await;
+                } else {
+                    server.wake.notify_one();
+                }
+            }
+            let _ = tx.send(());
+        });
+        let _ = rx.await;
+    }
+
+    pub async fn new_folder(&self, server: String, name: String) -> CoreResult<String> {
+        let server = self.inner.server(&server).ok_or("That server was removed.")?;
+        let v = server.call(json!({"op": "new_folder", "name": name})).await?;
+        let path = v["path"].as_str().unwrap_or_default().to_string();
+        let name = view::base(&path).to_string();
+        let mut shelf = lock(&server.shelf);
+        if !shelf.folders.contains(&name) {
+            shelf.folders.push(name);
+            shelf.folders.sort_by_key(|f| f.to_lowercase());
+        }
+        drop(shelf);
+        self.inner.listener.servers_changed();
+        Ok(path)
+    }
+
+    pub fn start_options(&self, server: String) -> Vec<OptionView> {
+        self.inner.server(&server).map(|s| crate::session::options_of(&lock(&s.shelf).options).iter().map(view::option_view).collect()).unwrap_or_default()
+    }
+
+    pub fn new_task(&self, server: String, cwd: String, text: String, pictures: Vec<Picture>, picks: Vec<Pick>) -> CoreResult<Arc<Task>> {
+        let server = self.inner.server(&server).ok_or("That server was removed.")?;
+        let id = format!("{}/new-{}", server.id(), random());
+        let mut data = Data::new(&cwd, None);
+        data.picks = picks.into_iter().map(|p| (p.option, p.value)).collect();
+        let task = Arc::new(Task { id: id.clone(), server, inner: Arc::downgrade(&self.inner), data: Mutex::new(data) });
+        lock(&self.inner.tasks).insert(id, task.clone());
+        task.clone().send(text, pictures);
+        Ok(task)
+    }
+
+    pub fn open_task(&self, id: String) -> CoreResult<Arc<Task>> {
+        if let Some(t) = lock(&self.inner.tasks).get(&id) {
+            return Ok(t.clone());
+        }
+        let (server, session) = id.split_once('/').ok_or("That task is not here.")?;
+        let server = self.inner.server(server).ok_or("That server was removed.")?;
+        let row = lock(&server.shelf).rows.iter().find(|r| r.session == session).cloned();
+        let row = row.ok_or("That task is not here any more.")?;
+        let task = self.inner.task(&server, session, &row.cwd);
+        let mut d = lock(&task.data);
+        if d.session.title.is_none() {
+            d.session.title = row.title;
+        }
+        drop(d);
+        Ok(task)
+    }
+
+    pub fn on_foreground(&self) {
+        *lock(&self.inner.away) = false;
+        for s in lock(&self.inner.servers).iter() {
+            s.wake.notify_one();
+        }
+    }
+
+    pub fn on_background(&self) {
+        *lock(&self.inner.away) = true;
+        let tasks: Vec<Arc<Task>> = lock(&self.inner.tasks).values().cloned().collect();
+        for t in tasks.iter().filter(|t| lock(&t.data).watched > 0) {
+            t.save();
+        }
+        let servers = lock(&self.inner.servers).clone();
+        for s in servers {
+            self.inner.save_shelf(&s);
+            if s.id() != demo::ID && s.online() {
+                s.hang_up.notify_one();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_read() {
+        assert_eq!(epoch("1970-01-02T00:00:01.000Z"), Some(86_401));
+        assert_eq!(epoch("2026-12-31T05:04:44Z"), Some(1_798_693_484));
+        assert_eq!(epoch("soon"), None);
+    }
+}

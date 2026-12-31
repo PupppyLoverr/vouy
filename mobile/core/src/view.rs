@@ -1,0 +1,416 @@
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+use similar::{ChangeTag, TextDiff};
+
+use crate::markdown::{Block, blocks};
+use crate::session::{Call, ConfigOption, Diff, Item, Kind, Sending, Session};
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DiffLine {
+    pub sign: i8,
+    pub number: u32,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FileChange {
+    pub path: String,
+    pub added: u32,
+    pub removed: u32,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum StepIcon {
+    Terminal,
+    Edit,
+    Read,
+    Search,
+    Web,
+    Think,
+    Agent,
+    Tool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct StepView {
+    pub id: String,
+    pub icon: StepIcon,
+    pub verb: String,
+    pub label: String,
+    pub running: bool,
+    pub failed: bool,
+    pub output: String,
+    pub files: Vec<FileChange>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum RowKind {
+    User { text: String, pictures: u32, key: Option<String>, waiting: bool, failed: bool },
+    Answer { blocks: Vec<Block>, text: String },
+    Steps { summary: String, running: bool, failed: bool, steps: Vec<StepView> },
+    Notice { warning: bool, title: String, detail: Option<String> },
+    Error { text: String },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Row {
+    pub id: i64,
+    pub kind: RowKind,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChoiceView {
+    pub value: String,
+    pub name: String,
+    pub group: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct OptionView {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub current: String,
+    pub current_name: String,
+    pub choices: Vec<ChoiceView>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AskChoice {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct AskView {
+    pub id: String,
+    pub question: String,
+    pub detail: String,
+    pub choices: Vec<AskChoice>,
+    pub files: Vec<FileChange>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PlanStep {
+    pub text: String,
+    pub status: String,
+}
+
+pub fn option_view(o: &ConfigOption) -> OptionView {
+    OptionView {
+        id: o.id.clone(),
+        name: o.name.clone(),
+        category: o.category.clone(),
+        current: o.current.clone(),
+        current_name: o.choices.iter().find(|c| c.value == o.current).map_or_else(|| o.current.clone(), |c| c.name.clone()),
+        choices: o.choices.iter().map(|c| ChoiceView { value: c.value.clone(), name: c.name.clone(), group: c.group.clone() }).collect(),
+    }
+}
+
+pub fn base(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+pub fn file_change(d: &Diff) -> FileChange {
+    let old = d.old.as_deref().unwrap_or_default();
+    let diff = TextDiff::from_lines(old, &d.new);
+    let (mut added, mut removed, mut lines) = (0, 0, Vec::new());
+    for group in diff.grouped_ops(3) {
+        if !lines.is_empty() {
+            lines.push(DiffLine { sign: 2, number: 0, text: String::new() });
+        }
+        for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
+            let (sign, number) = match change.tag() {
+                ChangeTag::Delete => (-1, change.old_index()),
+                ChangeTag::Insert => (1, change.new_index()),
+                ChangeTag::Equal => (0, change.new_index()),
+            };
+            added += u32::from(sign == 1);
+            removed += u32::from(sign == -1);
+            if lines.len() < 400 {
+                lines.push(DiffLine { sign, number: number.map_or(0, |n| n as u32 + 1), text: change.value().trim_end_matches(['\n', '\r']).replace('\t', "    ") });
+            }
+        }
+    }
+    FileChange { path: d.path.clone(), added, removed, lines }
+}
+
+pub fn changes(session: &Session) -> Vec<FileChange> {
+    let mut all: Vec<FileChange> = Vec::new();
+    for item in &session.items {
+        let Kind::Tool(c) = &item.kind else { continue };
+        if c.kind != "edit" || c.status != "completed" {
+            continue;
+        }
+        for d in &c.diffs {
+            let new = file_change(d);
+            match all.iter_mut().find(|f| f.path == new.path) {
+                Some(f) => {
+                    f.added += new.added;
+                    f.removed += new.removed;
+                    if !new.lines.is_empty() {
+                        f.lines.push(DiffLine { sign: 2, number: 0, text: String::new() });
+                        f.lines.extend(new.lines);
+                    }
+                }
+                None => all.push(new),
+            }
+        }
+    }
+    all
+}
+
+fn label(c: &Call) -> String {
+    let word = |k: &str| c.input[k].as_str().filter(|t| !t.trim().is_empty());
+    let list = c.input["paths"].as_array().or(c.input["files"].as_array()).map(|l| l.iter().filter_map(|p| p.as_str().or(p["path"].as_str())).map(base).collect::<Vec<_>>().join(", "));
+    let path = word("path").or(word("file_path")).or(c.locations.first().map(String::as_str));
+    let text = match c.kind.as_str() {
+        "execute" => word("command").or(word("cmd")).map(str::to_string),
+        "read" | "edit" | "delete" | "move" => path.map(|p| base(p).to_string()).or(list).or_else(|| c.diffs.first().map(|d| base(&d.path).into())),
+        "search" => word("query").or(word("pattern")).map(str::to_string).or_else(|| path.map(str::to_string)),
+        "fetch" => word("url").map(str::to_string),
+        _ => None,
+    };
+    let text = text.filter(|t| !t.is_empty()).unwrap_or_else(|| c.title.clone());
+    let first = text.lines().next().unwrap_or_default();
+    first.chars().take(200).collect()
+}
+
+fn icon(c: &Call) -> StepIcon {
+    let title = c.title.to_lowercase();
+    match c.kind.as_str() {
+        "execute" => StepIcon::Terminal,
+        "edit" | "delete" | "move" => StepIcon::Edit,
+        "read" => StepIcon::Read,
+        "search" => StepIcon::Search,
+        "fetch" => StepIcon::Web,
+        "think" => StepIcon::Think,
+        _ if title.contains("subagent") || title.starts_with("agent") || title.starts_with("task") => StepIcon::Agent,
+        _ => StepIcon::Tool,
+    }
+}
+
+fn verb(c: &Call, running: bool) -> &'static str {
+    match (c.kind.as_str(), running) {
+        ("execute", true) => "Running",
+        ("execute", _) => "Ran",
+        ("edit", true) => "Editing",
+        ("edit", _) => "Edited",
+        ("read", true) => "Reading",
+        ("read", _) => "Read",
+        ("search", true) => "Searching",
+        ("search", _) => "Searched",
+        ("fetch", true) => "Opening",
+        ("fetch", _) => "Opened",
+        ("delete", _) => "Deleted",
+        ("move", _) => "Moved",
+        _ => "",
+    }
+}
+
+fn summary(items: &[&Item], running: bool) -> String {
+    let calls: Vec<&Call> = items.iter().filter_map(|i| if let Kind::Tool(c) = &i.kind { Some(c) } else { None }).collect();
+    if calls.is_empty() {
+        let secs: u32 = items.iter().filter_map(|i| if let Kind::Thought { secs, .. } = &i.kind { *secs } else { None }).sum();
+        return if running { "Thinking".into() } else if secs > 0 { format!("Thought for {secs}s") } else { "Thought".into() };
+    }
+    if running {
+        return if calls.len() == 1 { "Working on 1 step".into() } else { format!("Working on {} steps", calls.len()) };
+    }
+    let of = |kinds: &[&str]| calls.iter().filter(|c| kinds.contains(&c.kind.as_str())).count();
+    let mut edited: Vec<String> = calls.iter().filter(|c| c.kind == "edit").map(|c| label(c)).collect();
+    edited.sort();
+    edited.dedup();
+    let known = ["execute", "edit", "read", "search", "fetch"];
+    let mut parts = Vec::new();
+    for (n, text) in [
+        (of(&["execute"]), "ran "),
+        (edited.len(), "edited "),
+        (of(&["read"]), "read "),
+        (of(&["search"]), "searched "),
+        (of(&["fetch"]), "opened "),
+        (calls.iter().filter(|c| !known.contains(&c.kind.as_str())).count(), "used "),
+    ] {
+        if n == 0 {
+            continue;
+        }
+        parts.push(format!("{text}{}", match text {
+            "ran " => count(n, "command", "commands"),
+            "edited " | "read " => count(n, "file", "files"),
+            "searched " => count(n, "time", "times"),
+            "opened " => count(n, "page", "pages"),
+            _ => count(n, "tool", "tools"),
+        }));
+    }
+    let text = parts.join(", ");
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+}
+
+fn step(item: &Item, live: bool) -> Option<StepView> {
+    match &item.kind {
+        Kind::Tool(c) => {
+            let running = live && matches!(c.status.as_str(), "pending" | "in_progress");
+            let verb = verb(c, running);
+            Some(StepView {
+                id: c.id.clone(),
+                icon: icon(c),
+                verb: verb.into(),
+                label: if verb.is_empty() { c.title.clone() } else { label(c) },
+                running,
+                failed: c.status == "failed",
+                output: c.output.clone(),
+                files: c.diffs.iter().map(file_change).collect(),
+            })
+        }
+        Kind::Thought { text, secs } => Some(StepView {
+            id: format!("thought-{}", item.id),
+            icon: StepIcon::Think,
+            verb: if secs.is_none() && live { "Thinking".into() } else { "Thought".into() },
+            label: secs.filter(|s| *s > 0).map(|s| format!("{s}s")).unwrap_or_default(),
+            running: secs.is_none() && live,
+            failed: false,
+            output: text.trim().into(),
+            files: vec![],
+        }),
+        _ => None,
+    }
+}
+
+pub struct Rows {
+    pub order: Vec<i64>,
+    pub changed: Vec<Row>,
+}
+
+pub fn rows(session: &Session, since: u64) -> Rows {
+    let (mut order, mut changed) = (Vec::new(), Vec::new());
+    let (waiting, settled): (Vec<&Item>, Vec<&Item>) = session.items.iter().partition(|i| i.waits());
+    let mut i = 0;
+    let all: Vec<&Item> = settled.into_iter().chain(waiting).collect();
+    while i < all.len() {
+        let item = all[i];
+        match &item.kind {
+            Kind::Plan(_) => i += 1,
+            Kind::Tool(_) | Kind::Thought { .. } => {
+                let from = i;
+                while i < all.len() && matches!(all[i].kind, Kind::Tool(_) | Kind::Thought { .. } | Kind::Plan(_)) {
+                    i += 1;
+                }
+                let group: Vec<&Item> = all[from..i].iter().copied().filter(|i| !matches!(i.kind, Kind::Plan(_))).collect();
+                order.push(item.id);
+                let last = i == all.len() || all[i].waits();
+                if group.iter().any(|i| i.rev > since) || (last && session.rev > since) {
+                    let live = session.running && last;
+                    let steps: Vec<StepView> = group.iter().filter_map(|i| step(i, live)).collect();
+                    let running = steps.iter().any(|s| s.running);
+                    let failed = !running && steps.last().is_some_and(|s| s.failed);
+                    changed.push(Row { id: item.id, kind: RowKind::Steps { summary: summary(&group, running), running, failed, steps } });
+                }
+            }
+            kind => {
+                order.push(item.id);
+                i += 1;
+                if item.rev <= since {
+                    continue;
+                }
+                let kind = match kind {
+                    Kind::User { text, pictures, key, sending } => RowKind::User { text: text.clone(), pictures: *pictures, key: key.clone(), waiting: *sending == Sending::Waiting, failed: *sending == Sending::Failed },
+                    Kind::Agent { text } => RowKind::Answer { blocks: blocks(text), text: text.clone() },
+                    Kind::Notice { severity, title, detail } => RowKind::Notice { warning: severity != "info", title: title.clone(), detail: detail.clone() },
+                    Kind::Error { text } => RowKind::Error { text: text.clone() },
+                    _ => continue,
+                };
+                changed.push(Row { id: item.id, kind });
+            }
+        }
+    }
+    Rows { order, changed }
+}
+
+pub fn plan(session: &Session) -> Vec<PlanStep> {
+    session.items.iter().rev().take_while(|i| !matches!(i.kind, Kind::User { sending: Sending::Sent, .. }))
+        .find_map(|i| if let Kind::Plan(p) = &i.kind { Some(p) } else { None })
+        .into_iter().flatten().map(|s| PlanStep { text: s.text.clone(), status: s.status.clone() }).collect()
+}
+
+fn asked(tool: &Value) -> Call {
+    let mut s = Session::default();
+    let mut u = tool.clone();
+    u["sessionUpdate"] = "tool_call".into();
+    s.apply(&u);
+    match s.items.pop().map(|i| i.kind) {
+        Some(Kind::Tool(c)) => c,
+        _ => Call::default(),
+    }
+}
+
+pub fn ask(id: &str, msg: &Value) -> AskView {
+    let call = asked(&msg["toolCall"]);
+    let command = call.input["command"].as_str().or(call.input["cmd"].as_str());
+    let path = call.input["path"].as_str().or(call.input["file_path"].as_str()).or(call.locations.first().map(String::as_str));
+    let (question, detail) = match call.kind.as_str() {
+        "execute" => ("Allow Vouy to run this?", command),
+        "edit" => ("Allow Vouy to edit this file?", path),
+        "delete" => ("Allow Vouy to delete this?", path),
+        "read" => ("Allow Vouy to read this?", path),
+        "fetch" => ("Allow Vouy to open this link?", call.input["url"].as_str()),
+        _ => ("Allow Vouy to do this?", command),
+    };
+    AskView {
+        id: id.into(),
+        question: question.into(),
+        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| call.title.clone(), str::to_string),
+        choices: msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
+            id: o["optionId"].as_str().unwrap_or_default().into(),
+            name: o["name"].as_str().unwrap_or_default().into(),
+            kind: o["kind"].as_str().unwrap_or_default().into(),
+        }).collect(),
+        files: call.diffs.iter().map(file_change).collect(),
+    }
+}
+
+pub fn asks(open: &BTreeMap<String, Value>) -> Vec<AskView> {
+    open.iter().map(|(id, msg)| ask(id, msg)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn steps_in_a_row_become_one_line() {
+        let mut s = Session::default();
+        s.running = true;
+        s.queue("go", 0, "k");
+        s.apply(&json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "go"}, "_meta": {"vouy": {"key": "k"}}}));
+        for (i, kind) in ["read", "edit", "edit", "execute"].iter().enumerate() {
+            s.apply(&json!({"sessionUpdate": "tool_call", "toolCallId": i.to_string(), "kind": kind, "title": "x", "status": "completed", "rawInput": {"path": "/a/b.rs", "command": "ls", "old_string": "a\n", "new_string": "b\nc\n"}}));
+        }
+        let first = rows(&s, 0);
+        assert_eq!(first.order.len(), 2);
+        let RowKind::Steps { summary, steps, .. } = &first.changed[1].kind else { panic!() };
+        assert_eq!(summary, "Ran 1 command, edited 1 file, read 1 file");
+        assert_eq!((steps[1].label.as_str(), steps[1].files[0].added, steps[1].files[0].removed), ("b.rs", 2, 1));
+        let seen = s.rev;
+        assert!(rows(&s, seen).changed.is_empty());
+        s.apply(&json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}));
+        let next = rows(&s, seen);
+        assert_eq!((next.order.len(), next.changed.len()), (3, 1));
+        let f = &changes(&s)[0];
+        assert_eq!((f.added, f.removed), (4, 2));
+    }
+
+    #[test]
+    fn an_approval_names_what_it_is_for() {
+        let a = ask("7", &json!({"toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"command": "git push"}}, "options": [{"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"}]}));
+        assert_eq!((a.question.as_str(), a.detail.as_str(), a.choices.len()), ("Allow Vouy to run this?", "git push", 1));
+    }
+}

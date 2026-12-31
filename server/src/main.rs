@@ -5,6 +5,7 @@
 //! another user, who can't read this program's keys.
 
 mod gate;
+mod hub;
 mod org;
 mod setup;
 
@@ -21,6 +22,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use gate::Gate;
+use hub::Hub;
 use org::{
     ApiError, AuthenticatedUser, OrgBroadcast, OrgStore, ProviderKeys, SetupSubmission,
     exchange_google_code, google_auth_url, parse_query, render_admin_html,
@@ -71,6 +73,7 @@ struct Server {
     active_ws: AtomicUsize,
     /// Tasks that go on after their app left.
     alone: Mutex<HashSet<String>>,
+    hub: Arc<Hub>,
 }
 
 struct WsCounterGuard {
@@ -340,7 +343,9 @@ async fn serve(config: Config) -> Result<(), String> {
         org_tx,
         active_ws: AtomicUsize::new(0),
         alone: Mutex::default(),
+        hub: Arc::new(Hub::new()),
     });
+    tokio::spawn(server.hub.clone().sweep(server.clone()));
     let free = Arc::new(tokio::sync::Semaphore::new(CONNECTIONS));
     let mut stop = std::pin::pin!(stopped());
     loop {
@@ -1213,6 +1218,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
     let answer = match action {
         "folders" => Ok(folders(&server.config.work)),
         "new_folder" => new_folder(&server.config, word("name")).await,
+        "hub" => return hub::serve_phone(server, &mut ws, identity).await,
         "engine" => {
             if matches!(identity, WsIdentity::OrgUser(_)) && !server.org.snapshot().features.allow_desktop_app {
                 Err("Desktop App access is disabled by your organization admin.".into())
@@ -1597,6 +1603,7 @@ mod tests {
             org_tx,
             active_ws: AtomicUsize::new(0),
             alone: Mutex::default(),
+            hub: Arc::new(Hub::new()),
         });
         let srv_clone = server.clone();
         tokio::spawn(async move {
