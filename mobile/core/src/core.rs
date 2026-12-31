@@ -168,10 +168,10 @@ pub struct Pick {
     pub value: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Answered {
     Sent,
-    Late,
+    Late(Option<String>),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1007,6 +1007,9 @@ impl Task {
                 d.now().error(&why);
                 d.state = TaskState::Failed;
             }
+        } else if let Some(key) = v["dropped"].as_str() {
+            d.fail(Out { key: key.into(), blocks: Value::Array(vec![]), tried: None }, None);
+            keep = true;
         } else if let Some(e) = v["error"].as_str() {
             d.note = Some(e.into());
         }
@@ -1197,7 +1200,7 @@ impl Task {
         let v = self.ask(json!({"op": "answer", "run": run, "ask": ask, "option": choice})).await?;
         lock(&self.data).asks.remove(&ask);
         self.tell();
-        Ok(if v["gone"] == true { Answered::Late } else { Answered::Sent })
+        Ok(if v["gone"] == true { Answered::Late(v["by"].as_str().map(|b| crate::safe::name(b, "")).filter(|b| !b.is_empty())) } else { Answered::Sent })
     }
 
     pub async fn set_option(self: Arc<Self>, option: String, value: String) -> CoreResult<()> {
@@ -1671,6 +1674,15 @@ mod tests {
         let task = lone(Some("a"));
         task.clone().send("hello".into(), vec![]);
         task.opened(Err("This task is not there anymore.".into()));
+        assert!(matches!(&mine(&task)[..], [(_, Sending::Failed)]), "{:?}", mine(&task));
+    }
+
+    #[test]
+    fn a_message_the_stop_dropped_can_be_sent_again() {
+        let task = lone(Some("a"));
+        task.clone().send("and add a test".into(), vec![]);
+        let key = mine(&task)[0].0.clone();
+        task.heard(&json!({"run": "r", "dropped": key}));
         assert!(matches!(&mine(&task)[..], [(_, Sending::Failed)]), "{:?}", mine(&task));
     }
 

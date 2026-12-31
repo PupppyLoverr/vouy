@@ -185,6 +185,7 @@ impl Live {
 pub use accounts_signin::copilot_token;
 pub use accounts_store::print_key as provider_key;
 pub use prefs::hello;
+pub use knows::memory::for_task as remembered;
 
 pub fn background(server: &Arc<Server>) {
     screen::forget(&server.config.data);

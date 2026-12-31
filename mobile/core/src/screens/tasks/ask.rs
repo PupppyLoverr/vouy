@@ -52,6 +52,13 @@ pub fn reply(a: &AskView, s: &Asking) -> String {
     format!("__text__:{}", lines.join("\n"))
 }
 
+pub fn late(by: Option<&str>) -> String {
+    match by {
+        Some(by) => format!("{by} answered first"),
+        None => "Vouy already moved on".into(),
+    }
+}
+
 fn well(t: &Theme) -> crate::ui::Color {
     if t.dark { black(0.34) } else { black(0.05) }
 }
@@ -260,6 +267,12 @@ mod tests {
         assert_eq!(reply(&a, &s), "__text__:Q0: Keep it\nQ1: Drop it");
         s.picks[0] = None;
         assert_eq!(reply(&a, &s), "__text__:Q0: skipped\nQ1: Drop it");
+    }
+
+    #[test]
+    fn a_late_answer_says_who_was_first() {
+        assert_eq!(late(Some("Noor's iPad")), "Noor's iPad answered first");
+        assert_eq!(late(None), "Vouy already moved on");
     }
 
     #[test]

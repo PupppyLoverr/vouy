@@ -199,7 +199,7 @@ impl Chat {
         cx.wait(task.answer(ask, option), |s: &mut Chat, cx, got| {
             s.asking.sending = false;
             match got {
-                Ok(crate::core::Answered::Late) => cx.toast("Vouy already moved on"),
+                Ok(crate::core::Answered::Late(by)) => cx.toast(super::ask::late(by.as_deref())),
                 Ok(_) => {}
                 Err(e) => cx.sorry(e.to_string()),
             }

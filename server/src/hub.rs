@@ -164,6 +164,7 @@ struct Inner {
     watchers: usize,
     quiet_since: Instant,
     over: bool,
+    answered: VecDeque<(String, String)>,
 }
 
 struct Run {
@@ -207,7 +208,13 @@ impl Run {
     }
 
     fn row(&self, i: &Inner) {
-        let row = json!({"list": i.row(&self.id)});
+        let mut row = i.row(&self.id);
+        if let (Some(server), "idle" | "failed") = (self.server.upgrade(), i.state()) {
+            let mut one = vec![row.clone()];
+            crate::phone::sessions::dress(&server, &self.owner, &mut one);
+            row = one.pop().unwrap_or(row);
+        }
+        let row = json!({"list": row});
         let _ = self.news.send((self.owner.clone(), row.to_string().into()));
     }
 
@@ -335,7 +342,7 @@ impl Run {
         }
         self.row(&i);
         drop(i);
-        let (run, held, said) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words);
+        let (run, held, said, key) = (self.clone(), self.gate.clone().try_lock_owned().ok(), words, key.to_string());
         let (cwd, began) = { let i = lock(&self.inner); (i.cwd.clone(), i.began) };
         tokio::spawn(async move {
             let turn = match held { Some(g) => g, None => run.gate.clone().lock_owned().await };
@@ -355,6 +362,9 @@ impl Run {
                 (Ok(v), Some(s)) => crate::phone::sessions::why_failed(s, session.clone(), began, v).await,
                 (got, _) => got,
             };
+            if got.as_ref().is_ok_and(|v| v["_meta"]["vouy"]["steering"] == "dropped") {
+                run.say(json!({"run": run.id, "dropped": key}));
+            }
             run.turn_over(n, got);
         });
         Ok(answer)
@@ -397,7 +407,10 @@ impl Run {
 
     fn answer(&self, ask: &str, option: &str, name: &str) -> Result<Value, String> {
         let mut i = lock(&self.inner);
-        let Some(open) = i.asks.get(ask) else { return Ok(json!({"gone": true})) };
+        let Some(open) = i.asks.get(ask) else {
+            let by = i.answered.iter().find(|(a, _)| a == ask).map(|(_, by)| by.clone());
+            return Ok(json!({"gone": true, "by": by}));
+        };
         let typed = option.starts_with("__text__:") && open.msg["toolCall"]["_meta"]["vouy"]["question"] == true;
         if !typed && !open.msg["options"].as_array().into_iter().flatten().any(|o| o["optionId"] == option) {
             return Err("That is not one of the choices.".into());
@@ -405,6 +418,10 @@ impl Run {
         self.engine.write(json!({"jsonrpc": "2.0", "id": open.engine_id, "result": {"outcome": {"outcome": "selected", "optionId": option}}}).to_string())?;
         crate::phone::sessions::answered(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &open.msg, option, name);
         i.asks.remove(ask);
+        i.answered.push_back((ask.to_string(), name.to_string()));
+        if i.answered.len() > 20 {
+            i.answered.pop_front();
+        }
         self.say(json!({"run": self.id, "ask": ask, "open": false, "by": name}));
         self.row(&i);
         Ok(json!({"gone": false}))
@@ -594,6 +611,7 @@ impl Hub {
                 watchers: 0,
                 quiet_since: Instant::now(),
                 over: false,
+                answered: VecDeque::new(),
             }),
             out: broadcast::channel(4096).0,
             news: self.news.clone(),
@@ -605,7 +623,8 @@ impl Hub {
             run.heard(v);
         }
         let opened = async {
-            run.engine.hello(&crate::phone::hello(server, who), crate::phone::tools::offered(server, who)).await?;
+            let told = crate::phone::remembered(server, who, cwd).await;
+            run.engine.hello(&format!("{}{told}", crate::phone::hello(server, who)), crate::phone::tools::offered(server, who)).await?;
             match session {
                 None => run.engine.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await,
                 Some(s) => run.engine.call("session/load", json!({"sessionId": s, "cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true, "historyPages": true}}})).await,

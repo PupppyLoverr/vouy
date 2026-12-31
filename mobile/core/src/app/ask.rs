@@ -33,6 +33,7 @@ struct Entry {
     busy: bool,
     since: Option<Instant>,
     slow: bool,
+    bent: bool,
 }
 
 impl Entry {
@@ -104,6 +105,10 @@ impl Answers {
     pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
         let Some(e) = self.all.get_mut(key) else { return false };
         (e.busy, e.stale, e.at, e.slow) = (false, false, now, false);
+        if std::mem::take(&mut e.bent) && got.is_ok() {
+            e.stale = true;
+            return true;
+        }
         match got {
             Ok(v) => {
                 let same = e.raw.as_ref() == Some(&v) && e.error.is_none();
@@ -128,6 +133,7 @@ impl Answers {
         {
             f(raw);
             e.typed.clear();
+            e.bent |= e.busy;
         }
     }
 
@@ -230,5 +236,24 @@ mod tests {
         age(&mut a, key);
         let (got, _) = a.read::<Value>(key, 1);
         assert!(got.error.is_none() && got.data.is_some());
+    }
+
+    #[test]
+    fn an_answer_asked_before_a_change_does_not_undo_it() {
+        let mut a = Answers::default();
+        let key = "s studio.read {}";
+        let _ = a.read::<Value>(key, 0);
+        a.store(key, Ok(json!({"words": "old"})), 0);
+        a.all.get_mut(key).unwrap().stale = true;
+        let (_, wants) = a.read::<Value>(key, 1);
+        assert!(wants);
+        a.change(key, |v| v["words"] = json!("new"));
+        assert!(a.store(key, Ok(json!({"words": "old"})), 2), "the screen is drawn again so it asks again");
+        let (got, wants) = a.read::<Value>(key, 2);
+        assert_eq!(got.data.unwrap()["words"], "new");
+        assert!(wants, "it asks again for what the server has now");
+        a.store(key, Ok(json!({"words": "new"})), 3);
+        let (got, wants) = a.read::<Value>(key, 3);
+        assert_eq!((got.data.unwrap()["words"].as_str(), wants), (Some("new"), false));
     }
 }

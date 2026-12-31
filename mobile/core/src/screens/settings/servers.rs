@@ -105,7 +105,7 @@ pub struct Servers {
     pings: HashMap<String, u32>,
 }
 
-fn remove(cx: &mut App, e: &Entry) {
+fn remove(cx: &mut App, e: &Entry, close: bool) {
     let (id, name) = (e.id.clone(), e.name.clone());
     confirm(
         cx,
@@ -119,6 +119,9 @@ fn remove(cx: &mut App, e: &Entry) {
                 super::alerts::leave(cx, &id);
             }
             cx.toast(format!("Removed {name}"));
+            if close {
+                cx.under::<Server>(|_, cx| cx.back());
+            }
         },
     );
 }
@@ -197,7 +200,7 @@ impl Servers {
             [
                 head_row(cx, e, None),
                 kit::line("Try again", "").right(icon("retry", 20.).color(t.info)).node(&t).role(Role::Button).does(retry),
-                red(&t, "Remove").does(move |cx| remove(cx, &e2)),
+                red(&t, "Remove").does(move |cx| remove(cx, &e2, false)),
             ],
         )
     }
@@ -280,7 +283,7 @@ impl Screen for Server {
             kids.push(kit::grp(&t, [kit::line("Try again", "").right(icon("retry", 20.).color(t.info)).node(&t).role(Role::Button).does(retry)]).mt(14.));
         }
         let e2 = e.clone();
-        kids.push(kit::grp(&t, [red(&t, "Remove").does(move |cx| remove(cx, &e2))]).mt(14.));
+        kids.push(kit::grp(&t, [red(&t, "Remove").does(move |cx| remove(cx, &e2, true))]).mt(14.));
         page(cx, kit::back(&t), &e.name, None, kids)
     }
 }

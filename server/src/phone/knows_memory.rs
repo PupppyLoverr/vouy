@@ -123,9 +123,38 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
             let n = conn.execute("DELETE FROM memories WHERE id=?1", params![id(ask)?]).map_err(|_| broken())?;
             if n == 0 { Err(gone()) } else { Ok(json!({})) }
         }
+        "memory_told" => Ok(json!({"words": told(at, &conn, text(ask, "cwd"))?})),
         "memory_all" => set_pref(&conn, "memory_enabled", &json!(ask["on"].as_bool().ok_or("Say whether to turn memory on or off.")?)).map(|()| json!({})),
         _ => Err(crate::phone::unknown()),
     }
+}
+
+fn told(at: &Place, conn: &Connection, cwd: &str) -> Result<String, String> {
+    if pref(conn, "memory_enabled").and_then(|v| v.as_bool()) == Some(false) {
+        return Ok(String::new());
+    }
+    let here = project_of(at, cwd);
+    let mut out = String::new();
+    for r in rows(conn)?.iter().filter(|r| r.on && (r.scope == "global" || (r.scope == "project" && here.is_some() && project_of(at, &r.path) == here))).take(24) {
+        let line = format!("- [{}] {}\n", if r.scope == "project" { "project" } else { "global" }, r.content.replace('\n', " "));
+        if out.len() + line.len() > 4000 {
+            break;
+        }
+        out.push_str(&line);
+    }
+    Ok(if out.is_empty() { out } else { format!("\n\n# Memory\nWhat you remember about this person and this project. Use it when it helps:\n{out}") })
+}
+
+pub async fn for_task(server: &crate::Server, who: &crate::WsIdentity, cwd: &str) -> String {
+    let admin = match who {
+        crate::WsIdentity::GateKey(_) => true,
+        crate::WsIdentity::OrgUser(u) => server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled && m.role == "admin"),
+    };
+    if !admin {
+        return String::new();
+    }
+    let got = crate::phone::helper_on(server, "knows.memory_told", &json!({"cwd": cwd})).await;
+    got.ok().and_then(|v| v["words"].as_str().map(str::to_string)).unwrap_or_default()
 }
 
 fn gone() -> String {
@@ -277,5 +306,21 @@ mod tests {
         assert!(answer(&at, "memory_add", &json!({"text": "deploy with npm_a8Fk2LmQ9xZ7pW3vR6tY1uI0oE5sD4gH2jK8"})).is_err());
         assert!(answer(&at, "memory_edit", &json!({"memory": 1, "text": "hf_Qw3rTy8UiOp2AsDfGh5JkLzXcVbNm9QwErTy"})).is_err());
         assert!(answer(&at, "memory_add", &json!({"text": "x", "project": "../home"})).is_err());
+    }
+
+    #[test]
+    fn a_task_is_told_what_is_remembered_for_its_project() {
+        let at = place("told");
+        answer(&at, "memory_add", &json!({"text": "Staging is at kestrel", "project": "aurora"})).unwrap();
+        answer(&at, "memory_add", &json!({"text": "Ship on Fridays", "project": "umbrella"})).unwrap();
+        answer(&at, "memory_add", &json!({"text": "Always answer in English"})).unwrap();
+        let off = answer(&at, "memory_add", &json!({"text": "Use tabs", "project": "aurora"})).unwrap();
+        answer(&at, "memory_set", &json!({"memory": off["item"]["id"], "on": false})).unwrap();
+        let cwd = at.work.join("aurora").join("src").to_string_lossy().to_string();
+        let words = answer(&at, "memory_told", &json!({"cwd": cwd})).unwrap()["words"].as_str().unwrap().to_string();
+        assert!(words.contains("- [project] Staging is at kestrel") && words.contains("- [global] Always answer in English"), "{words}");
+        assert!(!words.contains("Fridays") && !words.contains("tabs"), "{words}");
+        answer(&at, "memory_all", &json!({"on": false})).unwrap();
+        assert_eq!(answer(&at, "memory_told", &json!({"cwd": cwd})).unwrap()["words"], "");
     }
 }

@@ -149,6 +149,10 @@ impl Screen for Usage {
         let t = cx.t;
         let names: Vec<String> = ["7 days", "30 days", "All"].iter().map(|s| s.to_string()).collect();
         let bar = tabs(&t, &names, self.range, false, |s: &mut Usage, _cx, i| s.range = i).mx(16.);
+        if cx.get::<serde_json::Value>("team.me", json!({})).data.is_some_and(|v| v["role"] == "member") {
+            let list = kit::list(cx, "", 200., [super::heading("Usage"), super::nothing(&t, "Only for admins", "An admin of this server can see what it used.")]);
+            return kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", None), kit::dock(cx, Tab::More, "Tell Vouy")]);
+        }
         let tz = cx.zone() / 60;
         let got = cx.get::<Spent>("usage.get", json!({"range": RANGES[self.range.min(2)], "tz": tz}));
         let limits = cx.get::<Limits>("usage.limits", json!({}));

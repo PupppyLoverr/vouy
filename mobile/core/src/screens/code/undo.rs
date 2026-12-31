@@ -44,7 +44,7 @@ pub fn session_for(tasks: &[TaskRow], key: &str) -> Option<String> {
         return Some(session(r));
     }
     let mut near: Vec<&TaskRow> = tasks.iter().filter(|r| r.cwd.trim_end_matches('/') == key.trim_end_matches('/')).collect();
-    near.sort_by_key(|r| std::cmp::Reverse(r.updated));
+    near.sort_by_key(|r| std::cmp::Reverse((r.more.files.unwrap_or(0) > 0, r.updated)));
     near.first().map(|r| session(r))
 }
 
@@ -232,8 +232,10 @@ mod tests {
             updated: Some(at),
             more: crate::core::RowMore::default(),
         };
-        let tasks = [row("demo/a", "/work/aurora", 1), row("demo/b", "/work/aurora", 5)];
+        let mut tasks = [row("demo/a", "/work/aurora", 1), row("demo/b", "/work/aurora", 5)];
         assert_eq!(session_for(&tasks, "demo/a"), Some("a".into()));
         assert_eq!(session_for(&tasks, "/work/aurora/"), Some("b".into()));
+        tasks[0].more.files = Some(2);
+        assert_eq!(session_for(&tasks, "/work/aurora"), Some("a".into()), "the newest task that changed files, not a newer one that only talked");
     }
 }

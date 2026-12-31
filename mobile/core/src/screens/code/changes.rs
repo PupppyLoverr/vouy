@@ -113,8 +113,16 @@ fn body(cx: &mut Cx, path: &str, file: &Change) -> Node {
             let lines: Vec<Row> = (0..d.rows.len())
                 .map(|i| {
                     let d = d.clone();
+                    let (path, name) = (path.to_string(), file.file.clone());
                     let rev = crate::ui::hash((&d.rows[i], t.dark));
-                    one(i, rev, move || diff_row(&t, &d.rows[i]))
+                    one(i, rev, move || {
+                        let l = &d.rows[i];
+                        let n = if l.kind == "del" { l.old } else { l.new };
+                        let (path, name) = (path.clone(), name.clone());
+                        diff_row(&t, l).when(n > 0, |r| {
+                            r.say(format!("Line {n}, {}", l.text.trim())).hold(move |_: &mut Changes, cx| look::start(cx, &path, &format!("{name}, line {n}: "), vec![]))
+                        })
+                    })
                 })
                 .collect();
             let wide = d.rows.iter().map(|l| l.text.chars().count()).max().unwrap_or(0) as f32 * 7.8 + 70.;

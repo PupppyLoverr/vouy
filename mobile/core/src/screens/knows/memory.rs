@@ -108,8 +108,10 @@ impl Screen for Memory {
         let bar = tabs(&t, &names, on, false, |s: &mut Memory, _cx, i| s.place = Some(i)).mx(16.);
         let args = self.args(&here);
         let mut body: Vec<Node> = Vec::new();
-        let got = if on == 1 && here.is_none() { None } else { Some(cx.get::<Memos>("knows.memory", args.clone())) };
+        let member = cx.get::<Value>("team.me", json!({})).data.is_some_and(|v| v["role"] == "member");
+        let got = if member || (on == 1 && here.is_none()) { None } else { Some(cx.get::<Memos>("knows.memory", args.clone())) };
         match got.as_ref().map(|g| super::state(&t, g, "knows")) {
+            None if member => body.push(super::nothing(&t, "Only for admins", "An admin of this server decides what Vouy remembers.")),
             None => body.push(super::nothing(&t, "No project yet", "Memories for a project show up here once the server has one.")),
             Some(Some(n)) => body.push(n),
             Some(None) => {
@@ -174,6 +176,9 @@ impl Screen for Memory {
             |s: &mut Memory, _cx, w| s.q = w.into(),
             |s: &mut Memory, cx| s.add(cx),
         );
+        if member {
+            return kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", None)]);
+        }
         kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", Some(plus)), pill])
     }
 }

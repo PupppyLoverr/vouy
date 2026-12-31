@@ -83,7 +83,7 @@ async fn busy(at: &Live) -> Vec<(String, String)> {
 
 pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     match verb {
-        "memory" | "memory_add" | "memory_edit" | "memory_set" | "memory_delete" | "memory_all" => memory::answer(at, verb, ask),
+        "memory" | "memory_add" | "memory_edit" | "memory_set" | "memory_delete" | "memory_all" | "memory_told" => memory::answer(at, verb, ask),
         "hooks" | "hook_add" | "hook_script" | "hook_trust" | "hook_keep_off" | "hook_set" | "hooks_on" => hooks::answer(at, verb, ask),
         "connectors" | "catalogue" | "connector_add" | "connector_test" | "connector_set" | "connector_ask" | "connector_remove" => mcp::answer(at, verb, ask),
         _ => skills::answer(at, verb, ask).unwrap_or_else(|| Err(unknown())),

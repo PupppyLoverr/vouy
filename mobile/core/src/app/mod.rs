@@ -332,6 +332,12 @@ impl App {
         self.answers.drop_server(id);
         let mine = format!("{id}/");
         self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
+        if self.parts.get::<Here>().server.as_deref() == Some(id) {
+            self.parts.set::<Here>(|h| {
+                h.server = None;
+                h.cwd = None;
+            });
+        }
         let _ = std::fs::remove_dir_all(self.cache.join("code"));
         let _ = std::fs::remove_file(self.cache.join("Vouy chats.md"));
         for e in std::fs::read_dir(&self.cache).into_iter().flatten().flatten() {
@@ -1149,6 +1155,10 @@ mod tests {
         app.draft("kept:office/s2").text = "more".into();
         app.draft("new").server = Some("office".into());
         app.draft("home/s1").text = "stays".into();
+        app.parts.set::<Here>(|h| {
+            h.server = Some("office".into());
+            h.cwd = Some("/work/aurora".into());
+        });
         std::fs::create_dir_all(app.cache.join("code")).expect("a cache");
         std::fs::write(app.cache.join("code").join("a-file.png"), b"x").expect("a file");
         std::fs::write(app.cache.join("crew-1.png"), b"x").expect("a file");
@@ -1157,6 +1167,8 @@ mod tests {
         let mut left: Vec<&String> = app.drafts.keys().collect();
         left.sort();
         assert_eq!(left, vec!["home/s1"]);
+        let here = app.parts.get::<Here>();
+        assert_eq!((here.server.as_deref(), here.cwd.as_deref()), (None, None), "the phone does not stay on a removed server");
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }

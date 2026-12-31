@@ -113,14 +113,35 @@ fn when(cx: &Cx, item: &Item) -> String {
 
 pub struct New;
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct Folder {
+    path: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct Projects {
+    projects: Vec<Folder>,
+}
+
+fn place(cx: &mut Cx) -> String {
+    let here = cx.parts.get::<crate::app::Here>().cwd.clone().unwrap_or_default();
+    if !here.is_empty() {
+        return here;
+    }
+    cx.get::<Projects>("files.projects", json!({})).data.and_then(|p| p.projects.first().map(|f| f.path.clone())).unwrap_or_default()
+}
+
 impl Screen for New {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        place(cx);
         let rows: Vec<Node> = [("st-sheet", "Sheet", "sheet"), ("st-doc", "Document", "doc"), ("st-board", "Whiteboard", "board"), ("st-design", "Design", "design")]
             .into_iter()
             .map(|(name, words, kind)| {
                 kit::menu_row(&t, name, words, false).does(move |cx| {
-                    let cwd = cx.parts.get::<crate::app::Here>().cwd.clone().unwrap_or_default();
+                    let cwd = place(cx);
                     let mut a = json!({"kind": kind});
                     if !cwd.is_empty() {
                         a["cwd"] = json!(cwd);
