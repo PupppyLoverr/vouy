@@ -148,7 +148,7 @@ impl Inbox {
             let (bg, ink) = if main { (t.text, t.on) } else { (t.fill2, t.text) };
             center().flex1().h(44.).px(8.).round(14.).bg(bg).role(Role::Button).say(words).child(text(words.to_string()).font(16., 22.).weight(500).color(ink).nowrap())
         };
-        let mut buttons = row().gap(8.).mt(14.);
+        let mut buttons = row().gap(8.).mt(15.);
         match n.kind.as_str() {
             "failed" => {
                 buttons = buttons.child(button("Open", false).go(Route::Task(id.clone())));
@@ -201,12 +201,13 @@ impl Inbox {
         };
         let mut out = Vec::new();
         let mut day = i64::MIN;
-        for d in items {
+        let count = items.len();
+        for (i, d) in items.into_iter().enumerate() {
             let n = kit::days_ago(cx, d.at);
             if n != day {
                 let first = day == i64::MIN;
                 day = n;
-                out.push(row().mt(if first { 0. } else { 4. }).px(24.).h(28.).items_end().text_size(16.).color(t.muted).child(text(kit::day_name(cx, d.at))));
+                out.push(row().mt(if first { 6. } else { 4. }).px(24.).h(28.).items_end().text_size(16.).color(t.muted).child(text(kit::day_name(cx, d.at))));
             }
             let mut sub = vec![span(d.text.clone())];
             if let Some(code) = &d.code {
@@ -223,7 +224,7 @@ impl Inbox {
                     .say(format!("{}, {}", d.title, d.text))
                     .child(words)
                     .child(text(kit::date(cx, d.at).clock()).text_size(15.).color(t.muted).tabular().ml(12.).shrink0())
-                    .child(kit::hair(&t, 24., 24.))
+                    .when(i + 1 < count, |r| r.child(kit::hair(&t, 24., 24.)))
                     .go(Route::Task(id)),
             );
         }

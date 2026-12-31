@@ -132,9 +132,18 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             ready(app, "demo/pricing");
             app.open(Route::Task("demo/pricing".into()));
         }
-        "XNeeds" => app.open(Route::Needs),
-        "XHistory" => app.open(Route::History),
-        "XPages" => app.open(Route::Pages),
+        "XNeeds" => {
+            app.settle(Duration::from_secs(2));
+            app.open(Route::Needs);
+        }
+        "XHistory" => {
+            app.settle(Duration::from_secs(2));
+            app.open(Route::History);
+        }
+        "XPages" => {
+            app.settle(Duration::from_secs(2));
+            app.open(Route::Pages);
+        }
         _ => return false,
     }
     true
