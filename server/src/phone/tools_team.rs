@@ -52,7 +52,7 @@ fn targets(at: &Place, wanted: &[String], most: usize) -> Vec<Target> {
             break;
         }
         let Some(url) = p["base_url"].as_str().filter(|u| u.starts_with("http://") || u.starts_with("https://")) else { continue };
-        let model = p["model"].as_str().unwrap_or("").to_string();
+        let model = p["model"].as_str().or(settings["models"][name].as_str()).unwrap_or("").to_string();
         if model.is_empty() {
             continue;
         }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn providers_without_a_key_are_skipped() {
         let (at, _) = temp("teamkeys");
-        std::fs::write(at.home.join(".vouy/settings.json"), r#"{"providers":{"far":{"base_url":"https://far.test/v1","model":"m1"},"near":{"base_url":"http://127.0.0.1:9/v1","model":"m2"},"bad":{"base_url":"file:///etc","model":"m3"}}}"#).unwrap();
+        std::fs::write(at.home.join(".vouy/settings.json"), r#"{"providers":{"far":{"base_url":"https://far.test/v1","model":"m1"},"near":{"base_url":"http://127.0.0.1:9/v1"},"bad":{"base_url":"file:///etc","model":"m3"}},"models":{"near":"m2"}}"#).unwrap();
         let got: Vec<String> = targets(&at, &[], 12).into_iter().map(|t| t.label).collect();
         assert_eq!(got, ["near/m2"]);
         assert_eq!(kind_of("x", "https://api.anthropic.com", None), Kind::Messages);

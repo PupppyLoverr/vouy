@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 here=$PWD
 : "${VOUY_ENGINE:=vouy}"
 server=${VOUY_SERVER:-$here/target/debug/vouy-server}
-every="files git hub crew flock tides accounts imports usage prefs knows machine team texts push sessions studio sites sims"
+every="files git hub crew flock tides accounts imports usage prefs knows machine team texts push sessions studio sites sims tools"
 top=$(mktemp -d)
 for block in $(seq 10 31 | shuf); do
   mine=${TMPDIR:-/tmp}/vouy-smoke-$block
@@ -38,6 +38,11 @@ one() {
         python3 -m http.server $((base + 500 + n)) --bind 127.0.0.1 --directory "$r/cdn" > /dev/null 2>&1 & pids+=($!)
         export VOUY_TEST_UPGRADE_BASE_URL=http://127.0.0.1:$((base + 500 + n))
       fi
+      if [ "$name" = tools ]; then
+        touch "$r/media.log"
+        python3 smoke_media.py $((base + 600 + n)) "$r/media.log" > /dev/null 2>&1 & pids+=($!)
+        export VOUY_MEDIA_URL=http://127.0.0.1:$((base + 600 + n))
+      fi
       cp "$(command -v "$VOUY_ENGINE")" "$r/vouy"
       export VOUY_ENGINE=$r/vouy
       if [ "$name" = tides ]; then
@@ -57,6 +62,7 @@ f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(45)' "$r/data/
         tides) args+=("$home" "$VOUY_ENGINE" "$r/model.log") ;;
         accounts) args+=("$home" "$server" "$r/model.log" "$VOUY_PROVIDER_URL") ;;
         imports) args+=("$home" "$r/work") ;;
+        tools) args+=("$home" "$r/work" "$r/model.log" "$r/media.log") ;;
         machine) args+=("$(invite)" "$r/data" "$(invite)") ;;
         push) args+=("" "$(invite)") ;;
         hub) args+=("$server" remove smoke-hub) ;;

@@ -278,7 +278,7 @@ A text file. Request: `{"path": "aurora/src/ui/card.rs"}`
 
 ### files.picture
 
-A picture or PDF. Request: `{"path": "aurora/src/ui/empty.png"}`
+A picture, a PDF or a sound (mp3, wav, m4a, aiff, as `media_generate` makes them). Request: `{"path": "aurora/src/ui/empty.png"}`
 
 ```json
 {"path": "/work/aurora/src/ui/empty.png", "name": "empty.png", "type": "image/png", "size": 90112, "limit": 8388608, "data": "iVBORw0KGgo..."}

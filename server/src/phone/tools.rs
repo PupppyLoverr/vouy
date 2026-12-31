@@ -98,16 +98,25 @@ pub fn spawn(server: Arc<Server>, call: Call, params: Value, reply: impl FnOnce(
 
 async fn answer(server: &Arc<Server>, call: &Call, name: &str, input: &Value) -> Value {
     let at = live(server, &call.who);
-    let refused = |words: String| json!({"content": words, "isError": true});
+    if let Some(no) = refusal(name, at.admin(), tides_on(&at)) {
+        return json!({"content": no, "isError": true});
+    }
     match name {
         "media_generate" => json!({"content": child(server, call, name, input, false).await.unwrap_or_else(|e| format!("Media tool error: {e}"))}),
         "document_create" => json!({"content": child(server, call, name, input, false).await.unwrap_or_else(|e| format!("Document tool error: {e}"))}),
         "team_ask" => json!({"content": child(server, call, name, input, false).await.unwrap_or_else(|e| e)}),
-        "memory_manage" if !at.admin() => refused("Only an admin can change what Vouy remembers on this server.".into()),
         "memory_manage" => json!({"content": child(server, call, name, input, true).await.unwrap_or_else(|e| format!("Memory error: {e}"))}),
-        "tides" if !tides_on(&at) => refused("Your admin turned off Tides for members.".into()),
         "tides" => json!({"content": tides::run(&at, &call.cwd, input).await.to_string()}),
-        _ => refused(format!("Vouy has no tool named {name} on this server.")),
+        _ => json!({"content": format!("Vouy has no tool named {name} on this server."), "isError": true}),
+    }
+}
+
+fn refusal(name: &str, admin: bool, tides: bool) -> Option<String> {
+    match name {
+        "memory_manage" if !admin => Some("Only an admin can change what Vouy remembers on this server.".into()),
+        "tides" if !tides => Some("Your admin turned off Tides for members.".into()),
+        "media_generate" | "document_create" | "team_ask" | "memory_manage" | "tides" => None,
+        _ => Some(format!("Vouy has no tool named {name} on this server.")),
     }
 }
 
@@ -193,6 +202,16 @@ pub mod tests {
         let at = Place { home: d.join("home"), work: d.join("work") };
         let cwd = d.join("work/aurora").canonicalize().unwrap();
         (at, cwd)
+    }
+
+    #[test]
+    fn roles_and_switches_are_checked_when_a_tool_runs() {
+        assert_eq!(refusal("memory_manage", false, true).unwrap(), "Only an admin can change what Vouy remembers on this server.");
+        assert!(refusal("memory_manage", true, true).is_none());
+        assert_eq!(refusal("tides", true, false).unwrap(), "Your admin turned off Tides for members.");
+        assert!(refusal("tides", false, true).is_none());
+        assert!(refusal("media_generate", false, false).is_none());
+        assert_eq!(refusal("computer_use", true, true).unwrap(), "Vouy has no tool named computer_use on this server.");
     }
 
     #[test]
