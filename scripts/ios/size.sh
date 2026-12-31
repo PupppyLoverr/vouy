@@ -2,7 +2,7 @@
 set -euo pipefail
 app="$1"
 echo "app bundle: $(du -sk "$app" | cut -f1) KB"
-echo "main binary: $(( $(stat -f %z "$app/Vouy") / 1024 )) KB"
+[ -f "$app/Vouy" ] && echo "main binary: $(( $(stat -f %z "$app/Vouy") / 1024 )) KB"
 if [ -d "$app/PlugIns/VouyWidgets.appex" ]; then
   echo "widgets: $(du -sk "$app/PlugIns/VouyWidgets.appex" | cut -f1) KB"
 fi

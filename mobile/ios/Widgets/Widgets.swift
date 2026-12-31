@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 import WidgetKit
 
@@ -34,22 +35,6 @@ struct Feed: TimelineProvider {
     }
 }
 
-extension Board {
-    static let sample = Board(
-        need: [Row(id: "a", title: "Release 0.4.2", mood: "need", right: "Review"), Row(id: "b", title: "Pricing pages", mood: "need", right: "Review")],
-        rows: [
-            Row(id: "a", title: "Release 0.4.2", mood: "need", right: "Review"),
-            Row(id: "c", title: "Save button", mood: "work", right: "1:24"),
-            Row(id: "d", title: "Fix the login redirect", mood: "done", right: "3 files"),
-        ],
-        mate: Mate(name: "Scout", picture: "", line: "Searching support mail", tint: "3a210e")
-    )
-
-    static func link(_ text: String, or fallback: String) -> URL {
-        URL(string: text.isEmpty ? fallback : text) ?? URL(fileURLWithPath: "/")
-    }
-}
-
 struct NeedsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "needs", provider: Feed()) { entry in
@@ -61,35 +46,6 @@ struct NeedsWidget: Widget {
         .description("Tasks that are waiting for your answer.")
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
-    }
-}
-
-struct NeedsView: View {
-    var board: Board
-
-    var body: some View {
-        let count = board.need.count
-        VStack(alignment: .leading, spacing: 0) {
-            Eyes(mood: count > 0 ? "need" : "idle").frame(width: 40, height: 16)
-            Spacer(minLength: 0)
-            Text(count > 0 ? "\(count) need you" : "All clear")
-                .font(Ink.font(17, .semibold)).tracking(-0.17).lineLimit(1)
-                .frame(height: 22)
-            Text(lines)
-                .font(Ink.font(14)).tracking(-0.14).foregroundStyle(Ink.muted)
-                .lineSpacing(2).lineLimit(2)
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(18)
-    }
-
-    private var lines: String {
-        if board.need.isEmpty {
-            let running = board.rows.filter { $0.mood == "work" }.count
-            return running == 0 ? "Nothing running" : running == 1 ? "1 task running" : "\(running) tasks running"
-        }
-        return board.need.prefix(2).map(\.title).joined(separator: "\n")
     }
 }
 
@@ -107,36 +63,6 @@ struct MateWidget: Widget {
     }
 }
 
-struct MateView: View {
-    var mate: Board.Mate?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Circle()
-                .fill(Ink.hex(mate?.tint ?? "") ?? Color.white.opacity(0.13))
-                .overlay { picture.resizable().scaledToFill() }
-                .clipShape(Circle())
-                .frame(width: 46, height: 46)
-            Spacer(minLength: 0)
-            Text(mate?.name ?? "Crew")
-                .font(Ink.font(17, .semibold)).tracking(-0.17).lineLimit(1)
-                .frame(height: 22)
-            Text(mate?.line ?? "Nobody is working")
-                .font(Ink.font(14)).tracking(-0.14).foregroundStyle(Ink.muted)
-                .lineSpacing(2).lineLimit(2)
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(EdgeInsets(top: 16, leading: 18, bottom: 18, trailing: 18))
-    }
-
-    private var picture: Image {
-        guard let name = mate?.picture, !name.isEmpty, let dir = Board.url()?.deletingLastPathComponent(),
-              let image = UIImage(contentsOfFile: dir.appendingPathComponent(name).path) else { return Image(uiImage: UIImage()) }
-        return Image(uiImage: image)
-    }
-}
-
 struct TasksWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "tasks", provider: Feed()) { entry in
@@ -148,45 +74,6 @@ struct TasksWidget: Widget {
         .description("Your latest tasks and how they are going.")
         .supportedFamilies([.systemMedium])
         .contentMarginsDisabled()
-    }
-}
-
-struct TasksView: View {
-    var rows: [Board.Row]
-
-    var body: some View {
-        let shown = Array(rows.prefix(3))
-        VStack(spacing: 0) {
-            if shown.isEmpty {
-                HStack(spacing: 13) {
-                    Eyes(mood: "idle").frame(width: 30, height: 12)
-                    Text("No tasks yet").font(Ink.font(16, .medium)).tracking(-0.16)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: 48)
-                .padding(.horizontal, 18)
-                Spacer(minLength: 0)
-            }
-            ForEach(Array(shown.enumerated()), id: \.offset) { n, row in
-                Link(destination: Board.link(row.link, or: "vouy://task/\(row.id)")) {
-                    HStack(spacing: 13) {
-                        Eyes(mood: row.mood).frame(width: 30, height: 12)
-                        Text(row.title).font(Ink.font(16, .medium)).tracking(-0.16).lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(row.right).font(Ink.font(15)).tracking(-0.15).foregroundStyle(Ink.muted).lineLimit(1)
-                    }
-                    .frame(height: 48)
-                    .overlay(alignment: .bottom) {
-                        if n < shown.count - 1 { Rectangle().fill(Ink.line).frame(height: 1) }
-                    }
-                    .padding(.horizontal, 18)
-                }
-            }
-            if !shown.isEmpty { Spacer(minLength: 0) }
-        }
-        .foregroundStyle(.white)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -202,37 +89,40 @@ struct TellWidget: Widget {
     }
 }
 
-struct TellView: View {
-    @Environment(\.widgetFamily) var family
-    var board: Board
-
-    var body: some View {
-        switch family {
-        case .accessoryCircular:
-            ZStack {
-                AccessoryWidgetBackground()
-                VStack(spacing: 2) {
-                    Eyes(mood: board.need.isEmpty ? "work" : "need", color: .white).frame(width: 30, height: 12)
-                    if !board.need.isEmpty { Text("\(board.need.count)").font(Ink.font(15, .semibold)) }
+struct TaskLive: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: TaskActivity.self) { context in
+            LiveCard(state: context.state)
+                .activityBackgroundTint(Color(red: 60 / 255, green: 60 / 255, blue: 70 / 255).opacity(0.34))
+                .activitySystemActionForegroundColor(.white)
+                .widgetURL(Board.link(context.attributes.link, or: "vouy://task/\(context.attributes.task)"))
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Eyes(mood: context.state.mood).frame(width: 36, height: 14).padding(.leading, 6).frame(maxHeight: .infinity)
                 }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Clock(state: context.state).font(Ink.font(17, .semibold)).padding(.trailing, 6).frame(maxHeight: .infinity)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    Text(context.state.title).font(Ink.font(16, .semibold)).lineLimit(1)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(context.state.line).font(Ink.font(15)).foregroundStyle(Ink.muted).lineLimit(1)
+                        Steps(state: context.state)
+                    }
+                    .padding(.horizontal, 6)
+                }
+            } compactLeading: {
+                Eyes(mood: context.state.mood).frame(width: 22, height: 9)
+            } compactTrailing: {
+                Clock(state: context.state).font(Ink.font(14, .semibold)).frame(maxWidth: 44)
+            } minimal: {
+                Eyes(mood: context.state.mood).frame(width: 20, height: 8)
             }
-            .widgetURL(Board.link("", or: board.need.isEmpty ? "vouy://new" : "vouy://needs"))
-        case .accessoryInline:
-            Text(board.need.isEmpty ? "Tell Vouy" : "\(board.need.count) need you")
-                .widgetURL(Board.link("", or: board.need.isEmpty ? "vouy://new" : "vouy://needs"))
-        default:
-            HStack(spacing: 10) {
-                Eyes(mood: "work", color: .white).frame(width: 28, height: 10)
-                Link(destination: Board.link("", or: "vouy://new")) {
-                    Text("Tell Vouy").font(Ink.font(16)).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Link(destination: Board.link("", or: "vouy://voice")) {
-                    Mic().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)).frame(width: 20, height: 20)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AccessoryWidgetBackground().clipShape(Capsule()))
+            .widgetURL(Board.link(context.attributes.link, or: "vouy://task/\(context.attributes.task)"))
+            .keylineTint(Ink.mood(context.state.mood))
         }
     }
 }

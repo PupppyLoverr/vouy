@@ -67,7 +67,7 @@ import UIKit
         center.addObserver(self, selector: #selector(front), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        center.addObserver(self, selector: #selector(zone), name: .NSSystemTimeZoneDidChange, object: nil)
+        center.addObserver(self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
         notes.start()
     }
 
@@ -96,7 +96,7 @@ import UIKit
         send(.back)
     }
 
-    @objc private func zone() {
+    @objc private func zoneChanged() {
         send(.zone(seconds: Int32(TimeZone.current.secondsFromGMT())))
     }
 

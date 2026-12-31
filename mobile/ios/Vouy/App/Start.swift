@@ -5,6 +5,7 @@ import os
 @MainActor enum Start {
     private static var link: CADisplayLink?
     private static var target: Tick?
+    static var born: Double = 0
     private static let signposts = OSSignposter(subsystem: "uy.vo.mobile", category: .pointsOfInterest)
 
     static func processAge() -> Double {
@@ -17,8 +18,8 @@ import os
         return Date().timeIntervalSince1970 - began
     }
 
-    static func firstFrame(after age: Double, log: Logger) {
-        let begun = CACurrentMediaTime() - age
+    static func firstFrame(log: Logger) {
+        let begun = CACurrentMediaTime() - born
         let tick = Tick {
             let ms = Int(((CACurrentMediaTime() - begun) * 1000).rounded())
             signposts.emitEvent("first frame")
