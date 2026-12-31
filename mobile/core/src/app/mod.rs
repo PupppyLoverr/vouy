@@ -631,6 +631,7 @@ impl App {
                 if s.canvas.rolled(item, at, hand) && !s.dirty {
                     self.redraw(surface);
                 }
+                said.on = self.surfaces.get(&surface).is_none_or(|s| s.canvas.at_end(item));
                 On::Scrolled
             }
             Did::Top => On::Top,

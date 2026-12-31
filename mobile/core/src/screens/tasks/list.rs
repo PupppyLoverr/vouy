@@ -1,10 +1,51 @@
-use crate::app::{Cx, Route, Screen};
+use std::collections::BTreeSet;
+
+use serde_json::json;
+
+use super::menu::{Delete, session};
+use super::server_of;
+use crate::app::{Cx, How, Route, Screen};
 use crate::core::{TaskRow, TaskState};
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, col};
+use crate::ui::{Mood, Node, Role, center, col, icon, row, text};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Show {
+    #[default]
+    All,
+    Open,
+    Done,
+    Archived,
+}
+
+impl Show {
+    const ALL: [Show; 4] = [Show::All, Show::Open, Show::Done, Show::Archived];
+
+    fn name(self) -> &'static str {
+        match self {
+            Show::All => "All tasks",
+            Show::Open => "Working and waiting",
+            Show::Done => "Finished",
+            Show::Archived => "Archived",
+        }
+    }
+
+    pub fn keeps(self, r: &TaskRow) -> bool {
+        let open = matches!(r.state, TaskState::Waiting | TaskState::Working);
+        match self {
+            Show::All => !r.more.archived,
+            Show::Open => !r.more.archived && open,
+            Show::Done => !r.more.archived && !open,
+            Show::Archived => r.more.archived,
+        }
+    }
+}
 
 #[derive(Default)]
-pub struct Tasks;
+pub struct Tasks {
+    show: Show,
+    picked: Option<BTreeSet<String>>,
+}
 
 pub fn mood(state: TaskState) -> Mood {
     match state {
@@ -32,16 +73,112 @@ fn sub(r: &TaskRow) -> String {
     rest.map_or_else(|| place.to_string(), |rest| format!("{place}, {rest}"))
 }
 
+fn set(cx: &mut Cx, ids: Vec<String>, op: &'static str, on: bool, done: &'static str) {
+    let n = ids.len();
+    for id in ids {
+        let s = session(cx, &id);
+        let server = server_of(&id).to_string();
+        let last = id.clone();
+        cx.post_at(&server, op, json!({"session": s, "on": on}), move |_: &mut Tasks, cx, got| match got {
+            Ok(_) => {
+                super::refresh(cx);
+                if op == "sessions.archive" && on {
+                    super::menu::closed(cx, &last);
+                }
+            }
+            Err(why) => cx.sorry(why),
+        });
+    }
+    cx.toast(if n == 1 { done.to_string() } else { format!("{done} {n}") });
+}
+
 impl Tasks {
-    fn row(cx: &Cx, r: TaskRow, main: bool, last: bool) -> Node {
+    fn row(&self, cx: &Cx, r: TaskRow, main: bool, last: bool) -> Node {
         let t = &cx.t;
+        if let Some(picked) = &self.picked {
+            let on = picked.contains(&r.id);
+            let mark = icon(if on { "check-circle" } else { "circle" }, 24.).color(if on { t.acc } else { t.faint }).shrink0();
+            let id = r.id.clone();
+            return kit::task_row(t, mood(r.state), &r.title, &sub(&r), Some(mark), last)
+                .key(&r.id)
+                .role(Role::Button)
+                .picked(on)
+                .say(r.title.clone())
+                .tap(move |s: &mut Tasks, _| s.flip(&id));
+        }
         let right = match r.state {
             TaskState::Waiting => Some(kit::cap(t, if r.more.question { "Answer" } else { "Review" }, main)),
             TaskState::Working => r.more.started.map(|s| kit::tm(t, kit::clock(cx.now() - s))),
             TaskState::Failed => Some(kit::tag(t, r.more.why.as_deref().unwrap_or("Failed"), Some(t.bad))),
             TaskState::Idle => r.more.added.map(|a| kit::pm(t, a, r.more.removed.unwrap_or(0))),
         };
-        kit::task_row(t, mood(r.state), &r.title, &sub(&r), right, last).key(&r.id).go(Route::Task(r.id))
+        let (pinned, archived) = (r.more.pinned, r.more.archived);
+        let (a, b) = (r.id.clone(), r.id.clone());
+        kit::task_row(t, mood(r.state), &r.title, &sub(&r), right, last)
+            .key(&r.id)
+            .swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
+                set(cx, vec![a.clone()], "sessions.pin", !pinned, if pinned { "Unpinned" } else { "Pinned" });
+            })
+            .swipe(if archived { "Restore" } else { "Archive" }, if archived { "archive-restore" } else { "archive" }, t.wait, move |_: &mut Tasks, cx| {
+                set(cx, vec![b.clone()], "sessions.archive", !archived, if archived { "Restored" } else { "Archived" });
+            })
+            .go(Route::Task(r.id))
+    }
+
+    fn flip(&mut self, id: &str) {
+        if let Some(p) = self.picked.as_mut()
+            && !p.remove(id)
+        {
+            p.insert(id.to_string());
+        }
+    }
+
+    fn chosen(&self) -> Vec<String> {
+        self.picked.as_ref().map(|p| p.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    fn bar(&self, cx: &Cx) -> Node {
+        let t = cx.t;
+        let n = self.picked.as_ref().map_or(0, |p| p.len());
+        let archived = self.show == Show::Archived;
+        let button = |words: &str, bad: bool| {
+            center()
+                .flex1()
+                .h(50.)
+                .round(16.)
+                .bg(t.fill2)
+                .role(Role::Button)
+                .say(words)
+                .when(n == 0, |b| b.opacity(0.4))
+                .child(text(words.to_string()).font(17., 22.).weight(500).color(if bad { t.bad } else { t.text }))
+        };
+        row()
+            .abs()
+            .left(0.)
+            .right(0.)
+            .bottom(0.)
+            .gap(10.)
+            .px(16.)
+            .pt(12.)
+            .pb(cx.room.bottom.max(12.) + 8.)
+            .bg(t.bg)
+            .edge(1., 0., 0., 0., t.line)
+            .child(button(if archived { "Restore" } else { "Archive" }, false).tap(move |s: &mut Tasks, cx| {
+                let ids = s.chosen();
+                if ids.is_empty() {
+                    return;
+                }
+                s.picked = None;
+                set(cx, ids, "sessions.archive", !archived, if archived { "Restored" } else { "Archived" });
+            }))
+            .child(button("Delete", true).tap(|s: &mut Tasks, cx| {
+                let ids = s.chosen();
+                if ids.is_empty() {
+                    return;
+                }
+                s.picked = None;
+                cx.present(Delete::new(ids), How::Sheet);
+            }))
     }
 }
 
@@ -51,15 +188,25 @@ impl Screen for Tasks {
             return page;
         }
         let t = cx.t;
+        let show = self.show;
         let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) =
-            cx.tasks().into_iter().filter(|r| !r.more.archived).partition(|r| matches!(r.state, TaskState::Waiting | TaskState::Working));
+            cx.tasks().into_iter().filter(|r| show.keeps(r)).partition(|r| !r.more.archived && matches!(r.state, TaskState::Waiting | TaskState::Working));
         open.sort_by_key(|r| (r.state != TaskState::Waiting, r.more.started));
         if open.iter().any(|r| r.state == TaskState::Working) {
             cx.again(1000);
         }
         let mut kids = Vec::new();
         let n = open.len();
-        kids.extend(open.into_iter().enumerate().map(|(i, r)| Self::row(cx, r, i == 0, i + 1 == n)));
+        kids.extend(open.into_iter().enumerate().map(|(i, r)| self.row(cx, r, i == 0, i + 1 == n)));
+        let (pinned, mut rest): (Vec<TaskRow>, Vec<TaskRow>) = {
+            rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
+            rest.into_iter().partition(|r| r.more.pinned)
+        };
+        if !pinned.is_empty() {
+            kids.push(kit::gh(&t, "Pinned", None));
+            let n = pinned.len();
+            kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, r, false, i + 1 == n)));
+        }
         let mut day = i64::MIN;
         rest.sort_by_key(|r| std::cmp::Reverse(r.updated));
         let days: Vec<i64> = rest.iter().map(|r| kit::days_ago(cx, r.updated.unwrap_or(0))).collect();
@@ -68,10 +215,80 @@ impl Screen for Tasks {
                 day = days[i];
                 kids.push(kit::gh(&t, kit::day_name(cx, r.updated.unwrap_or(0)), None));
             }
-            kids.push(Self::row(cx, r, false, days.get(i + 1) != Some(&day)));
+            kids.push(self.row(cx, r, false, days.get(i + 1) != Some(&day)));
         }
-        let list = kit::list(cx, "Tasks", 180., [col().kids(kids)]);
-        let tools = kit::clus(&t, [kit::part("search", "Search").go(Route::Search), kit::part("filter", "Show")]);
+        if kids.is_empty() {
+            let (title, words) = match show {
+                Show::Archived => ("Nothing archived", "Swipe a task to archive it."),
+                Show::All => ("No tasks yet", "Tell Vouy what to do and it starts a task."),
+                _ => ("Nothing here", "No task matches what you chose to show."),
+            };
+            kids.push(kit::empty(&t, Mood::Idle, title, words));
+        }
+        let heading = if show == Show::All { "Tasks" } else { show.name() };
+        let list = kit::list(cx, heading, 180., [col().kids(kids)]);
+        if let Some(p) = &self.picked {
+            let label = if p.is_empty() { "Select tasks".to_string() } else { format!("{} selected", p.len()) };
+            let done = kit::clus(&t, [center().h(44.).px(14.).role(Role::Button).say("Done").child(text("Done").text_size(16.).weight(500)).tap(|s: &mut Tasks, _| s.picked = None)]);
+            let top = kit::top(cx, kit::circ(&t, "close", "Cancel").tap(|s: &mut Tasks, _| s.picked = None), &label, "", Some(done));
+            return kit::page(cx, list, [top, self.bar(cx)]);
+        }
+        let tools = kit::clus(&t, [kit::part("search", "Search").go(Route::Search), kit::part("filter", "Show").tap(move |_: &mut Tasks, cx| cx.present(ShowMenu { show }, How::Menu))]);
         kit::page(cx, list, [kit::top(cx, kit::side(&t), "", "", Some(tools)), kit::dock(cx, Tab::Tasks, "Start a task")])
+    }
+}
+
+pub struct ShowMenu {
+    show: Show,
+}
+
+impl Screen for ShowMenu {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let mut inside = col().right(16.).top(cx.room.top + 51.).w(262.);
+        for s in Show::ALL {
+            let on = s == self.show;
+            inside = inside.child(
+                kit::menu_row(&t, if on { "check" } else { "circle" }, s.name(), false).say(s.name()).picked(on).tap(move |_: &mut ShowMenu, cx| {
+                    cx.under::<Tasks>(|list, _| list.show = s);
+                    cx.close_over();
+                }),
+            );
+        }
+        inside = inside.child(kit::menu_line()).child(kit::menu_row(&t, "check-circle", "Select", false).say("Select").tap(|_: &mut ShowMenu, cx| {
+            cx.under::<Tasks>(|list, _| list.picked = Some(BTreeSet::new()));
+            cx.close_over();
+        }));
+        kit::menu(cx, inside)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(state: TaskState, archived: bool) -> TaskRow {
+        let more = crate::core::RowMore { archived, ..Default::default() };
+        TaskRow { id: "a".into(), server: "s".into(), title: "A".into(), cwd: "/a".into(), project: "a".into(), state, detail: None, updated: None, more }
+    }
+
+    #[test]
+    fn show_keeps_the_right_rows() {
+        let working = row(TaskState::Working, false);
+        let done = row(TaskState::Idle, false);
+        let old = row(TaskState::Idle, true);
+        assert!(Show::All.keeps(&working) && Show::All.keeps(&done) && !Show::All.keeps(&old));
+        assert!(Show::Open.keeps(&working) && !Show::Open.keeps(&done));
+        assert!(Show::Done.keeps(&done) && !Show::Done.keeps(&working));
+        assert!(Show::Archived.keeps(&old) && !Show::Archived.keeps(&done));
+    }
+
+    #[test]
+    fn picking_flips() {
+        let mut s = Tasks { show: Show::All, picked: Some(BTreeSet::new()) };
+        s.flip("a");
+        s.flip("b");
+        s.flip("a");
+        assert_eq!(s.chosen(), vec!["b".to_string()]);
     }
 }

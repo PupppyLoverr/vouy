@@ -22,6 +22,7 @@ pub enum Block {
     Item { depth: u8, marker: String, spans: Vec<Span> },
     Code { language: String, text: String },
     Table { rows: Vec<TableRow> },
+    Image { url: String, alt: String },
     Rule,
 }
 
@@ -41,6 +42,7 @@ pub fn blocks(text: &str) -> Vec<Block> {
     let mut code: Option<(String, String)> = None;
     let (mut table, mut row) = (Vec::new(), Vec::new());
     let mut in_cell = false;
+    let mut picture: Option<(String, String)> = None;
 
     fn flush(out: &mut Vec<Block>, spans: &mut Vec<Span>, lists: &[Option<u64>], marker: &mut Option<String>, quotes: u8) {
         if spans.iter().all(|s| s.text.trim().is_empty()) && marker.is_none() {
@@ -91,7 +93,8 @@ pub fn blocks(text: &str) -> Vec<Block> {
                 Tag::Emphasis => style.italic += 1,
                 Tag::Strong => style.bold += 1,
                 Tag::Strikethrough => style.strike += 1,
-                Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => style.link = Some(dest_url.to_string()),
+                Tag::Link { dest_url, .. } => style.link = Some(dest_url.to_string()),
+                Tag::Image { dest_url, .. } => picture = Some((dest_url.to_string(), String::new())),
                 Tag::Table(_) => table.clear(),
                 Tag::TableHead | Tag::TableRow => row.clear(),
                 Tag::TableCell => in_cell = true,
@@ -119,7 +122,13 @@ pub fn blocks(text: &str) -> Vec<Block> {
                 TagEnd::Emphasis => style.italic = style.italic.saturating_sub(1),
                 TagEnd::Strong => style.bold = style.bold.saturating_sub(1),
                 TagEnd::Strikethrough => style.strike = style.strike.saturating_sub(1),
-                TagEnd::Link | TagEnd::Image => style.link = None,
+                TagEnd::Link => style.link = None,
+                TagEnd::Image => if let Some((url, alt)) = picture.take() {
+                    if !spans.is_empty() {
+                        flush(&mut out, &mut spans, &lists, &mut marker, quotes);
+                    }
+                    out.push(Block::Image { url, alt });
+                },
                 TagEnd::TableCell => {
                     in_cell = false;
                     row.push(std::mem::take(&mut spans));
@@ -128,12 +137,13 @@ pub fn blocks(text: &str) -> Vec<Block> {
                 TagEnd::Table => out.push(Block::Table { rows: std::mem::take(&mut table) }),
                 _ => {}
             },
-            Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => match &mut code {
-                Some((_, text)) => text.push_str(&t),
-                None => add(&mut spans, &t, &style, false),
+            Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => match (&mut code, &mut picture) {
+                (Some((_, text)), _) => text.push_str(&t),
+                (None, Some((_, alt))) => alt.push_str(&t),
+                (None, None) => add(&mut spans, &t, &style, false),
             },
             Event::Code(t) => add(&mut spans, &t, &style, true),
-            Event::SoftBreak => add(&mut spans, " ", &style, false),
+            Event::SoftBreak => add(&mut spans, "\n", &style, false),
             Event::HardBreak => add(&mut spans, "\n", &style, false),
             Event::Rule => out.push(Block::Rule),
             Event::TaskListMarker(done) => marker = Some(if done { "☑" } else { "☐" }.into()),
@@ -177,5 +187,11 @@ mod tests {
             blocks(&whole[..at]);
         }
         assert!(matches!(&blocks("a\n\n```sh\nls")[1], Block::Code { text, .. } if text == "ls"));
+    }
+
+    #[test]
+    fn pictures_stand_alone() {
+        let got = blocks("Here:\n![a chart](https://x.y/c.png)\nafter");
+        assert!(matches!(&got[1], Block::Image { url, alt } if url == "https://x.y/c.png" && alt == "a chart"), "{got:?}");
     }
 }

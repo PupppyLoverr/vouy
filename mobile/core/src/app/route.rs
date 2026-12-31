@@ -95,7 +95,9 @@ impl Route {
             | Self::VoicePick
             | Self::Commit(_)
             | Self::NewMate
-            | Self::NewTeam => How::Sheet,
+            | Self::NewTeam
+            | Self::Plan(_)
+            | Self::SideChat(_) => How::Sheet,
             Self::TaskMenu(_) => How::Menu,
             Self::Voice(_) | Self::Write | Self::Scan => How::Cover,
             _ => How::Push,

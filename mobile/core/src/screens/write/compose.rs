@@ -15,6 +15,7 @@ pub struct Ask<S> {
     pub busy: bool,
     pub sending: bool,
     pub crew: bool,
+    pub focus: bool,
     pub commands: Vec<(String, String)>,
     pub above: Option<Node>,
     pub send: Send<S>,
@@ -23,7 +24,7 @@ pub struct Ask<S> {
 
 impl<S: Screen> Ask<S> {
     pub fn new(send: impl Fn(&mut S, &mut Cx, Draft) + std::marker::Send + Sync + 'static) -> Self {
-        Self { busy: false, sending: false, crew: false, commands: Vec::new(), above: None, send: Arc::new(send), stop: None }
+        Self { busy: false, sending: false, crew: false, focus: false, commands: Vec::new(), above: None, send: Arc::new(send), stop: None }
     }
 
     pub fn busy(mut self, busy: bool) -> Self {
@@ -33,6 +34,11 @@ impl<S: Screen> Ask<S> {
 
     pub fn sending(mut self, on: bool) -> Self {
         self.sending = on;
+        self
+    }
+
+    pub fn focus(mut self, on: bool) -> Self {
+        self.focus = on;
         self
     }
 
@@ -451,7 +457,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
                 .font(17., 24.)
                 .hint_color(t.muted)
                 .spec(|s| s.tint = Some(t.info))
-                .focus_now(cx.keyboard > 0.)
+                .focus_now(cx.keyboard > 0. || ask.focus)
                 .key("field")
                 .act(On::Text, Arc::new(move |_, cx, said| cx.draft(&k).text = said.text.clone()));
             let field = div().pad(8., 10., 14., 10.).child(field);

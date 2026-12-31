@@ -43,6 +43,7 @@ pub struct StepView {
     pub failed: bool,
     pub output: String,
     pub files: Vec<FileChange>,
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,12 +86,27 @@ pub struct AskChoice {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Pickable {
+    pub label: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuestionView {
+    pub question: String,
+    pub options: Vec<Pickable>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct AskView {
     pub id: String,
+    pub kind: String,
     pub question: String,
     pub detail: String,
+    pub about: String,
     pub choices: Vec<AskChoice>,
     pub files: Vec<FileChange>,
+    pub questions: Vec<QuestionView>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -173,7 +189,7 @@ fn label(c: &Call) -> String {
     let path = word("path").or(word("file_path")).or(c.locations.first().map(String::as_str));
     let text = match c.kind.as_str() {
         "execute" => word("command").or(word("cmd")).map(str::to_string),
-        "read" | "edit" | "delete" | "move" => path.map(|p| base(p).to_string()).or(list).or_else(|| c.diffs.first().map(|d| base(&d.path).into())),
+        "read" | "edit" | "delete" | "move" => path.map(str::to_string).or(list).or_else(|| c.diffs.first().map(|d| d.path.clone())),
         "search" => word("query").or(word("pattern")).map(str::to_string).or_else(|| path.map(str::to_string)),
         "fetch" => word("url").map(str::to_string),
         _ => None,
@@ -229,6 +245,7 @@ fn summary(items: &[&Item], running: bool) -> String {
     edited.sort();
     edited.dedup();
     let known = ["execute", "edit", "read", "search", "fetch"];
+    let acted = of(&["execute", "fetch"]) + edited.len() + calls.iter().filter(|c| !known.contains(&c.kind.as_str())).count() > 0;
     let mut parts = Vec::new();
     for (n, text) in [
         (of(&["execute"]), "ran "),
@@ -238,7 +255,7 @@ fn summary(items: &[&Item], running: bool) -> String {
         (of(&["fetch"]), "opened "),
         (calls.iter().filter(|c| !known.contains(&c.kind.as_str())).count(), "used "),
     ] {
-        if n == 0 {
+        if n == 0 || (acted && matches!(text, "read " | "searched ")) {
             continue;
         }
         parts.push(format!("{text}{}", match text {
@@ -268,6 +285,7 @@ fn step(item: &Item, live: bool) -> Option<StepView> {
                 failed: c.status == "failed",
                 output: c.output.clone(),
                 files: c.diffs.iter().map(file_change).collect(),
+                note: note(c),
             })
         }
         Kind::Thought { text, secs } => Some(StepView {
@@ -279,8 +297,25 @@ fn step(item: &Item, live: bool) -> Option<StepView> {
             failed: false,
             output: text.trim().into(),
             files: vec![],
+            note: None,
         }),
         _ => None,
+    }
+}
+
+fn note(c: &Call) -> Option<String> {
+    if c.kind != "execute" {
+        return None;
+    }
+    if c.status == "failed" {
+        return Some("Failed".into());
+    }
+    let out = c.output.to_lowercase();
+    let failed = out.split(|ch: char| !ch.is_alphanumeric()).collect::<Vec<_>>().windows(2).find_map(|w| (w[1] == "failed").then(|| w[0].parse::<u32>().ok()).flatten()).filter(|n| *n > 0);
+    match failed {
+        Some(n) => Some(format!("{n} failed")),
+        None if out.contains("test result: ok") || (out.contains(" passed") && !out.contains("fail")) => Some("All passed".into()),
+        None => None,
     }
 }
 
@@ -355,24 +390,45 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
     let call = asked(&msg["toolCall"]);
     let command = call.input["command"].as_str().or(call.input["cmd"].as_str());
     let path = call.input["path"].as_str().or(call.input["file_path"].as_str()).or(call.locations.first().map(String::as_str));
-    let (question, detail) = match call.kind.as_str() {
-        "execute" => ("Allow Vouy to run this?", command),
-        "edit" => ("Allow Vouy to edit this file?", path),
-        "delete" => ("Allow Vouy to delete this?", path),
-        "read" => ("Allow Vouy to read this?", path),
-        "fetch" => ("Allow Vouy to open this link?", call.input["url"].as_str()),
-        _ => ("Allow Vouy to do this?", command),
+    let questions: Vec<QuestionView> = call.input["questions"].as_array().into_iter().flatten().filter_map(|q| {
+        Some(QuestionView {
+            question: q["question"].as_str().filter(|t| !t.is_empty())?.into(),
+            options: q["options"].as_array().into_iter().flatten().filter_map(|o| Some(Pickable {
+                label: o["label"].as_str().or(o.as_str()).filter(|t| !t.is_empty())?.into(),
+                detail: o["description"].as_str().unwrap_or_default().into(),
+            })).collect(),
+        })
+    }).collect();
+    let kind = if !questions.is_empty() || call.kind == "question" { "question" } else { call.kind.as_str() };
+    let (question, detail) = match kind {
+        "execute" => ("Run this command?", command),
+        "edit" => ("Edit this file?", path),
+        "delete" => ("Delete this?", path),
+        "read" => ("Read this file?", path),
+        "fetch" => ("Open this link?", call.input["url"].as_str()),
+        "question" => ("", None),
+        _ => ("Allow this?", command),
+    };
+    let question = if kind == "question" { questions.first().map_or_else(|| call.title.clone(), |q| q.question.clone()) } else { question.to_string() };
+    let choices: Vec<AskChoice> = msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
+        id: o["optionId"].as_str().unwrap_or_default().into(),
+        name: o["name"].as_str().unwrap_or_default().into(),
+        kind: o["kind"].as_str().unwrap_or_default().into(),
+    }).collect();
+    let questions = if questions.is_empty() && kind == "question" {
+        vec![QuestionView { question: question.clone(), options: choices.iter().map(|c| Pickable { label: c.name.clone(), detail: String::new() }).collect() }]
+    } else {
+        questions
     };
     AskView {
         id: id.into(),
-        question: question.into(),
-        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| call.title.clone(), str::to_string),
-        choices: msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
-            id: o["optionId"].as_str().unwrap_or_default().into(),
-            name: o["name"].as_str().unwrap_or_default().into(),
-            kind: o["kind"].as_str().unwrap_or_default().into(),
-        }).collect(),
+        kind: kind.into(),
+        question,
+        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| if kind == "question" { String::new() } else { call.title.clone() }, str::to_string),
+        about: call.input["description"].as_str().unwrap_or_default().into(),
+        choices,
         files: call.diffs.iter().map(file_change).collect(),
+        questions,
     }
 }
 
@@ -397,8 +453,8 @@ mod tests {
         let first = rows(&s, 0);
         assert_eq!(first.order.len(), 2);
         let RowKind::Steps { summary, steps, .. } = &first.changed[1].kind else { panic!() };
-        assert_eq!(summary, "Ran 1 command, edited 1 file, read 1 file");
-        assert_eq!((steps[1].label.as_str(), steps[1].files[0].added, steps[1].files[0].removed), ("b.rs", 2, 1));
+        assert_eq!(summary, "Ran 1 command, edited 1 file");
+        assert_eq!((steps[1].label.as_str(), steps[1].files[0].added, steps[1].files[0].removed), ("/a/b.rs", 2, 1));
         let seen = s.rev;
         assert!(rows(&s, seen).changed.is_empty());
         s.apply(&json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}));
@@ -411,6 +467,24 @@ mod tests {
     #[test]
     fn an_approval_names_what_it_is_for() {
         let a = ask("7", &json!({"toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"command": "git push"}}, "options": [{"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"}]}));
-        assert_eq!((a.question.as_str(), a.detail.as_str(), a.choices.len()), ("Allow Vouy to run this?", "git push", 1));
+        assert_eq!((a.question.as_str(), a.detail.as_str(), a.choices.len()), ("Run this command?", "git push", 1));
+    }
+
+    #[test]
+    fn a_question_keeps_its_options() {
+        let q = ask("8", &json!({"toolCall": {"toolCallId": "q", "kind": "question", "title": "Keep it?", "rawInput": {"questions": [
+            {"question": "Keep the toggle?", "options": [{"label": "Keep it", "description": "Most use it"}, {"label": "Drop it"}]},
+            {"question": "And the old pages?", "options": ["Send them on"]}]}}, "options": [{"optionId": "q0", "name": "Keep it", "kind": "allow_once"}]}));
+        assert_eq!((q.kind.as_str(), q.question.as_str(), q.questions.len()), ("question", "Keep the toggle?", 2));
+        assert_eq!((q.questions[0].options[0].detail.as_str(), q.questions[1].options[0].label.as_str()), ("Most use it", "Send them on"));
+    }
+
+    #[test]
+    fn a_command_says_how_it_went() {
+        let run = |status: &str, out: &str| note(&Call { kind: "execute".into(), status: status.into(), output: out.into(), ..Call::default() });
+        assert_eq!(run("completed", "test result: FAILED. 5 passed; 1 failed").as_deref(), Some("1 failed"));
+        assert_eq!(run("completed", "test result: ok. 6 passed").as_deref(), Some("All passed"));
+        assert_eq!(run("failed", "boom").as_deref(), Some("Failed"));
+        assert_eq!(run("completed", "[main 81c02aa] 0.4.2"), None);
     }
 }

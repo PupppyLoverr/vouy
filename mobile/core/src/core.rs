@@ -1012,6 +1012,18 @@ impl Task {
         }
     }
 
+    pub fn run_id(&self) -> Option<String> {
+        self.run().ok()
+    }
+
+    pub fn session_id(&self) -> Option<String> {
+        lock(&self.data).sid.clone()
+    }
+
+    pub fn cwd(&self) -> String {
+        lock(&self.data).cwd.clone()
+    }
+
     pub fn changes(&self) -> Vec<FileChange> {
         view::changes(&lock(&self.data).session)
     }

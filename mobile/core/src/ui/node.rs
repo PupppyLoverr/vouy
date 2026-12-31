@@ -715,6 +715,11 @@ impl Node {
         self
     }
 
+    pub fn hug(mut self, most: f32) -> Self {
+        self.font.wrap = Some(Wrap::Hug);
+        self.max_w(most)
+    }
+
     pub fn plain_wrap(mut self) -> Self {
         self.font.wrap = Some(Wrap::Plain);
         self
