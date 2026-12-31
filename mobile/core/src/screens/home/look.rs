@@ -133,7 +133,8 @@ impl Screen for Backdrop {
                 let p = p.clone();
                 style_set(cx, |s| {
                     if s.wall.photo.as_deref() != Some(&p) {
-                        s.wall = Wall { name: "photo".into(), photo: Some(p), dim: 0.22, ..Wall::default() };
+                        let tint = super::tint::of_file(Path::new(&p));
+                        s.wall = Wall { name: "photo".into(), photo: Some(p), dim: 0.22, tint, ..Wall::default() };
                     }
                 });
                 cx.open(Route::Adjust);
@@ -261,7 +262,19 @@ impl Screen for Adjust {
                 kit::line("Take colours from it", "Buttons and links match the photo")
                     .right(kit::tog(&t, wall.take))
                     .node(&t)
-                    .switched(|_: &mut Adjust, cx, on| style_set(cx, |s| s.wall.take = on)),
+                    .switched(|_: &mut Adjust, cx, on| {
+                        let missing = cx.style().wall.photo.filter(|p| p.starts_with('/') && cx.style().wall.tint.is_none());
+                        let tint = missing.and_then(|p| super::tint::of_file(Path::new(&p)));
+                        style_set(cx, |s| {
+                            s.wall.take = on;
+                            if tint.is_some() {
+                                s.wall.tint = tint;
+                            }
+                            if s.chat_wall.is_some() {
+                                s.chat_wall = Some(s.wall.clone());
+                            }
+                        });
+                    }),
             )
             .child(
                 row()
@@ -284,19 +297,21 @@ fn took(cx: &mut Cx, files: &[crate::app::Picked]) -> bool {
     };
     let ext = Path::new(&f.name).extension().and_then(|e| e.to_str()).filter(|e| e.len() <= 5).unwrap_or("jpg").to_lowercase();
     let at = cx.now();
-    let dest = cx.cache.join(format!("wall-{at}.{ext}"));
-    if let Err(why) = std::fs::copy(&f.path, &dest) {
+    let dir = cx.data.join("walls");
+    let dest = dir.join(format!("wall-{at}.{ext}"));
+    if let Err(why) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&f.path, &dest)) {
         cx.sorry(format!("Vouy couldn't keep that photo: {why}"));
         return false;
     }
     let path = dest.to_string_lossy().to_string();
+    let tint = super::tint::of_file(&dest);
     let old = cx.parts.get::<Seen>().photo.clone();
     cx.parts.set::<Seen>(|s| s.photo = Some(path.clone()));
     if let Some(old) = old.filter(|o| o.starts_with('/') && *o != path) {
         let _ = std::fs::remove_file(old);
     }
     style_set(cx, |s| {
-        s.wall = Wall { name: "photo".into(), photo: Some(path), dim: 0.22, ..Wall::default() };
+        s.wall = Wall { name: "photo".into(), photo: Some(path), dim: 0.22, tint, ..Wall::default() };
         if s.chat_wall.is_some() {
             s.chat_wall = Some(s.wall.clone());
         }
@@ -537,4 +552,32 @@ mod tests {
         assert_eq!(pct(0.), "Off");
         assert_eq!(blur_words(12.4), "12 px");
     }
+}
+
+fn moved(app: &crate::app::App, path: &str) -> Option<String> {
+    let from = Path::new(path);
+    if !from.starts_with(&app.cache) || !from.is_file() {
+        return None;
+    }
+    let dir = app.data.join("walls");
+    let to = dir.join(from.file_name()?);
+    std::fs::create_dir_all(&dir).ok()?;
+    if std::fs::rename(from, &to).is_err() {
+        std::fs::copy(from, &to).ok()?;
+        let _ = std::fs::remove_file(from);
+    }
+    Some(to.to_string_lossy().to_string())
+}
+
+pub fn keep_walls(app: &mut crate::app::App) {
+    let Some(old) = app.parts.get::<Seen>().photo.clone() else { return };
+    let Some(new) = moved(app, &old) else { return };
+    app.parts.set::<Seen>(|s| s.photo = Some(new.clone()));
+    app.set_style(|s| {
+        for w in std::iter::once(&mut s.wall).chain(s.chat_wall.as_mut()) {
+            if w.photo.as_deref() == Some(old.as_str()) {
+                w.photo = Some(new.clone());
+            }
+        }
+    });
 }

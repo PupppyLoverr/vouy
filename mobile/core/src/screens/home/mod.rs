@@ -5,6 +5,7 @@ mod more;
 mod side;
 mod start;
 mod states;
+mod tint;
 mod words;
 
 use serde_json::Value;
@@ -162,6 +163,9 @@ pub fn url(url: &str, app: &mut App) {
 }
 
 pub fn heard(event: &Event, app: &mut App) {
+    if let Event::Start { screen: None, .. } = event {
+        look::keep_walls(app);
+    }
     if let Event::Token { token, sandbox } = event {
         let (token, sandbox) = (token.clone(), *sandbox);
         app.parts.set::<Seen>(|s| {
