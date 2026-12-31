@@ -536,6 +536,7 @@ XWorktrees. Request: `{"path": "aurora"}`
 - `name`: the branch without `vouy/` and its id, to show. `ahead`: commits to merge ("2 commits to merge"). `changed`: files not committed yet ("1 file changed"). Both 0: nothing to merge. Newest first.
 - Whether a task is still running there: match a task's `cwd` from the task list against `path` (the task row has `state`). "Open the task" opens that task. "Changes" is `git.changes` with this `path`.
 - `own`: made by Vouy, so Merge and Remove are offered.
+- `main.branch` is `""` when the project folder is on a commit and not on a branch.
 
 ### git.worktree_add
 
@@ -784,7 +785,7 @@ An empty board has `"items":[]` and `"box":[0,0,0,0]`, also in `studio.list` pre
 {"kind":"design","format":"svg","name":"Poster","svg":"<svg ...>","width":800,"height":1120,
  "layers":[{"layer":0,"tag":"rect","fill":"#ff5a36"},{"layer":1,"tag":"text","text":"Open all night","fill":"#ffe6d5"},{"layer":2,"tag":"circle","fill":"#ffcc5c"}]}
 ```
-`format` `html` sends `html` (the page) and no layers. Draw `svg` natively or in a web view; `layers` are the shapes and words in drawing order.
+`width` and `height` are 0 when the file gives no size: draw it square. `format` `html` sends `html` (the page) and no layers. Draw `svg` natively or in a web view; `layers` are the shapes and words in drawing order.
 
 **model**
 ```json
