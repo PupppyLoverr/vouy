@@ -170,6 +170,32 @@ fn export(cx: &mut Cx) {
     }
 }
 
+fn from_phone(cx: &mut App) {
+    confirm(cx, "Delete everything?", "Servers, keys, chats and settings are removed from this phone. Your servers keep their tasks.", "Delete", |cx| wipe(cx));
+}
+
+pub fn forget_words(owner: bool) -> &'static str {
+    if owner {
+        "Your tasks, including ones from the desktop app, your crew, memories, profile and notification sign-ups are deleted from it. Files in the work folder stay, and so does the data of members."
+    } else {
+        "Your tasks, crew, profile and notification sign-ups are deleted from it. Files you added to projects stay. You stay on the team, and nothing of other members changes."
+    }
+}
+
+fn from_server(cx: &mut App, server: &str, name: &str, owner: bool) {
+    let (server, name) = (server.to_string(), name.to_string());
+    confirm(cx, &format!("Delete your data on {name}?"), forget_words(owner), "Delete", move |cx| {
+        let (server, name) = (server.clone(), name.clone());
+        confirm(cx, "Delete it for good?", "This can't be undone.", "Delete for good", move |cx| {
+            let name = name.clone();
+            super::ask_at(cx, &server, "team.forget", json!({}), move |app, got| match got {
+                Ok(_) => app.toast(format!("Your data on {name} is deleted")),
+                Err(why) => app.sorry(why),
+            });
+        });
+    });
+}
+
 pub fn wipe(app: &mut App) {
     for s in app.servers() {
         super::alerts::leave(app, &s.id);
@@ -214,6 +240,8 @@ impl Screen for Security {
         let info: Asked<super::servers::Info> = cx.get("machine.info", json!({}));
         let devices = info.data.as_ref().filter(|i| i.devices > 0).map(|i| i.devices.to_string()).unwrap_or_default();
         let after = g.after;
+        let me: Asked<super::main::Me> = cx.get("team.me", json!({}));
+        let owner = me.data.as_ref().is_none_or(|m| m.role.is_empty());
         let first = kit::grp(
             &t,
             [
@@ -263,14 +291,12 @@ impl Screen for Security {
                     });
                 }),
                 nav(&t, "Get a copy of your chats", "").does(export),
-                red(&t, "Delete everything from this phone").does(|cx| {
-                    confirm(
-                        cx,
-                        "Delete everything?",
-                        "Servers, keys, chats and settings are removed from this phone. Your servers keep their tasks.",
-                        "Delete",
-                        |cx| wipe(cx),
-                    );
+                red(&t, "Delete everything from this phone").does(move |cx| {
+                    let here = cx.here();
+                    let server = cx.servers().into_iter().find(|s| s.id == here).map(|s| s.name).filter(|n| !n.is_empty());
+                    let Some(name) = server else { return from_phone(cx) };
+                    let items = vec![("phone".to_string(), "Everything on this phone".to_string()), ("server".into(), format!("My data on {name}"))];
+                    choose(cx, "Delete", items, "", move |cx, pick| if pick == "server" { from_server(cx, &here, &name, owner) } else { from_phone(cx) });
                 }),
             ],
         )

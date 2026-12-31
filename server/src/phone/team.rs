@@ -60,6 +60,8 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
         "get" => return Ok(get(at)),
         "me" => return me(at),
         "me_set" => return me_set(at, ask),
+        "leave" => return leave(at),
+        "forget" => return forget(at).await,
         "invite" => {
             let role = ask["role"].as_str().filter(|r| !r.is_empty());
             let (m, b) = at.server.org.add_member(ask["email"].as_str().unwrap_or_default(), ask["name"].as_str(), role).map_err(|e| plain(&e.message))?;
@@ -96,6 +98,55 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     Ok(done)
 }
 
+fn leave(at: &Live) -> Answer {
+    let WsIdentity::OrgUser(u) = &at.who else {
+        return Err("This server is yours, so you can't leave it. Remove it from this phone instead.".into());
+    };
+    let (_, b) = at.server.org.delete_member(&u.id).map_err(|e| {
+        if e.message.starts_with("Cannot remove the last") { "You're the last admin. Make someone else an admin first.".to_string() } else { plain(&e.message) }
+    })?;
+    super::push::forget_owner(&at.server, &u.id)?;
+    at.tell_all("team");
+    let server = at.server.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let _ = server.org_tx.send(b);
+    });
+    Ok(json!({"left": true}))
+}
+
+async fn forget(at: &Live) -> Answer {
+    let me = at.me();
+    let owner = matches!(at.who, WsIdentity::GateKey(_));
+    for (row, ..) in at.hub.peek(&at.who) {
+        if let Some(s) = row["session"].as_str() {
+            at.hub.close(&at.who, s);
+        }
+    }
+    let ids = super::sessions::owned(&at.server, &me);
+    let mut ask = json!({"sessions": ids, "own": owner});
+    if !me.is_empty() {
+        ask["people"] = json!(me);
+    }
+    let got = super::helper(at, "sessions.wipe", &ask).await?;
+    super::sessions::let_go(&at.server, &me, &ids);
+    let phones = super::push::forget_owner(&at.server, &me)?;
+    let one = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = profiles(&at.server);
+    if let Some(o) = all.as_object_mut()
+        && o.remove(&key(&at.who)).is_some()
+    {
+        save_profiles(&at.server, &all)?;
+    }
+    drop(one);
+    let _ = std::fs::remove_file(store(&at.server).join(format!("me-{}.pic", key(&at.who))));
+    super::pet::forget(&at.server.config.data, &at.who);
+    for area in ["sessions", "crew", "flock", "tides", "push", "team", "knows"] {
+        at.tell(area);
+    }
+    Ok(json!({"tasks": got["tasks"], "memories": got["memories"], "phones": phones, "work_stays": owner}))
+}
+
 fn broadcast(at: &Live, b: OrgBroadcast) -> Value {
     let _ = at.server.org_tx.send(b);
     Value::Null
@@ -116,7 +167,7 @@ fn plain(message: &str) -> String {
         return "Pick admin or member.".into();
     }
     if m == "Member not found" {
-        return "That person is not on the team any more.".into();
+        return "That person is not on the team anymore.".into();
     }
     format!("{m}.")
 }

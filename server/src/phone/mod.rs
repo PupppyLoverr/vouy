@@ -98,7 +98,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
 const INSIDE: &[&str] = &[
     "accounts.row", "accounts.save_signin", "crew.post", "crew.prompt", "crew.reply", "crew.task_next", "crew.task_done",
     "crew.task_halt", "crew.task_resume", "git.describe", "git.mark_begin", "git.mark_end", "git.told", "git.turns",
-    "sessions.forget", "texts.paired", "texts.bot_error", "tides.begin", "tides.due", "tides.finish", "tides.settle", "tides.touch",
+    "sessions.forget", "sessions.wipe", "texts.paired", "texts.bot_error", "tides.begin", "tides.due", "tides.finish", "tides.settle", "tides.touch",
 ];
 
 async fn route(at: &Live, area: &str, verb: &str, op: &str, ask: &Value) -> Answer {

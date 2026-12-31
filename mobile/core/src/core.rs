@@ -1441,7 +1441,7 @@ impl Core {
         let (server, session) = id.split_once('/').ok_or("That task is not here.")?;
         let server = self.inner.server(server).ok_or("That server was removed.")?;
         let row = lock(&server.shelf).rows.iter().find(|r| r.session == session).cloned();
-        let row = row.ok_or("That task is not here any more.")?;
+        let row = row.ok_or("That task is not here anymore.")?;
         let task = self.inner.task(&server, session, &row.cwd);
         let mut d = lock(&task.data);
         if d.session.title.is_none() {

@@ -348,7 +348,7 @@ impl State {
             return Err(format!("This message is {} characters too long.", n - super::say::MOST));
         }
         if with != "everyone" && !self.mates.iter().any(|m| m.id == with) {
-            return Err("No teammate has that id.".into());
+            return Err("That teammate isn't there anymore.".into());
         }
         self.made += 1;
         let mentions: Vec<String> = self.mates.iter().filter(|m| words.contains(&format!("@{}", m.name))).map(|m| m.id.clone()).collect();
@@ -402,7 +402,7 @@ fn s<'a>(ask: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn mate_out(st: &State, id: &str) -> Result<Value, String> {
-    st.mates.iter().find(|m| m.id == id).map(|m| json!(m)).ok_or_else(|| "No teammate has that id.".into())
+    st.mates.iter().find(|m| m.id == id).map(|m| json!(m)).ok_or_else(|| "That teammate isn't there anymore.".into())
 }
 
 fn apply(m: &mut Mate, ask: &Value) {
@@ -437,7 +437,7 @@ fn apply(m: &mut Mate, ask: &Value) {
 }
 
 fn task_out(st: &State, id: &str) -> Result<Value, String> {
-    st.tasks.iter().find(|t| t.id == id).map(|t| json!(t)).ok_or_else(|| "No crew task has that id.".into())
+    st.tasks.iter().find(|t| t.id == id).map(|t| json!(t)).ok_or_else(|| "That crew task isn't there anymore.".into())
 }
 
 pub fn answer(op: &str, ask: &Value) -> Answer {
@@ -462,7 +462,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         "crew.chat" => {
             let with = s(ask, "with").unwrap_or("everyone");
             let limit = ask["limit"].as_u64().unwrap_or(60).clamp(1, 200) as usize;
-            st.chat(with, s(ask, "before"), limit).ok_or_else(|| "No teammate has that id.".into())
+            st.chat(with, s(ask, "before"), limit).ok_or_else(|| "That teammate isn't there anymore.".into())
         }
         "crew.send" => {
             let reply = s(ask, "reply_to").map(Into::into);
@@ -511,7 +511,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 apply(m, ask);
                 Ok(json!(m))
             }
-            None => Err("No teammate has that id.".into()),
+            None => Err("That teammate isn't there anymore.".into()),
         },
         "crew.remove" => match st.mates.iter().position(|m| m.id == id) {
             Some(i) => {
@@ -521,7 +521,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 }
                 Ok(json!({}))
             }
-            None => Err("No teammate has that id.".into()),
+            None => Err("That teammate isn't there anymore.".into()),
         },
         "crew.away" => Ok(json!({"mates": st.away})),
         "crew.bring" => match st.away.iter().position(|m| m.id == id) {
@@ -530,7 +530,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                 st.mates.push(m.clone());
                 Ok(json!(m))
             }
-            None => Err("No teammate has that id.".into()),
+            None => Err("That teammate isn't there anymore.".into()),
         },
         "crew.looks" => Ok(json!({
             "colours": FURS.iter().map(|(f, n, c)| json!({"fur": f, "name": n, "colour": format!("#{c:06X}")})).collect::<Vec<_>>(),
@@ -567,7 +567,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
                     let out = json!(t);
                     Ok(out)
                 }
-                None => Err("No crew task has that id.".into()),
+                None => Err("That crew task isn't there anymore.".into()),
             }
         }
         "crew.task_tell" => {
@@ -575,7 +575,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             if text.is_empty() {
                 Err("There is nothing to send.".into())
             } else if !st.tasks.iter().any(|t| t.id == id) {
-                Err("No crew task has that id.".into())
+                Err("That crew task isn't there anymore.".into())
             } else {
                 st.made += 1;
                 let m = you(&format!("msg-{}-{}", now(), st.made), &text, now());

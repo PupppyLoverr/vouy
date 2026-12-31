@@ -150,6 +150,12 @@ pub fn pill<S: Screen>(
     done: impl Fn(&mut S, &mut Cx) + Clone + Send + Sync + 'static,
 ) -> Node {
     let t = &cx.t;
+    let typed: crate::screens::write::Heard<S> = std::sync::Arc::new(typed);
+    let ear = format!("find:{}:{}", p.key, p.hint);
+    if let Some(bar) = crate::screens::write::hearing(t, &ear, typed.clone()) {
+        let bar = kit::tinted(row().h(48.), t, kit::pill_tint(t), 10., 24.).child(bar);
+        return kit::foot(cx, "blue", div().child(bar).child(kit::tab_row(t, Tab::More)));
+    }
     let left = if p.search {
         center().wh(44., 46.).child(icon("search", 22.))
     } else {
@@ -164,9 +170,9 @@ pub fn pill<S: Screen>(
         .text_center()
         .key(p.key)
         .focus_now(false)
-        .typed(typed)
+        .typed(move |s: &mut S, cx, w| typed(s, cx, w))
         .submit(move |s: &mut S, cx| done(s, cx));
-    let mic = center().wh(44., 46.).say("Talk").color(t.text).role(Role::Button).child(icon("mic", 23.)).go(Route::Voice(None));
+    let mic = center().wh(44., 46.).say("Dictate").color(t.text).role(Role::Button).child(icon("mic", 23.)).does(move |cx| crate::screens::write::dictate_search(cx, &ear));
     let bar = kit::tinted(row().h(48.).px(4.), t, kit::pill_tint(t), 10., 24.).child(left).child(field).child(mic);
     kit::foot(cx, "blue", div().child(bar).child(kit::tab_row(t, Tab::More)))
 }

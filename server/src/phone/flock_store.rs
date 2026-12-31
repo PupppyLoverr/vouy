@@ -113,7 +113,7 @@ impl Store {
         let session = self.all()["sessions"].as_array().into_iter().flatten().find(|s| s["id"] == id).cloned();
         match (session, side.is_object()) {
             (Some(s), true) => Ok((s, side)),
-            _ => Err("No Flock has that id.".into()),
+            _ => Err("That Flock isn't there anymore.".into()),
         }
     }
 
@@ -393,7 +393,7 @@ fn part_start(store: &Store, ask: &Value) -> Result<Value, String> {
     let (mut s, mut side) = store.get(&id)?;
     let goal = s["goal"].as_str().unwrap_or_default().to_string();
     let others: Vec<String> = s["members"].as_array().into_iter().flatten().filter(|m| m["id"] != "lead" && m["id"] != pid.as_str()).map(|m| format!("@{} ({})", m["id"].as_str().unwrap_or_default(), clip(&clean(m["brief"].as_str().unwrap_or_default()), 120))).collect();
-    let m = member(&mut s, &pid).ok_or("No part has that id.")?.clone();
+    let m = member(&mut s, &pid).ok_or("That part of the Flock isn't there anymore.")?.clone();
     let posts = unread(&s, &m);
     let board: Vec<String> = posts.iter().rev().take(20).rev().map(|p| format!("#{} {}: {}", p["seq"], clean(p["from_name"].as_str().unwrap_or("")), clip(&clean(p["text"].as_str().unwrap_or("")), 400))).collect();
     let last = s["board"].as_array().into_iter().flatten().filter_map(|p| p["seq"].as_u64()).max().unwrap_or(0);
@@ -431,7 +431,7 @@ fn part_end(store: &Store, ask: &Value) -> Result<Value, String> {
     if ask["session"].is_string() {
         side["parts"][&pid]["session"] = ask["session"].clone();
     }
-    let name = member(&mut s, &pid).ok_or("No part has that id.")?["name"].as_str().unwrap_or_default().to_string();
+    let name = member(&mut s, &pid).ok_or("That part of the Flock isn't there anymore.")?["name"].as_str().unwrap_or_default().to_string();
     let error = ask["error"].as_str().filter(|e| !e.is_empty());
     let stopped = ask["stopped"] == true || status(&side) == "stopped";
     let said = ask["text"].as_str().unwrap_or_default().trim().to_string();

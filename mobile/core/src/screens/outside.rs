@@ -60,8 +60,8 @@ fn look(app: &mut App, now: bool) {
     let hide = alerts.hide || settings::locks(app);
     board(app, &rows, hide);
     badge(app, &rows);
-    live(app, &rows, &alerts);
-    notices(app, &rows, &alerts);
+    live(app, &rows, &alerts, hide);
+    notices(app, &rows, &alerts, hide);
 }
 
 fn link(id: &str) -> String {
@@ -132,7 +132,14 @@ fn line(r: &TaskRow, step: usize, steps: usize, hide: bool) -> String {
     if r.state == TaskState::Working && steps > 1 { format!("{words}, {} of {steps}", (step + 1).min(steps)) } else { words }
 }
 
-fn live(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
+fn card(r: &TaskRow, step: usize, steps: usize, part: f32, started: i64, hide: bool) -> Value {
+    let steps = if hide { 0 } else { steps };
+    let title = if hide { "Vouy" } else { r.title.as_str() };
+    json!({"task": r.id, "link": link(&r.id), "title": title, "line": line(r, step, steps, hide), "mood": mood(r.state),
+        "steps": steps, "step": if hide { 0 } else { step }, "part": part, "started": started, "ended": 0})
+}
+
+fn live(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices, hide: bool) {
     let now = app.now();
     let going = |r: &&TaskRow| matches!(r.state, TaskState::Working | TaskState::Waiting);
     let was = app.outside.task.clone();
@@ -147,14 +154,13 @@ fn live(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
         return;
     };
     let plan = app.core.loaded(&r.id).map(|t| t.view(u64::MAX).plan).unwrap_or_default();
-    let steps = if plan.len() > 8 || alerts.hide { 0 } else { plan.len() };
+    let steps = if plan.len() > 8 { 0 } else { plan.len() };
     let step = plan.iter().filter(|p| p.status == "completed").count();
     let part = if plan.iter().any(|p| p.status == "in_progress") { 0.45 } else { 0. };
     let started = r.more.started.unwrap_or(now);
     let over = !going(&r);
-    let title = if alerts.hide { "Vouy" } else { r.title.as_str() };
-    let mut note = json!({"task": r.id, "link": link(&r.id), "title": title, "line": line(r, step, steps, alerts.hide), "mood": mood(r.state),
-        "steps": steps, "step": step, "part": part, "started": started, "ended": 0, "eyes": knows::lock_eyes(app)});
+    let mut note = card(r, step, steps, part, started, hide);
+    note["eyes"] = json!(knows::lock_eyes(app));
     let h = hash(note.to_string());
     if over {
         note["ended"] = json!(now);
@@ -170,7 +176,7 @@ fn live(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
     }
 }
 
-fn notices(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
+fn notices(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices, hide: bool) {
     let states: HashMap<String, TaskState> = rows.iter().map(|r| (r.id.clone(), r.state)).collect();
     let was = std::mem::replace(&mut app.outside.states, states);
     let top = match app.top_route() {
@@ -200,7 +206,7 @@ fn notices(app: &mut App, rows: &[TaskRow], alerts: &settings::Choices) {
         if !on || (alerts.quiet && !loud) {
             continue;
         }
-        let (title, body) = if alerts.hide { ("Vouy".to_string(), if loud { "Vouy needs you" } else { "A task finished" }.to_string()) } else { (title, line(r, 0, 0, false)) };
+        let (title, body) = if hide { ("Vouy".to_string(), if loud { "Vouy needs you" } else { "A task finished" }.to_string()) } else { (title, line(r, 0, 0, false)) };
         app.cmd(Cmd::Notify { id: r.id.clone(), title, body, thread: r.id.clone(), actions: false });
     }
 }
@@ -222,6 +228,19 @@ mod tests {
         assert_eq!(line(&r, 1, 0, true), "Working");
         assert_eq!(line(&task(TaskState::Waiting, more.clone()), 0, 0, false), "Wants to run git push");
         assert_eq!(line(&task(TaskState::Idle, RowMore { files: Some(3), ..more }), 0, 0, false), "Done, 3 files changed");
+    }
+
+    #[test]
+    fn hidden_details_stay_off_the_lock_screen() {
+        let more = RowMore { doing: Some("Editing card.rs".into()), started: Some(100), files: Some(2), question: true, ..Default::default() };
+        for state in [TaskState::Working, TaskState::Waiting, TaskState::Idle, TaskState::Failed] {
+            let r = task(state, more.clone());
+            let shown = format!("{} {}", card(&r, 1, 3, 0.45, 100, true), row(&r, true));
+            for secret in ["Save button", "aurora", "card.rs", "git push", "of 3"] {
+                assert!(!shown.contains(secret), "{secret} in {shown}");
+            }
+            assert!(card(&r, 1, 3, 0.45, 100, false).to_string().contains("Save button"));
+        }
     }
 
     #[test]

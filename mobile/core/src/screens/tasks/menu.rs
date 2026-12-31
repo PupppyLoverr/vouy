@@ -153,7 +153,7 @@ impl Rename {
         if title.is_empty() || self.busy {
             return;
         }
-        let Some(task) = cx.task(&self.id) else { return cx.sorry("This task isn't here any more.") };
+        let Some(task) = cx.task(&self.id) else { return cx.sorry("This task isn't here anymore.") };
         self.busy = true;
         cx.wait(task.rename(title), |s: &mut Rename, cx, got| {
             s.busy = false;

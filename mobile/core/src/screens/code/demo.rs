@@ -157,7 +157,7 @@ fn listing(s: &State, path: &str) -> Result<Value, String> {
         }
     }
     if dirs.is_empty() && files.is_empty() && !s.dirs.contains(&at) && !["/work/aurora", "/work/site", "/work/umbrella", "/work/notes"].contains(&at.as_str()) {
-        return Err("This folder is not there any more.".into());
+        return Err("This folder is not there anymore.".into());
     }
     let mut items: Vec<Value> = dirs.into_iter().map(|(name, (kids, changed))| json!({"name": name, "kind": "dir", "size": 0, "count": kids.len(), "changed": changed})).collect();
     files.sort_by_key(|f| f["name"].as_str().unwrap_or_default().to_lowercase());
@@ -299,7 +299,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         "files.list" => return Some(listing(s, path)),
         "files.read" => {
             let at = abs(path);
-            let Some(f) = s.files.get_mut(&at) else { return Some(Err("This file is not there any more.".into())) };
+            let Some(f) = s.files.get_mut(&at) else { return Some(Err("This file is not there anymore.".into())) };
             if look::picture(&at) {
                 return Some(Err("This file is not text.".into()));
             }
@@ -317,7 +317,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         "files.picture" if path.contains("/shots/") => return None,
         "files.picture" => {
             let at = abs(path);
-            let Some(f) = s.files.get(&at) else { return Some(Err("This file is not there any more.".into())) };
+            let Some(f) = s.files.get(&at) else { return Some(Err("This file is not there anymore.".into())) };
             json!({"path": at, "name": look::base(&at), "type": "image/webp", "size": f.size, "limit": 8_388_608, "data": photo()})
         }
         "files.write" => {
@@ -360,7 +360,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             }
             let moved: Vec<String> = s.files.keys().filter(|k| **k == at || k.starts_with(&format!("{at}/"))).cloned().collect();
             if moved.is_empty() {
-                return Some(Err("This file is not there any more.".into()));
+                return Some(Err("This file is not there anymore.".into()));
             }
             for k in moved {
                 if let Some(f) = s.files.remove(&k) {

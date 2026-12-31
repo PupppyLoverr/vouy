@@ -620,6 +620,11 @@ fn drive(mut app: App, w: &mut Watch, rig: &mut Rig, phone: &Arc<Phone>, dir: &P
     if w.tap(&mut app, "Model") {
         w.see(&mut app, "Fast mode", 5);
         w.tap(&mut app, "Fake 1");
+        w.see(&mut app, "Send your words to this provider?", 5);
+        w.tap(&mut app, "Agree");
+        w.tap(&mut app, "Fake 1");
+        let asked = screen_words(&app).contains("Send your words to");
+        w.check(&mut app, !asked, "a provider agreed to once is not asked about again");
         if screen_words(&app).contains("Effort") {
             w.tap(&mut app, "High");
         }

@@ -169,6 +169,24 @@ fn role_name(role: &str) -> &'static str {
 
 pub struct TeamAdmin;
 
+fn leave(cx: &mut App, team: &str, last: bool) {
+    if last {
+        cx.sorry("You're the last admin. Make someone else an admin first.");
+        return;
+    }
+    let server = cx.here();
+    confirm(cx, &format!("Leave {team}?"), "You lose access to this server at once. Your tasks stay on it, so delete your data in Privacy and security first if you want them gone.", "Leave", move |cx| {
+        let server = server.clone();
+        super::ask_at(cx, &server.clone(), "team.leave", json!({}), move |app, got| match got {
+            Ok(_) => {
+                app.remove_server(&server);
+                app.toast("You left the team");
+            }
+            Err(why) => app.sorry(why),
+        });
+    });
+}
+
 fn member_sheet(cx: &mut App, m: &Member) {
     let mut items = Vec::new();
     if m.role == "admin" {
@@ -222,26 +240,31 @@ impl Screen for TeamAdmin {
             return page(cx, kit::back(&t), "Team", None, vec![kit::empty(&t, Mood::Idle, "No team on this server", "Only you use it, through its link.")]);
         }
         let admin = d.admin;
+        let team = if d.name.is_empty() { "the team".to_string() } else { d.name.clone() };
+        let last = d.members.iter().any(|m| m.you && m.role == "admin") && d.members.iter().filter(|m| m.role == "admin" && m.state != "off").count() <= 1;
         let most = super::room(cx);
         let mut rows: Vec<Row> = d
             .members
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let m = m.clone();
-                one(m.id.clone(), crate::ui::hash((&m.name, &m.label, &m.role, &m.color, &m.state, admin)), move || {
+                let (m, team) = (m.clone(), team.clone());
+                one(m.id.clone(), crate::ui::hash((&m.name, &m.label, &m.role, &m.color, &m.state, admin, &team, last)), move || {
                     let words = if m.label.is_empty() { role_name(&m.role).to_string() } else { m.label.clone() };
                     let open = admin || m.you;
                     let right = if open { super::cut(&t, &words, most) } else { text(words).one_line().max_w(most) };
                     let line = kit::line(m.name.clone(), "").left(letter(&m.name, &m.color, 36., 16.)).right(right).node(&t).say(m.name.clone());
                     let m2 = m.clone();
+                    let team = team.clone();
                     let line = if m.you {
-                        line.role(Role::Button).does(|cx| {
-                            if cx.under::<Profile>(|_, _| {}) {
-                                cx.back();
-                            } else {
-                                cx.open(Route::Profile);
-                            }
+                        line.role(Role::Button).does(move |cx| {
+                            let items = vec![("profile".to_string(), "Your profile".to_string()), ("leave".into(), format!("Leave {team}"))];
+                            let team = team.clone();
+                            choose(cx, &team.clone(), items, "", move |cx, pick| match pick {
+                                "leave" => leave(cx, &team, last),
+                                _ if cx.under::<Profile>(|_, _| {}) => cx.back(),
+                                _ => cx.open(Route::Profile),
+                            });
                         })
                     } else if open {
                         line.role(Role::Button).does(move |cx| member_sheet(cx, &m2))

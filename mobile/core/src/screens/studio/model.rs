@@ -381,8 +381,15 @@ fn grid_lines(w: f32, h: f32, cam: &Cam, ink: Color) -> Stroke {
     Stroke { points: pts, fill: Paint::None, line: Paint::Fixed { color: ink }, width: 1., round: false, even_odd: false, opacity: 1., dash: Vec::new() }
 }
 
+const TILE: usize = 4000;
+const FULL: usize = 20_000;
+
+fn drawable(m: &Mesh3, most: usize) -> bool {
+    !m.positions.is_empty() && m.positions.len() <= most * 9 && m.indices.len() / 3 <= most
+}
+
 fn preview_mesh(p: &Value) -> (Vec<f32>, Vec<u32>) {
-    let small = Mesh3::deserialize(&p["mesh"]).ok().filter(|m| !m.positions.is_empty() && m.positions.len() <= 36_000 && m.indices.len() / 3 <= 4000);
+    let small = Mesh3::deserialize(&p["mesh"]).ok().filter(|m| drawable(m, TILE));
     if let Some(m) = small {
         return (m.positions, m.indices);
     }
@@ -579,7 +586,7 @@ impl Screen for Model {
         };
         let mut stage = div().inset(0.).key("stage").child(back.key("back"));
         let mut count = 0;
-        if let Some(m) = f.mesh.as_ref().filter(|m| m.indices.len() / 3 <= 20_000 && !m.positions.is_empty()) {
+        if let Some(m) = f.mesh.as_ref().filter(|m| drawable(m, FULL)) {
             let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
             let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
             let s = self.strokes(&t, &f, m, w, stage_h);
@@ -666,6 +673,8 @@ mod tests {
         assert_eq!(boxed.1.len(), 36);
         let big = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": vec![0.; 40_000], "indices": vec![0; 30]}}));
         assert_eq!(big.1.len(), 36);
+        let huge = Mesh3 { positions: vec![0.; FULL * 9 + 3], indices: vec![0, 1, 2] };
+        assert!(!drawable(&huge, FULL) && drawable(&Mesh3 { positions: vec![0.; 9], indices: vec![0, 1, 2] }, FULL));
         let many = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": [0., 0., 0.], "indices": vec![0; 12_003]}}));
         assert_eq!(many.1.len(), 36);
         let odd = preview_mesh(&serde_json::json!({"size": [1, 1, 1], "mesh": {"positions": [0., 0., 0., 1., 0., 0.], "indices": [0, 1, 9, 4_000_000_000u32]}}));

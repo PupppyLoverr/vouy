@@ -137,6 +137,19 @@ pub fn forget(server: &Server, device: &str, me: &str) -> Result<bool, String> {
     Ok(gone)
 }
 
+pub fn forget_owner(server: &Server, me: &str) -> Result<usize, String> {
+    let mut gone = 0;
+    change(server, |v| {
+        if let Some(d) = v["devices"].as_object_mut() {
+            let before = d.len();
+            d.retain(|_, x| x["owner"].as_str().unwrap_or_default() != me);
+            gone = before - d.len();
+        }
+        Ok(())
+    })?;
+    Ok(gone)
+}
+
 fn gate_of(who: &crate::WsIdentity) -> Value {
     match who {
         crate::WsIdentity::GateKey(k) => json!(crate::gate::hash(k.as_bytes())),

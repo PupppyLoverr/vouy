@@ -45,6 +45,41 @@ pub fn dictate_into(cx: &mut crate::app::Cx, start: impl FnOnce(&mut crate::app:
     }
 }
 
+pub fn dictate_search(cx: &mut crate::app::Cx, key: &str) {
+    cx.draft(key).text.clear();
+    listen::start(cx, key);
+}
+
+pub fn hush_search(cx: &mut crate::app::Cx) {
+    if let Some(key) = listen::heard_into().filter(|k| k.starts_with("find:")) {
+        listen::stop(cx, &key, false);
+        cx.draft(&key).text.clear();
+    }
+}
+
+pub type Heard<S> = std::sync::Arc<dyn Fn(&mut S, &mut crate::app::Cx, &str) + Send + Sync>;
+
+pub fn hearing<S: Screen>(t: &crate::app::Theme, key: &str, done: Heard<S>) -> Option<crate::ui::Node> {
+    use crate::ui::{level, rich, row, span};
+    let (sure_words, live) = listen::state(key)?;
+    let middle = if sure_words.trim().is_empty() && live.is_empty() {
+        level(44, 3., t.info, t.faint).h(29.).w_full()
+    } else {
+        rich(vec![span(sure_words), span(live).color(t.muted)]).font(17., 24.).one_line().flex1().text_center()
+    };
+    let (k, k2) = (key.to_string(), key.to_string());
+    let stop = compose::round(t, "close", "Cancel").does(move |cx| {
+        listen::stop(cx, &k, false);
+        cx.draft(&k).text.clear();
+    });
+    let keep = compose::sure(t, "check", "Use it", true).tap(move |s: &mut S, cx| {
+        listen::stop(cx, &k2, true);
+        let words = std::mem::take(&mut cx.draft(&k2).text);
+        done(s, cx, &words);
+    });
+    Some(row().gap(8.).px(4.).child(stop).child(row().flex1().h(40.).px(6.).child(middle)).child(keep))
+}
+
 pub fn listening(key: &str) -> bool {
     listen::state(key).is_some()
 }

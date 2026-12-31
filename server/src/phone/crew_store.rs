@@ -173,7 +173,7 @@ impl Crew {
     }
 
     pub fn mate(&self, id: &str) -> Result<Mate, String> {
-        self.cast().into_iter().find(|m| m.id == id).ok_or_else(|| "No teammate has that id.".into())
+        self.cast().into_iter().find(|m| m.id == id).ok_or_else(|| "That teammate isn't there anymore.".into())
     }
 
     fn name_of(&self, id: &str, cast: &[Mate]) -> String {
@@ -275,7 +275,7 @@ impl Crew {
     }
 
     pub fn relay(&self, id: &str) -> Result<Relay, String> {
-        let bad = || "No crew task has that id.".to_string();
+        let bad = || "That crew task isn't there anymore.".to_string();
         if !id.starts_with("relay-") || !id[6..].bytes().all(|b| b.is_ascii_digit()) || id.len() < 7 {
             return Err(bad());
         }
@@ -981,7 +981,7 @@ pub fn task_new(c: &mut Crew, ask: &Value) -> Result<Relay, String> {
     }
     let mut mates = vec![];
     for p in &people {
-        let m = cast.iter().find(|m| m.id == *p).ok_or("No teammate has that id.")?;
+        let m = cast.iter().find(|m| m.id == *p).ok_or("That teammate isn't there anymore.")?;
         if mates.iter().any(|x: &relay::Mate| x.id == m.id) {
             return Err("Each teammate can be in a crew task once.".into());
         }
@@ -1019,7 +1019,7 @@ pub fn task_next(c: &mut Crew, id: &str) -> Result<Value, String> {
     let cwd = Path::new(&r.cwd);
     let inside = kit::project_name(&c.work, &r.cwd).is_some() || std::fs::canonicalize(&c.work).ok() == std::fs::canonicalize(cwd).ok();
     if !cwd.is_dir() || !inside {
-        let why = if cwd.is_dir() { "That folder is not in your projects.".to_string() } else { format!("The folder {} isn't there any more.", r.cwd) };
+        let why = if cwd.is_dir() { "That folder is not in your projects.".to_string() } else { format!("The folder {} isn't there anymore.", r.cwd) };
         return Ok(json!({"go": true, "missing": why, "name": mate.name, "mate": mate.id}));
     }
     let told = relay::strings(&r.extra["told"]);

@@ -268,6 +268,10 @@ pub fn connect(cx: &mut Cx, op: &str, args: Value, title: &str) {
 }
 
 impl Screen for Ext {
+    fn close(&mut self, cx: &mut Cx) {
+        crate::screens::write::hush_search(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let names: Vec<String> = NAMES.iter().map(|s| s.to_string()).collect();

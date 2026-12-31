@@ -57,6 +57,15 @@ pub fn record(data: &Path, line: Value) {
     }
 }
 
+pub fn drop_owner(data: &Path, owner: &str) {
+    let _one = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir(data).join("history.jsonl");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let theirs = |l: &str| serde_json::from_str::<Value>(l).is_ok_and(|v| v["owner"].as_str().unwrap_or_default() == owner);
+    let kept: String = text.lines().filter(|l| !theirs(l)).map(|l| format!("{l}\n")).collect();
+    let _ = super::super::studio::write_atomic(&path, kept.as_bytes(), None);
+}
+
 pub fn lines(data: &Path) -> Vec<Value> {
     let _one = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let text = std::fs::read_to_string(dir(data).join("history.jsonl")).unwrap_or_default();

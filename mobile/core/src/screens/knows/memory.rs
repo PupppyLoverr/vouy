@@ -96,6 +96,10 @@ fn memo_row(t: &Theme, id: i64, words: &str, sub: &str, on: bool, last: bool, ar
 }
 
 impl Screen for Memory {
+    fn close(&mut self, cx: &mut Cx) {
+        crate::screens::write::hush_search(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let here = project(cx);

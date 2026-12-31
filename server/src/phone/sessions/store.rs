@@ -307,8 +307,31 @@ pub fn erase(home: &Path, ids: &[String]) -> Result<usize, String> {
     f.write_all(format!("{lead}{lines}").as_bytes()).map_err(|_| "The task list could not be changed.".to_string())?;
     for id in &ids {
         let _ = std::fs::remove_dir_all(root(home).join(id));
+        for part in ["turns", "phone"] {
+            let _ = std::fs::remove_file(home.join(".vouy/checkpoints").join(part).join(format!("{id}.json")));
+        }
     }
     Ok(ids.len())
+}
+
+pub fn strip(home: &Path, ids: &[String]) {
+    let index = root(home).join("index.jsonl");
+    for _ in 0..5 {
+        let Ok(text) = std::fs::read_to_string(&index) else { return };
+        let gone = |l: &str| serde_json::from_str::<Value>(l).is_ok_and(|v| v["id"].as_str().is_some_and(|id| ids.iter().any(|i| i == id)));
+        let kept: String = text.lines().filter(|l| !gone(l)).map(|l| format!("{l}\n")).collect();
+        if !text.lines().any(gone) {
+            return;
+        }
+        let tmp = index.with_extension(format!("strip{}", std::process::id()));
+        if std::fs::write(&tmp, &kept).is_err() {
+            return;
+        }
+        if std::fs::metadata(&index).is_ok_and(|m| m.len() == text.len() as u64) && std::fs::rename(&tmp, &index).is_ok() {
+            return;
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 pub fn conversation(home: &Path, id: &str) -> Vec<(bool, String, u64)> {

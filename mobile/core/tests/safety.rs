@@ -250,3 +250,28 @@ fn a_link_that_wakes_the_app_meets_the_lock_first() {
     app.settle(Duration::from_millis(100));
     assert!(matches!(app.top_route(), Some(Route::Task(_))), "{:?}", app.top_route());
 }
+
+#[test]
+fn the_mic_in_a_search_stops_when_the_screen_closes() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("dictate", "{}");
+    app.core.start_demo();
+    app.open(Route::Memory);
+    app.settle(Duration::from_millis(200));
+    let listen = |cmds: &[Cmd], on: bool| cmds.iter().any(|c| matches!(c, Cmd::Listen { on: o } if *o == on));
+    assert!(app.press("Dictate"), "{}", words(&app));
+    let cmds = app.settle(Duration::from_millis(100));
+    assert!(listen(&cmds, true), "the mic did not start");
+    assert!(app.top_canvas().and_then(|c| c.find("Use it")).is_some(), "the search does not show that it listens");
+    app.event(Event::Heard { text: "staging notes".into(), done: true });
+    assert!(app.press("Use it"));
+    let cmds = app.settle(Duration::from_millis(100));
+    assert!(listen(&cmds, false));
+    let typed = app.top_canvas().map(|c| c.list().iter().any(|i| matches!(&i.kind, vouy_mobile::ui::Kind::Input { text, .. } if text == "staging notes"))).unwrap_or(false);
+    assert!(typed, "the words did not go into the search");
+    assert!(app.press("Dictate"));
+    app.settle(Duration::from_millis(100));
+    assert!(app.press("Back"), "{}", words(&app));
+    let cmds = app.settle(Duration::from_millis(100));
+    assert!(listen(&cmds, false), "the mic kept listening after Memory closed");
+}

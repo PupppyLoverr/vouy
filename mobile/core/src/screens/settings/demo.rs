@@ -214,6 +214,15 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             st.team["left"] = json!(left);
             json!({"left": left})
         }
+        "team.leave" => {
+            let admins = st.team["members"].as_array().map_or(0, |l| l.iter().filter(|m| m["role"] == "admin" && m["state"] != "off").count());
+            let me_admin = st.team["members"].as_array().is_some_and(|l| l.iter().any(|m| m["you"] == true && m["role"] == "admin"));
+            if me_admin && admins <= 1 {
+                return Some(Err("You're the last admin. Make someone else an admin first.".into()));
+            }
+            json!({"left": true})
+        }
+        "team.forget" => json!({"tasks": 0, "memories": 0, "phones": 0, "work_stays": false}),
         "team.features" => {
             if let Some(l) = st.team["features"].as_array_mut() {
                 for f in l.iter_mut() {

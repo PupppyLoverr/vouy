@@ -75,6 +75,6 @@ need((await call("flock.get", { flock: s.id })).status === "stopped", "it stays 
 const list = await call("flock.list");
 need(list.flocks.length === 2 && list.flocks[0].id === s.id, `the Flocks are listed newest first ${JSON.stringify(list.flocks)}`);
 need((await call("flock.delete", { flock: s.id })).error === undefined && (await call("flock.list")).flocks.length === 1, "a stopped Flock is deleted");
-need((await call("flock.get", { flock: "flock-nope" })).error === "No Flock has that id.", "an unknown Flock is refused");
+need((await call("flock.get", { flock: "flock-nope" })).error === "That Flock isn't there anymore.", "an unknown Flock is refused");
 console.log("all flock checks passed");
 process.exit(0);
