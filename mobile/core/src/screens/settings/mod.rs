@@ -18,7 +18,7 @@ pub use alerts::note;
 use super::Answer;
 use crate::app::{App, Cx, Event, How, Route, Screen, Theme};
 use crate::kit::{self, Tab};
-use crate::ui::{Color, Node, Role, center, col, div, hex, icon, row, scroll, text};
+use crate::ui::{Color, Node, Role, Row, center, col, div, hex, icon, row, scroll, stack, text};
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
@@ -43,6 +43,8 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
+    let light = name.ends_with("Light");
+    let name = name.strip_suffix("Light").unwrap_or(name);
     let under: &[Route] = match name {
         "XSettings" => &[Route::Settings],
         "XGeneral" => &[Route::Settings, Route::General],
@@ -58,6 +60,9 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         _ => return false,
     };
     demo::reset();
+    if light {
+        app.set_style(|s| s.mode = crate::app::Mode::Light);
+    }
     let lock = name == "XSecurity";
     app.parts.set::<parts::Guard>(|g| {
         g.face = lock;
@@ -98,12 +103,28 @@ pub fn more(t: &Theme, value: &str) -> Node {
     if value.is_empty() { kit::chev(t) } else { kit::val(t, value) }
 }
 
+pub fn room(cx: &Cx) -> f32 {
+    (cx.room.w.min(600.) - 230.).clamp(90., 260.)
+}
+
+pub fn cut(t: &Theme, value: &str, most: f32) -> Node {
+    row().child(text(value.to_string()).one_line().max_w(most).mr(6.)).child(kit::chev(t))
+}
+
 pub fn nav(t: &Theme, title: &str, value: &str) -> Node {
     kit::line(title, "").right(more(t, value)).node(t).role(Role::Button)
 }
 
 pub fn sw(t: &Theme, title: &str, sub: &str, on: bool) -> Node {
     kit::line(title, sub).right(kit::tog(t, on)).node(t).say(title.to_string())
+}
+
+pub fn long(t: &Theme, rows: Vec<Row>) -> Node {
+    col().mx(16.).py(4.).bg(t.fill).round(16.).clip().child(stack(0., rows))
+}
+
+pub fn lined(t: &Theme, first: bool, n: Node) -> Node {
+    if first { n } else { col().child(div().h(1.).mx(18.).bg(t.line)).child(n) }
 }
 
 pub fn red(t: &Theme, words: &str) -> Node {
@@ -121,7 +142,8 @@ pub fn read_color(s: &str) -> Color {
 
 pub fn page(cx: &Cx, left: Node, title: &str, right: Option<Node>, kids: Vec<Node>) -> Node {
     let top = row().min_h(40.).px(24.).child(kit::hi(title.to_string(), 26.).font(26., 34.).flex1().one_line());
-    let list = scroll().inset(0.).key("list").child(col().pt(cx.room.top + 63.).pb(150.).child(top).child(div().h(12.)).kids(kids));
+    let body = col().w_full().max_w(720.).pt(cx.room.top + 63.).pb(150.).child(top).child(div().h(12.)).kids(kids);
+    let list = scroll().inset(0.).key("list").child(col().items_center().child(body));
     kit::page(cx, list, [kit::top(cx, left, "", "", right), kit::tabs_only(cx, Tab::More)])
 }
 
@@ -142,10 +164,15 @@ pub fn pill(t: &Theme, words: &str) -> Node {
 
 pub fn ask(app: &mut App, op: &str, args: serde_json::Value, then: impl FnOnce(&mut App, Result<Value, String>) + Send + 'static) {
     let server = app.here();
+    ask_at(app, &server, op, args, then);
+}
+
+pub fn ask_at(app: &mut App, server: &str, op: &str, args: serde_json::Value, then: impl FnOnce(&mut App, Result<Value, String>) + Send + 'static) {
+    let server = server.to_string();
     let work = app.core.call(&server, with_op(args, op));
     let area = op.split('.').next().unwrap_or(op).to_string();
     app.spawn(work, move |app, got| {
-        app.forget(&area);
+        app.forget_at(&server, &area);
         then(app, got);
         app.dirty();
     });

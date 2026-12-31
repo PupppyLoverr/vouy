@@ -45,6 +45,17 @@ pub fn reset() {
     *state() = fresh();
 }
 
+pub fn before_asking(id: &str) {
+    let mut st = state();
+    if let Some(c) = st.chats.iter_mut().find(|c| c.0 == id) {
+        c.1.pop();
+    }
+    if let Some(m) = st.mates.iter_mut().find(|m| m.id == id) {
+        m.state = "idle".into();
+        m.doing = None;
+    }
+}
+
 fn mate(k: &str, name: &str, job: &str, rules: &str, access: &str, colour: &str, head: &str) -> Mate {
     Mate {
         id: format!("crew:{k}"),

@@ -763,6 +763,8 @@ Request: `{"with": "crew:scout"}` or `{"with": "everyone"}`. Optional `before` (
 
 #### crew.send
 
+`model` may name a model for this answer only; without it the teammate's own model answers.
+
 Request: `{"to": "crew:scout", "text": "did anyone ask for it back?"}` or `{"to": "everyone", "text": "@Scout can you tell the others about the yearly toggle?", "reply_to": null}`
 
 Answer at once: `{"message": {...the person's message...}, "answering": ["crew:scout"]}`

@@ -93,6 +93,7 @@ impl Route {
             | Self::Model(_)
             | Self::Commands(_)
             | Self::VoicePick
+            | Self::Tide(_)
             | Self::Commit(_)
             | Self::NewMate
             | Self::NewTeam

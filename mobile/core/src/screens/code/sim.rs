@@ -18,6 +18,8 @@ pub struct Sim {
     pub name: String,
     pub os: String,
     pub on: bool,
+    pub project: Option<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -175,8 +177,7 @@ impl Screen for Simulator {
         let scale = (room / fw).min(1.);
         let (fw, fh) = (fw * scale, fh * scale);
         let title = sim.as_ref().map_or_else(|| "Simulator".to_string(), |s| s.name.clone());
-        let project = cx.tasks().into_iter().find(|r| r.project == "umbrella").map(|r| r.project);
-        let head = project.map_or_else(|| title.clone(), |p| capital(&p));
+        let head = sim.as_ref().and_then(|s| s.project.as_deref()).filter(|p| !p.is_empty()).map_or_else(|| title.clone(), capital);
         let sub = match &sim {
             Some(s) if machine.is_empty() => s.name.clone(),
             Some(s) => format!("{} on {machine}", s.name),
@@ -243,10 +244,8 @@ impl Screen for Simulator {
             cx.present(Devices, How::Sheet);
         });
         let top = crate::ui::row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").child(kit::back(&t)).child(words).child(tools);
-        let pill = look::pill(&t, "Tell Vouy what to change", |cx| {
-            let cwd = cx.tasks().into_iter().find(|r| r.project == "umbrella").map(|r| r.cwd).unwrap_or_default();
-            look::start(cx, &cwd, "", vec![]);
-        });
+        let cwd = sim.as_ref().and_then(|s| s.cwd.clone()).unwrap_or_default();
+        let pill = look::pill(&t, "Tell Vouy what to change", move |cx| look::start(cx, &cwd, "", vec![]));
         div().bg(t.bg).child(frame).child(kit::top_fade(cx).h(104.)).child(top).child(look::dock(cx, Tab::More, pill))
     }
 }
@@ -279,14 +278,17 @@ fn snap(cx: &mut Cx) {
     let mut path = None;
     cx.under::<Simulator>(|me, _| path = me.shot.as_ref().map(|s| s.1.clone()));
     let Some(from) = path else { return cx.toast("No picture yet") };
-    let dir = cx.cache.join("code");
-    let to = dir.join(format!("simulator-{}.jpg", cx.now()));
+    let ext = look::ext(&from);
+    let mime = if ext == "png" { "image/png" } else { "image/jpeg" };
+    let to = cx.cache.join("code").join(format!("simulator-{}.{ext}", cx.now()));
     if std::fs::copy(&from, &to).is_err() {
         return cx.sorry("Could not keep the picture");
     }
     let size = std::fs::metadata(&to).map_or(0, |m| m.len());
-    let f = Attached { name: "Simulator.jpg".into(), mime: "image/jpeg".into(), path: to, size };
-    look::start(cx, "", "", vec![f]);
+    let (sim, _, _) = Simulator::sim(cx);
+    let cwd = sim.and_then(|s| s.cwd).unwrap_or_default();
+    let f = Attached { name: format!("Simulator.{ext}"), mime: mime.into(), path: to, size };
+    look::start(cx, &cwd, "", vec![f]);
 }
 
 struct Devices;
@@ -311,7 +313,7 @@ impl Screen for Devices {
         if rows.is_empty() {
             rows.push(kit::empty(&t, Mood::Idle, "No simulators", "Open Xcode or the Android tools on your server."));
         }
-        let turn = kit::menu_row(&t, "rotate", "Rotate", false).does(|cx| {
+        let turn = kit::menu_row(&t, "retry", "Rotate", false).does(|cx| {
             let (sim, _, _) = Simulator::sim(cx);
             let turned = !cx.parts.get::<Picked>().turned;
             cx.parts.set::<Picked>(|p| p.turned = turned);

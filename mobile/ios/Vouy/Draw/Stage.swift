@@ -1,5 +1,6 @@
 import CoreText
 import UIKit
+import os
 
 final class Deck: UIViewController {
     weak var stage: Stage?
@@ -115,9 +116,12 @@ final class Deck: UIViewController {
 
     static func fonts(_ files: [Data]) {
         for data in files {
-            guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider) else { continue }
-            if let name = font.postScriptName as String?, UIFont(name: name, size: 12) != nil { continue }
+            guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider), let name = font.postScriptName as String? else { continue }
+            if UIFont(name: name, size: 12) != nil { continue }
             CTFontManagerRegisterGraphicsFont(font, nil)
+            if UIFont(name: name, size: 12) == nil {
+                Logger(subsystem: "uy.vo.mobile", category: "start").error("font missing \(name, privacy: .public)")
+            }
         }
         Fonts.kept.removeAll()
     }

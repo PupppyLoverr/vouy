@@ -7,8 +7,9 @@ use super::data::{Answering, Chat, Crew, Mate, Msg};
 use super::list::TasksSheet;
 use super::look::{self, face};
 use super::say::{self, Bar, Say, Talks};
-use crate::app::{Cx, Event, How, Route, Screen};
+use crate::app::{Cx, How, Route, Screen};
 use crate::kit;
+use crate::screens::write;
 use crate::ui::{Node, Role, Span, act, center, col, div, one, rich, row, scroll, span, stack, text};
 
 pub struct ChatScreen {
@@ -145,9 +146,9 @@ impl Talks for ChatScreen {
         &mut self.say
     }
 
-    fn sent(&mut self, cx: &mut Cx, words: String) {
+    fn sent(&mut self, cx: &mut Cx, words: String, model: Option<String>) {
         let reply = self.say.reply.take().map(|(id, _)| id);
-        let args = json!({"to": self.with, "text": words, "reply_to": reply});
+        let args = json!({"to": self.with, "text": words, "reply_to": reply, "model": model});
         cx.post("crew.send", args, |s: &mut ChatScreen, cx, got| s.after_send(cx, got));
     }
 
@@ -165,16 +166,14 @@ impl Talks for ChatScreen {
 impl Screen for ChatScreen {
     fn open(&mut self, _cx: &mut Cx) {
         if super::take_type_next() {
-            self.say.open = true;
+            self.say.begin();
         }
-    }
-
-    fn event(&mut self, _cx: &mut Cx, event: &Event) {
-        say::heard(self, event);
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        let with = self.with.clone();
+        self.say.settle(cx, &with);
         let everyone = self.everyone();
         let crew = cx.get::<Crew>("crew.list", json!({}));
         let mates: Vec<Mate> = crew.data.as_ref().map(|c| c.mates.clone()).unwrap_or_default();
@@ -235,7 +234,14 @@ impl Screen for ChatScreen {
             _ => rows.push(("loading".into(), kit::loading(&t), 3)),
         }
         let room = cx.room;
-        let bottom = if cx.keyboard > 0. { cx.keyboard + 76. } else if everyone { 214. } else { 206. };
+        let bottom = if self.say.open {
+            let files = if cx.draft(&self.with).files.is_empty() { 0. } else { 76. };
+            write::low(cx) + 120. + files + if self.say.reply.is_some() { 50. } else { 0. }
+        } else if everyone {
+            214.
+        } else {
+            206.
+        };
         let stacked = stack(gap, rows.into_iter().map(|(k, n, rev)| one(k, rev, move || n.clone())));
         let body = col().min_h(room.h).at_end().px(20.).pt(room.top + 69.).pb(bottom).child(stacked);
         let list = scroll()
@@ -247,8 +253,7 @@ impl Screen for ChatScreen {
         let stop = !answering.is_empty();
         let hint = mate.as_ref().map_or("Message everyone".to_string(), |m| format!("Message {}", m.name));
         let wave = if everyone { "blue" } else { look::wave_of(mate.as_ref()) };
-        let pick_from: &[Mate] = if everyone { &mates } else { &[] };
-        let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { hint: &hint, wave, stop, mates: pick_from });
+        let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { key: &self.with, hint: &hint, wave, stop });
         let top = self.header(cx, mate.as_ref(), crew.data.as_ref().map_or(0, |c| c.everyone.count));
         kit::page(cx, list, top.into_iter().chain([bar]))
     }
@@ -323,7 +328,7 @@ impl ChatScreen {
         let (id, name) = (m.id.clone(), m.name.clone());
         let reply = move |s: &mut ChatScreen, cx: &mut Cx| {
             s.say.reply = Some((id.clone(), name.clone()));
-            s.say.open = true;
+            s.say.begin();
             cx.tap(crate::app::Tap::Light);
         };
         if !self.everyone() {

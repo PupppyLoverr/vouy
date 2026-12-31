@@ -9,13 +9,7 @@ fn le64(b: &[u8]) -> u64 {
 }
 
 fn load(b: &[u8; 32]) -> Fe {
-    [
-        le64(&b[0..]) & MASK,
-        (le64(&b[6..]) >> 3) & MASK,
-        (le64(&b[12..]) >> 6) & MASK,
-        (le64(&b[19..]) >> 1) & MASK,
-        (le64(&b[24..]) >> 12) & MASK,
-    ]
+    [le64(&b[0..]) & MASK, (le64(&b[6..]) >> 3) & MASK, (le64(&b[12..]) >> 6) & MASK, (le64(&b[19..]) >> 1) & MASK, (le64(&b[24..]) >> 12) & MASK]
 }
 
 fn carry(mut h: [u128; 5]) -> Fe {

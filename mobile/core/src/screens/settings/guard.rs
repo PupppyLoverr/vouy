@@ -61,7 +61,9 @@ impl Screen for Lock {
             .child(text("Vouy is locked").font(22., 28.).weight(600).mt(20.))
             .child(text("Use Face ID or your passcode to open it.").font(16., 23.).color(t.muted).text_center().mt(6.))
             .child(div().flex1())
-            .child(row().w_full().pb(cx.room.bottom + 24.).child(kit::bt(&t, "Unlock", Look::Main).does(|cx| cx.cmd(Cmd::Unlock { reason: "Open Vouy".into() }))))
+            .child(
+                row().w_full().pb(cx.room.bottom + 24.).child(kit::bt(&t, "Unlock", Look::Main).does(|cx| cx.cmd(Cmd::Unlock { reason: "Open Vouy".into() }))),
+            )
     }
 
     fn event(&mut self, cx: &mut Cx, event: &Event) {
@@ -126,7 +128,9 @@ fn export(cx: &mut Cx) {
         let Some(task) = cx.task(&r.id) else { continue };
         let view = task.view(0);
         for id in &view.order {
-            let Some(row) = view.changed.iter().find(|c| c.id == *id) else { continue };
+            let Some(row) = view.changed.iter().find(|c| c.id == *id) else {
+                continue;
+            };
             match &row.kind {
                 RowKind::User { text, .. } => out.push_str(&format!("\n**You:** {text}\n")),
                 RowKind::Answer { text, .. } => out.push_str(&format!("\n{text}\n")),
@@ -190,6 +194,8 @@ impl Screen for Security {
         let g = cx.parts.get::<Guard>().clone();
         let memory: Asked<Memory> = cx.get("knows.memory", json!({}));
         let count = memory.data.as_ref().map(|m| m.items.len().to_string()).unwrap_or_default();
+        let info: Asked<super::servers::Info> = cx.get("machine.info", json!({}));
+        let devices = info.data.as_ref().filter(|i| i.devices > 0).map(|i| i.devices.to_string()).unwrap_or_default();
         let after = g.after;
         let first = kit::grp(
             &t,
@@ -219,7 +225,10 @@ impl Screen for Security {
             &t,
             [
                 nav(&t, "Memory", &count).go(Route::Memory),
-                sw(&t, "Send crash reports", "", g.crash).switched(|_: &mut Security, cx, on| set(cx, |g| g.crash = on)),
+                nav(&t, "Phones and computers", &devices).does(|cx| {
+                    let server = cx.here();
+                    cx.present(super::servers::Devices::new(&server), How::Push);
+                }),
             ],
         )
         .mt(16.);
@@ -231,6 +240,8 @@ impl Screen for Security {
                     confirm(cx, "Clear saved files?", "Pictures and files Vouy kept to open faster are removed. Your chats stay.", "Clear", |cx| {
                         let cache = cx.cache.clone();
                         clear(&cache);
+                        let size = folder_size(&cache);
+                        cx.under::<Security>(|s, _| s.size = Some(size));
                         cx.toast("Cleared");
                     });
                 }),

@@ -96,40 +96,32 @@ jobs:
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            -resultBundlePath shots.xcresult 2>&1 | grep -E "Test Case|error|Executed" | tail -40 || true
+            -resultBundlePath shots.xcresult > test.log 2>&1 && ran=0 || ran=$?
+          tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
             --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
-          grep -oE "(scene|core ready|start handled|first frame) [0-9]+ ms" start.log > out-start.txt || echo "no first frame line" > out-start.txt
-          for what in scene "core ready" "start handled" "first frame"; do
-            grep "^$what " out-start.txt | awk '{print $(NF-1)}' | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w ": first launch", first, "ms, median", a[int((NR+1)/2)], "ms over", NR, "launches"} NR==1 {first=$1}'
-          done | tee out-start-summary.txt
+          for what in "scene" "core ready" "start handled" "first frame"; do
+            grep -oE "$what [0-9]+ ms" start.log | grep -oE "[0-9]+" | sort -n | awk -v w="$what" '{a[NR]=$1} END {if (NR) print w " over " NR " starts: fastest " a[1] " ms, middle " a[int((NR+1)/2)] " ms, slowest " a[NR] " ms"; else print "no " w " line"}'
+          done > out-start.txt
+          cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
-          ls shots | wc -l
+          echo "$(ls shots | wc -l) pictures, tests ended with $ran"
+          if grep "font missing" start.log; then exit 1; fi
+          exit "$ran"
       - name: Print screenshots
         if: always()
         run: |
-          cat out-size.txt out-start-summary.txt || true
+          cat out-size.txt out-start.txt || true
           mkdir -p small
           for f in shots/*.png; do
             [ -f "$f" ] || continue
             name="$(basename "$f" .png)"
             case "$name" in
-              W-*) { base64 -i "$f" | tr -d '\n'; echo; } | fold -w 3000 | sed "s/^/SHOTPNG $name /" ;;
+              W-*) base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOTPNG $name /"; echo ;;
               *) sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
-                 { base64 -i "small/$name.jpg" | tr -d '\n'; echo; } | fold -w 3000 | sed "s/^/SHOT $name /" ;;
+                 base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"; echo ;;
             esac
           done
-      - name: Size on a device
-        if: success()
-        run: |
-          xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | { grep -E "error: |\*\* " || true; }
-          app=build/Build/Products/Release-iphoneos/Vouy.app
-          if [ -d "$app" ]; then
-            scripts/ios/size.sh "$app" | sed 's/^/device /' | tee -a out-size.txt
-            ditto -c -k --keepParent "$app" device.zip && echo "device zipped: $(( $(stat -f %z device.zip) / 1024 )) KB" | tee -a out-size.txt
-          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,8 +130,41 @@ jobs:
             shots
             out-size.txt
             out-start.txt
-            out-start-summary.txt
             start.log
             build.log
+            test.log
           if-no-files-found: warn
           retention-days: 7
+
+  device:
+    runs-on: macos-26
+    needs: ios
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: core-device-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: core-device-
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | { grep -E "error: |\*\* " || true; }
+      - name: Size
+        run: |
+          app=build/Build/Products/Release-iphoneos/Vouy.app
+          scripts/ios/size.sh "$app"
+          ditto -c -k --keepParent "$app" device.zip
+          echo "zipped: $(( $(stat -f %z device.zip) / 1024 )) KB"

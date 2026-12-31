@@ -22,7 +22,7 @@ pub fn build(route: &Route) -> Box<dyn Screen> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let all = [home::demo, code::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, knows::demo, settings::demo];
+    let all = [home::demo, code::demo, knows::demo, write::demo, tasks::demo, voice::demo, studio::demo, crew::demo, settings::demo];
     all.iter().find_map(|d| d(op, ask)).or_else(|| home::spare(op, ask)).or_else(|| write::fallback(op, ask))
 }
 
@@ -34,6 +34,10 @@ pub fn preview(name: &str, app: &mut App) {
     if !all.iter().any(|p| p(name, app)) {
         app.open(Route::Home);
     }
+}
+
+pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
+    studio::wide(route, app)
 }
 
 pub fn url(url: &str, app: &mut App) {
@@ -48,6 +52,15 @@ pub fn heard(event: &Event, app: &mut App) {
     home::heard(event, app);
     write::heard(event, app);
     settings::heard(event, app);
+    voice::heard(event, app);
+}
+
+pub fn tick(app: &mut App) {
+    voice::tick(app);
+}
+
+pub fn call_bar(app: &App) -> Option<Node> {
+    voice::bar(app)
 }
 
 struct Soon(Route);

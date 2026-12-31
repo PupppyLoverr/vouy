@@ -1,6 +1,4 @@
 use std::collections::HashSet;
-use std::sync::Arc;
-
 use serde::Deserialize;
 use serde_json::json;
 
@@ -26,6 +24,7 @@ pub struct Change {
 #[serde(default)]
 pub struct Changed {
     pub path: String,
+    #[serde(default = "yes")]
     pub git: bool,
     pub branch: Option<String>,
     pub adds: u32,
@@ -52,6 +51,10 @@ pub struct Diff {
     pub rows: Vec<Line>,
     pub cut: bool,
     pub binary: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub struct Changes {
@@ -103,19 +106,18 @@ fn diff_row(t: &Theme, l: &Line) -> Node {
 fn body(cx: &mut Cx, path: &str, file: &Change) -> Node {
     let t = cx.t;
     let got = cx.get::<Diff>("git.diff", json!({"path": path, "file": file.file}));
-    let inside = match &got.data {
+    let inside = match got.data.clone() {
         Some(d) if d.binary || (d.rows.is_empty() && file.kind == "binary") => text("Not a text file").font(15., 21.).color(t.muted).px(18.).py(4.),
         Some(d) if d.rows.is_empty() => text("No lines changed").font(15., 21.).color(t.muted).px(18.).py(4.),
         Some(d) => {
-            let rows = Arc::new(d.rows.clone());
-            let lines: Vec<Row> = (0..rows.len())
+            let lines: Vec<Row> = (0..d.rows.len())
                 .map(|i| {
-                    let rows = rows.clone();
-                    let rev = crate::ui::hash((&rows[i], t.dark));
-                    one(i, rev, move || diff_row(&t, &rows[i]))
+                    let d = d.clone();
+                    let rev = crate::ui::hash((&d.rows[i], t.dark));
+                    one(i, rev, move || diff_row(&t, &d.rows[i]))
                 })
                 .collect();
-            let wide = rows.iter().map(|l| l.text.chars().count()).max().unwrap_or(0) as f32 * 7.8 + 70.;
+            let wide = d.rows.iter().map(|l| l.text.chars().count()).max().unwrap_or(0) as f32 * 7.8 + 70.;
             let mut all = col().child(stack(0., lines).min_w(wide));
             if d.cut {
                 all = all.child(text("The rest is too long to show here.").font(14., 20.).color(t.muted).px(18.).pt(6.));
@@ -147,7 +149,6 @@ impl Screen for Changes {
         let t = cx.t;
         let got = cx.get::<Changed>("git.changes", json!({"path": self.path}));
         let mut kids = Vec::new();
-        let mut words = String::new();
         let mut remote = false;
         match &got.data {
             Some(d) if !d.git => kids.push(kit::empty(&t, Mood::Idle, "Not in git", "This folder is not a git project, so there are no changes to show.")),
@@ -162,8 +163,8 @@ impl Screen for Changes {
                         self.open.insert(f.file.clone());
                     }
                 }
-                words = look::many(d.files.len() as u64, "file", "files");
-                let title = row().items_baseline().gap(14.).px(24.).pb(28.).child(kit::title(words.clone())).child(pm_big(&t, d.adds, d.dels));
+                let words = look::many(d.files.len() as u64, "file", "files");
+                let title = row().items_baseline().gap(14.).px(24.).pb(28.).child(kit::title(words)).child(pm_big(&t, d.adds, d.dels));
                 kids.push(title);
                 let cards: Vec<Node> = d
                     .files
@@ -217,7 +218,6 @@ impl Screen for Changes {
             }
         });
         let bar = look::bar(&t).child(ask).child(commit).child(pr);
-        let _ = words;
         kit::page(cx, list, [kit::top(cx, kit::back(&t), "", "", Some(tools)), look::dock(cx, Tab::Tasks, bar)])
     }
 }
@@ -268,5 +268,19 @@ impl Screen for Extra {
             cx.forget("git");
         });
         kit::sheet(cx, "", None, [push, pr, files, fresh])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_answers_still_read() {
+        let old: Changed = serde_json::from_value(json!({"path": "/work/aurora", "files": [{"file": "a.rs"}]})).unwrap_or_default();
+        assert!(old.git);
+        assert_eq!(old.files.len(), 1);
+        let none: Changed = serde_json::from_value(json!({"path": "/x", "git": false})).unwrap_or_default();
+        assert!(!none.git);
     }
 }

@@ -11,7 +11,7 @@ use super::{ico, nav, page, quiet, red};
 use crate::app::{App, Asked, Cx, How, Route, Screen};
 use crate::core::Connection;
 use crate::kit;
-use crate::ui::{Mood, Node, Role, icon};
+use crate::ui::{Mood, Node, Role, Row, icon, one};
 
 static SINCE: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
 
@@ -46,7 +46,13 @@ pub fn entries(app: &App) -> Vec<Entry> {
         })
         .collect();
     if app.demo() && home_shown() {
-        out.push(Entry { id: HOME.into(), name: "Home server".into(), place: "home.example.com".into(), line: Connection::Offline, since: Some(crate::demo::NOW - 1740) });
+        out.push(Entry {
+            id: HOME.into(),
+            name: "Home server".into(),
+            place: "home.example.com".into(),
+            line: Connection::Offline,
+            since: Some(crate::demo::NOW - 1740),
+        });
     }
     out
 }
@@ -101,14 +107,21 @@ pub struct Servers {
 
 fn remove(cx: &mut App, e: &Entry) {
     let (id, name) = (e.id.clone(), e.name.clone());
-    confirm(cx, &format!("Remove {name}?"), "Its tasks are removed from this phone. Nothing changes on the server, and you can add it again with its link.", "Remove", move |cx| {
-        if id == HOME {
-            forget_home();
-        } else {
-            cx.remove_server(&id);
-        }
-        cx.toast(format!("Removed {name}"));
-    });
+    confirm(
+        cx,
+        &format!("Remove {name}?"),
+        "Its tasks are removed from this phone. Nothing changes on the server, and you can add it again with its link.",
+        "Remove",
+        move |cx| {
+            if id == HOME {
+                forget_home();
+            } else {
+                super::alerts::forget(cx, &id);
+                cx.remove_server(&id);
+            }
+            cx.toast(format!("Removed {name}"));
+        },
+    );
 }
 
 fn retry(cx: &mut Cx) {
@@ -248,7 +261,11 @@ impl Screen for Server {
             .note("Only this phone sees this name.")
             .open(cx);
         });
-        let mut first = vec![rename, kit::line("Address", "").right(crate::ui::text(e.place.clone()).one_line()).node(&t), kit::line("Status", "").right(crate::ui::text(status(cx, &e, None)).one_line()).node(&t)];
+        let mut first = vec![
+            rename,
+            kit::line("Address", "").right(crate::ui::text(e.place.clone()).one_line()).node(&t),
+            kit::line("Status", "").right(crate::ui::text(status(cx, &e, None)).one_line()).node(&t),
+        ];
         if !here && !fake && e.line == Connection::Online {
             let id = e.id.clone();
             first.push(nav(&t, "Use this server", "").does(move |cx| {
@@ -292,6 +309,12 @@ pub struct Devices {
     server: String,
 }
 
+impl Devices {
+    pub fn new(server: &str) -> Self {
+        Self { server: server.into() }
+    }
+}
+
 impl Screen for Devices {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
@@ -302,10 +325,12 @@ impl Screen for Devices {
         if d.items.is_empty() {
             return page(cx, kit::back(&t), "Phones and computers", None, vec![kit::empty(&t, Mood::Idle, "Nothing linked", "")]);
         }
-        let rows: Vec<Node> = d
+        let now = cx.now();
+        let rows: Vec<Row> = d
             .items
             .iter()
-            .map(|dev| {
+            .enumerate()
+            .map(|(i, dev)| {
                 let face = match dev.kind.as_str() {
                     "phone" => "phone",
                     "computer" => "laptop",
@@ -317,35 +342,31 @@ impl Screen for Devices {
                     (_, _, Some(at)) => format!("Last seen {}", kit::when(cx, at)),
                     _ => "Not seen lately".into(),
                 };
-                let right = dev.can_remove.then(|| crate::ui::text("Sign out").color(t.bad));
-                let (server, id, name, me) = (self.server.clone(), dev.id.clone(), dev.name.clone(), dev.me);
-                let mut l = kit::line(dev.name.clone(), sub).left(ico(&t, face, 22.));
-                if let Some(r) = right {
-                    l = l.right(r);
-                }
-                l.node(&t).key(&dev.id).when(dev.can_remove, |n| {
-                    n.role(Role::Button).does(move |cx| {
-                        let (server, id) = (server.clone(), id.clone());
-                        let words = if me { "This phone loses its link and has to be added again." } else { "It is cut off at once and has to be linked again." };
-                        confirm(cx, &format!("Sign out {name}?"), words, "Sign out", move |cx| {
-                            let args = json!({"device": id});
-                            let gone = id.clone();
-                            cx.guess("machine.devices", &json!({}), move |v| {
-                                if let Some(l) = v["items"].as_array_mut() {
-                                    l.retain(|d| d["id"] != gone.as_str());
-                                }
+                let (dev, server) = (dev.clone(), self.server.clone());
+                one(dev.id.clone(), crate::ui::hash((&dev.name, &sub, dev.can_remove, now / 60)), move || {
+                    let mut l = kit::line(dev.name.clone(), sub.clone()).left(ico(&t, face, 22.));
+                    if dev.can_remove {
+                        l = l.right(crate::ui::text("Sign out").color(t.bad));
+                    }
+                    let (server, id, name, me) = (server.clone(), dev.id.clone(), dev.name.clone(), dev.me);
+                    let line = l.node(&t).when(dev.can_remove, |n| {
+                        n.role(Role::Button).does(move |cx| {
+                            let (server, id) = (server.clone(), id.clone());
+                            let words =
+                                if me { "This phone loses its link and has to be added again." } else { "It is cut off at once and has to be linked again." };
+                            confirm(cx, &format!("Sign out {name}?"), words, "Sign out", move |cx| {
+                                super::ask_at(cx, &server, "machine.remove", json!({"device": id}), |app, got| match got {
+                                    Ok(v) => app.toast(format!("Signed out {}", v["removed"].as_str().unwrap_or("it"))),
+                                    Err(why) => app.sorry(why),
+                                });
                             });
-                            let work = cx.core.call(&server, json!({"op": "machine.remove", "device": args["device"]}));
-                            cx.spawn(work, |app, got| match got {
-                                Ok(v) => app.toast(format!("Signed out {}", v["removed"].as_str().unwrap_or("it"))),
-                                Err(why) => app.sorry(why),
-                            });
-                        });
-                    })
+                        })
+                    });
+                    super::lined(&t, i == 0, line)
                 })
             })
             .collect();
         let note = kit::note(&t, "Members of your team sign out in Team.");
-        page(cx, kit::back(&t), "Phones and computers", None, vec![kit::grp(&t, rows), note])
+        page(cx, kit::back(&t), "Phones and computers", None, vec![super::long(&t, rows), note])
     }
 }

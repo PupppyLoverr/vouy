@@ -82,7 +82,7 @@ pub fn top_fade(cx: &App) -> Node {
         .top(0.)
         .h(h)
         .child(strip(div()).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]))
-        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.92)), (0.52, t.bg.alpha(0.72)), (1., t.bg.alpha(0.))]))
+        .child(strip(div()).gradient(180., &[(0., t.bg.alpha(0.96)), (0.72, t.bg.alpha(0.9)), (1., t.bg.alpha(0.))]))
 }
 
 pub fn wave(cx: &App, name: &str) -> Node {
@@ -187,13 +187,15 @@ pub fn stop_mark() -> Node {
 pub fn dock(cx: &App, on: Tab, hint: &str) -> Node {
     let t = &cx.t;
     let p = Pill { hint, search: false, last: None, to: Route::Write, key: "new" };
-    foot(cx, "blue", div().child(pill(t, p)).child(tab_row(t, on)))
+    let top = crate::screens::call_bar(cx).unwrap_or_else(|| pill(t, p));
+    foot(cx, "blue", div().child(top).child(tab_row(t, on)))
 }
 
 pub fn dock_search(cx: &App, on: Tab, hint: &str) -> Node {
     let t = &cx.t;
     let p = Pill { hint, search: true, last: None, to: Route::Search, key: "new" };
-    foot(cx, "blue", div().child(pill(t, p)).child(tab_row(t, on)))
+    let top = crate::screens::call_bar(cx).unwrap_or_else(|| pill(t, p));
+    foot(cx, "blue", div().child(top).child(tab_row(t, on)))
 }
 
 pub fn tabs_only(cx: &App, on: Tab) -> Node {

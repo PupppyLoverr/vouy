@@ -65,7 +65,8 @@ fn main() {
             layers.push(keyboard.clone());
         }
         if phone {
-            layers.push(format!("<div style=\"--ink:{};color:{}\">{status}</div>", app.t.text.css(), app.t.text.css()));
+            let ink = if app.top_dark() { vouy_mobile::app::DARK.text } else { vouy_mobile::app::LIGHT.text }.css();
+            layers.push(format!("<div style=\"--ink:{ink};color:{ink}\">{status}</div>"));
         }
         let page = html::page(&layers, w, h, &fonts);
         std::fs::write(Path::new(out).join(format!("{full}.html")), page).expect("write");

@@ -40,13 +40,12 @@ pub struct Guard {
     pub face: bool,
     pub after: u32,
     pub hide: bool,
-    pub crash: bool,
     pub away: i64,
 }
 
 impl Default for Guard {
     fn default() -> Self {
-        Self { face: false, after: 5, hide: false, crash: false, away: 0 }
+        Self { face: false, after: 5, hide: false, away: 0 }
     }
 }
 
@@ -63,6 +62,7 @@ pub struct Push {
     pub public: String,
     pub asked: bool,
     pub said: Vec<String>,
+    pub tz: i64,
 }
 
 impl Part for Push {

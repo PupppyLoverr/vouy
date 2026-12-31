@@ -25,6 +25,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.3"
 kurbo = "0.13.2"
 pulldown-cmark = { version = "0.13", default-features = false }
+ring = { version = "0.17", default-features = false }
 roxmltree = "0.21.3"
 rustybuzz = "0.20.1"
 serde = { version = "1", features = ["derive"] }

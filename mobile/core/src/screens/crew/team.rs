@@ -78,7 +78,7 @@ impl Talks for TeamPage {
         &mut self.say
     }
 
-    fn sent(&mut self, cx: &mut Cx, words: String) {
+    fn sent(&mut self, cx: &mut Cx, words: String, _model: Option<String>) {
         cx.post("crew.task_tell", json!({"task": self.id, "text": words}), |_: &mut TeamPage, cx, got| match got {
             Ok(_) => cx.toast("Told the crew"),
             Err(why) => cx.sorry(why),
@@ -190,13 +190,11 @@ impl Screen for TeamPage {
             });
         let more = kit::part("more", "More").tap(|s: &mut TeamPage, cx| s.more(cx));
         let tools = kit::clus(&t, [pause, stop, more]);
-        let bar = say::bar::<TeamPage>(cx, &self.say, Bar { hint: "Tell the crew something", wave: "blue", stop: false, mates: &[] });
+        let key = format!("crew-task {}", self.id);
+        self.say.settle(cx, &key);
+        let bar = say::bar::<TeamPage>(cx, &self.say, Bar { key: &key, hint: "Tell the crew something", wave: "blue", stop: false });
         let top = kit::top(cx, kit::back(&t), "", "", Some(tools));
         kit::page(cx, list, [top, bar])
-    }
-
-    fn event(&mut self, _cx: &mut Cx, event: &crate::app::Event) {
-        say::heard(self, event);
     }
 }
 

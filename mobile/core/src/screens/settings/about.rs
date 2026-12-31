@@ -6,7 +6,7 @@ use crate::app::{Asked, Cmd, Cx, How, Screen};
 use crate::kit::{self, Look};
 use crate::ui::{Node, Role, center, col, div, image, row, scroll, text};
 
-pub const VERSION: &str = "1.0";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const NEWS: &str = "https://github.com/mohameodo/vouy/releases/latest";
 const HELP: &str = "https://github.com/mohameodo/vouy";
@@ -23,7 +23,7 @@ const LICENCES: [&str; 4] = [
     "Vouy is open source under the MIT licence.",
     "It is built with Rust, Tokio, Serde, Tungstenite, Rustls and UniFFI, each under MIT or Apache 2.0.",
     "Icons come from Lucide under the ISC licence, and brand marks belong to their owners.",
-    "The Inter typeface is under the SIL Open Font Licence.",
+    "The Geist and Geist Mono typefaces are under the SIL Open Font Licence.",
 ];
 
 pub struct About;
@@ -66,17 +66,24 @@ impl Screen for About {
                 let name = if i.name.is_empty() { "Server".to_string() } else { i.name.clone() };
                 let sub = match (&i.latest, i.update_ready) {
                     (Some(l), true) => format!("Vouy {l} is ready"),
+                    _ if i.version.is_empty() => "Connected".into(),
                     _ => format!("Vouy {}", i.version),
                 };
                 let right: Node = if i.update_ready && i.can_update {
-                    center().h(36.).px(16.).round(18.).bg(t.fill2).role(Role::Button).child(text("Update").font(15., 20.).weight(500).color(t.text)).does(|cx| {
-                        confirm(cx, "Update the server?", "Tasks pause for a moment while it restarts.", "Update", |cx| {
-                            super::ask(cx, "machine.update", json!({}), |app, got| match got {
-                                Ok(_) => app.toast("Updating. It will be back in a minute."),
-                                Err(why) => app.sorry(why),
+                    center().h(36.).px(16.).round(18.).bg(t.fill2).role(Role::Button).child(text("Update").font(15., 20.).weight(500).color(t.text)).does(
+                        |cx| {
+                            confirm(cx, "Update the server?", "Tasks pause for a moment while it restarts.", "Update", |cx| {
+                                super::ask(cx, "machine.update", json!({}), |app, got| match got {
+                                    Ok(v) if v["status"] == "up_to_date" => app.toast("It already has the newest Vouy."),
+                                    Ok(v) => app.toast(format!(
+                                        "Updated to Vouy {}. Running tasks keep the old one until they start again.",
+                                        v["to"].as_str().unwrap_or_default()
+                                    )),
+                                    Err(why) => app.sorry(why),
+                                });
                             });
-                        });
-                    })
+                        },
+                    )
                 } else {
                     div()
                 };
@@ -87,7 +94,14 @@ impl Screen for About {
                     }
                 })
             }
-            None => kit::line("Server", if info.busy { "Checking" } else { "Not connected" }).node(&t),
+            None => {
+                let sub = match (&info.error, info.busy) {
+                    (_, true) => "Checking".to_string(),
+                    (Some(why), false) => why.clone(),
+                    (None, false) => "Not connected".into(),
+                };
+                kit::line("Server", sub).node(&t).does(|cx| cx.forget("machine"))
+            }
         };
         let first = kit::grp(&t, [nav(&t, "What's new", "").does(|cx| link(cx, NEWS)), server]);
         let second = kit::grp(

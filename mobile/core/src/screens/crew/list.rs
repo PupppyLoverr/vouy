@@ -84,7 +84,7 @@ impl Talks for CrewList {
         cx.open(Route::Everyone);
     }
 
-    fn sent(&mut self, _cx: &mut Cx, _text: String) {}
+    fn sent(&mut self, _cx: &mut Cx, _text: String, _model: Option<String>) {}
 
     fn more(&mut self, cx: &mut Cx) {
         cx.open(Route::NewTeam);
@@ -132,7 +132,7 @@ impl Screen for CrewList {
                 kit::part("plus", "New teammate").go(Route::NewMate),
             ],
         );
-        let bar = say::bar::<CrewList>(cx, &Say::default(), Bar { hint: "Message everyone", wave: "blue", stop: false, mates: &[] });
+        let bar = say::bar::<CrewList>(cx, &Say::default(), Bar { key: "everyone", hint: "Message everyone", wave: "blue", stop: false });
         kit::page(cx, list, [kit::top(cx, kit::side(&t), "", "", Some(tools)), bar])
     }
 }
