@@ -221,8 +221,13 @@ pub fn actions(t: &Theme, words: String, undo: Option<String>, speaking: bool) -
         .kids(undo.map(|id| one("undo", "Undo").go(Route::Undo(id))))
 }
 
-pub fn changes(t: &Theme, files: usize, added: u32, removed: u32, cwd: String) -> Node {
-    let words = if files == 1 { "1 file changed".to_string() } else { format!("{files} files changed") };
+pub fn changes_words(files: usize, narrow: bool) -> String {
+    let words = if files == 1 { "1 file".to_string() } else { format!("{files} files") };
+    if narrow { words } else { format!("{words} changed") }
+}
+
+pub fn changes(t: &Theme, files: usize, added: u32, removed: u32, cwd: String, narrow: bool) -> Node {
+    let words = changes_words(files, narrow);
     row()
         .gap(12.)
         .h(54.)
@@ -230,7 +235,7 @@ pub fn changes(t: &Theme, files: usize, added: u32, removed: u32, cwd: String) -
         .round(16.)
         .bg(t.fill)
         .text_size(16.)
-        .say(format!("{words}, review"))
+        .say(format!("{}, review", changes_words(files, false)))
         .role(Role::Button)
         .child(text(words).weight(500).flex1().one_line())
         .child(kit::pm(t, added, removed))
@@ -245,6 +250,14 @@ pub fn older(t: &Theme) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changes_say_less_on_a_narrow_phone() {
+        assert_eq!(changes_words(2, false), "2 files changed");
+        assert_eq!(changes_words(1, false), "1 file changed");
+        assert_eq!(changes_words(2, true), "2 files");
+        assert_eq!(changes_words(1, true), "1 file");
+    }
 
     #[test]
     fn changes_add_up_by_file() {

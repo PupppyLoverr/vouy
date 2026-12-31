@@ -341,8 +341,9 @@ impl Chat {
             }
             if files > 0 && !cx.pane {
                 let cwd = cwd.to_string();
-                let h = hash((files, added, removed, &cwd, t.dark));
-                kids.push(one(("changes", *id), h, move || rows::changes(&t, files, added, removed, cwd.clone())));
+                let narrow = room < 300;
+                let h = hash((files, added, removed, &cwd, t.dark, narrow));
+                kids.push(one(("changes", *id), h, move || rows::changes(&t, files, added, removed, cwd.clone(), narrow)));
             }
         }
         if order.is_empty() && !v.opening {
@@ -524,7 +525,7 @@ impl Screen for Chat {
             Some(a) => page = page.child(ask::approval(cx, a, &v.project, self.asking.sending)),
             None => {
                 let running = v.state == TaskState::Working && self.upto.is_none();
-                let bar = Bar { hint: "Tell Vouy more", key: &self.id, running, voice: Some(self.id.clone()) };
+                let bar = Bar { hint: if running && cx.room.w < 360. { "Tell Vouy" } else { "Tell Vouy more" }, key: &self.id, running, voice: Some(self.id.clone()) };
                 page = page.child(compose::composer::<Chat>(cx, &self.writing, bar, Tab::Tasks, wall.is_some()));
             }
         }
