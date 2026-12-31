@@ -52,6 +52,7 @@ pub struct Simulator {
     shot: Option<(usize, String)>,
     kept: Vec<String>,
     watching: Option<String>,
+    since: i64,
     from: Option<(f32, f32)>,
     starting: bool,
 }
@@ -71,7 +72,7 @@ pub fn gesture(start: (f32, f32), end: (f32, f32), w: f32, h: f32) -> Option<(f3
 
 impl Simulator {
     pub fn new() -> Self {
-        Self { shot: None, kept: Vec::new(), watching: None, from: None, starting: false }
+        Self { shot: None, kept: Vec::new(), watching: None, since: 0, from: None, starting: false }
     }
 
     fn sim(cx: &mut Cx) -> (Option<Sim>, Option<Arc<Sims>>, Option<String>) {
@@ -82,17 +83,17 @@ impl Simulator {
     }
 
     fn watch(&mut self, cx: &mut Cx, id: &str) {
-        if self.watching.as_deref() == Some(id) {
+        let now = cx.now();
+        if self.watching.as_deref() == Some(id) && now - self.since < 25 {
             return;
         }
-        self.stop(cx);
+        if self.watching.as_deref() != Some(id) {
+            self.stop(cx);
+        }
         self.watching = Some(id.into());
+        self.since = now;
         cx.save("sims.watch", json!({"sim": id, "seconds": 30}));
-        cx.after::<Self>(25_000, |s, cx| {
-            if let Some(id) = s.watching.take() {
-                s.watch(cx, &id);
-            }
-        });
+        cx.again(25_000);
     }
 
     fn stop(&mut self, cx: &mut Cx) {
@@ -113,6 +114,7 @@ impl Simulator {
         let path = dir.join(format!("sim-{:x}.{ext}", crate::ui::hash(&shot.image[..shot.image.len().min(512)]) ^ shot.image.len() as u64));
         std::fs::write(&path, bytes).ok()?;
         let path = path.display().to_string();
+        self.kept.retain(|k| *k != path);
         self.kept.push(path.clone());
         while self.kept.len() > 2 {
             let old = self.kept.remove(0);
@@ -212,7 +214,7 @@ impl Screen for Simulator {
         let rim = if t.dark { (crate::ui::hex(0x1d1d1f), crate::ui::hex(0x55555a)) } else { (crate::ui::hex(0xd8d8dc), crate::ui::hex(0xbdbdc2)) };
         let frame = div()
             .abs()
-            .top(cx.room.top + 50.)
+            .top(cx.room.top + 65.)
             .left((cx.room.w - fw) / 2.)
             .wh(fw, fh)
             .round(39. * scale)

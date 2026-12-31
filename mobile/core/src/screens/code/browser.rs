@@ -43,6 +43,7 @@ pub struct Browser {
     console: Vec<Said2>,
     picking: bool,
     rev: u32,
+    seeded: bool,
 }
 
 pub enum Heard {
@@ -93,13 +94,13 @@ fn demo_html() -> String {
         let photo = base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../../assets/pictures/demo-photo.webp"));
         format!(
             "<!doctype html><html><head><meta name=viewport content=\"width=device-width\"><style>\
-            html,body{{margin:0;height:100%;background:#f7f3ec;color:#1b1a18;font-family:-apple-system,'SF Pro Text','Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}}\
-            header{{display:flex;justify-content:space-between;align-items:center;padding:111px 24px 0;font-size:17px;font-weight:500}}\
+            html,body{{margin:0;height:100%;background:#f7f3ec;color:#1b1a18;font-family:Geist,-apple-system,system-ui,sans-serif;font-size:16px;line-height:24px;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden}}\
+            header{{display:flex;justify-content:space-between;align-items:center;padding:112px 24px 0;font-size:15px;font-weight:500}}\
             header b{{font-size:18px;font-weight:600;letter-spacing:-.02em}}\
-            main{{padding:32px 24px 0}}\
+            main{{padding:30px 24px 0}}\
             h1{{margin:0;font-size:40px;line-height:43px;font-weight:600;letter-spacing:-.035em}}\
-            p{{margin:14px 0 0;font-size:17px;line-height:25px;color:#56524b}}\
-            a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:22px;border-radius:25px;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
+            p{{margin:15px 0 0;font-size:17px;line-height:25px;letter-spacing:-.024em;color:#56524b}}\
+            a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:21px;border-radius:25px;letter-spacing:-.016em;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
             .pic{{position:absolute;left:0;right:0;top:398px;bottom:0;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -292px/390px 844px no-repeat}}\
             </style></head><body><header><b>Aurora</b><span>Menu</span></header><main><h1>Notes that stay out of your way</h1>\
             <p>Write it down now, find it again later.</p><a href=\"#\">Start writing</a></main><div class=pic></div></body></html>"
@@ -121,6 +122,7 @@ impl Browser {
             console: Vec::new(),
             picking: false,
             rev: 0,
+            seeded: false,
         }
     }
 
@@ -228,6 +230,12 @@ impl Screen for Browser {
         let here = cx.here();
         let demo = cx.demo();
         let url = self.first(cx);
+        if demo && !self.seeded && url.as_deref().is_some_and(|u| u.contains("localhost:3000")) {
+            self.seeded = true;
+            for text in ["Uncaught TypeError: notes.map is not a function", "Failed to load /api/notes: 500"] {
+                self.console.push(Said2 { level: "error".into(), text: text.into() });
+            }
+        }
         let top_h = cx.room.top + 56.;
         let page = match &url {
             Some(u) => {
@@ -261,16 +269,16 @@ impl Screen for Browser {
         );
         let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).key("top").color(lt.text).child(kit::back(&lt)).child(self.bar(&lt)).child(tools);
         let errors = self.errors();
-        let console = kit::chip(
+        let console = look::chip(
             &t,
-            [text("Console")].into_iter().chain((errors > 0).then(|| center().h(20.).min_w(20.).px(6.).round(10.).bg(t.bad).child(text(errors.to_string()).text_size(13.).weight(600).color(crate::ui::white(1.))))),
+            [text("Console")].into_iter().chain((errors > 0).then(|| text(errors.to_string()).color(t.bad))),
         )
         .tap(|s: &mut Self, cx| cx.present(Console { lines: s.console.clone(), shown: s.shown.clone() }, How::Sheet));
-        let fix = kit::chip(&t, [text("Fix errors")]).when(errors == 0, |n| n.opacity(0.5)).tap(|s: &mut Self, cx| {
+        let fix = look::chip(&t, [text("Fix errors")]).when(errors == 0, |n| n.opacity(0.5)).tap(|s: &mut Self, cx| {
             let cwd = s.cwd(cx);
             fix_errors(cx, &s.console, &s.shown, cwd);
         });
-        let phone = kit::chip(&t, [icon("phone", 17.), text("Phone")]).does(|cx| cx.open(crate::app::Route::Sim));
+        let phone = look::chip(&t, [icon("phone", 17.), text("Phone")]).does(|cx| cx.open(crate::app::Route::Sim));
         let chips = row().gap(8.).mb(10.).child(console).child(fix).child(div().flex1()).child(phone);
         let pill = look::pill(&t, "Tell Vouy what to change", |cx| {
             let mut words = String::new();

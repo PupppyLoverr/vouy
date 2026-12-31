@@ -39,12 +39,13 @@ pub struct Undo {
 }
 
 pub fn session_for(tasks: &[TaskRow], key: &str) -> Option<String> {
-    if let Some(r) = tasks.iter().find(|r| r.id == key) {
-        return Some(r.id.clone());
+    let session = |r: &TaskRow| r.id.split_once('/').map_or_else(|| r.id.clone(), |(_, s)| s.to_string());
+    if let Some(r) = tasks.iter().find(|r| r.id == key || session(r) == key) {
+        return Some(session(r));
     }
-    let mut near: Vec<&TaskRow> = tasks.iter().filter(|r| r.cwd == key || r.cwd.trim_end_matches('/') == key.trim_end_matches('/')).collect();
+    let mut near: Vec<&TaskRow> = tasks.iter().filter(|r| r.cwd.trim_end_matches('/') == key.trim_end_matches('/')).collect();
     near.sort_by_key(|r| std::cmp::Reverse(r.updated));
-    near.first().map(|r| r.id.clone())
+    near.first().map(|r| session(r))
 }
 
 pub fn file_words(files: &[String], count: u32) -> String {
@@ -219,5 +220,19 @@ mod tests {
         assert_eq!(file_words(&["src/button.rs".into(), "tests/save.rs".into()], 2), "button.rs and save.rs");
         assert_eq!(file_words(&["a.rs".into(), "b.rs".into()], 5), "a.rs, b.rs and 3 more");
         assert_eq!(file_words(&[], 4), "4 files");
+        let row = |id: &str, cwd: &str, at: i64| TaskRow {
+            id: id.into(),
+            server: "demo".into(),
+            title: String::new(),
+            cwd: cwd.into(),
+            project: "aurora".into(),
+            state: crate::core::TaskState::Idle,
+            detail: None,
+            updated: Some(at),
+            more: crate::core::RowMore::default(),
+        };
+        let tasks = [row("demo/a", "/work/aurora", 1), row("demo/b", "/work/aurora", 5)];
+        assert_eq!(session_for(&tasks, "demo/a"), Some("a".into()));
+        assert_eq!(session_for(&tasks, "/work/aurora/"), Some("b".into()));
     }
 }

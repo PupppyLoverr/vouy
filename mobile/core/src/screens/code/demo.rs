@@ -489,3 +489,14 @@ mod tests {
         assert_eq!(got["crumbs"], json!(["src", "ui"]));
     }
 }
+#[cfg(test)]
+mod probe {
+    use super::*;
+    #[test]
+    fn probe() {
+        for (op, a) in [("git.changes", json!({"path": "/work/aurora"})), ("git.diff", json!({"path": "/work/aurora", "file": "src/auth/login.rs"})), ("sims.list", json!({})), ("sims.shot", json!({"sim": "ios:6F1C2A"}))] {
+            let r = crate::screens::demo(op, &a);
+            println!("{op} {:?}", r.map(|x| x.map(|v| v.to_string().len())));
+        }
+    }
+}

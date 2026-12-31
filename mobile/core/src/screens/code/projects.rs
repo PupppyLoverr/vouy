@@ -185,7 +185,7 @@ impl Screen for Projects {
                     _ => "No projects in the work folder yet",
                 };
                 let again = g.error.is_some() && g.off.is_none();
-                let note = text(words).font(15., 21.).color(t.muted).pad(10., 24., 12., 24.);
+                let note = div().pad(10., 24., 12., 24.).child(text(words).font(15., 21.).color(t.muted));
                 kids.push(if again { note.does(|cx| cx.forget("files")) } else { note });
                 continue;
             }
@@ -290,7 +290,7 @@ impl Screen for Project {
         ];
         if rows.is_empty() {
             let words = if info.error.is_some() && info.data.is_none() { info.error.clone().unwrap_or_default() } else { "No tasks here yet".into() };
-            body.push(text(words).font(15., 21.).color(t.muted).pad(14., 24., 0., 24.));
+            body.push(div().pad(14., 24., 0., 24.).child(text(words).font(15., 21.).color(t.muted)));
         } else {
             body.extend(Self::rows(cx, rows));
         }

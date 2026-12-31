@@ -22,6 +22,10 @@ pub fn dock(cx: &Cx, tab: Tab, inside: Node) -> Node {
     kit::foot(cx, "blue", div().child(inside).child(kit::tab_row(t, tab)))
 }
 
+pub fn chip(t: &Theme, kids: impl IntoIterator<Item = Node>) -> Node {
+    kit::tinted(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).color(t.text), t, kit::pill_tint(t), 10., 19.).role(Role::Button).kids(kids)
+}
+
 pub fn bar(t: &Theme) -> Node {
     kit::tinted(row().h(48.).px(4.).gap(6.), t, kit::pill_tint(t), 10., 24.)
 }
@@ -66,7 +70,7 @@ pub fn head(t: &Theme, words: impl Into<String>, top: f32) -> Node {
 }
 
 pub fn intro(t: &Theme, words: impl Into<String>, top: f32, bottom: f32) -> Node {
-    text(words.into()).font(16., 23.).color(t.muted).pad(top, 24., bottom, 24.)
+    div().pad(top, 24., bottom, 24.).child(text(words.into()).font(16., 23.).color(t.muted))
 }
 
 const FOLDER: &str = r##"<svg viewBox="0 0 30 30" fill="none"><path d="M3 9a3 3 0 0 1 3-3h4.5l3 3H24a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" fill="#3a9bea"/><rect x="3" y="12" width="24" height="12.5" rx="3.4" fill="#62c8ff"/></svg>"##;
