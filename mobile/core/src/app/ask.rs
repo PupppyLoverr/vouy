@@ -87,7 +87,7 @@ impl Answers {
     }
 
     pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
-        let e = self.all.entry(key.into()).or_default();
+        let Some(e) = self.all.get_mut(key) else { return false };
         (e.busy, e.stale, e.at) = (false, false, now);
         match got {
             Ok(v) => {
@@ -137,5 +137,34 @@ impl Answers {
 
     pub fn drop_server(&mut self, server: &str) {
         self.all.retain(|k, _| k.split(' ').next() != Some(server));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_answer_for_a_removed_server_is_dropped() {
+        let mut a = Answers::default();
+        let key = name("office", "usage.get", &json!({}));
+        let (_, wants) = a.read::<Value>(&key, 100);
+        assert!(wants);
+        a.drop_server("office");
+        assert!(!a.store(&key, Ok(json!({"cost": 3})), 101));
+        let (got, _) = a.read::<Value>(&key, 102);
+        assert!(got.data.is_none());
+    }
+
+    #[test]
+    fn an_answer_that_was_asked_is_kept() {
+        let mut a = Answers::default();
+        let key = name("office", "usage.get", &json!({}));
+        let _ = a.read::<Value>(&key, 100);
+        assert!(a.store(&key, Ok(json!({"cost": 3})), 101));
+        let (got, wants) = a.read::<Value>(&key, 102);
+        assert_eq!(got.data.as_deref(), Some(&json!({"cost": 3})));
+        assert!(!wants);
     }
 }

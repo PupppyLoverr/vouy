@@ -575,6 +575,9 @@ impl App {
     }
 
     fn flush(&mut self) -> Vec<Cmd> {
+        if self.parts.broke() {
+            self.sorry("Vouy could not save that on this phone. Free some space and try again.");
+        }
         for _ in 0..6 {
             let old: Vec<u32> = self.visible().into_iter().filter(|id| self.surfaces.get(id).is_some_and(|s| s.dirty)).collect();
             if old.is_empty() {
@@ -633,6 +636,7 @@ impl App {
             }
             Event::Zone { seconds } => {
                 self.zone = seconds;
+                crate::screens::heard(&Event::Zone { seconds }, self);
                 self.dirty();
             }
             Event::Keyboard { h } => {
