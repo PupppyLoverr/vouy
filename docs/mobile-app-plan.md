@@ -240,8 +240,8 @@ Behaviour that must be right:
 
 | Work | State |
 | --- | --- |
-| Server hub, tasks a phone can leave and come back to | Done, both smoke tests pass |
-| Server ops for everything else the phone shows | In progress |
+| Server hub, tasks a phone can leave and come back to | Done, both live checks pass |
+| Server ops for everything else the phone shows | Done. All 20 live checks and 130 tests pass. See [phone-api.md](phone-api.md) |
 | Screen engine, app frame, previews | Done |
 | Screens | In progress |
 | iPhone host, widgets, Mac builds on GitHub Actions | In progress |
@@ -254,7 +254,7 @@ Behaviour that must be right:
 ```sh
 cargo test --manifest-path server/Cargo.toml --locked
 bun server/smoke.ts "$LINK"
-bun server/smoke_hub.ts "$LINK"
+VOUY_ENGINE=/path/to/vouy server/smoke_phone.sh
 cargo test --manifest-path mobile/core/Cargo.toml --locked
 xcodebuild -project mobile/ios/Vouy.xcodeproj -scheme Vouy \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
