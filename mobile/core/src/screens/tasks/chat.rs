@@ -286,7 +286,7 @@ impl Chat {
                 open: self.open.contains(id),
                 details: if self.details.is_empty() { vec![] } else { step_ids(r).into_iter().filter(|s| self.details.contains(s)).collect() },
                 cwd: cwd.to_string(),
-                room: (cx.room.w - 40.).max(0.) as u16,
+                room: (cx.room.w.min(800.) - 40.).max(0.) as u16,
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (rev, &look, t.dark).hash(&mut h);
@@ -314,7 +314,8 @@ impl Chat {
             kids.push(text("Nothing here yet. Tell Vouy what to do.").font(17., 26.).color(t.muted));
         }
         let top = cx.room.top + 69. + if v.online { 0. } else { 34. };
-        let body = col().min_h(cx.room.h).at_end().gap(16.).pad(top, 20., pad, 20.).kids(kids);
+        let side = ((cx.room.w - 760.) / 2.).max(20.);
+        let body = col().min_h(cx.room.h).at_end().gap(16.).pad(top, side, pad, side).kids(kids);
         scroll()
             .inset(0.)
             .key("chat")

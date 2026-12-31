@@ -76,14 +76,14 @@ pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
     if !a.detail.is_empty() {
         let mono = matches!(a.kind.as_str(), "execute" | "edit" | "delete" | "read" | "fetch");
         inside = inside.child(
-            text(a.detail.clone()).font(15., 22.).when(mono, |n| n.mono()).pad(15., 16., 15., 16.).round(14.).bg(well(t)).can_pick(),
+            div().pad(15., 16., 15., 16.).round(14.).bg(well(t)).child(text(a.detail.clone()).font(15., 22.).when(mono, |n| n.mono()).can_pick()),
         );
     }
     if let Some(f) = a.files.first() {
         inside = inside.child(div().mt(8.).child(super::rows::diff(t, f)));
     }
     let about = if a.about.is_empty() { String::new() } else { a.about.clone() };
-    inside = inside.when(!about.is_empty(), |n| n.child(text(about).font(15., 21.).color(t.muted).pad(10., 16., 14., 16.))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
+    inside = inside.when(!about.is_empty(), |n| n.child(div().pad(10., 16., 14., 16.).child(text(about).font(15., 21.).color(t.muted)))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
     inside = inside.child(
         row()
             .gap(8.)
