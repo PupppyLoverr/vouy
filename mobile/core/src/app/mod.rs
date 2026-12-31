@@ -463,6 +463,16 @@ impl App {
         self.dirty();
     }
 
+    pub fn guess_hold(&mut self, server: &str, area: &str) -> Vec<String> {
+        self.answers.hold(server, area)
+    }
+
+    pub fn guess_done(&mut self, keys: &[String], ok: bool) {
+        if self.answers.settle(keys, ok) {
+            self.dirty();
+        }
+    }
+
     pub fn forget(&mut self, area: &str) {
         let server = self.here();
         self.forget_at(&server, area);
@@ -1043,9 +1053,13 @@ impl Cx<'_> {
     ) {
         let work = self.core.call(server, with_op(args, op));
         let (server, area) = (server.to_string(), op.split('.').next().unwrap_or(op).to_string());
-        self.wait(work, move |s: &mut S, cx, got| {
+        let held = self.app.guess_hold(&server, &area);
+        self.finish(work, move |s: Option<&mut S>, cx, got| {
+            cx.app.guess_done(&held, got.is_ok());
             cx.answers.forget(&server, &area);
-            then(s, cx, got);
+            if let Some(s) = s {
+                then(s, cx, got);
+            }
         });
     }
 
@@ -1053,7 +1067,9 @@ impl Cx<'_> {
         let server = self.here();
         let work = self.core.call(&server, with_op(args, op));
         let area = op.split('.').next().unwrap_or(op).to_string();
+        let held = self.app.guess_hold(&server, &area);
         self.app.spawn(work, move |app, got| {
+            app.guess_done(&held, got.is_ok());
             app.answers.forget(&server, &area);
             if let Err(why) = got {
                 app.sorry(why);

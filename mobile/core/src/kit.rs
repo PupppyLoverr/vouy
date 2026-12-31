@@ -782,8 +782,12 @@ pub fn sheet_side(cx: &App) -> f32 {
     ((cx.room.w - 600.) / 2.).max(8.)
 }
 
+fn kept_key(cx: &mut App, key: &str) -> String {
+    format!("kept:{}/{key}", cx.here())
+}
+
 pub fn keep(cx: &mut App, key: &str, text: Option<&str>) {
-    let key = format!("kept:{key}");
+    let key = kept_key(cx, key);
     match text {
         Some(words) => cx.draft(&key).text = words.to_string(),
         None => {
@@ -793,7 +797,8 @@ pub fn keep(cx: &mut App, key: &str, text: Option<&str>) {
 }
 
 pub fn kept(cx: &mut App, key: &str) -> Option<String> {
-    cx.drafts.remove(&format!("kept:{key}")).map(|d| d.text)
+    let key = kept_key(cx, key);
+    cx.drafts.remove(&key).map(|d| d.text)
 }
 
 pub fn ask_later(q: &str, asked: &str, pending: &mut String) -> bool {

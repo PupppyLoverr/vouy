@@ -157,14 +157,13 @@ impl Screen for Changes {
         let t = cx.t;
         let got = cx.get::<Changed>("git.changes", json!({"path": self.path}));
         let mut kids = Vec::new();
-        let mut remote = false;
+        let remote = got.data.as_ref().is_some_and(|d| d.git && d.remote);
         match &got.data {
             Some(d) if !d.git => kids.push(kit::empty(&t, Mood::Idle, "Not in git", "This folder is not a git project, so there are no changes to show.")),
             Some(d) if d.files.is_empty() => {
                 kids.push(kit::empty(&t, Mood::Done, "Nothing changed", "Every change here is committed."));
             }
             Some(d) => {
-                remote = d.remote;
                 if self.first {
                     self.first = false;
                     if let Some(f) = d.files.first() {
@@ -236,14 +235,7 @@ pub fn open_commit(cx: &mut Cx, path: &str, pr: bool) {
 }
 
 fn pr_only(cx: &mut Cx, path: &str) {
-    cx.post::<Changes>("git.pr", json!({"path": path}), |_, cx, got| match got {
-        Ok(v) => {
-            if let Some(url) = v["url"].as_str() {
-                cx.cmd(crate::app::Cmd::Visit { url: url.into() });
-            }
-        }
-        Err(why) => cx.sorry(why),
-    });
+    cx.present(Commit::pull(path), How::Sheet);
 }
 
 struct Extra {

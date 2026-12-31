@@ -102,9 +102,17 @@ fn api_pr(dir: &Path, token: &str, title: &str, body: &str, head: &str, base: Op
     Err(format!("GitHub said: {}", why.trim_end_matches('.')) + ".")
 }
 
-pub fn pr(dir: &Path, ask: &Value) -> Answer {
+fn title_of(dir: &Path, ask: &Value) -> String {
     let title = text_of(ask, "title");
-    let title = title.trim();
+    match title.trim() {
+        "" => line(dir, &["log", "-1", "--format=%s"]).unwrap_or_default(),
+        t => t.to_string(),
+    }
+}
+
+pub fn pr(dir: &Path, ask: &Value) -> Answer {
+    let title = title_of(dir, ask);
+    let title = title.as_str();
     if title.is_empty() {
         return Err("Write a title for the pull request.".into());
     }
@@ -175,5 +183,19 @@ mod tests {
         assert_eq!(slug("https://github.com/sam/aurora"), Some(("sam".into(), "aurora".into())));
         assert_eq!(slug("https://gitlab.com/sam/aurora"), None);
         assert_eq!(number_of("https://github.com/sam/aurora/pull/42"), 42);
+    }
+
+    #[test]
+    fn a_pull_request_without_a_title_takes_the_last_commit() {
+        let dir = std::env::temp_dir().join(format!("vouy-pr-title-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(title_of(&dir, &json!({})), "");
+        let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(&dir).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+        git(&["init", "-q"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "Send people back after login"]);
+        assert_eq!(title_of(&dir, &json!({"title": "  "})), "Send people back after login");
+        assert_eq!(title_of(&dir, &json!({"title": " Mine "})), "Mine");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

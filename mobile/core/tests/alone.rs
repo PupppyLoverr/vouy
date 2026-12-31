@@ -244,3 +244,37 @@ fn words_heard_before_the_mic_fails_stay_in_the_message() {
     assert_eq!(app.draft("new").text, "Please fix the login page");
     assert!(app.top_canvas().and_then(|c| c.find("Use it")).is_none(), "{}", words(&app));
 }
+
+fn fields(app: &App) -> Vec<String> {
+    app.top_canvas().map(|c| c.list().into_iter().filter_map(|i| if let Kind::Input { text, .. } = &i.kind { Some(text.clone()) } else { None }).collect()).unwrap_or_default()
+}
+
+#[test]
+fn a_helper_keeps_what_was_typed_when_you_go_back() {
+    let _one = alone();
+    let mut app = start("XHelpers");
+    press(&mut app, "Reviewer");
+    fill(&mut app, 0, "Reads changes and says why");
+    leave(&mut app);
+    press(&mut app, "Reviewer");
+    assert!(fields(&app).iter().any(|f| f == "Reads changes and says why"), "{:?}", fields(&app));
+}
+
+#[test]
+fn a_pull_request_on_a_clean_branch_asks_for_a_title() {
+    let _one = alone();
+    let mut app = start("XChanges");
+    press(&mut app, "More");
+    press(&mut app, "Open a pull request");
+    assert!(words(&app).contains("Fix login"), "{}", words(&app));
+    leave(&mut app);
+    press(&mut app, "Commit");
+    press(&mut app, "Commit and push");
+    assert!(words(&app).contains("Nothing changed"), "{}", words(&app));
+    press(&mut app, "Open PR");
+    assert!(words(&app).contains("Fix login"), "{}", words(&app));
+    let item = app.top_canvas().and_then(|c| c.find("Open pull request")).unwrap_or_else(|| panic!("no button in\n{}", words(&app)));
+    let cmds = did(&mut app, item, Did::Tap);
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::Visit { url } if url.ends_with("/pull/42"))), "{cmds:?}");
+    assert!(words(&app).contains("Nothing changed"), "{}", words(&app));
+}

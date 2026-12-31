@@ -34,6 +34,8 @@ struct Entry {
     since: Option<Instant>,
     slow: bool,
     bent: bool,
+    before: Option<Value>,
+    open: u32,
 }
 
 impl Entry {
@@ -47,6 +49,7 @@ pub struct Answers {
     all: HashMap<String, Entry>,
     pub faults: Vec<String>,
     pub refused: Vec<String>,
+    guessed: Vec<String>,
 }
 
 fn keep(list: &mut Vec<String>, line: String) {
@@ -66,6 +69,11 @@ fn full(v: Value) -> Value {
 
 pub fn name(server: &str, op: &str, args: &Value) -> String {
     format!("{server} {op} {args}")
+}
+
+fn within(key: &str, server: &str, area: &str) -> bool {
+    let mut parts = key.splitn(3, ' ');
+    parts.next() == Some(server) && parts.next().is_some_and(|op| op == area || op.split_once('.').is_some_and(|(a, _)| a == area))
 }
 
 impl Answers {
@@ -119,6 +127,8 @@ impl Answers {
         }
         match got {
             Ok(v) => {
+                e.before = None;
+                self.guessed.retain(|k| k != key);
                 let same = e.raw.as_ref() == Some(&v) && e.error.is_none();
                 if !same {
                     e.raw = Some(v);
@@ -139,18 +149,46 @@ impl Answers {
         if let Some(e) = self.all.get_mut(key)
             && let Some(raw) = &mut e.raw
         {
+            e.before.get_or_insert_with(|| raw.clone());
             f(raw);
             e.typed.clear();
             e.bent |= e.busy;
+            if !self.guessed.iter().any(|k| k == key) {
+                keep(&mut self.guessed, key.to_string());
+            }
         }
+    }
+
+    pub fn hold(&mut self, server: &str, area: &str) -> Vec<String> {
+        let (mine, rest) = std::mem::take(&mut self.guessed).into_iter().partition(|k| within(k, server, area));
+        self.guessed = rest;
+        for k in &mine {
+            if let Some(e) = self.all.get_mut(k) {
+                e.open += 1;
+            }
+        }
+        mine
+    }
+
+    pub fn settle(&mut self, keys: &[String], ok: bool) -> bool {
+        let mut back = false;
+        for k in keys {
+            let Some(e) = self.all.get_mut(k) else { continue };
+            e.open = e.open.saturating_sub(1);
+            if !ok && let Some(old) = e.before.take() {
+                e.raw = Some(old);
+                e.typed.clear();
+                back = true;
+            } else if e.open == 0 {
+                e.before = None;
+            }
+        }
+        back
     }
 
     pub fn forget(&mut self, server: &str, area: &str) {
         for (key, e) in &mut self.all {
-            let mut parts = key.splitn(3, ' ');
-            let hit = parts.next() == Some(server)
-                && parts.next().is_some_and(|op| op == area || op.split_once('.').is_some_and(|(a, _)| a == area));
-            if hit {
+            if within(key, server, area) {
                 e.stale = true;
                 if e.slow {
                     (e.busy, e.slow) = (false, false);
@@ -173,6 +211,7 @@ impl Answers {
 
     pub fn drop_server(&mut self, server: &str) {
         self.all.retain(|k, _| k.split(' ').next() != Some(server));
+        self.guessed.retain(|k| k.split(' ').next() != Some(server));
     }
 }
 
@@ -261,6 +300,56 @@ mod tests {
         age(&mut a, key);
         let (got, _) = a.read::<Value>(key, 1);
         assert!(got.error.is_none() && got.data.is_some());
+    }
+
+    fn words(a: &mut Answers, key: &str) -> Value {
+        a.read::<Value>(key, 0).0.data.map(|d| d["words"].clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_guess_goes_back_when_its_save_fails() {
+        let mut a = Answers::default();
+        let key = "s knows.rule {}";
+        a.read::<Value>(key, 0);
+        a.store(key, Ok(json!({"words": "old"})), 0);
+        a.change(key, |v| v["words"] = json!("new"));
+        let held = a.hold("s", "knows");
+        assert_eq!(held, [key]);
+        assert!(a.settle(&held, false));
+        assert_eq!(words(&mut a, key), "old");
+        a.change(key, |v| v["words"] = json!("one"));
+        a.change(key, |v| v["words"] = json!("two"));
+        let held = a.hold("s", "knows");
+        assert!(a.hold("s", "knows").is_empty());
+        assert!(a.settle(&held, false));
+        assert_eq!(words(&mut a, key), "old", "two guesses in a row both go");
+        a.change(key, |v| v["words"] = json!("kept"));
+        let first = a.hold("s", "knows");
+        a.change(key, |v| v["words"] = json!("later"));
+        let second = a.hold("s", "knows");
+        assert!(!a.settle(&first, true));
+        assert_eq!(words(&mut a, key), "later", "a save that worked keeps the guess");
+        assert!(a.settle(&second, false));
+        assert_eq!(words(&mut a, key), "old");
+    }
+
+    #[test]
+    fn a_fresh_answer_forgets_what_was_there_before_a_guess() {
+        let mut a = Answers::default();
+        let key = "s knows.rule {}";
+        a.read::<Value>(key, 0);
+        a.store(key, Ok(json!({"words": "old"})), 0);
+        a.change(key, |v| v["words"] = json!("new"));
+        let held = a.hold("s", "knows");
+        assert!(a.hold("s", "crew").is_empty() && a.hold("t", "knows").is_empty());
+        a.all.get_mut(key).unwrap().stale = true;
+        a.read::<Value>(key, 1);
+        a.store(key, Ok(json!({"words": "server"})), 1);
+        assert!(!a.settle(&held, false));
+        assert_eq!(words(&mut a, key), "server");
+        a.change(key, |v| v["words"] = json!("orphan"));
+        a.store(key, Ok(json!({"words": "server"})), 2);
+        assert!(a.hold("s", "knows").is_empty(), "a fresh answer drops the guess it replaced");
     }
 
     #[test]
