@@ -34,6 +34,7 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         Start.mark("scene", log: log)
+        Alone.leave()
         let window = UIWindow(windowScene: scene)
         self.window = window
         let core: Core
@@ -67,5 +68,60 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         guard let link = userActivity.webpageURL else { return }
         AppDelegate.core?.send(.url(url: link.absoluteString))
+    }
+}
+
+@MainActor enum Alone {
+    private static var vouy: Vouy?
+    private static var bridge: Bridge?
+    private static var leaving = false
+
+    static func send(_ event: Event) {
+        guard let vouy = start() else { return }
+        run(vouy.event(event: event))
+    }
+
+    static func leave() {
+        if Notes.shared.busy { leaving = true } else { stop() }
+    }
+
+    static func settle() {
+        if leaving { stop() }
+    }
+
+    private static func start() -> Vouy? {
+        if let vouy { return vouy }
+        guard !leaving, AppDelegate.core == nil else { return nil }
+        let files = FileManager.default
+        let dir = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
+        let cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("vouy")
+        try? files.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? files.createDirectory(at: cache, withIntermediateDirectories: true)
+        let bridge = Bridge()
+        guard let made = try? Vouy(host: bridge, dir: dir.path, cache: cache.path, device: UIDevice.current.name) else { return nil }
+        bridge.onWake = {
+            if let vouy = Alone.vouy { Alone.run(vouy.event(event: .woke)) }
+        }
+        vouy = made
+        self.bridge = bridge
+        run(made.event(event: .back))
+        return made
+    }
+
+    private static func run(_ cmds: [Cmd]) {
+        for cmd in cmds {
+            switch cmd {
+            case .notify(let id, let title, let body, let thread, let actions): Notes.shared.notify(id: id, title: title, body: body, thread: thread, actions: actions)
+            case .unnotify(let id): Notes.shared.forget(id)
+            default: break
+            }
+        }
+    }
+
+    private static func stop() {
+        bridge?.onWake = nil
+        vouy = nil
+        bridge = nil
+        leaving = false
     }
 }

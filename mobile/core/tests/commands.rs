@@ -419,3 +419,22 @@ fn typing_goes_on_after_a_sheet_with_a_keyboard_of_its_own() {
     assert_eq!(asks(&did(&mut app, item, Did::Tap)), Some(false), "the field rests under the sheet");
     assert_eq!(asks(&leave(&mut app)), Some(true), "and types again after it");
 }
+
+#[test]
+fn a_notification_of_a_task_not_listed_yet_opens_that_task() {
+    let mut app = start("XHome");
+    let note = r#"{"kind":"done","session":"s-new-77","cwd":"/work/aurora","project":"aurora","server":"demo"}"#;
+    app.event(Event::Note { id: note.into(), action: "open".into(), text: String::new() });
+    app.settle(Duration::from_millis(300));
+    assert_eq!(app.top_route(), Some(Route::Task("demo/s-new-77".into())));
+    let mut cmds = app.event(Event::Note { id: note.into(), action: "reply".into(), text: "Ship it".into() });
+    assert!(said(&app, "demo/s-new-77").contains(&"Ship it".to_string()), "{:?}", said(&app, "demo/s-new-77"));
+    for _ in 0..40 {
+        if cmds.iter().any(|c| matches!(c, Cmd::Unnotify { id } if id == note)) {
+            break;
+        }
+        cmds.extend(app.settle(Duration::from_millis(100)));
+    }
+    assert!(!cmds.iter().any(|c| matches!(c, Cmd::Notify { body, .. } if body.contains("not on this phone"))), "{cmds:?}");
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::Unnotify { id } if id == note)), "the phone is not told the answer is done: {cmds:?}");
+}

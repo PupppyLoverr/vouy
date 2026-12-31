@@ -6,6 +6,8 @@ import UserNotifications
     private let center = UNUserNotificationCenter.current()
     private var held: [Event] = []
     private var ready = false
+    private var answering: [String: UIBackgroundTaskIdentifier] = [:]
+    private var answered: Set<String> = []
     weak var phone: Phone?
 
     func listen() {
@@ -60,6 +62,36 @@ import UserNotifications
     func forget(_ id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
         center.removePendingNotificationRequests(withIdentifiers: [id])
+        if answering[id] != nil { answered.insert(id) }
+    }
+
+    var busy: Bool { !answering.isEmpty }
+
+    private func answer(id: String, action: String, text: String) async {
+        let app = UIApplication.shared
+        guard answering[id] == nil else { return }
+        answering[id] = app.beginBackgroundTask(withName: "Vouy answer") {
+            MainActor.assumeIsolated { Notes.shared.done(id) }
+        }
+        let alone = phone == nil && app.applicationState == .background
+        if alone { Alone.send(.note(id: id, action: action, text: text)) } else { tell(.note(id: id, action: action, text: text)) }
+        let end = Date().addingTimeInterval(25)
+        while answering[id] != nil, !answered.contains(id), Date() < end {
+            try? await Task.sleep(for: .milliseconds(300))
+            if alone {
+                Alone.send(.woke)
+            } else if ready, let phone {
+                phone.send(.woke)
+            }
+        }
+        done(id)
+    }
+
+    private func done(_ id: String) {
+        answered.remove(id)
+        guard let task = answering.removeValue(forKey: id) else { return }
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+        if answering.isEmpty { Alone.settle() }
     }
 
     func badge(_ n: Int) {
@@ -79,6 +111,10 @@ import UserNotifications
         case UNNotificationDismissActionIdentifier: "dismiss"
         default: response.actionIdentifier
         }
-        await MainActor.run { tell(.note(id: id, action: action, text: text)) }
+        if ["allow", "deny", "reply"].contains(action) {
+            await answer(id: id, action: action, text: text)
+        } else {
+            await MainActor.run { tell(.note(id: id, action: action, text: text)) }
+        }
     }
 }

@@ -30,6 +30,9 @@ const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
 const SLOW: &str = "Your server is taking too long to answer.";
 const LIST_PATIENCE: Duration = Duration::from_secs(15);
+const ANSWER_LINE: Duration = Duration::from_secs(20);
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+const WAITS: &str = "Waits for your server";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -203,6 +206,8 @@ struct Shelf {
     folders: Vec<String>,
     work: String,
     options: Value,
+    #[serde(default)]
+    queued: Vec<Listed>,
     #[serde(skip)]
     listed: bool,
     #[serde(skip)]
@@ -226,6 +231,12 @@ pub(crate) struct Server {
     hang_up: Notify,
     gone: Mutex<bool>,
     told: Mutex<(u64, HashMap<String, u64>)>,
+    errands: Mutex<u32>,
+}
+
+struct Errand {
+    server: Arc<Server>,
+    inner: Weak<Inner>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -252,7 +263,7 @@ struct Data {
     outbox: Vec<Out>,
     #[serde(default)]
     failed: Vec<Out>,
-    #[serde(skip)]
+    #[serde(default)]
     picks: Vec<(String, String)>,
     #[serde(skip)]
     attached: bool,
@@ -396,7 +407,12 @@ impl Server {
             hang_up: Notify::new(),
             gone: Mutex::new(false),
             told: Mutex::default(),
+            errands: Mutex::new(0),
         })
+    }
+
+    fn busy(&self) -> bool {
+        *lock(&self.errands) > 0
     }
 
     fn id(&self) -> String {
@@ -442,6 +458,39 @@ impl Server {
             agreed: saved.agreed,
             listed: shelf.listed || !shelf.rows.is_empty(),
             trouble: shelf.trouble.clone(),
+        }
+    }
+}
+
+impl Errand {
+    fn new(inner: &Arc<Inner>, server: Arc<Server>) -> Self {
+        *lock(&server.errands) += 1;
+        server.wake.notify_one();
+        Self { server, inner: Arc::downgrade(inner) }
+    }
+
+    async fn line(&self) -> bool {
+        let end = Instant::now() + ANSWER_LINE;
+        while !self.server.online() {
+            if Instant::now() > end || *lock(&self.server.gone) {
+                return false;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        true
+    }
+}
+
+impl Drop for Errand {
+    fn drop(&mut self) {
+        let left = {
+            let mut n = lock(&self.server.errands);
+            *n = n.saturating_sub(1);
+            *n
+        };
+        let away = self.inner.upgrade().is_some_and(|i| *lock(&i.away));
+        if left == 0 && away && self.server.online() && self.server.id() != demo::ID {
+            self.server.hang_up.notify_one();
         }
     }
 }
@@ -669,8 +718,59 @@ impl Inner {
         task
     }
 
+    fn requeue(self: &Arc<Self>, server: &Arc<Server>) {
+        let id = server.id();
+        let rows = std::mem::take(&mut lock(&server.shelf).queued);
+        let mut kept = Vec::new();
+        for row in rows {
+            let Some(data) = read::<Data>(&self.task_file(&id, &row.session)).map(Data::loaded) else { continue };
+            let key = format!("{id}/{}", row.session);
+            let task = Arc::new(Task { id: key.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
+            lock(&self.tasks).insert(key, task);
+            kept.push(row);
+        }
+        lock(&server.shelf).queued = kept;
+    }
+
+    fn unqueue(&self, server: &Arc<Server>, session: &str) {
+        let id = server.id();
+        lock(&server.shelf).queued.retain(|r| r.session != session);
+        if let Some(task) = lock(&self.tasks).remove(&format!("{id}/{session}")) {
+            let mut d = lock(&task.data);
+            d.outbox.clear();
+            d.failed.clear();
+        }
+        let _ = std::fs::remove_file(self.task_file(&id, session));
+        self.save_shelf(server);
+        self.listener.tasks_changed();
+    }
+
+    fn became(&self, server: &Arc<Server>, session: &str, sid: &str) -> bool {
+        let id = server.id();
+        {
+            let mut shelf = lock(&server.shelf);
+            let Some(at) = shelf.queued.iter().position(|r| r.session == session) else { return false };
+            let mut row = shelf.queued.remove(at);
+            row.session = sid.into();
+            row.more.doing = None;
+            if !shelf.rows.iter().any(|r| r.session == sid) {
+                shelf.rows.insert(0, row);
+            }
+            let mut told = lock(&server.told);
+            told.0 += 1;
+            let at = told.0;
+            told.1.insert(sid.into(), at);
+        }
+        let _ = std::fs::remove_file(self.task_file(&id, session));
+        self.save_shelf(server);
+        self.listener.tasks_changed();
+        true
+    }
+
     fn trim(&self) {
+        let queued: Vec<PathBuf> = lock(&self.servers).iter().flat_map(|s| lock(&s.shelf).queued.iter().map(|r| self.task_file(&s.id(), &r.session)).collect::<Vec<_>>()).collect();
         let mut files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(self.dir.join("tasks")).into_iter().flatten().flatten()
+            .filter(|e| !queued.contains(&e.path()))
             .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
         files.sort();
         let extra = files.len().saturating_sub(CACHED);
@@ -735,7 +835,7 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
         if *lock(&server.gone) {
             return;
         }
-        if *lock(&core.away) {
+        if *lock(&core.away) && !server.busy() {
             drop(core);
             server.wake.notified().await;
             continue;
@@ -749,6 +849,10 @@ async fn keep(inner: Weak<Inner>, server: Arc<Server>) {
         }
         let mut wait = RETRY[tries.min(RETRY.len() - 1)];
         match got {
+            Ok(_) if *lock(&core.away) && !server.busy() && server.id() != demo::ID => {
+                core.set_line(&server, Connection::Offline);
+                continue;
+            }
             Ok(((to, mut from), hello)) => {
                 tries = 0;
                 {
@@ -925,8 +1029,9 @@ impl Task {
                 for out in std::mem::take(&mut d.outbox) {
                     d.fail(out, None);
                 }
-                d.note = Some(e);
+                d.note = Some(e.clone());
                 drop(d);
+                self.waits(Some(e));
                 return self.tell();
             }
         };
@@ -956,11 +1061,18 @@ impl Task {
         if v["options"].is_array() {
             lock(&self.server.shelf).options = v["options"].clone();
         }
+        let became = match (self.queued(), v["session"].as_str(), self.inner.upgrade()) {
+            (Some(session), Some(sid), Some(inner)) => inner.became(&self.server, session, sid),
+            _ => false,
+        };
         for (config, value) in picks {
             let (tx, _) = oneshot::channel();
             let _ = self.server.send(json!({"op": "option", "run": run, "config": config, "value": value}), Waits::Reply(tx));
         }
         self.flush();
+        if became {
+            self.save();
+        }
         self.tell();
     }
 
@@ -1064,10 +1176,40 @@ impl Task {
         if self.server.id() == demo::ID || *gone {
             return;
         }
+        let kept = self.queued().filter(|s| lock(&self.server.shelf).queued.iter().any(|r| r.session == *s));
         let d = lock(&self.data);
-        if let Some(sid) = d.sid.as_deref().filter(|_| d.fresh.is_none()) {
+        if let Some(sid) = d.sid.as_deref().or(kept).filter(|_| d.fresh.is_none()) {
             write(&inner.task_file(&self.server.id(), sid), &*d);
         }
+    }
+
+    fn queued(&self) -> Option<&str> {
+        self.id.split_once('/').map(|(_, s)| s).filter(|s| s.starts_with("new-"))
+    }
+
+    fn waits(&self, failed: Option<String>) {
+        let (Some(session), Some(inner)) = (self.queued(), self.inner.upgrade()) else { return };
+        if lock(&self.data).sid.is_some() {
+            return;
+        }
+        {
+            let mut shelf = lock(&self.server.shelf);
+            let Some(row) = shelf.queued.iter_mut().find(|r| r.session == session) else { return };
+            row.state = if failed.is_some() { TaskState::Failed } else { TaskState::Working };
+            row.more.doing = failed.is_none().then(|| WAITS.into());
+            row.more.why = failed;
+        }
+        self.save();
+        inner.save_shelf(&self.server);
+        inner.listener.tasks_changed();
+    }
+
+    fn sent(&self, key: &str) -> Option<Result<(), String>> {
+        let d = lock(&self.data);
+        if d.failed.iter().any(|o| o.key == key) {
+            return Some(Err(d.note.clone().unwrap_or_else(|| OFFLINE.into())));
+        }
+        (!d.outbox.iter().any(|o| o.key == key)).then_some(Ok(()))
     }
 
     fn run(&self) -> Result<String, String> {
@@ -1180,12 +1322,12 @@ impl Task {
 
     pub fn send(self: Arc<Self>, text: String, pictures: Vec<Picture>) {
         let n = pictures.len() as u32;
-        self.put(blocks(&text, &pictures), &text, n);
+        let _ = self.put(blocks(&text, &pictures), &text, n);
     }
 
-    fn put(self: Arc<Self>, blocks: Value, text: &str, n: u32) {
+    fn put(self: Arc<Self>, blocks: Value, text: &str, n: u32) -> Option<String> {
         if blocks.as_array().is_none_or(Vec::is_empty) {
-            return;
+            return None;
         }
         let key = random();
         {
@@ -1195,11 +1337,37 @@ impl Task {
                 fresh.queue(text, n, &key);
             }
             d.session.queue(text, n, &key);
-            d.outbox.push(Out { key, blocks, tried: None });
+            d.outbox.push(Out { key: key.clone(), blocks, tried: None });
         }
+        self.waits(None);
         self.attach();
         self.flush();
         self.tell();
+        Some(key)
+    }
+
+    pub fn reply(self: Arc<Self>, text: String) -> impl Future<Output = Result<(), String>> + Send + use<> {
+        let key = self.clone().put(blocks(&text, &[]), &text, 0);
+        self.save();
+        let errand = self.inner.upgrade().map(|inner| Errand::new(&inner, self.server.clone()));
+        async move {
+            let (Some(key), Some(errand)) = (key, errand) else { return Err(OFFLINE.into()) };
+            if !errand.line().await {
+                self.discard(key);
+                self.save();
+                return Err(OFFLINE.into());
+            }
+            let end = Instant::now() + ANSWER_WAIT;
+            loop {
+                if let Some(got) = self.sent(&key) {
+                    return got;
+                }
+                if Instant::now() > end {
+                    return Err(SLOW.into());
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        }
     }
 
     pub fn retry(self: Arc<Self>, key: String) {
@@ -1217,7 +1385,7 @@ impl Task {
             })
         };
         if let Some((blocks, text, n)) = again {
-            self.put(blocks, &text, n);
+            let _ = self.put(blocks, &text, n);
         }
     }
 
@@ -1300,13 +1468,14 @@ impl Core {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vouy").build().map_err(|e| e.to_string())?;
         let told = Arc::new(Told { ears: listener, rev: AtomicU64::new(1) });
         let inner = Arc::new(Inner { dir, vault, listener: told.clone(), servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default() });
-        inner.trim();
         for saved in read::<Vec<Saved>>(&inner.dir.join("servers.json")).unwrap_or_default() {
             let shelf = read(&inner.dir.join(format!("shelf-{}.json", saved.id))).unwrap_or_default();
             let server = Server::new(saved, shelf);
             lock(&inner.servers).push(server.clone());
+            inner.requeue(&server);
             inner.start(server);
         }
+        inner.trim();
         Ok(Arc::new(Self { inner, _rt: rt, told, rows: Mutex::new((0, Arc::from([]))) }))
     }
 
@@ -1314,7 +1483,7 @@ impl Core {
         self.inner.rt.clone()
     }
 
-    pub fn call(&self, server: &str, ask: Value) -> impl Future<Output = Result<Value, String>> + Send + use<> {
+    pub fn call(&self, server: &str, mut ask: Value) -> impl Future<Output = Result<Value, String>> + Send + use<> {
         let mut calls = lock(&self.inner.calls);
         if calls.len() >= 50 {
             calls.remove(0);
@@ -1322,11 +1491,37 @@ impl Core {
         calls.push(ask["op"].as_str().unwrap_or_default().to_string());
         drop(calls);
         let server = self.inner.server(server);
-        async move {
-            match server {
-                Some(s) => timeout(PATIENCE, patient(|| s.call(ask.clone()))).await.unwrap_or_else(|_| Err(SLOW.into())),
-                None => Err("That server was removed.".into()),
+        let mut gone = None;
+        if let Some(s) = server.as_ref().filter(|_| ask["op"] == "sessions.delete") {
+            let all: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            let (mine, rest): (Vec<String>, Vec<String>) = all.into_iter().partition(|id| lock(&s.shelf).queued.iter().any(|r| r.session == *id));
+            mine.iter().for_each(|id| self.inner.unqueue(s, id));
+            if !mine.is_empty() && rest.is_empty() {
+                gone = Some(json!({"deleted": mine.len()}));
             }
+            ask["sessions"] = json!(rest);
+        }
+        async move {
+            match (server, gone) {
+                (_, Some(v)) => Ok(v),
+                (Some(s), None) => timeout(PATIENCE, patient(|| s.call(ask.clone()))).await.unwrap_or_else(|_| Err(SLOW.into())),
+                (None, _) => Err("That server was removed.".into()),
+            }
+        }
+    }
+
+    pub fn errand(&self, server: &str, asks: Vec<Value>) -> impl Future<Output = Result<Value, String>> + Send + use<> {
+        let errand = self.inner.server(server).map(|s| Errand::new(&self.inner, s));
+        async move {
+            let errand = errand.ok_or("That server was removed.")?;
+            if !errand.line().await {
+                return Err(OFFLINE.into());
+            }
+            let mut last = Value::Null;
+            for ask in asks {
+                last = timeout(ANSWER_WAIT, patient(|| errand.server.call(ask.clone()))).await.unwrap_or_else(|_| Err(SLOW.into()))?;
+            }
+            Ok(last)
         }
     }
 
@@ -1417,7 +1612,10 @@ impl Core {
         server.wake.notify_one();
         lock(&self.inner.servers).retain(|s| !Arc::ptr_eq(s, &server));
         self.inner.vault.remove(id.clone());
-        let sessions: Vec<String> = lock(&server.shelf).rows.iter().map(|r| r.session.clone()).collect();
+        let sessions: Vec<String> = {
+            let shelf = lock(&server.shelf);
+            shelf.queued.iter().chain(&shelf.rows).map(|r| r.session.clone()).collect()
+        };
         for session in sessions {
             let _ = std::fs::remove_file(self.inner.task_file(&id, &session));
         }
@@ -1445,7 +1643,8 @@ impl Core {
         let mut all: Vec<TaskRow> = Vec::new();
         for server in lock(&self.inner.servers).iter() {
             let id = server.id();
-            for r in &lock(&server.shelf).rows {
+            let shelf = lock(&server.shelf);
+            for r in shelf.queued.iter().chain(&shelf.rows) {
                 all.push(TaskRow {
                     id: format!("{id}/{}", r.session),
                     server: id.clone(),
@@ -1501,12 +1700,20 @@ impl Core {
 
     pub fn new_task(&self, server: String, cwd: String, text: String, pictures: Vec<Picture>, picks: Vec<Pick>) -> CoreResult<Arc<Task>> {
         let server = self.inner.server(&server).ok_or("That server was removed.")?;
-        let id = format!("{}/new-{}", server.id(), random());
+        let session = format!("new-{}", random());
+        let id = format!("{}/{session}", server.id());
         let mut data = Data::new(&cwd, None);
         data.picks = picks.into_iter().map(|p| (p.option, p.value)).collect();
-        let task = Arc::new(Task { id: id.clone(), server, inner: Arc::downgrade(&self.inner), data: Mutex::new(data) });
+        let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(&self.inner), data: Mutex::new(data) });
         lock(&self.inner.tasks).insert(id, task.clone());
+        let title = text.lines().next().map(|t| t.chars().take(60).collect::<String>()).filter(|t| !t.trim().is_empty());
+        let more = RowMore { doing: Some(WAITS.into()), ..RowMore::default() };
+        let row = Listed { session, title, cwd, state: TaskState::Working, detail: None, updated: Some(now()), more };
+        lock(&server.shelf).queued.insert(0, row);
         task.clone().send(text, pictures);
+        task.save();
+        self.inner.save_shelf(&server);
+        self.inner.listener.tasks_changed();
         Ok(task)
     }
 
@@ -1531,6 +1738,18 @@ impl Core {
         Ok(task)
     }
 
+    pub fn noted_task(&self, id: String, cwd: &str) -> CoreResult<Arc<Task>> {
+        if let Ok(task) = self.open_task(id.clone()) {
+            return Ok(task);
+        }
+        let (server, session) = id.split_once('/').ok_or("That task is not here.")?;
+        let server = self.inner.server(server).ok_or("That server was removed.")?;
+        if session.is_empty() || session.starts_with("new-") || cwd.is_empty() {
+            return Err("That task is not here anymore.".into());
+        }
+        Ok(self.inner.task(&server, session, cwd))
+    }
+
     pub fn on_foreground(&self) {
         *lock(&self.inner.away) = false;
         for s in lock(&self.inner.servers).iter() {
@@ -1547,7 +1766,7 @@ impl Core {
         let servers = lock(&self.inner.servers).clone();
         for s in servers {
             self.inner.save_shelf(&s);
-            if s.id() != demo::ID && s.online() {
+            if s.id() != demo::ID && s.online() && !s.busy() {
                 s.hang_up.notify_one();
             }
         }
@@ -1782,6 +2001,109 @@ mod tests {
         let old = r#"{"cwd":"/w","sid":"a","run":null,"seq":0,"cursor":null,"state":"Idle","session":{"items":[{"id":1,"rev":2,"mid":null,"kind":{"User":{"text":"hi","pictures":0,"key":"k","sending":"Waiting"}}}],"rev":2,"next":2,"first":0,"title":null,"options":[],"commands":[],"usage":null,"recovery":null,"running":false}}"#;
         let old: Data = serde_json::from_str::<Data>(old).unwrap().loaded();
         assert!(matches!(&old.session.items[0].kind, Kind::User { sending: Sending::Failed, .. }));
+    }
+
+    fn until(ok: impl Fn() -> bool) -> bool {
+        for _ in 0..200 {
+            if ok() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        ok()
+    }
+
+    fn away_from_demo(core: &Core) -> Arc<Server> {
+        let saved = Saved { id: demo::ID.into(), url: String::new(), name: "Office Mac mini".into(), provider: None, agreed: true };
+        let demo = Server::new(saved, Shelf::default());
+        lock(&core.inner.servers).push(demo.clone());
+        core.inner.start(demo.clone());
+        assert!(until(|| demo.online() && !lock(&demo.shelf).rows.is_empty()), "the demo did not connect");
+        *lock(&core.inner.away) = true;
+        demo.hang_up.notify_one();
+        assert!(until(|| !demo.online()), "the demo stayed connected");
+        demo
+    }
+
+    #[test]
+    fn an_answer_from_a_notification_goes_out_while_the_app_is_away() {
+        let dir = std::env::temp_dir().join(format!("vouy-errand-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let demo = away_from_demo(&core);
+        let rt = core.handle();
+        assert_eq!(rt.block_on(core.call(demo::ID, json!({"op": "folders"}))), Err(OFFLINE.into()));
+        let got = rt.block_on(core.errand(demo::ID, vec![json!({"op": "open", "session": "release", "cwd": "/work/aurora", "run": "release"}), json!({"op": "folders"})]));
+        assert_eq!(got.map(|v| v["work"].clone()), Ok(json!("/work")));
+        assert_eq!(*lock(&demo.errands), 0);
+        let task = core.open_task("demo/login".into()).unwrap();
+        *lock(&core.inner.away) = true;
+        demo.hang_up.notify_one();
+        assert!(until(|| !demo.online()));
+        assert_eq!(rt.block_on(task.clone().reply("Thanks, ship it".into())), Ok(()));
+        let d = lock(&task.data);
+        assert!(d.outbox.is_empty() && d.failed.is_empty(), "the reply was only kept on the phone");
+        drop(d);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_task_named_by_a_notification_opens_before_the_list_has_it() {
+        let dir = std::env::temp_dir().join(format!("vouy-noted-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        assert!(core.open_task("far/s9".into()).is_err());
+        let task = core.noted_task("far/s9".into(), "/w/aurora").unwrap();
+        assert_eq!((task.cwd(), task.session_id()), ("/w/aurora".to_string(), Some("s9".to_string())));
+        assert!(Arc::ptr_eq(&task, &core.open_task("far/s9".into()).unwrap()));
+        assert!(core.noted_task("far/s8".into(), "").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_task_written_while_the_server_is_off_is_kept_listed_and_can_be_deleted() {
+        let dir = std::env::temp_dir().join(format!("vouy-queued-{}", random()));
+        let at: String = dir.to_string_lossy().into();
+        let core = Core::new(at.clone(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        core.inner.save_servers();
+        let task = core.new_task("far".into(), "/w/aurora".into(), "Fix the login page\nand keep the place".into(), vec![], vec![]).unwrap();
+        let id = task.id();
+        let rows = core.tasks();
+        assert!(matches!(&rows[..], [r] if r.id == id && r.state == TaskState::Working && r.title == "Fix the login page" && r.more.doing.as_deref() == Some(WAITS)), "{rows:?}");
+        drop((task, core));
+        let again = Core::new(at, Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        assert!(again.tasks().iter().any(|r| r.id == id), "the task was lost when the app closed");
+        let task = again.open_task(id.clone()).unwrap();
+        assert_eq!(lock(&task.data).outbox.len(), 1, "the words were lost");
+        assert_eq!(task.view(0).title, "Fix the login page");
+        let session = id.split_once('/').unwrap().1.to_string();
+        let got = again.handle().block_on(again.call("far", json!({"op": "sessions.delete", "sessions": [session]})));
+        assert!(got.is_ok(), "{got:?}");
+        assert!(again.tasks().is_empty());
+        assert!(again.open_task(id).is_err());
+        task.unwatch();
+        assert!(walk(&dir.join("tasks")).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_task_written_while_away_is_sent_once_when_the_line_is_back() {
+        let dir = std::env::temp_dir().join(format!("vouy-sent-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let demo = away_from_demo(&core);
+        let task = core.new_task(demo::ID.into(), "/work/aurora".into(), "Make the footer blue".into(), vec![], vec![]).unwrap();
+        assert!(core.tasks().iter().any(|r| r.id == task.id()));
+        core.on_foreground();
+        assert!(until(|| task.session_id().is_some() && lock(&task.data).outbox.is_empty()), "the task was not sent");
+        let sid = task.session_id().unwrap();
+        assert!(until(|| core.tasks().iter().filter(|r| r.id == format!("demo/{sid}")).count() == 1));
+        assert!(!core.tasks().iter().any(|r| r.id.contains("/new-")), "a double row");
+        assert!(Arc::ptr_eq(&task, &core.open_task(format!("demo/{sid}")).unwrap()));
+        assert_eq!(mine(&task).len(), 1);
+        assert!(lock(&demo.shelf).queued.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     mod speed {
