@@ -1460,4 +1460,235 @@ mod tests {
         let old: Data = serde_json::from_str::<Data>(old).unwrap().loaded();
         assert!(matches!(&old.session.items[0].kind, Kind::User { sending: Sending::Failed, .. }));
     }
+
+    mod speed {
+        use std::collections::HashMap;
+        use std::time::{Duration, Instant};
+
+        use super::*;
+        use crate::app::{App, Event, Host, Room};
+        use crate::markdown::Block;
+        use crate::ui::layout::base_font;
+        use crate::ui::text::Shaper;
+        use crate::ui::{Canvas, Kind as Shown, Node, col, div, hex, one, rich, scroll, span, stack, text};
+        use crate::view::{Row, RowKind};
+
+        struct Quiet;
+
+        impl Host for Quiet {
+            fn wake(&self) {}
+
+            fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+                text.chars().count() as f32 * size
+            }
+
+            fn key_get(&self, _: String) -> Option<String> {
+                None
+            }
+
+            fn key_set(&self, _: String, _: String) -> bool {
+                true
+            }
+
+            fn key_remove(&self, _: String) {}
+        }
+
+        const ANSWER: &str = "Here is what changed in **card.rs**:\n\n- the button shrinks when you press it\n- it springs back with `ease_out`\n\n```rust\nfn press(&mut self) {\n    self.scale = 0.96;\n}\n```\n\n| file | lines |\n|---|---|\n| card.rs | 12 |\n\nTell me if you want the same on the list.";
+
+        fn feed(task: &Task, seq: &mut u64, u: Value) {
+            *seq += 1;
+            task.heard(&json!({"seq": *seq, "msg": {"update": u}}));
+        }
+
+        fn long_task(rows: usize) -> (Arc<Task>, u64) {
+            let task = lone(Some("a"));
+            let mut seq = 0;
+            for turn in 0..rows / 3 {
+                feed(&task, &mut seq, json!({"sessionUpdate": "user_message_chunk", "messageId": format!("u{turn}"), "content": {"type": "text", "text": format!("Make the button nicer, step {turn}")}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "tool_call", "toolCallId": format!("r{turn}"), "kind": "read", "title": "Read", "status": "completed", "rawInput": {"path": "/w/src/card.rs"}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "tool_call", "toolCallId": format!("e{turn}"), "kind": "edit", "title": "Edit", "status": "completed", "rawInput": {"path": "/w/src/card.rs", "old_string": "a\nb\n", "new_string": "a\nc\nd\n"}}));
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{turn}"), "content": {"type": "text", "text": ANSWER.replace("card.rs", &format!("card{turn}.rs")).replace("list.", &format!("list number {turn}."))}}));
+            }
+            (task, seq)
+        }
+
+        fn spans(s: &[crate::markdown::Span]) -> Node {
+            rich(s.iter().map(|s| {
+                let mut p = span(s.text.clone());
+                if s.bold {
+                    p = p.weight(600);
+                }
+                if s.code {
+                    p = p.mono();
+                }
+                p
+            }))
+        }
+
+        fn draw_row(row: &Row) -> Node {
+            match &row.kind {
+                RowKind::User { text: t, .. } => div().py(6.).child(div().px(14.).py(9.).round(18.).bg(hex(0x2a2a2a)).child(text(t.clone()))),
+                RowKind::Answer { blocks, .. } => col().gap(8.).kids(blocks.iter().map(|b| match b {
+                    Block::Text { spans: s, .. } | Block::Heading { spans: s, .. } | Block::Item { spans: s, .. } => spans(s),
+                    Block::Code { text: t, .. } => div().p(12.).round(12.).bg(hex(0x111111)).child(text(t.clone()).mono().nowrap()),
+                    Block::Table { rows } => col().kids(rows.iter().map(|r| crate::ui::row().gap(12.).kids(r.cells.iter().map(|c| spans(c))))),
+                    Block::Rule => div().h(1.),
+                })),
+                RowKind::Steps { summary, .. } => div().py(4.).child(text(summary.clone())),
+                RowKind::Notice { title, .. } => text(title.clone()),
+                RowKind::Error { text: t } => text(t.clone()),
+            }
+        }
+
+        #[derive(Default)]
+        struct Seen {
+            rows: HashMap<i64, (u64, Arc<Row>)>,
+            order: Vec<i64>,
+            seen: u64,
+        }
+
+        impl Seen {
+            fn take(&mut self, v: TaskView) {
+                for row in v.changed {
+                    self.rows.insert(row.id, (v.rev, Arc::new(row)));
+                }
+                self.order = v.order;
+                self.seen = v.rev;
+            }
+
+            fn tree(&self) -> Node {
+                let rows = self.order.iter().filter_map(|id| self.rows.get(id)).map(|(rev, row)| {
+                    let row = row.clone();
+                    one(row.id, *rev, move || draw_row(&row))
+                });
+                div().child(scroll().inset(0.).key("list").starts_at_end().child(div().px(20.).child(stack(12., rows))))
+            }
+        }
+
+        fn ms(d: Duration) -> f64 {
+            d.as_secs_f64() * 1000.
+        }
+
+        fn rss() -> f64 {
+            let all = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            all.lines().find_map(|l| l.strip_prefix("VmRSS:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<f64>().ok()).unwrap_or(0.) / 1024.
+        }
+
+        fn list_of(canvas: &Canvas) -> (u64, f32, f32) {
+            canvas.list().iter().find_map(|i| if let Shown::Scroll { ch, .. } = i.kind { Some((i.id, i.h, ch)) } else { None }).unwrap_or_default()
+        }
+
+        #[test]
+        #[ignore]
+        fn speed() {
+            let dir = std::env::temp_dir().join(format!("vouy-speed-{}", std::process::id()));
+            let at = dir.display().to_string();
+            let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+            for screen in [None, Some("XHome".to_string())] {
+                let began = Instant::now();
+                let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+                let made = began.elapsed();
+                let cmds = app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: screen.clone() });
+                let drew = cmds.iter().any(|c| matches!(c, crate::app::Cmd::Draw { .. }));
+                println!("start {:?}: app {:.2} ms, start to first patch {:.2} ms (drew {drew})", screen, ms(made), ms(began.elapsed()));
+            }
+            let font = base_font(hex(0xffffff));
+            let began = Instant::now();
+            let (task, mut seq) = long_task(2000);
+            println!("feeding 2000 rows: {:.1} ms", ms(began.elapsed()));
+            let mut opens = Vec::new();
+            for _ in 0..7 {
+                let task = lone(Some("a"));
+                lock(&task.data).session = std::mem::take(&mut lock(&long_task(2000).0.data).session);
+                let mut shown = Seen::default();
+                let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+                let began = Instant::now();
+                shown.take(task.view(0));
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                opens.push(ms(began.elapsed()));
+            }
+            opens.sort_by(f64::total_cmp);
+            println!("open 2000 rows, fresh each time: median {:.2} ms, best {:.2} ms", opens[3], opens[0]);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            let began = Instant::now();
+            let v = task.view(0);
+            let viewed = began.elapsed();
+            let rows = v.order.len();
+            shown.take(v);
+            let tree = shown.tree();
+            let built = began.elapsed();
+            let patch = canvas.draw(&tree, 390., 844., &font, 0, &mut shaper);
+            println!("open {rows} rows: {:.2} ms (view {:.2} ms, tree {:.2} ms, layout {:.2} ms), {} items sent", ms(began.elapsed()), ms(viewed), ms(built - viewed), ms(began.elapsed() - built), patch.put.len());
+            let mut each = Vec::new();
+            let mut parts = (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
+            for n in 0..200 {
+                let began = Instant::now();
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                let a = began.elapsed();
+                let v = task.view(shown.seen);
+                let b = began.elapsed();
+                shown.take(v);
+                let tree = shown.tree();
+                let t = began.elapsed();
+                canvas.draw(&tree, 390., 844., &font, 0, &mut shaper);
+                let c = began.elapsed();
+                drop(tree);
+                parts = (parts.0 + a, parts.1 + b - a, parts.2 + c - t, parts.3 + t - b);
+                each.push(ms(c));
+            }
+            each.sort_by(f64::total_cmp);
+            println!("streamed update: median {:.3} ms, worst {:.3} ms (apply {:.3}, view {:.3}, screen tree {:.3}, layout {:.3} ms each)", each[100], each[199], ms(parts.0) / 200., ms(parts.1) / 200., ms(parts.3) / 200., ms(parts.2) / 200.);
+            let (id, h, ch) = list_of(&canvas);
+            let began = Instant::now();
+            let mut steps = 0;
+            let mut at = ch - h;
+            while at > 0. {
+                at = (at - 300.).max(0.);
+                canvas.rolled(id, at, true);
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                steps += 1;
+            }
+            println!("scroll top to bottom: {steps} steps, {:.3} ms a step", ms(began.elapsed()) / steps as f64);
+            let before = rss();
+            let mut keep = Vec::new();
+            for _ in 0..10 {
+                let (task, _) = long_task(2000);
+                let mut shown = Seen::default();
+                shown.take(task.view(0));
+                let mut canvas = Canvas::default();
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+                keep.push((task, shown, canvas));
+            }
+            println!("memory: {:.1} MB before, {:.1} MB after ten long tasks", before, rss());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        #[ignore]
+        fn speed_open() {
+            let font = base_font(hex(0xffffff));
+            let (task, _) = long_task(2000);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            shown.take(task.view(0));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+        }
+
+        #[test]
+        #[ignore]
+        fn speed_stream() {
+            let font = base_font(hex(0xffffff));
+            let (task, mut seq) = long_task(2000);
+            let mut shown = Seen::default();
+            let (mut canvas, mut shaper) = (Canvas::default(), Shaper::default());
+            shown.take(task.view(0));
+            canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            for n in 0..100 {
+                feed(&task, &mut seq, json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("a{}", 2000 / 3 - 1), "content": {"type": "text", "text": format!(" more {n}")}}));
+                shown.take(task.view(shown.seen));
+                canvas.draw(&shown.tree(), 390., 844., &font, 0, &mut shaper);
+            }
+        }
+    }
 }
