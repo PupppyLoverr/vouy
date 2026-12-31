@@ -10,6 +10,11 @@ final class Shots: XCTestCase {
             app.launchArguments = ["-screen", name]
             app.launch()
             Thread.sleep(forTimeInterval: 1.2)
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+            if allow.exists {
+                allow.tap()
+                Thread.sleep(forTimeInterval: 0.6)
+            }
             let shot = XCUIScreen.main.screenshot()
             let keep = XCTAttachment(screenshot: shot)
             keep.name = name
