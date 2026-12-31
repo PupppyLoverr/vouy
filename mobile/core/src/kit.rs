@@ -851,6 +851,12 @@ impl Shots {
     }
 }
 
+impl Drop for Shots {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ask_later;

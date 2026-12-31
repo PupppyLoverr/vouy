@@ -666,7 +666,7 @@ x and y go from 0 to 1 across the picture. `key` takes one letter or number, or 
 
 On a Mac it clicks with `osascript` (JavaScript for Automation, mouse events through Core Graphics) and types through System Events. The values reach the script as arguments, never inside its text. On Linux it uses `xdotool`, else `ydotool`; with neither it says "This server can't click or type: it needs xdotool or ydotool."
 
-While clicking is on, and only during that call, the phone answers a permission request "allow once" by itself when the command is exactly one of these: the full path, a known verb, numbers from 0 to 1, a key name, a single quoted text without `'`, and nothing else. Any command with `;`, `|`, `&`, `$`, a backtick, `<`, `>` or a new line is asked as usual. It never picks an "always" choice.
+While clicking is on, and only during that call, the phone answers a permission request "allow once" by itself when the command is exactly one of these: the full path, a known verb, numbers from 0 to 1, a key name, a single quoted text without `'`, a picture file directly in `/tmp`, and nothing else. The request must be a plain run: its input holds only the command and `action` run, `cwd`, `description` or a time limit, never another shell, profile or setting. Turning clicking off stops this at once on the phone, even before the server answers. Any command with `;`, `|`, `&`, `$`, a backtick, `<`, `>` or a new line is asked as usual. It never picks an "always" choice.
 
 What a Mac needs: in System Settings, Privacy and Security, allow **Screen Recording** (to see the screen) and **Accessibility** (to click and type) for the program that runs the server, for example Terminal or the service that starts it.
 

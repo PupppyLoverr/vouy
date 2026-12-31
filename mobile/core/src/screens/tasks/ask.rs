@@ -236,6 +236,7 @@ mod tests {
             choices: vec![AskChoice { id: "q0".into(), name: "Keep it".into(), kind: "allow_once".into() }],
             files: vec![],
             questions: (0..n).map(|i| q(&format!("Q{i}"))).collect(),
+            run: None,
         }
     }
 

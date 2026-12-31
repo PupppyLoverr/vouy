@@ -108,6 +108,7 @@ pub struct AskView {
     pub choices: Vec<AskChoice>,
     pub files: Vec<FileChange>,
     pub questions: Vec<QuestionView>,
+    pub run: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -409,6 +410,15 @@ fn asked(tool: &Value) -> Call {
     }
 }
 
+pub fn plain_run(raw: &Value) -> Option<String> {
+    let o = raw.as_object()?;
+    let calm = ["action", "command", "cwd", "description", "timeout", "timeout_ms", "yield_time_ms"];
+    if o.keys().any(|k| !calm.contains(&k.as_str())) || o.get("action").is_some_and(|a| a != "run") {
+        return None;
+    }
+    o.get("command")?.as_str().map(str::to_string)
+}
+
 pub fn ask(id: &str, msg: &Value) -> AskView {
     let call = asked(&msg["toolCall"]);
     let command = call.input["command"].as_str().or(call.input["cmd"].as_str());
@@ -453,6 +463,7 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
         choices,
         files: call.diffs.iter().map(file_change).collect(),
         questions,
+        run: if kind == "execute" { plain_run(&msg["toolCall"]["rawInput"]) } else { None },
     }
 }
 

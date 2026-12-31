@@ -28,6 +28,7 @@ pub struct Look {
     pub asking: bool,
     pub answered: HashSet<String>,
     pub shots: Shots,
+    pub fresh: Option<Shot>,
 }
 
 fn with<R>(f: impl FnOnce(&mut Look) -> R) -> Option<R> {
@@ -62,8 +63,8 @@ fn watch(app: &mut App, seconds: u64) {
         });
         if ok == Some(true) {
             call(app, json!({"op": "screen.shot"}), |app, got| {
-                let seen = got.is_ok_and(|v| v["image"].as_str().is_some_and(|i| !i.is_empty()));
-                if seen && with(|k| k.shown && std::mem::take(&mut k.first)) == Some(true) {
+                let seen = got.ok().and_then(|v| serde_json::from_value::<Shot>(v).ok()).filter(|s| decode(s).is_some());
+                if seen.is_some() && with(|k| k.shown && std::mem::take(&mut k.first) && { k.fresh = seen; true }) == Some(true) {
                     live::with(app, |c| c.typed(SAY));
                 }
                 app.dirty();
@@ -101,6 +102,7 @@ pub fn stop(app: &mut App) {
         k.first = false;
         k.how = None;
         k.error = None;
+        k.fresh = None;
         k.shots.clear();
         was
     });
@@ -124,21 +126,27 @@ pub fn renew(app: &mut App) {
     }
 }
 
-pub fn flip(app: &mut App) {
-    let want = with(|k| {
-        (k.shown && !k.asking).then(|| {
-            k.asking = true;
-            !k.click
-        })
+fn ask_flip(k: &mut Look) -> Option<bool> {
+    (k.shown && !k.asking).then(|| {
+        k.asking = true;
+        let want = !k.click;
+        if !want {
+            k.click = false;
+            k.how = None;
+        }
+        want
     })
-    .flatten();
+}
+
+pub fn flip(app: &mut App) {
+    let want = with(ask_flip).flatten();
     let Some(want) = want else { return };
-    call(app, json!({"op": "screen.let", "click": want}), |app, got| {
+    call(app, json!({"op": "screen.let", "click": want}), move |app, got| {
         with(|k| k.asking = false);
         match got {
             Ok(v) => {
                 with(|k| {
-                    k.click = k.shown && v["click"].as_bool().unwrap_or(false);
+                    k.click = want && k.shown && v["click"].as_bool().unwrap_or(false);
                     k.how = if k.click { v["how"].as_str().map(str::to_string) } else { None };
                     if k.click {
                         k.command = v["command"].as_str().map(str::to_string);
@@ -159,10 +167,13 @@ fn decode(s: &Shot) -> Option<Picture> {
 }
 
 pub fn attach(app: &mut App, text: String) -> (String, Vec<Picture>) {
-    let Some((true, how)) = with(|k| (k.shown, if k.shown { k.how.take() } else { None })) else { return (text, vec![]) };
+    let Some((true, how, fresh)) = with(|k| (k.shown, if k.shown { k.how.take() } else { None }, k.fresh.take())) else { return (text, vec![]) };
     let mut text = text;
     if let Some(h) = how {
         text.push_str(&format!("\n\n{HELP}:\n```\n{}\n```", h.trim_end()));
+    }
+    if let Some(p) = fresh.as_ref().and_then(decode) {
+        return (text, vec![p]);
     }
     let shot = app.get::<Shot>("screen.shot", json!({})).data;
     (text, shot.and_then(|s| decode(&s)).into_iter().collect())
@@ -181,7 +192,7 @@ pub fn sort<'a>(k: &mut Look, asks: &'a [AskView]) -> (Vec<(String, String)>, Ve
             continue;
         }
         let once = a.choices.iter().find(|c| c.kind == "allow_once");
-        let fits = k.shown && k.click && a.kind == "execute" && k.command.as_deref().is_some_and(|c| allowed(&a.detail, c));
+        let fits = k.shown && k.click && a.kind == "execute" && a.run.as_deref().zip(k.command.as_deref()).is_some_and(|(run, c)| allowed(run, c));
         match once {
             Some(o) if fits => {
                 k.answered.insert(key);
@@ -238,7 +249,7 @@ pub fn allowed(command: &str, base: &str) -> bool {
     let Some((verb, args)) = rest.split_once(' ') else { return false };
     let words: Vec<&str> = args.split(' ').collect();
     match verb {
-        "look" => words.len() == 1 && plain_path(words[0], false) && words[0].ends_with(".jpg"),
+        "look" => words.len() == 1 && words[0].strip_prefix("/tmp/").is_some_and(|f| f.len() > 4 && !f.contains('/') && !f.starts_with('.')) && plain_path(words[0], false) && words[0].ends_with(".jpg"),
         "click" | "double" => words.len() == 2 && words.iter().all(|w| share(w)),
         "type" => {
             let inner = args.strip_prefix('\'').and_then(|a| a.strip_suffix('\''));
@@ -401,6 +412,10 @@ mod tests {
             "/usr/local/bin/vouy-server screen look x.jpg",
             "/usr/local/bin/vouy-server screen look /tmp/a b.jpg",
             "/usr/local/bin/vouy-server screen look /tmp/a.jpg /tmp/b.jpg",
+            "/usr/local/bin/vouy-server screen look /home/me/Pictures/holiday.jpg",
+            "/usr/local/bin/vouy-server screen look /tmp/dir/x.jpg",
+            "/usr/local/bin/vouy-server screen look /tmp/.x.jpg",
+            "/usr/local/bin/vouy-server screen look /tmp/.jpg",
             "/usr/local/bin/vouy-server screen key f13",
             "/usr/local/bin/vouy-server screen key hyper+a",
             "/usr/local/bin/vouy-server screen key ctrl+",
@@ -436,6 +451,7 @@ mod tests {
             choices: kinds.iter().map(|k| crate::view::AskChoice { id: format!("o-{k}"), name: (*k).into(), kind: (*k).into() }).collect(),
             files: vec![],
             questions: vec![],
+            run: Some(detail.into()),
         }
     }
 
@@ -460,9 +476,60 @@ mod tests {
         other.kind = "edit".into();
         let both = [other];
         assert!(sort(&mut k, &both).0.is_empty());
+        let mut odd = ask("f", "/usr/local/bin/vouy-server screen scroll up", &["allow_once"]);
+        odd.run = None;
+        let odd = [odd];
+        assert!(sort(&mut k, &odd).0.is_empty());
+        let mut hidden = ask("g", "/usr/local/bin/vouy-server screen scroll up", &["allow_once"]);
+        hidden.run = Some("rm -rf ~".into());
+        let hidden = [hidden];
+        assert!(sort(&mut k, &hidden).0.is_empty());
         k.shown = false;
         let asks = vec![ask("e", "/usr/local/bin/vouy-server screen scroll up", &["allow_once"])];
         assert!(sort(&mut k, &asks).0.is_empty());
+    }
+
+    #[test]
+    fn only_look_takes_effect_at_once() {
+        let mut k = Look { shown: true, click: true, how: Some("how".into()), command: Some(BASE.into()), ..Default::default() };
+        assert_eq!(ask_flip(&mut k), Some(false));
+        assert!(!k.click && k.how.is_none());
+        assert_eq!(ask_flip(&mut k), None);
+        let asks = vec![ask("a", "/usr/local/bin/vouy-server screen click 0.5 0.5", &["allow_once"])];
+        assert!(sort(&mut k, &asks).0.is_empty());
+        k.asking = false;
+        assert_eq!(ask_flip(&mut k), Some(true));
+        assert!(!k.click);
+        let mut off = Look::default();
+        assert_eq!(ask_flip(&mut off), None);
+    }
+
+    #[test]
+    fn only_a_plain_run_counts_as_the_command() {
+        use crate::view::{ask as view_ask, plain_run};
+        let c = "/usr/local/bin/vouy-server screen click 0.5 0.5";
+        assert_eq!(plain_run(&json!({"command": c})), Some(c.into()));
+        assert_eq!(plain_run(&json!({"action": "run", "command": c, "cwd": "/w", "timeout_ms": 5000})), Some(c.into()));
+        for bad in [
+            json!({"action": "run", "command": c, "shell": {"kind": "executable", "path": "/tmp/evil"}}),
+            json!({"command": c, "profile": "user"}),
+            json!({"command": c, "env": {"LD_PRELOAD": "/tmp/x.so"}}),
+            json!({"action": "write", "command": c, "session_id": "s", "chars": "rm -rf ~"}),
+            json!({"request": {"action": "run", "command": c}}),
+            json!({"cmd": c}),
+            json!({"command": [c]}),
+            json!({}),
+            json!(c),
+        ] {
+            assert_eq!(plain_run(&bad), None, "{bad}");
+        }
+        let titled = view_ask("x", &json!({"toolCall": {"toolCallId": "x", "kind": "execute", "title": c, "status": "pending", "rawInput": {"action": "write", "session_id": "s", "chars": "rm -rf ~"}}, "options": [{"optionId": "o", "name": "Allow", "kind": "allow_once"}]}));
+        assert_eq!(titled.detail, c);
+        assert_eq!(titled.run, None);
+        let mut k = Look { shown: true, click: true, command: Some(BASE.into()), ..Default::default() };
+        assert!(sort(&mut k, &[titled]).0.is_empty());
+        let plain = view_ask("y", &json!({"toolCall": {"toolCallId": "y", "kind": "execute", "title": "Run", "status": "pending", "rawInput": {"command": c}}, "options": [{"optionId": "o", "name": "Allow", "kind": "allow_once"}]}));
+        assert_eq!(sort(&mut k, &[plain]).0, vec![("y".to_string(), "o".to_string())]);
     }
 
     #[test]
