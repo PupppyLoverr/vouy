@@ -38,6 +38,13 @@ pub fn dictate_new(cx: &mut crate::app::Cx) {
     listen::start(cx, new::KEY);
 }
 
+pub fn dictate_into(cx: &mut crate::app::Cx, start: impl FnOnce(&mut crate::app::Cx)) {
+    start(cx);
+    if cx.top_route() == Some(Route::Write) {
+        listen::start(cx, new::KEY);
+    }
+}
+
 pub fn listening(key: &str) -> bool {
     listen::state(key).is_some()
 }

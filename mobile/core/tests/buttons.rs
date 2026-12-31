@@ -215,7 +215,8 @@ fn acted(app: &App, item: &Item, all: &HashMap<u64, Arc<Item>>) -> bool {
     let mut steps = 0;
     while let Some(id) = at {
         let Some(i) = all.get(&id) else { break };
-        if !acts(app, i).is_empty() {
+        let own = acts(app, i);
+        if if id == item.id { !own.is_empty() } else { own.iter().any(|on| matches!(on, On::Tap | On::Hold | On::Toggle | On::Link | On::Text | On::Swipe(_))) } {
             return true;
         }
         at = (i.parent != 0 && i.parent != id).then_some(i.parent);

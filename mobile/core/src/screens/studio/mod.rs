@@ -197,8 +197,9 @@ pub fn ask_vouy(path: &str, words: &str) -> Do {
 
 pub fn pill(t: &Theme, hint: &str, ask: Do) -> Node {
     let left = center().wh(44., 46.).say("Add").child(icon("plus", 25.)).go(Route::Attach("new".into()));
+    let again = ask.clone();
     let words = text(hint).font(17., 24.).color(t.soft).text_center().one_line().flex1().role(Role::Button).does(move |cx| ask(cx));
-    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).does(crate::screens::write::dictate_new);
+    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).does(move |cx| crate::screens::write::dictate_into(cx, |cx| again(cx)));
     kit::tinted(row().h(48.).px(4.), t, kit::pill_tint(t), 10., 24.).child(left).child(words).child(mic)
 }
 
