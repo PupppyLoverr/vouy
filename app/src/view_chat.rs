@@ -1586,12 +1586,12 @@ impl Render for VouyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sub_prune();
         let t = *Theme::get(cx);
-        if self.dictation.active && (self.settings_open || self.attention_open || self.crew.open || self.flock.open || self.tides.open || self.glide.open || self.onboarding.is_some()) {
+        if self.dictation.active && (self.settings_open || self.attention_open || self.crew.open || self.tides.open || self.glide.open || self.onboarding.is_some()) {
             self.finish_dictation(false, cx);
         }
         self.pixel_active = window.is_window_active() && !cx.reduce_motion() && !crate::config::reduced_motion_enabled()
             && (self.onboarding.is_some()
-                || (!self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.flock.open && !self.glide.open
+                || (!self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.glide.open
                     && self.menu.is_none() && self.media_viewer.is_none() && crate::theme::dither_backdrop() && crate::theme::idle_pixel()
                     && self.is_empty_thread()));
         if self.sky_ahead.is_some() && self.onboarding.is_none() && !self.is_empty_thread() {
@@ -1620,7 +1620,6 @@ impl Render for VouyApp {
             && self.menu.is_none()
             && !self.tides.open
             && !self.crew.open
-            && !self.flock.open
             && !self.glide.open
             && self.media_viewer.is_none()
             && !self.extras.covers();
@@ -1633,7 +1632,6 @@ impl Render for VouyApp {
             || self.menu.is_some()
             || self.tides.open
             || self.crew.open
-            || self.flock.open
             || self.glide.open
             || self.media_viewer.is_some()
             || self.extras.covers();
@@ -1653,10 +1651,15 @@ impl Render for VouyApp {
             || (self.right_panel
                 && (self.file_search.focus_handle(cx).is_focused(window)
                     || self.preview_url.focus_handle(cx).is_focused(window)
-                    || self.folio_edit_input.focus_handle(cx).is_focused(window)));
+                    || self.folio_edit_input.focus_handle(cx).is_focused(window)
+                    || (self.right_tab == crate::app::RightTab::Flock
+                        && (self.flock.goal_input.focus_handle(cx).is_focused(window)
+                            || self.flock.board_input.focus_handle(cx).is_focused(window)
+                            || self.flock.member_name_input.focus_handle(cx).is_focused(window)
+                            || self.flock.member_brief_input.focus_handle(cx).is_focused(window)))));
         // A page that hides the composer also hides what had the keyboard, and
         // with it every shortcut.
-        let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.flock.open || self.glide.open;
+        let page = self.settings_open || self.attention_open || self.tides.open || self.crew.open || self.glide.open;
         let full = self.right_full && self.right_panel && !page;
         let page = page || full;
         if page && !self.extras.covers() && (self.input.focus_handle(cx).is_focused(window) || self.extras.had_focus(window, cx)) {
@@ -1669,7 +1672,6 @@ impl Render for VouyApp {
             && !self.attention_open
             && !self.tides.open
             && !self.crew.open
-            && !self.flock.open
             && !self.glide.open
             && self.menu.is_none()
             && !secondary_input_active
@@ -1695,8 +1697,6 @@ impl Render for VouyApp {
             self.render_tides(cx)
         } else if self.crew.open {
             self.render_crew(f32::from(window.viewport_size().width) - width.unwrap_or_default() - right_width.unwrap_or_default(), f32::from(window.viewport_size().height) - 52., window, cx)
-        } else if self.flock.open {
-            self.render_flock(cx)
         } else if self.glide.open {
             self.render_glide(cx)
         } else if empty {
@@ -1868,19 +1868,30 @@ impl Render for VouyApp {
                         d.child(gpui::img(path).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Cover).when(framed, |img| img.rounded_l(left).rounded_r(right)))
                             .child(div().absolute().top_0().left_0().size_full().bg(veil).when(framed, |d| d.rounded_l(left).rounded_r(right)))
                     })
-                    .when(empty && !self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.flock.open && !self.glide.open && crate::theme::dither_backdrop(), |d| {
+                    .when(empty && !self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.glide.open && crate::theme::dither_backdrop(), |d| {
                         d.child(self.render_dither_backdrop(win_w - width.unwrap_or_default() - right_width.unwrap_or_default(), window.viewport_size().height.into(), (left, right), cx))
                     })
                     .child(self.render_topbar(cx))
                     .children(self.render_find(cx))
                     .child(main)
-                    .when(!empty && !self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.flock.open && !self.glide.open, |d| {
+                    .when(!empty && !self.settings_open && !self.attention_open && !self.tides.open && !self.crew.open && !self.glide.open, |d| {
                         d.child(
                             div()
                                 .w_full()
                                 .pt(px(10.))
                                 .pb(px(14.))
-                                .child(div().w_full().max_w(px(WIDTH)).mx_auto().px(px(28.)).child(self.render_composer(cx))),
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .max_w(px(WIDTH))
+                                        .mx_auto()
+                                        .px(px(28.))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(8.))
+                                        .children(self.render_flock_chat_strip(cx))
+                                        .child(self.render_composer(cx)),
+                                ),
                         )
                     })
                     .children(err.map(|e| {

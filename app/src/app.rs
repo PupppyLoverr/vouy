@@ -24,6 +24,7 @@ pub enum RightTab {
     Simulator,
     Folios,
     Tasks,
+    Flock,
     Memory,
     /// A project file open in its own page.
     Studio(u32),
@@ -998,8 +999,6 @@ impl VouyApp {
             Place::Settings(self.prefs.section)
         } else if self.attention_open {
             Place::Attention
-        } else if self.flock.open {
-            Place::Flock
         } else if let Some(id) = self.active.clone().filter(|_| !self.is_empty_thread()) {
             Place::Thread(id)
         } else {
@@ -1015,7 +1014,6 @@ impl VouyApp {
         self.ext.open = false;
         self.tides.open = false;
         self.crew.open = false;
-        self.flock.open = false;
         self.glide.open = false;
         self.attention_open = true;
         self.attention.update(cx, |a, cx| a.refresh(cx));
@@ -1042,7 +1040,6 @@ impl VouyApp {
         match p {
             Place::Settings(s) => self.show_settings(s, cx),
             Place::Attention => self.show_attention(cx),
-            Place::Flock => self.open_flock(cx),
             Place::Home => self.new_thread(cx),
             Place::Thread(id) => {
                 let t = self.projects.iter().flat_map(|p| p.threads.iter()).find(|t| t.id == id).cloned();
@@ -1101,7 +1098,6 @@ impl VouyApp {
         self.attention_open = false;
         self.tides.open = false;
         self.crew.open = false;
-        self.flock.open = false;
         self.glide.open = false;
         if let Some(id) = self.sessions.iter().find(|(_, s)| s.draft && s.items.is_empty() && s.cwd == self.cwd).map(|(k, _)| k.clone()) {
             self.active = Some(id);
@@ -1179,7 +1175,6 @@ impl VouyApp {
         self.attention_open = false;
         self.tides.open = false;
         self.crew.open = false;
-        self.flock.open = false;
         self.glide.open = false;
         self.cwd = crate::worktrees::project_of(&t.workspace);
         self.active = Some(t.id.clone());
@@ -2225,6 +2220,12 @@ impl VouyApp {
                 self.folio_scope.clear();
                 self.refresh_folios();
             }
+            RightTab::Flock => {
+                self.ensure_flock_loaded();
+                if let Some(linked) = self.active_chat_flock().map(|s| s.id.clone()) {
+                    self.flock.active_id = Some(linked);
+                }
+            }
             _ => {}
         }
         cx.notify();
@@ -2834,6 +2835,7 @@ impl VouyApp {
             cx.notify();
             return;
         }
+        self.sync_active_flock_lead_model(&model);
         if self.pick_after_reload(&model) {
             cx.notify();
             return;
@@ -3975,7 +3977,6 @@ pub enum Place {
     Thread(String),
     Home,
     Attention,
-    Flock,
     Settings(crate::view_settings::Section),
 }
 

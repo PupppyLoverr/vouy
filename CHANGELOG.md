@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.51] - 2026-12-30
+
+### Changed
+- **In-chat Flock side panel:** Moved Flock out of a standalone full-screen page and left sidebar entry into its own dedicated `Flock` right side panel (`RightTab::Flock`) with compact `Overview`, `Board`, `Team`, and `Graph` tabs, styled after Antigravity `/swarm` using Vouy's neutral luminance system.
+- **Active model selector as Team Lead:** Launching `/flock` or `/swarm` now uses the active chat's selected model as the Team Lead (`coordinator`), and switching the chat's model selector updates the Team Lead automatically when not mid-turn.
+- **Chat integration:** Launching `/flock <goal>` posts the prompt into the current chat, shows a compact inline Flock strip above the composer with live status and animated avatars, adds a top-bar `Flock` toggle pill, and posts the Team Lead's final `[done]` synthesis back into the chat.
+
 ## [0.1.50] - 2026-12-30
 
 ### Fixed

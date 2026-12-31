@@ -338,6 +338,10 @@ impl VouyApp {
                 RightTab::Folios => ("Folios", "tab-folios", (!self.folios.is_empty()).then_some(self.folios.len())),
                 RightTab::Memory => ("Memory", "memory", None),
                 RightTab::Tasks => ("Tasks", "tab-tasks", (task_count > 0).then_some(task_count)),
+                RightTab::Flock => {
+                    let n = self.flock.active_running_count();
+                    ("Flock", "crew", (n > 0).then_some(n))
+                }
                 RightTab::Studio(id) => {
                     let (name, ic) = self.studio.tab(id);
                     return (name, ic, None);
@@ -353,6 +357,7 @@ impl VouyApp {
         }
         all_tabs.push(RightTab::Folios);
         all_tabs.push(RightTab::Tasks);
+        all_tabs.push(RightTab::Flock);
         all_tabs.push(RightTab::Memory);
 
         let header = div()
@@ -500,6 +505,9 @@ impl VouyApp {
                         this.refresh_folios();
                     }
                     RightTab::Design => this.reload_gallery(),
+                    RightTab::Flock => {
+                        this.flock.providers = crate::flock::available_providers();
+                    }
                     RightTab::Tasks | RightTab::Memory | RightTab::Studio(_) => {}
                 }
                 cx.notify();
@@ -518,6 +526,7 @@ impl VouyApp {
             RightTab::Simulator => self.render_simulator_tab(window, cx),
             RightTab::Folios => self.render_folios_tab(&cwd, cx),
             RightTab::Tasks => self.render_tasks_tab(subagents, plan, cx),
+            RightTab::Flock => self.render_flock_panel(cx),
             RightTab::Memory => self.render_memory_tab(cx),
             RightTab::Studio(id) => self.studio.render(id),
         };

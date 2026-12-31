@@ -448,6 +448,41 @@ pub struct FlockSession {
     pub threads: Vec<FlockThread>,
     pub total_tokens: u64,
     pub created_at: String,
+    pub chat_session_id: Option<String>,
+}
+
+/// Splits a chat model selector value (`"provider/model"`) into `(provider, model)`.
+pub fn parse_chat_model(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    let (provider, model) = trimmed.split_once('/')?;
+    let p = provider.trim();
+    let m = model.trim();
+    if p.is_empty() || m.is_empty() {
+        return None;
+    }
+    Some((p.to_string(), m.to_string()))
+}
+
+/// Syncs coordinator/orchestrator (Team Lead) members to the active chat's selected model
+/// when they are not currently running a turn.
+pub fn sync_lead_model(session: &mut FlockSession, provider: &str, model: &str) -> bool {
+    let p = provider.trim();
+    let m = model.trim();
+    if p.is_empty() || m.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for member in &mut session.members {
+        if matches!(member.role, FlockRole::Coordinator | FlockRole::Orchestrator)
+            && member.state != FlockState::Working
+            && (member.provider != p || member.model != m)
+        {
+            member.provider = p.to_string();
+            member.model = m.to_string();
+            changed = true;
+        }
+    }
+    changed
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -647,7 +682,7 @@ pub fn create_flock(goal: &str, default_provider: &str, default_model: &str) -> 
     let members = vec![
         FlockMember {
             id: "coordinator".to_string(),
-            name: "Coordinator".to_string(),
+            name: "Team Lead".to_string(),
             role: FlockRole::Coordinator,
             provider: provider.clone(),
             model: model.clone(),
@@ -730,6 +765,7 @@ pub fn create_flock(goal: &str, default_provider: &str, default_model: &str) -> 
         threads,
         total_tokens: 0,
         created_at: now_timestamp(),
+        chat_session_id: None,
     };
 
     if !clean_goal.is_empty() {
@@ -1043,6 +1079,7 @@ pub fn session_to_value(s: &FlockSession) -> Value {
         "threads": s.threads.iter().map(thread_to_value).collect::<Vec<_>>(),
         "total_tokens": s.total_tokens,
         "created_at": s.created_at,
+        "chat_session_id": s.chat_session_id,
     })
 }
 
@@ -1070,6 +1107,7 @@ pub fn session_from_value(v: &Value) -> Option<FlockSession> {
             .unwrap_or_default(),
         total_tokens: v["total_tokens"].as_u64().unwrap_or(0),
         created_at: v["created_at"].as_str().unwrap_or("").to_string(),
+        chat_session_id: v["chat_session_id"].as_str().map(str::to_string),
     })
 }
 
@@ -1679,6 +1717,44 @@ mod tests {
 
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0], s);
+    }
+
+    #[test]
+    fn parse_chat_model_and_sync_lead() {
+        assert_eq!(
+            parse_chat_model("anthropic/claude-sonnet-4-5"),
+            Some(("anthropic".to_string(), "claude-sonnet-4-5".to_string()))
+        );
+        assert_eq!(
+            parse_chat_model("openrouter/anthropic/claude-sonnet-4.5"),
+            Some(("openrouter".to_string(), "anthropic/claude-sonnet-4.5".to_string()))
+        );
+        assert_eq!(parse_chat_model("no-slash"), None);
+        assert_eq!(parse_chat_model("/model"), None);
+        assert_eq!(parse_chat_model("provider/"), None);
+
+        let mut s = create_flock("Lead sync", "anthropic", "claude-sonnet-4-5");
+        s.chat_session_id = Some("chat-123".to_string());
+        assert_eq!(s.members[0].name, "Team Lead");
+        assert!(sync_lead_model(&mut s, "antigravity", "gemini-2.5-pro"));
+        assert_eq!(s.members[0].provider, "antigravity");
+        assert_eq!(s.members[0].model, "gemini-2.5-pro");
+        // Workers keep their original model
+        assert_eq!(s.members[1].provider, "anthropic");
+
+        // Working lead is not mutated mid-turn
+        s.members[0].state = FlockState::Working;
+        assert!(!sync_lead_model(&mut s, "openai", "gpt-4.1"));
+        assert_eq!(s.members[0].provider, "antigravity");
+
+        // Round-trip chat_session_id through JSON
+        let val = session_to_value(&s);
+        let back = session_from_value(&val).unwrap();
+        assert_eq!(back.chat_session_id.as_deref(), Some("chat-123"));
+        // Missing chat_session_id stays backward compatible
+        let mut legacy = val;
+        legacy.as_object_mut().unwrap().remove("chat_session_id");
+        assert_eq!(session_from_value(&legacy).unwrap().chat_session_id, None);
     }
 
     #[test]

@@ -172,14 +172,9 @@ pub static ALL: &[Command] = &[
         act: Act::Ask("Use the native `tides` tool to create, inspect, schedule, or run the requested recurring Tide automation."),
     },
     app("crew", "crew", Group::Vouy, "Open Crew", "", |a, _, _, cx| a.open_crew(cx)),
-    Command {
-        name: "flock",
-        icon: "crew",
-        group: Group::Vouy,
-        text: "Run a multi-agent Flock across models and CLIs",
-        hint: "<goal>",
-        act: Act::Ask("Launch a multi-agent Flock to coordinate this goal across models and CLIs."),
-    },
+    app("flock", "crew", Group::Vouy, "Run a parallel multi-agent Flock in this chat", "[goal]", |a, arg, _, cx| {
+        a.launch_flock_with_goal(arg.to_string(), cx);
+    }),
     app("attention", "bell", Group::Vouy, "Open your tasks and notes, or add one", "[task to add]", |a, arg, _, cx| {
         if arg.is_empty() {
             return a.show_attention(cx);
