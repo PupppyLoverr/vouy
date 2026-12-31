@@ -182,13 +182,14 @@ pub fn join(a: &str, b: &str) -> String {
     }
 }
 
-pub fn web_page(url: &str, html: Option<String>, proxy: Option<(String, String)>, top: f32, bottom: f32, dark: bool) -> Node {
+pub fn web_page(url: &str, html: Option<String>, proxy: Option<(String, String, Option<String>)>, top: f32, bottom: f32, dark: bool) -> Node {
     let mut n = web(url);
-    if let Inside::Leaf(Kind::Web { html: h, proxy: p, pass, pad_top, pad_bottom, dark: d, .. }) = &mut n.inside {
+    if let Inside::Leaf(Kind::Web { html: h, proxy: p, pass, pad_top, pad_bottom, dark: d, pin, .. }) = &mut n.inside {
         *h = html;
-        if let Some((at, key)) = proxy {
+        if let Some((at, key, sure)) = proxy {
             *p = Some(at);
             *pass = Some(key);
+            *pin = sure;
         }
         (*pad_top, *pad_bottom, *d) = (top, bottom, dark);
     }

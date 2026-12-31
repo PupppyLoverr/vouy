@@ -368,6 +368,7 @@ pub enum Kind {
         pad_bottom: f32,
         rev: u32,
         dark: bool,
+        pin: Option<String>,
     },
     Camera {
         scan: bool,
