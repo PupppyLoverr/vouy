@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::look;
 use crate::app::{Attached, Cx, How, Part, Screen};
-use crate::kit::{self, Tab};
+use crate::kit::{self, Shot, Shots, Tab};
 use crate::ui::{Drag, Fit, Mood, Node, Phase, center, col, div, icon, image, rgba, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -30,15 +29,6 @@ pub struct Sims {
     pub note: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct Shot {
-    pub image: String,
-    pub mime: String,
-    pub width: u32,
-    pub height: u32,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Picked {
@@ -52,8 +42,7 @@ impl Part for Picked {
 }
 
 pub struct Simulator {
-    shot: Option<(usize, String)>,
-    kept: Vec<String>,
+    shots: Shots,
     watching: Option<String>,
     since: i64,
     from: Option<(f32, f32)>,
@@ -75,7 +64,7 @@ pub fn gesture(start: (f32, f32), end: (f32, f32), w: f32, h: f32) -> Option<(f3
 
 impl Simulator {
     pub fn new() -> Self {
-        Self { shot: None, kept: Vec::new(), watching: None, since: 0, from: None, starting: false }
+        Self { shots: Shots::default(), watching: None, since: 0, from: None, starting: false }
     }
 
     fn sim(cx: &mut Cx) -> (Option<Sim>, Option<Arc<Sims>>, Option<String>) {
@@ -110,25 +99,7 @@ impl Simulator {
     }
 
     fn picture(&mut self, cx: &Cx, shot: &Arc<Shot>) -> Option<String> {
-        let key = Arc::as_ptr(shot) as usize;
-        if self.shot.as_ref().is_some_and(|s| s.0 == key) {
-            return self.shot.as_ref().map(|s| s.1.clone());
-        }
-        let bytes = base64::engine::general_purpose::STANDARD.decode(shot.image.trim()).ok()?;
-        let dir = cx.cache.join("code");
-        std::fs::create_dir_all(&dir).ok()?;
-        let ext = if shot.mime.contains("png") { "png" } else { "jpg" };
-        let path = dir.join(format!("sim-{:x}.{ext}", crate::ui::hash(&shot.image.as_bytes()[..shot.image.len().min(512)]) ^ shot.image.len() as u64));
-        std::fs::write(&path, bytes).ok()?;
-        let path = path.display().to_string();
-        self.kept.retain(|k| *k != path);
-        self.kept.push(path.clone());
-        while self.kept.len() > 2 {
-            let old = self.kept.remove(0);
-            let _ = std::fs::remove_file(old);
-        }
-        self.shot = Some((key, path.clone()));
-        Some(path)
+        self.shots.keep(&cx.cache.join("code"), "sim", shot)
     }
 
     fn touch(&mut self, cx: &mut Cx, id: &str, d: &Drag) {
@@ -167,9 +138,7 @@ impl Default for Simulator {
 impl Screen for Simulator {
     fn close(&mut self, cx: &mut Cx) {
         self.stop(cx);
-        for p in self.kept.drain(..) {
-            let _ = std::fs::remove_file(p);
-        }
+        self.shots.clear();
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
@@ -289,7 +258,7 @@ fn start(me: &mut Simulator, cx: &mut Cx, id: &str) {
 
 fn snap(cx: &mut Cx) {
     let mut path = None;
-    cx.under::<Simulator>(|me, _| path = me.shot.as_ref().map(|s| s.1.clone()));
+    cx.under::<Simulator>(|me, _| path = me.shots.last());
     let Some(from) = path else { return cx.toast("No picture yet") };
     let ext = look::ext(&from);
     let mime = if ext == "png" { "image/png" } else { "image/jpeg" };

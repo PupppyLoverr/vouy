@@ -41,11 +41,12 @@ pub struct Live {
     done: HashSet<String>,
     seen: u64,
     task: Option<Arc<Task>>,
+    pub look: super::look::Look,
 }
 
 impl Live {
     fn new(call: Call, name: String, task: Option<Arc<Task>>) -> Self {
-        Self { call, name, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, task }
+        Self { call, name, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, task, look: super::look::Look::default() }
     }
 }
 
@@ -112,6 +113,7 @@ pub fn start(app: &mut App, to: To) {
 }
 
 pub fn end(app: &mut App) {
+    super::look::stop(app);
     let Some(mut l) = live().take() else { return };
     let out = l.call.end();
     if let Some(t) = l.task.take() {
@@ -174,11 +176,12 @@ pub fn run(app: &mut App, out: Vec<Out>) {
 fn send(app: &mut App, text: String) {
     let to = live().as_ref().map(|l| l.call.to.clone());
     let Some(to) = to else { return };
+    let (text, pictures) = if matches!(to, To::Vouy(_)) { super::look::attach(app, text) } else { (text, vec![]) };
     match to {
         To::Vouy(Some(_)) => {
             let task = arm(app);
             if let Some(t) = task {
-                t.send(text, vec![]);
+                t.send(text, pictures);
             }
         }
         To::Vouy(None) => {
@@ -191,7 +194,7 @@ fn send(app: &mut App, text: String) {
                 app.sorry("Connect your server and pick a project first.");
                 return;
             };
-            match app.core.new_task(server, cwd.clone(), text, vec![], vec![]) {
+            match app.core.new_task(server, cwd.clone(), text, pictures, vec![]) {
                 Ok(t) => {
                     app.parts.set::<Here>(|h| h.cwd = Some(cwd));
                     t.clone().watch();
@@ -375,7 +378,7 @@ fn watch_task() -> Vec<Out> {
     let mut doing = None;
     for r in &rows[start..] {
         match &r.kind {
-            RowKind::User { text, .. } => lines.push(Line::You(text.clone())),
+            RowKind::User { text, .. } => lines.push(Line::You(super::look::plain(text))),
             RowKind::Steps { summary, steps, .. } => {
                 lines.push(Line::Did(summary.clone()));
                 doing = steps.iter().rev().find(|s| s.running).map(|s| if s.icon == StepIcon::Terminal { s.label.clone() } else { format!("{} {}", s.verb, s.label) });
@@ -402,7 +405,9 @@ fn watch_task() -> Vec<Out> {
         }
     }
     l.call.work(busy, doing);
-    let ask = v.asks.first().map(|a| {
+    let (auto, rest) = super::look::sort(&mut l.look, &v.asks);
+    out.extend(auto.into_iter().map(|(ask, choice)| Out::Answer { ask, choice }));
+    let ask = rest.first().map(|a| {
         let (yes, no) = picks(&a.choices);
         Ask { id: a.id.clone(), question: speakable(&a.question), detail: crate::safe::shown_plainly(&a.detail), note: "You can just say yes".into(), more: String::new(), yes, no }
     });

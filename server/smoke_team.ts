@@ -81,6 +81,7 @@ need((await member.call("accounts.save_signin", { account: "openrouter", key: "s
 need((await member.call("texts.may", { commands: "always" })).error === "Only an admin can change this.", "a member can't change what texts may do");
 need(!JSON.stringify(await member.call("texts.get")).includes("246810"), "a member never sees the Telegram pairing code");
 need((await member.call("imports.bring", { tools: ["claude"] })).error === "Only an admin can bring chats in.", "a member can't bring chats");
+for (const [op, more] of [["screen.watch", { seconds: 30 }], ["screen.shot", {}], ["screen.let", { click: true }]] as const) need((await member.call(op, more)).error === "Only the owner can look at this computer's screen.", `a member can't use ${op}`);
 need((await member.call("flock.get")).error === "Your admin turned off Flock for members.", "a feature that is off is closed to members");
 need((await boss.call("team.member", { member: ann.member.id, on: true })).error, "the old socket is a member too");
 need((await boss.call("usage.get")).error === "Only an admin can see what this server used.", "the old socket can't see usage after stepping down");

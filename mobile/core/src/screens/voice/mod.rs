@@ -2,6 +2,7 @@ mod call;
 mod fake;
 mod flock;
 mod live;
+mod look;
 mod pick;
 mod say;
 mod screen;
@@ -30,7 +31,13 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    if op.starts_with("tides.") || op.starts_with("flock.") { fake::demo(op, ask) } else { None }
+    if op.starts_with("tides.") || op.starts_with("flock.") {
+        fake::demo(op, ask)
+    } else if op.starts_with("screen.") {
+        look::demo(op, ask)
+    } else {
+        None
+    }
 }
 
 pub fn heard(event: &Event, app: &mut App) {
@@ -62,6 +69,7 @@ fn with(f: impl FnOnce(&mut Call)) {
 
 pub fn reset() {
     fake::reset();
+    look::reset();
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
@@ -132,6 +140,14 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         "XVoiceMute" => {
             pretend(app, vouy, "aurora", 220, Phase::Working, "");
             with(|c| c.muted = true);
+            app.open(Route::Voice(None));
+        }
+        "XControl" => {
+            pretend(app, vouy, "aurora", 150, Phase::Speaking, "This one. The other two have more text, so they're taller.");
+            if let Some(l) = live::live().as_mut() {
+                l.look.shown = true;
+                l.look.since = app.now();
+            }
             app.open(Route::Voice(None));
         }
         "XTalkTo" => {
