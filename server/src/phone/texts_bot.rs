@@ -90,13 +90,13 @@ fn waiting_words(ahead: usize) -> String {
     if ahead == 1 { "Got it. I'll start once the task before it is done.".into() } else { format!("Got it. I'll start once the {ahead} tasks before it are done.") }
 }
 
-fn lock_for(home: &Path, token: &str) -> Result<std::fs::File, String> {
+fn lock_for(home: &Path, token: &str) -> Result<super::Held, String> {
     let id: String = Sha256::digest(token.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
     let dir = home.join(".vouy");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(format!("telegram-{id}.lock"))).map_err(|e| e.to_string())?;
     f.try_lock().map_err(|_| BUSY.to_string())?;
-    Ok(f)
+    Ok(super::Held(f))
 }
 
 async fn worker(server: Arc<Server>, mut queue: mpsc::Receiver<Job>, waiting: Arc<AtomicUsize>) {
@@ -125,7 +125,7 @@ pub async fn run(server: Arc<Server>) {
     let mut bot = Bot { server: server.clone(), jobs, waiting, model: None, tries: HashMap::new() };
     let mut offset = 0i64;
     let mut last_error: Option<String> = None;
-    let mut held: Option<(String, std::fs::File)> = None;
+    let mut held: Option<(String, super::Held)> = None;
     loop {
         let c = texts::load(&home);
         let token = c["token"].as_str().unwrap_or_default().to_string();

@@ -1216,6 +1216,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
         return;
     }
 
+    let _here = matches!(action, "hub" | "engine").then(|| phone::here(&server, &identity, action));
     let answer = match action {
         "folders" => Ok(folders(&server.config.work)),
         "new_folder" => new_folder(&server.config, word("name")).await,

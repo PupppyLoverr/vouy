@@ -552,21 +552,13 @@ pub fn write(home: &Path, c: &Chat, workspace: &str) -> Result<String, String> {
     Ok(id)
 }
 
-struct Held(std::fs::File);
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
-}
-
 fn bring(home: &Path, work: &Path, picked: &[Tool]) -> Answer {
     std::fs::create_dir_all(root(home)).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(vouy(home).join("phone-import.lock")).map_err(|e| e.to_string())?;
     if lock.try_lock().is_err() {
         return Err("Chats are already being brought. Wait for that to finish.".into());
     }
-    let held = Held(lock);
+    let held = super::Held(lock);
     let found: Vec<(Tool, Vec<Chat>, Vec<String>)> = picked.iter().map(|&t| {
         let (c, p) = find(t, home, work);
         (t, c, p)

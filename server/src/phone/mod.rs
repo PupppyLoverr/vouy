@@ -31,6 +31,16 @@ mod tides;
 mod usage;
 
 pub use git::undo::{mark_begin, mark_end};
+pub use machine::here;
+
+#[derive(Debug)]
+struct Held(std::fs::File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 pub type Answer = Result<Value, String>;
 
@@ -74,7 +84,10 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     }
     match area {
         "flock" => flock::live(at, verb, ask).await,
+        "knows" => knows::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
+        "prefs" => prefs::live(at, verb, ask).await,
+        "usage" => usage::live(at, verb, ask).await,
         "push" => push::live(at, verb, ask).await,
         "accounts" => accounts::live(at, verb, ask).await,
         "imports" => imports::live(at, verb, ask).await,
