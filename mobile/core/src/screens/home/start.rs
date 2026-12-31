@@ -45,7 +45,7 @@ impl Screen for Welcome {
             .child(kit::mark(64.).color(t.text))
             .child(
                 col()
-                    .mt(30.)
+                    .mt(36.)
                     .font(32., 38.)
                     .weight(600)
                     .track(-0.8)
@@ -330,7 +330,7 @@ fn fact(t: &crate::app::Theme, label: &str, value: &str, last: bool) -> Node {
         .gap(16.)
         .py(14.)
         .font(17., 24.)
-        .when(!last, |n| n.edge(0., 0., 1., 0., t.line))
+        .when(!last, |n| n.pb(15.).edge(0., 0., 1., 0., t.line))
         .child(text(label).w(104.).shrink0().color(t.muted))
         .child(text(value).flex1())
 }

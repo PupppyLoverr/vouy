@@ -113,7 +113,9 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             app.open(Route::Backdrop);
         }
         "XAdjust" => {
-            walls(app, Wall { name: "photo".into(), photo: Some("asset:demo-photo".into()), dim: 0.22, take: true, ..Wall::default() });
+            let wall = Wall { name: "photo".into(), photo: Some("asset:demo-photo".into()), dim: 0.22, take: true, ..Wall::default() };
+            app.set_style(|s| s.chat_wall = Some(wall.clone()));
+            walls(app, wall);
             app.open(Route::More);
             app.open(Route::Adjust);
         }

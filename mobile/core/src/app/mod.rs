@@ -73,7 +73,10 @@ struct Ears(Arc<Queue>);
 
 impl CoreListener for Ears {
     fn servers_changed(&self) {
-        self.0.post(Box::new(App::dirty));
+        self.0.post(Box::new(|app| {
+            app.answers.retry_failed();
+            app.dirty();
+        }));
     }
 
     fn tasks_changed(&self) {

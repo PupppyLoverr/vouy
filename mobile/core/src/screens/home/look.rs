@@ -40,11 +40,20 @@ pub fn slider<S: Screen>(t: &Theme, at: f32, key: &str, set: impl Fn(&mut Cx, f3
         .role(Role::Slider)
         .value(format!("{}%", (at * 100.).round()))
         .child(div().abs().left(0.).right(0.).top(11.).h(6.).round(3.).bg(if t.dark { white(0.18) } else { crate::ui::black(0.12) }))
-        .child(div().abs().left(0.).top(11.).h(6.).round(3.).bg(t.text).w_pct(at))
-        .child(div().abs().left_pct(at).top(0.).size(28.).ml(-14.).round(14.).bg(white(1.)).shadow(0., 2., 6., 0., crate::ui::black(0.25)))
+        .child(div().abs().left(0.).top(11.).h(6.).w(17.).round(3.).bg(t.text))
+        .child(
+            div()
+                .abs()
+                .left(14.)
+                .right(14.)
+                .top(0.)
+                .h(28.)
+                .child(div().abs().left(0.).top(11.).h(6.).w_pct(at).bg(t.text))
+                .child(div().abs().left_pct(at).top(0.).size(28.).ml(-14.).round(14.).bg(white(1.)).shadow(0., 2., 6., 0., crate::ui::black(0.25))),
+        )
         .drag(move |_: &mut S, cx, d: Drag| {
             if d.w > 0. && d.phase != Phase::Cancel {
-                set(cx, (d.x / d.w).clamp(0., 1.));
+                set(cx, ((d.x - 14.) / (d.w - 28.).max(1.)).clamp(0., 1.));
             }
         })
         .tap(move |_: &mut S, cx| set2(cx, at))
@@ -61,8 +70,9 @@ fn thumb(cx: &Cx, src: Option<String>, label: &str, on: bool, w: f32) -> Node {
         Some(s) => div().h(h).round(16.).clip().bg(t.fill).child(image(s.clone()).inset(0.).fit(Fit::Cover, 0.5, 0.)),
         None => div().h(h).round(16.).bg(if t.dark { hex(0x000000) } else { white(1.) }),
     };
-    let pic = if on { pic.inner(0., 0., 0., 2., t.text) } else { pic.inner(0., 0., 0., 1., if t.dark { white(0.14) } else { crate::ui::black(0.1) }) };
-    col().w(w).role(Role::Button).say(label).picked(on).child(pic).child(text(label).font(15., 20.).mt(7.).color(if on { t.text } else { t.muted }).one_line())
+    let ring = div().abs().inset(0.).round(16.);
+    let ring = if on { ring.inner(0., 0., 0., 2., t.text) } else { ring.inner(0., 0., 0., 1., if t.dark { white(0.14) } else { crate::ui::black(0.1) }) };
+    col().w(w).role(Role::Button).say(label).picked(on).child(pic.child(ring)).child(text(label).font(15., 20.).mt(7.).color(if on { t.text } else { t.muted }).text_center().one_line())
 }
 
 fn source(name: &str, dark: bool) -> Option<String> {
@@ -119,10 +129,10 @@ impl Screen for Backdrop {
             .role(Role::Button)
             .say("Add a photo")
             .child(center().h((w * 152. / 110.).round()).round(16.).bg(t.fill).child(icon("plus", 24.).color(t.soft)))
-            .child(text("Add a photo").font(15., 20.).mt(7.).color(t.muted).one_line())
+            .child(text("Add a photo").font(15., 20.).mt(7.).color(t.muted).text_center().one_line())
             .go(Route::Photo);
         tiles.push(add);
-        let grid = row().wrap_kids().gap(14.).px(16.).kids(tiles);
+        let grid = row().wrap_kids().gap(14.).px(16.).mt(8.).kids(tiles);
         let chats = style.chat_wall.is_some();
         let dots: Vec<Node> = DOTS
             .iter()
@@ -223,7 +233,7 @@ impl Screen for Adjust {
         let panel = kit::thick(col().abs().left(8.).right(8.).bottom(8.).pb(18.).color(t.text), &t, 34.)
             .key("panel")
             .child(div().h(18.))
-            .child(bar("Darker", pct(wall.dim), wall.dim / 0.8, "dim", |w, v| w.dim = (v * 0.8 * 100.).round() / 100.))
+            .child(bar("Darker", pct(wall.dim), wall.dim / 0.9, "dim", |w, v| w.dim = (v * 0.9 * 100.).round() / 100.))
             .child(bar("Blur", blur_words(wall.blur), wall.blur / 30., "blur", |w, v| w.blur = (v * 30.).round()))
             .child(bar("Dots", pct(wall.grain), wall.grain, "grain", |w, v| w.grain = (v * 100.).round() / 100.))
             .child(kit::line("Show it on", "").right(kit::val(&t, show_on)).node(&t).role(Role::Button).does(|cx| {
@@ -400,14 +410,14 @@ impl Screen for Colour {
         let pick = |label: &str, value: String, sw: Node| {
             col().pad(12., 18., 16., 18.).child(row().between().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted))).child(sw)
         };
-        let first = kit::grp(&t, [pick("Accent", accent, a_row), pick("Your messages", bubble, b_row)]);
+        let first = kit::grp(&t, [pick("Accent", accent, a_row), pick("Your messages", bubble, b_row)]).mt(8.);
         let size = row()
             .h(54.)
             .gap(16.)
             .px(18.)
             .child(text("A").text_size(14.))
-            .child(div().flex1().child(slider::<Colour>(&t, ((style.scale - 0.85) / 0.45).clamp(0., 1.), "size", |cx, v| {
-                style_set(cx, |s| s.scale = 0.85 + (v * 9.).round() / 9. * 0.45)
+            .child(div().flex1().child(slider::<Colour>(&t, ((style.scale - 0.8) / 0.4).clamp(0., 1.), "size", |cx, v| {
+                style_set(cx, |s| s.scale = 0.8 + (v * 8.).round() / 8. * 0.4)
             })))
             .child(text("A").text_size(23.));
         let second = kit::grp(
@@ -461,6 +471,7 @@ impl Screen for CrewLook {
         let chars: Vec<Node> = CREW.iter().map(|id| character(cx, id, 46.)).collect();
         let flats: Vec<Node> = CREW.iter().map(|id| kit::flat_head(id, 46.)).collect();
         let cards = col()
+            .mt(8.)
             .px(16.)
             .gap(14.)
             .child(card(cx, style.crew == CrewStyle::Characters, "Characters", "The same ones as on your computer", chars, CrewStyle::Characters))

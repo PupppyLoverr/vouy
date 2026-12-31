@@ -42,9 +42,13 @@ pub struct Group {
     pub rows: Vec<TaskRow>,
 }
 
+fn open(r: &TaskRow) -> bool {
+    matches!(r.state, TaskState::Waiting | TaskState::Working)
+}
+
 pub fn groups(order: &[String], rows: Vec<TaskRow>) -> Vec<Group> {
-    let mut rows = rows;
-    rows.sort_by_key(|r| std::cmp::Reverse(r.updated));
+    let mut rows: Vec<TaskRow> = rows.into_iter().filter(|r| r.more.from.as_deref() != Some("tide")).collect();
+    rows.sort_by_key(|r| (!open(r), if open(r) { r.more.started.or(r.updated).unwrap_or(0) } else { -r.updated.unwrap_or(0) }));
     let mut out: Vec<Group> = order.iter().map(|n| Group { name: n.clone(), rows: vec![] }).collect();
     for r in rows {
         let name = if r.project.is_empty() { crate::view::base(&r.cwd).to_string() } else { r.project.clone() };
@@ -53,13 +57,16 @@ pub fn groups(order: &[String], rows: Vec<TaskRow>) -> Vec<Group> {
             None => out.push(Group { name, rows: vec![r] }),
         }
     }
-    let at = |g: &Group| order.iter().position(|n| *n == g.name).unwrap_or(usize::MAX);
-    out.sort_by_key(|g| (g.rows.is_empty(), if g.rows.is_empty() { at(g) } else { 0 }, std::cmp::Reverse(g.rows.first().and_then(|r| r.updated))));
+    out.retain(|g| !g.rows.is_empty());
     out
 }
 
+fn shown(r: &TaskRow, today: i64) -> bool {
+    open(r) || r.state == TaskState::Failed && r.updated.is_some_and(|u| u >= today - kit::DAY) || r.updated.is_some_and(|u| u >= today)
+}
+
 fn fresh(g: &Group, today: i64) -> bool {
-    g.rows.iter().any(|r| matches!(r.state, TaskState::Waiting | TaskState::Working) || r.updated.is_some_and(|u| u >= today))
+    g.rows.iter().any(|r| shown(r, today))
 }
 
 pub fn dot(t: &Theme, line: &Connection) -> crate::ui::Color {
@@ -142,7 +149,7 @@ impl Screen for Side {
                 .role(Role::Button)
                 .key(&format!("p:{}", g.name))
                 .child(icon("folder", 21.).color(t.muted))
-                .child(text(g.name.clone()).one_line())
+                .child(text(g.name.clone()).one_line().flex1())
                 .child(icon(if open { "chevron-down" } else { "chevron-right" }, 17.).color(t.muted).mr(-4.))
                 .does(move |cx| {
                     let key = key.clone();
@@ -162,7 +169,9 @@ impl Screen for Side {
             if !open {
                 continue;
             }
-            for r in g.rows.iter().take(6) {
+            let recent: Vec<&TaskRow> = g.rows.iter().filter(|r| shown(r, today)).collect();
+            let list = if recent.is_empty() { g.rows.iter().take(3).collect() } else { recent };
+            for r in list.into_iter().take(6) {
                 let on = seen.task.as_deref() == Some(r.id.as_str());
                 let line = row()
                     .h(42.)
@@ -190,7 +199,7 @@ impl Screen for Side {
             .child(icon("search", 20.))
             .child(text("Search").one_line())
             .go(Route::Search);
-        let gear = center().size(50.).round(25.).bg(if t.dark { white(0.13) } else { t.fill2 }).color(t.text).say("Settings").role(Role::Button).child(icon("settings", 22.)).go(Route::Settings);
+        let gear = center().size(50.).round(25.).bg(if t.dark { crate::ui::black(0.3) } else { t.fill2 }).color(t.text).say("Settings").role(Role::Button).child(icon("settings", 22.)).go(Route::Settings);
         let foot = row().abs().left(10.).right(10.).bottom(10.).gap(8.).child(search).child(gear);
         let body = scroll().abs().left(0.).right(0.).top(0.).bottom(70.).key("side").child(col().pt(16.).pb(16.).kids(kids));
         let w = (cx.room.w - 72.).clamp(248., 318.);
@@ -267,8 +276,8 @@ mod tests {
         let order = vec!["notes".to_string(), "site".into(), "aurora".into()];
         let g = groups(&order, vec![row("site", 5), row("aurora", 9), row("aurora", 3), row("umbrella", 7)]);
         let names: Vec<&str> = g.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["aurora", "umbrella", "site", "notes"]);
-        assert_eq!(g[0].rows.len(), 2);
-        assert_eq!(g[0].rows[0].updated, Some(9));
+        assert_eq!(names, ["site", "aurora", "umbrella"]);
+        assert_eq!(g[1].rows.len(), 2);
+        assert_eq!(g[1].rows[0].updated, Some(9));
     }
 }
