@@ -1,3 +1,4 @@
+import { memberCommands } from "./smoke_member_commands.ts";
 const link = new URL(process.argv[2]!.replace("vouy://", "https://"));
 
 const fail = (why: string): never => { console.error("FAILED:", why); process.exit(1); };
@@ -116,5 +117,6 @@ need((await member.call("imports.pick", { tool: "claude", on: false })).error ==
 need((await member.call("knows.hook_add", { event: "Stop", command: "say hi" })).error === "Only an admin can change this.", "a member can't add hooks");
 need((await member.call("usage.limits")).error, "a member can't see plan limits");
 need((await member.call("machine.program_stop", { pid: 1 })).error, "a member can't stop a program that isn't theirs");
+await memberCommands(owner, member, need, process.argv[3]!, process.argv[4]!, `${work}/aurora`);
 console.log("All good");
 process.exit(0);
