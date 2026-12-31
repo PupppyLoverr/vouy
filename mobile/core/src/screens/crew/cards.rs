@@ -180,7 +180,7 @@ static SAVED: LazyLock<Mutex<HashMap<u64, String>>> = LazyLock::new(|| Mutex::ne
 fn saved(cache: &std::path::Path, path: &str, p: &Picture) -> Option<String> {
     let id = crate::ui::hash((path, p.data.len(), p.data.get(..64), p.data.get(p.data.len().saturating_sub(64)..)));
     let mut known = SAVED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(file) = known.get(&id) {
+    if let Some(file) = known.get(&id).filter(|f| std::path::Path::new(f).exists()) {
         return Some(file.clone());
     }
     let file: PathBuf = cache.join(format!("crew-{id:016x}.{}", extension(&p.kind)));

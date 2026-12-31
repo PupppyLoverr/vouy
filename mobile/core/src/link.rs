@@ -83,7 +83,8 @@ impl Address {
         if host == "pair" {
             return Err("This code is from an older Vouy. Update Vouy on your computer, then open Settings, Your servers.".into());
         }
-        if host.is_empty() || host.contains(['@', ' ']) {
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+        if host.is_empty() || host.len() > 253 || !host.chars().all(plain) {
             return Err(BAD.into());
         }
         if host == "YOUR-SERVER" {
@@ -194,6 +195,18 @@ pub async fn pair(to: &Address, name: &str) -> Result<String, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_cannot_hide_where_it_goes() {
+        for bad in ["vouy://office.local\u{202e}evil/?code=c&pin=p", "vouy://off\nice.local/?code=c&pin=p", "vouy://\u{43e}ffice.local/?code=c&pin=p", "vouy://office.local\u{200b}/?code=c&pin=p", "vouy://a%2fb/?code=c&pin=p"] {
+            assert!(Address::read(bad).is_err(), "{bad:?}");
+        }
+        let long = format!("vouy://{}.local/?code=c&pin=p", "a".repeat(300));
+        assert!(Address::read(&long).is_err());
+        for good in ["vouy://Mac-mini.local/?code=c&pin=p", "vouy://192.168.1.4:7332/?code=c&pin=p", "vouy://[fe80::1]:9/?code=c&pin=p", "vouy://my_box.ts.net/?code=c"] {
+            assert!(Address::read(good).is_ok(), "{good}");
+        }
+    }
 
     #[test]
     fn links_are_read_as_the_desktop_reads_them() {

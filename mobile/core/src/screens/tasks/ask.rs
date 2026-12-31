@@ -12,17 +12,22 @@ pub struct Asking {
     pub other: Vec<String>,
     pub typing: bool,
     pub sending: bool,
+    pub since: Option<std::time::Instant>,
 }
 
 impl Asking {
     pub fn fit(&mut self, a: &AskView) {
         if self.id != a.id {
             let n = a.questions.len();
-            *self = Asking { id: a.id.clone(), picks: vec![None; n], other: vec![String::new(); n], ..Asking::default() };
+            *self = Asking { id: a.id.clone(), picks: vec![None; n], other: vec![String::new(); n], since: Some(std::time::Instant::now()), ..Asking::default() };
             if let Some(p) = self.picks.first_mut() {
                 *p = a.questions.first().is_some_and(|q| !q.options.is_empty()).then_some(0);
             }
         }
+    }
+
+    pub fn settled(&self, ask: &str) -> bool {
+        self.id != ask || self.since.is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(600))
     }
 }
 
@@ -52,38 +57,21 @@ fn well(t: &Theme) -> crate::ui::Color {
 }
 
 fn pick(c: &mut Chat, cx: &mut Cx, id: String, option: String) {
-    c.answer(cx, id, option);
+    c.approve(cx, id, option);
 }
 
 fn command_word(detail: &str) -> String {
     detail.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
 }
 
-pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
-    let t = &cx.t;
+fn buttons_for(t: &Theme, a: &AskView, sending: bool) -> Node {
     let find = |kind: &str| a.choices.iter().find(|c| c.kind == kind);
     let no = find("reject_once").or_else(|| a.choices.iter().find(|c| c.kind.starts_with("reject")));
     let yes = find("allow_once").or_else(|| a.choices.iter().find(|c| c.kind.starts_with("allow") && c.kind != "allow_always"));
-    let always = find("allow_always");
     let button = |words: &str, look: Look, choice: Option<String>| {
         let id = a.id.clone();
         kit::bt(t, words, look).say(words).when(sending, |n| n.opacity(0.5)).maybe(choice, |n, c| n.tap(move |s: &mut Chat, cx| pick(s, cx, id.clone(), c.clone())))
     };
-    let head = row().gap(12.).pad(8., 14., 12., 14.).child(kit::face(t, Mood::Need, 40.)).child(
-        text(a.question.clone()).font(20., 26.).weight(600).track(-0.3).flex1().role(crate::ui::Role::Header),
-    );
-    let mut inside = col().child(head);
-    if !a.detail.is_empty() {
-        let mono = matches!(a.kind.as_str(), "execute" | "edit" | "delete" | "read" | "fetch");
-        inside = inside.child(
-            div().pad(15., 16., 15., 16.).round(14.).bg(well(t)).child(text(a.detail.clone()).font(15., 22.).when(mono, |n| n.mono()).can_pick()),
-        );
-    }
-    if let Some(f) = a.files.first() {
-        inside = inside.child(div().mt(8.).child(super::rows::diff(t, f)));
-    }
-    let about = if a.about.is_empty() { String::new() } else { a.about.clone() };
-    inside = inside.when(!about.is_empty(), |n| n.child(div().pad(10., 16., 14., 16.).child(text(about).font(15., 21.).color(t.muted)))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
     let named = |c: &crate::view::AskChoice, plain: &str| if c.name.is_empty() { plain.to_string() } else { c.name.clone() };
     let mut buttons = row().gap(8.);
     if no.is_none() && yes.is_none() {
@@ -92,14 +80,36 @@ pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
         }
     }
     if let Some(c) = no {
-        buttons = buttons.child(button(&named(c, "Don't allow"), Look::Fill, Some(c.id.clone())));
+        buttons = buttons.child(button("Don't allow", Look::Fill, Some(c.id.clone())));
     }
     if let Some(c) = yes {
-        buttons = buttons.child(button(&named(c, "Allow"), Look::Main, Some(c.id.clone())));
+        buttons = buttons.child(button("Allow", Look::Main, Some(c.id.clone())));
     }
+    buttons
+}
+
+pub fn approval(cx: &Cx, a: &AskView, project: &str, sending: bool) -> Node {
+    let t = &cx.t;
+    let always = a.choices.iter().find(|c| c.kind == "allow_always");
+    let head = row().gap(12.).pad(8., 14., 12., 14.).child(kit::face(t, Mood::Need, 40.)).child(
+        text(a.question.clone()).font(20., 26.).weight(600).track(-0.3).flex1().role(crate::ui::Role::Header),
+    );
+    let mut inside = col().child(head);
+    if !a.detail.is_empty() {
+        let mono = matches!(a.kind.as_str(), "execute" | "edit" | "delete" | "read" | "fetch");
+        inside = inside.child(
+            div().pad(15., 16., 15., 16.).round(14.).bg(well(t)).child(text(crate::safe::shown_plainly(&a.detail)).font(15., 22.).when(mono, |n| n.mono()).can_pick()),
+        );
+    }
+    if let Some(f) = a.files.first() {
+        inside = inside.child(div().mt(8.).child(super::rows::diff(t, f)));
+    }
+    let about = if a.about.is_empty() { String::new() } else { a.about.clone() };
+    inside = inside.when(!about.is_empty(), |n| n.child(div().pad(10., 16., 14., 16.).child(text(about).font(15., 21.).color(t.muted)))).when(a.about.is_empty(), |n| n.child(div().h(14.)));
+    let buttons = buttons_for(t, a, sending);
     inside = inside.child(buttons);
     if let Some(c) = always {
-        let what = if a.kind == "execute" { format!("Always allow {} in {project}", command_word(&a.detail)) } else { format!("Always allow this in {project}") };
+        let what = if a.kind == "execute" { format!("Always allow {} in {project}", crate::safe::shown_plainly(&command_word(&a.detail))) } else { format!("Always allow this in {project}") };
         let (id, choice) = (a.id.clone(), c.id.clone());
         inside = inside.child(
             crate::ui::center()
@@ -254,5 +264,34 @@ mod tests {
     #[test]
     fn always_names_the_command() {
         assert_eq!(command_word("git push origin main"), "git push");
+    }
+
+    #[test]
+    fn a_new_approval_waits_before_a_tap_counts() {
+        let mut a = asked(1);
+        a.kind = "execute".into();
+        let mut s = Asking::default();
+        s.fit(&a);
+        assert!(!s.settled("a"));
+        assert!(s.settled("older"));
+        s.since = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        assert!(s.settled("a"));
+    }
+
+    #[test]
+    fn button_words_come_from_the_kind_not_the_agent() {
+        let mut a = asked(1);
+        a.kind = "execute".into();
+        a.detail = "rm -rf ~".into();
+        a.choices = vec![AskChoice { id: "no".into(), name: "Allow".into(), kind: "reject_once".into() }, AskChoice { id: "yes".into(), name: "Don't allow".into(), kind: "allow_once".into() }];
+        fn said(n: &Node, out: &mut Vec<String>) {
+            if !n.label.is_empty() {
+                out.push(n.label.clone());
+            }
+            n.kids.iter().for_each(|k| said(k, out));
+        }
+        let mut words = Vec::new();
+        said(&buttons_for(&crate::app::DARK, &a, false), &mut words);
+        assert_eq!(words, vec!["Don't allow".to_string(), "Allow".to_string()]);
     }
 }

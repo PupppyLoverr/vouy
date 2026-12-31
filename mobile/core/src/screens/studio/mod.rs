@@ -9,6 +9,8 @@ mod save;
 mod review;
 mod sheet;
 mod tablet;
+#[cfg(test)]
+mod fuzz;
 
 use std::sync::Arc;
 

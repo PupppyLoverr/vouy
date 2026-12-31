@@ -268,6 +268,11 @@ impl App {
     }
 
     pub fn cmd(&mut self, cmd: Cmd) {
+        if let Cmd::Visit { url } = &cmd
+            && !crate::safe::may_visit(url)
+        {
+            return self.sorry("Vouy opens only web and mail links.");
+        }
         self.cmds.push(cmd);
     }
 
@@ -320,6 +325,15 @@ impl App {
     pub fn remove_server(&mut self, id: &str) {
         self.core.remove_server(id.into());
         self.answers.drop_server(id);
+        let mine = format!("{id}/");
+        self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
+        let _ = std::fs::remove_dir_all(self.cache.join("code"));
+        let _ = std::fs::remove_file(self.cache.join("Vouy chats.md"));
+        for e in std::fs::read_dir(&self.cache).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with("crew-") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
         self.dirty();
     }
 
@@ -988,6 +1002,15 @@ pub enum StartError {
 impl Vouy {
     #[uniffi::constructor]
     pub fn new(host: Arc<dyn Host>, dir: String, cache: String, device: String) -> Result<Arc<Self>, StartError> {
+        #[cfg(not(test))]
+        static QUIET: std::sync::Once = std::sync::Once::new();
+        #[cfg(not(test))]
+        QUIET.call_once(|| {
+            std::panic::set_hook(Box::new(|info| {
+                let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+                eprintln!("vouy: something broke at {at}");
+            }));
+        });
         let app = App::new(host, &dir, &cache, &device).map_err(|e| StartError::Failed { reason: e.to_string() })?;
         Ok(Arc::new(Self { app: Mutex::new(app) }))
     }
@@ -1054,6 +1077,45 @@ mod tests {
         let again = vouy.event(Event::Room { room });
         assert!(!again.iter().any(|c| matches!(c, Cmd::Toast { .. })));
         assert_eq!(vouy.app().depth(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_web_links_leave_the_app() {
+        let dir = std::env::temp_dir().join(format!("vouy-visit-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let mut app = vouy.app();
+        for url in ["vouy://evil.example/?code=1&pin=2", "file:///etc/hosts", "javascript:alert(1)", "tel:1"] {
+            app.cmd(Cmd::Visit { url: url.into() });
+        }
+        app.cmd(Cmd::Visit { url: "https://example.com".into() });
+        let cmds = std::mem::take(&mut app.cmds);
+        let visits: Vec<&Cmd> = cmds.iter().filter(|c| matches!(c, Cmd::Visit { .. })).collect();
+        assert!(matches!(visits.as_slice(), [Cmd::Visit { url }] if url == "https://example.com"), "{visits:?}");
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn drafts_go_with_their_server() {
+        let dir = std::env::temp_dir().join(format!("vouy-drafts-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let mut app = vouy.app();
+        app.draft("office/s1").text = "secret plan".into();
+        app.draft("kept:office/s2").text = "more".into();
+        app.draft("new").server = Some("office".into());
+        app.draft("home/s1").text = "stays".into();
+        std::fs::create_dir_all(app.cache.join("code")).expect("a cache");
+        std::fs::write(app.cache.join("code").join("a-file.png"), b"x").expect("a file");
+        std::fs::write(app.cache.join("crew-1.png"), b"x").expect("a file");
+        app.remove_server("office");
+        assert!(!app.cache.join("code").exists() && !app.cache.join("crew-1.png").exists());
+        let mut left: Vec<&String> = app.drafts.keys().collect();
+        left.sort();
+        assert_eq!(left, vec!["home/s1"]);
+        drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

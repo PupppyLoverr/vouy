@@ -73,7 +73,7 @@ pub fn order(file: &SheetFile, sort: Option<(usize, bool)>) -> Vec<usize> {
             _ => {}
         }
         let o = match (calc::number(x), calc::number(y)) {
-            (Some(p), Some(q)) => p.partial_cmp(&q).unwrap_or(std::cmp::Ordering::Equal),
+            (Some(p), Some(q)) => p.total_cmp(&q),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => x.to_lowercase().cmp(&y.to_lowercase()),

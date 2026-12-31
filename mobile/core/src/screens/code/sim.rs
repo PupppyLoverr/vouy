@@ -118,7 +118,7 @@ impl Simulator {
         let dir = cx.cache.join("code");
         std::fs::create_dir_all(&dir).ok()?;
         let ext = if shot.mime.contains("png") { "png" } else { "jpg" };
-        let path = dir.join(format!("sim-{:x}.{ext}", crate::ui::hash(&shot.image[..shot.image.len().min(512)]) ^ shot.image.len() as u64));
+        let path = dir.join(format!("sim-{:x}.{ext}", crate::ui::hash(&shot.image.as_bytes()[..shot.image.len().min(512)]) ^ shot.image.len() as u64));
         std::fs::write(&path, bytes).ok()?;
         let path = path.display().to_string();
         self.kept.retain(|k| *k != path);

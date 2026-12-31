@@ -53,12 +53,16 @@ pub fn keep(cx: &Cx, name: &str, data: &str) -> Option<String> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()?;
     let dir = cx.cache.join("code");
     std::fs::create_dir_all(&dir).ok()?;
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
-    let path = dir.join(format!("{:x}-{safe}", crate::ui::hash(data.len()) ^ crate::ui::hash(&data[..data.len().min(256)])));
+    let path = dir.join(file_id(name, data));
     if !path.exists() {
         std::fs::write(&path, bytes).ok()?;
     }
     Some(path.display().to_string())
+}
+
+fn file_id(name: &str, data: &str) -> String {
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+    format!("{:x}-{safe}", crate::ui::hash(data.len()) ^ crate::ui::hash(&data.as_bytes()[..data.len().min(256)]))
 }
 
 struct Ready {
@@ -343,5 +347,14 @@ impl Screen for Share {
         }
         rows.push(ask);
         kit::sheet(cx, "", None, rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn odd_picture_data_does_not_break_the_name() {
+        let data = format!("{}é{}", "a".repeat(255), "b".repeat(10));
+        assert!(super::file_id("../x y.png", &data).ends_with("-.._x_y.png"));
     }
 }

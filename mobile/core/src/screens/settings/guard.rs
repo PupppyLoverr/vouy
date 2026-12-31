@@ -14,6 +14,28 @@ use crate::view::RowKind;
 
 static LOCKED: AtomicBool = AtomicBool::new(false);
 
+type Held = Box<dyn FnOnce(&mut App) + Send>;
+
+static HELD: std::sync::Mutex<Vec<Held>> = std::sync::Mutex::new(Vec::new());
+
+pub fn hold(then: impl FnOnce(&mut App) + Send + 'static) -> bool {
+    if !LOCKED.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if held.len() < 8 {
+        held.push(Box::new(then));
+    }
+    true
+}
+
+fn let_go(app: &mut App) {
+    let held = std::mem::take(&mut *HELD.lock().unwrap_or_else(|e| e.into_inner()));
+    for then in held {
+        then(app);
+    }
+}
+
 pub fn started(app: &mut App) {
     let g = app.parts.get::<Guard>().clone();
     app.cmd(Cmd::Hide { on: g.hide });
@@ -35,7 +57,7 @@ pub fn front(app: &mut App) {
 }
 
 pub fn due(away: i64, now: i64, after: u32) -> bool {
-    away <= 0 || now - away >= i64::from(after) * 60
+    away <= 0 || now < away || now - away >= i64::from(after) * 60
 }
 
 fn lock(app: &mut App) {
@@ -70,6 +92,7 @@ impl Screen for Lock {
         if let Event::Unlocked { yes: true } = event {
             LOCKED.store(false, Ordering::Release);
             cx.back();
+            let_go(cx.app);
         }
     }
 
@@ -154,6 +177,7 @@ pub fn wipe(app: &mut App) {
     let _ = app.keep_secret("push-key", "");
     app.parts.wipe();
     app.drafts.clear();
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let cache = app.cache.clone();
     clear(&cache);
     LOCKED.store(false, Ordering::Release);
@@ -265,6 +289,7 @@ mod tests {
         assert!(!due(1000, 1200, 5));
         assert!(due(1000, 1300, 5));
         assert!(due(1000, 1000, 0));
+        assert!(due(1000, 400, 60));
     }
 
     #[test]

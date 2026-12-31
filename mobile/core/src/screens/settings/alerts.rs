@@ -142,7 +142,7 @@ fn register(app: &mut App, all: bool) {
     }
     let ask = json!({"op": "push.register", "device": id, "token": token, "key": key, "env": if p.sandbox { "sandbox" } else { "production" },
         "topic": TOPIC, "tz": tz, "name": app.device.clone()});
-    for s in app.servers().into_iter().filter(|s| !s.demo && (all || !p.said.contains(&s.id))) {
+    for s in app.servers().into_iter().filter(|s| !s.demo && s.agreed && (all || !p.said.contains(&s.id))) {
         let mut ask = ask.clone();
         ask["server"] = json!(s.id);
         let work = app.core.call(&s.id, ask);
@@ -384,8 +384,12 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
     match action {
         "dismiss" => {}
         "allow" | "deny" => {
-            let (Some(run), Some(ask)) = (data["run"].as_str(), data["ask"].as_str()) else {
-                open_task(app, &server, &data, task);
+            let sealed = read_note(id).get("box").is_some();
+            let (Some(run), Some(ask), true) = (data["run"].as_str(), data["ask"].as_str(), sealed) else {
+                let (s, d, t) = (server.clone(), data.clone(), task.clone());
+                if !super::hold(app, move |app| open_task(app, &s, &d, t)) {
+                    open_task(app, &server, &data, task);
+                }
                 return;
             };
             let choice = if action == "allow" { option(&data, "allow_once", "allow_once") } else { option(&data, "reject_once", "reject_once") };

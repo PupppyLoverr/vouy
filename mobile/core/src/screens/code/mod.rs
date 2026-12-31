@@ -10,6 +10,8 @@ mod projects;
 mod sim;
 mod undo;
 mod worktrees;
+#[cfg(test)]
+mod fuzz;
 
 use serde_json::Value;
 

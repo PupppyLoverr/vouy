@@ -67,11 +67,14 @@ pub fn read(src: &str) -> Pic {
         pic.h = n(&root, "height").unwrap_or(600.);
     }
     let start = Inherit { fill: Some("#000000".into()), stroke: None, line: 1., size: 16., weight: 400, track: None };
-    walk(src, root, &start, &view, &mut pic.layers);
+    walk(src, root, &start, &view, &mut pic.layers, 0);
     pic
 }
 
-fn walk(src: &str, node: roxmltree::Node, was: &Inherit, view: &[f32], out: &mut Vec<Layer>) {
+fn walk(src: &str, node: roxmltree::Node, was: &Inherit, view: &[f32], out: &mut Vec<Layer>, depth: usize) {
+    if depth > 40 || out.len() > 5000 {
+        return;
+    }
     for kid in node.children().filter(|k| k.is_element()) {
         let tag = kid.tag_name().name();
         if matches!(tag, "defs" | "style" | "title" | "desc" | "metadata" | "clipPath" | "mask" | "linearGradient" | "radialGradient") {
@@ -102,7 +105,7 @@ fn walk(src: &str, node: roxmltree::Node, was: &Inherit, view: &[f32], out: &mut
         }
         let part = match tag {
             "g" | "a" => {
-                walk(src, kid, &s, view, out);
+                walk(src, kid, &s, view, out, depth + 1);
                 continue;
             }
             "rect" => Part::Rect {

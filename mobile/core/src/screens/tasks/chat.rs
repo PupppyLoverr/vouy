@@ -173,6 +173,12 @@ impl Chat {
         });
     }
 
+    pub fn approve(&mut self, cx: &mut Cx, ask: String, option: String) {
+        if self.asking.settled(&ask) {
+            self.answer(cx, ask, option);
+        }
+    }
+
     pub fn answer(&mut self, cx: &mut Cx, ask: String, option: String) {
         if self.asking.sending {
             return;
