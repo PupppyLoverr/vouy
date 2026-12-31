@@ -179,7 +179,7 @@ impl Projects {
         let n = div().key(&p.path).child(inside).when(!last, |n| n.child(kit::hair(t, 70., 24.)));
         match off {
             Some(_) => n.does(move |cx| cx.toast(format!("{name} is on a server that is offline"))),
-            None => n.go(Route::Project(p.path.clone())),
+            None => n.go_at(server, Route::Project(p.path.clone())),
         }
     }
 }
@@ -290,13 +290,14 @@ impl Screen for Project {
         let t = cx.t;
         let info = cx.get::<Info>("files.project", json!({"path": self.path}));
         let name = info.data.as_ref().map_or_else(|| look::base(&self.path).to_string(), |i| i.name.clone());
-        let server = cx.servers().into_iter().find(|s| s.id == cx.here()).map(|s| s.name).unwrap_or_default();
+        let here = cx.here();
+        let server = cx.servers().into_iter().find(|s| s.id == here).map(|s| s.name).unwrap_or_default();
         let sub = match info.data.as_ref().and_then(|i| i.branch.clone()) {
             Some(b) => format!("{server}, {b} branch"),
             None if info.data.as_ref().is_some_and(|i| !i.git) => format!("{server}, not in git"),
             None => server,
         };
-        let mut rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| of_project(r, &self.path, &name)).collect();
+        let mut rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here && of_project(r, &self.path, &name)).collect();
         rows.sort_by_key(|r| (r.state != TaskState::Waiting, r.state != TaskState::Working, std::cmp::Reverse(r.updated)));
         if rows.iter().any(|r| r.state == TaskState::Working) {
             cx.again(1000);

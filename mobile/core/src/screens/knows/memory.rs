@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::data::{Memo, Memos, Places};
 use super::sheets::{Confirm, Field};
 use super::{has, item, tabs};
-use crate::app::{Cx, Here, How, Screen, Theme};
+use crate::app::{Cx, How, Screen, Theme};
 use crate::kit::{self, Look};
 use crate::ui::{Node, Role, col, div, hash, input, one, row, stack, text};
 
@@ -29,7 +29,7 @@ pub fn said_words(from: &str, on: bool, day: &str) -> String {
 }
 
 fn project(cx: &mut Cx) -> Option<String> {
-    let cwd = cx.parts.get::<Here>().cwd.clone();
+    let cwd = cx.folder();
     if let Some(name) = cwd.as_deref().and_then(|c| c.trim_end_matches('/').rsplit('/').next()).filter(|n| !n.is_empty()) {
         return Some(name.to_string());
     }

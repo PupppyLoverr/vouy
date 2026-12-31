@@ -132,6 +132,7 @@ impl Part for Here {
 
 struct Surface {
     route: Option<Route>,
+    server: Option<String>,
     how: How,
     screen: Box<dyn Screen>,
     canvas: Canvas,
@@ -151,7 +152,8 @@ pub struct App {
     phone_still: bool,
     pub tablet: bool,
     pub pane: bool,
-    catch: Option<Vec<Route>>,
+    catch: Option<Vec<(Route, Option<String>)>>,
+    on: Option<String>,
     zone: i32,
     turns: Vec<ZoneTurn>,
     resting: Option<u32>,
@@ -212,6 +214,7 @@ impl App {
             tablet: false,
             pane: false,
             catch: None,
+            on: None,
             zone: 0,
             turns: Vec::new(),
             resting: None,
@@ -331,8 +334,37 @@ impl App {
 
     pub fn here(&mut self) -> String {
         let all = self.core.servers();
+        if let Some(on) = self.on.clone().filter(|on| all.iter().any(|s| s.id == *on)) {
+            return on;
+        }
         let want = self.parts.get::<Here>().server.clone();
         want.filter(|w| all.iter().any(|s| s.id == *w)).or_else(|| all.first().map(|s| s.id.clone())).unwrap_or_default()
+    }
+
+    pub fn on_server<R>(&mut self, server: Option<String>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let was = std::mem::replace(&mut self.on, server);
+        let out = f(self);
+        self.on = was;
+        out
+    }
+
+    pub fn belong(&mut self, server: Option<String>) {
+        self.on = server;
+    }
+
+    pub fn chosen(&mut self) -> String {
+        self.on_server(None, |app| app.here())
+    }
+
+    pub fn folder(&mut self) -> Option<String> {
+        let same = self.here() == self.chosen();
+        self.parts.get::<Here>().cwd.clone().filter(|_| same)
+    }
+
+    pub fn keep_folder(&mut self, server: &str, cwd: &str) {
+        if self.chosen() == server {
+            self.parts.set::<Here>(|h| h.cwd = Some(cwd.into()));
+        }
     }
 
     pub fn go_to_server(&mut self, id: &str) {
@@ -435,12 +467,13 @@ impl App {
 
     pub fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
         let queue = self.queue.clone();
+        let on = self.on.clone();
         self.waiting += 1;
         self.core.handle().spawn(async move {
             let got = work.await;
             queue.post(Box::new(move |app| {
                 app.waiting -= 1;
-                then(app, got);
+                app.on_server(on, |app| then(app, got));
             }));
         });
     }
@@ -488,18 +521,25 @@ impl App {
     }
 
     pub fn open(&mut self, route: Route) {
+        let server = route.server().or_else(|| self.on.clone());
         if let Some(caught) = self.catch.as_mut() {
-            return caught.push(route);
+            return caught.push((route, server));
         }
         let how = route.how();
-        if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route)) {
+        if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route) && (how == How::Root || s.server == server)) {
             return;
         }
         if how == How::Root {
-            return self.root(route);
+            return self.on_server(None, |app| app.root(route));
         }
-        let screen = self.build(&route);
-        self.put(Some(route), how, screen);
+        self.on_server(server, |app| {
+            let screen = app.build(&route);
+            app.put(Some(route), how, screen);
+        });
+    }
+
+    pub fn open_at(&mut self, server: &str, route: Route) {
+        self.on_server(Some(server.to_string()), |app| app.open(route));
     }
 
     pub fn present(&mut self, screen: impl Screen, how: How) {
@@ -510,7 +550,8 @@ impl App {
         let id = self.next;
         self.next += 1;
         let ease = Ease::None;
-        self.surfaces.insert(id, Surface { route, how, screen, canvas: Canvas::default(), last: None, dirty: true, ease, dark: None, again: None });
+        let server = self.on.clone();
+        self.surfaces.insert(id, Surface { route, server, how, screen, canvas: Canvas::default(), last: None, dirty: true, ease, dark: None, again: None });
         if how != How::Root {
             self.stack.push(id);
         }
@@ -561,7 +602,7 @@ impl App {
     fn drop_one(&mut self, id: u32) {
         self.stack.retain(|s| *s != id);
         match self.surfaces.remove(&id) {
-            Some(mut s) => s.screen.close(&mut Cx { app: self, at: id }),
+            Some(mut s) => self.on_server(s.server.take(), |app| s.screen.close(&mut Cx { app, at: id })),
             None => _ = self.gone.insert(id),
         }
         self.dirty();
@@ -581,12 +622,16 @@ impl App {
 
     fn with<R>(&mut self, id: u32, f: impl FnOnce(&mut dyn Screen, &mut Cx) -> R) -> Option<R> {
         let mut s = self.surfaces.remove(&id)?;
-        let out = f(&mut *s.screen, &mut Cx { app: self, at: id });
-        if self.gone.remove(&id) {
-            s.screen.close(&mut Cx { app: self, at: id });
-        } else {
-            self.surfaces.insert(id, s);
-        }
+        let out = self.on_server(s.server.clone(), |app| {
+            let out = f(&mut *s.screen, &mut Cx { app, at: id });
+            s.server = app.on.clone();
+            if app.gone.remove(&id) {
+                s.screen.close(&mut Cx { app, at: id });
+            } else {
+                app.surfaces.insert(id, s);
+            }
+            out
+        });
         Some(out)
     }
 
@@ -601,7 +646,11 @@ impl App {
     fn draw(&mut self, id: u32) {
         let Some(mut s) = self.surfaces.remove(&id) else { return };
         s.dirty = false;
-        let node = s.screen.view(&mut Cx { app: self, at: id });
+        let node = self.on_server(s.server.clone(), |app| {
+            let node = s.screen.view(&mut Cx { app, at: id });
+            s.server = app.on.clone();
+            node
+        });
         self.paint(id, &mut s, node);
         self.surfaces.insert(id, s);
     }
@@ -1010,13 +1059,32 @@ impl Cx<'_> {
         work: impl Future<Output = T> + Send + 'static,
         then: impl FnOnce(&mut S, &mut Cx, T) + Send + 'static,
     ) {
+        self.finish(work, move |s: Option<&mut S>, cx, got| {
+            if let Some(s) = s {
+                then(s, cx, got);
+            }
+        });
+    }
+
+    pub fn finish<S: Screen, T: Send + 'static>(
+        &mut self,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(Option<&mut S>, &mut Cx, T) + Send + 'static,
+    ) {
         let at = self.at;
         self.app.spawn(work, move |app, got| {
+            let on = app.on.clone();
+            let mut left = Some((then, got));
             app.with(at, |s, cx| {
-                if let Some(s) = panes::pick::<S>(s) {
-                    then(s, cx, got);
+                if let Some(s) = panes::pick::<S>(s)
+                    && let Some((then, got)) = left.take()
+                {
+                    cx.app.on_server(on, |app| then(Some(s), &mut Cx { app, at }, got));
                 }
             });
+            if let Some((then, got)) = left {
+                then(None, &mut Cx { app, at }, got);
+            }
             app.dirty();
         });
     }

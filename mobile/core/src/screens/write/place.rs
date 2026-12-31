@@ -156,19 +156,20 @@ impl Browse {
         Self { key, trail: Vec::new() }
     }
 
-    fn server(&self, cx: &mut Cx) -> String {
-        if self.key == KEY {
-            let d = cx.draft(KEY).clone();
-            return server_of(cx, &d);
-        }
-        cx.task(&self.key).and_then(|t| t.id().split_once('/').map(|(s, _)| s.to_string())).unwrap_or_else(|| cx.here())
+}
+
+fn home_of(cx: &mut Cx, key: &str) -> String {
+    if key == KEY {
+        let d = cx.draft(KEY).clone();
+        return server_of(cx, &d);
     }
+    cx.task(key).and_then(|t| t.id().split_once('/').map(|(s, _)| s.to_string())).unwrap_or_else(|| cx.here())
 }
 
 impl Screen for Browse {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let server = self.server(cx);
+        let server = home_of(cx, &self.key);
         let Some(path) = self.trail.last().cloned() else {
             let got = cx.get_at::<Projects>(&server, "files.projects", json!({}));
             let rows: Vec<Node> = got
@@ -228,7 +229,8 @@ pub struct PagePick {
 impl Screen for PagePick {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let got = cx.get::<Pages>("sessions.pages", json!({}));
+        let server = home_of(cx, &self.key);
+        let got = cx.get_at::<Pages>(&server, "sessions.pages", json!({}));
         let rows: Vec<Node> = got
             .data
             .iter()

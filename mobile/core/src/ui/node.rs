@@ -970,6 +970,11 @@ impl Node {
         self.act(On::Tap, Arc::new(move |_, cx, _| cx.open(to.clone())))
     }
 
+    pub fn go_at(self, server: &str, to: Route) -> Self {
+        let server = server.to_string();
+        self.act(On::Tap, Arc::new(move |_, cx, _| cx.open_at(&server, to.clone())))
+    }
+
     pub fn does(self, f: impl Fn(&mut Cx) + Send + Sync + 'static) -> Self {
         self.act(On::Tap, Arc::new(move |_, cx, _| f(cx)))
     }

@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::compose::{self, Ask, Models, chip};
 use super::{listen, place, send};
-use crate::app::{Cx, Draft, Here, How, Route, Screen};
+use crate::app::{Cx, Draft, How, Route, Screen};
 use crate::kit;
 use crate::ui::{Node, col, div, icon, row, text};
 
@@ -60,8 +60,8 @@ pub fn project_of(cx: &mut Cx, d: &Draft) -> Option<String> {
         return Some(c.clone());
     }
     let server = server_of(cx, d);
-    let here = cx.parts.get::<Here>().cwd.clone();
-    if here.is_some() && d.server.is_none() {
+    let here = cx.folder();
+    if here.is_some() && d.server.as_ref().is_none_or(|s| *s == cx.here()) {
         return here;
     }
     let mut rows: Vec<_> = cx.tasks().into_iter().filter(|r| r.server == server && !r.cwd.is_empty()).collect();
@@ -212,7 +212,7 @@ impl Write {
                 Ok(task) => {
                     let keep = cx.draft(KEY).clone();
                     *cx.draft(KEY) = Draft { picks: keep.picks, server: keep.server, cwd: keep.cwd, ..Default::default() };
-                    cx.parts.set::<Here>(|h| h.cwd = Some(cwd.clone()));
+                    cx.keep_folder(&server, &cwd);
                     cx.swap(Route::Task(task.id()));
                 }
                 Err(why) => {
@@ -239,6 +239,8 @@ impl Screen for Write {
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        let to = cx.draft(KEY).server.clone();
+        cx.belong(to);
         let back = cx.uncovered();
         if std::mem::take(&mut cx.draft(KEY).added) || back {
             self.typed = false;

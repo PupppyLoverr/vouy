@@ -107,6 +107,15 @@ impl Route {
         }
     }
 
+    pub fn server(&self) -> Option<String> {
+        match self {
+            Self::Task(id) | Self::Steps(id, _) | Self::TaskMenu(id) | Self::Plan(id) | Self::SideChat(id) | Self::Undo(id) | Self::Review(id) | Self::Voice(Some(id)) => {
+                id.split_once('/').filter(|(s, _)| !s.is_empty()).map(|(s, _)| s.to_string())
+            }
+            _ => None,
+        }
+    }
+
     pub fn build(&self) -> Box<dyn Screen> {
         screens::build(self)
     }

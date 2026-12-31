@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::call::{Ask, Call, Line, Out, Phase, QUIET, To};
-use crate::app::{App, Cmd, Event, Here, Need, Part, Route};
+use crate::app::{App, Cmd, Event, Need, Part, Route};
 use crate::core::{Task, TaskState};
 use crate::view::{RowKind, StepIcon};
 
@@ -137,7 +137,7 @@ pub fn with(app: &mut App, f: impl FnOnce(&mut Call) -> Vec<Out>) {
 
 fn project(app: &mut App) -> Option<String> {
     let here = app.here();
-    if let Some(c) = app.parts.get::<Here>().cwd.clone() {
+    if let Some(c) = app.folder() {
         return Some(c);
     }
     let mut rows: Vec<_> = app.tasks().into_iter().filter(|r| r.server == here && !r.cwd.is_empty()).collect();
@@ -198,9 +198,9 @@ fn send(app: &mut App, text: String) {
                 app.sorry("Connect your server and pick a project first.");
                 return;
             };
-            match app.core.new_task(server, cwd.clone(), text, pictures, vec![]) {
+            match app.core.new_task(server.clone(), cwd.clone(), text, pictures, vec![]) {
                 Ok(t) => {
-                    app.parts.set::<Here>(|h| h.cwd = Some(cwd));
+                    app.keep_folder(&server, &cwd);
                     t.clone().watch();
                     if let Some(l) = live().as_mut() {
                         l.call.to = To::Vouy(Some(t.id()));

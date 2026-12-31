@@ -6,16 +6,33 @@ use crate::ui::{Act, Inside, Later, Node, Said, Stack};
 
 pub struct Pane {
     pub route: Option<Route>,
+    pub server: Option<String>,
     pub screen: Box<dyn Screen>,
 }
 
 impl Pane {
     pub fn new(route: Route) -> Self {
-        Self { screen: route.build(), route: Some(route) }
+        Self { screen: route.build(), server: route.server(), route: Some(route) }
+    }
+
+    fn at(route: Route, server: Option<String>) -> Self {
+        Self { server, ..Self::new(route) }
     }
 
     pub fn of(screen: impl Screen) -> Self {
-        Self { route: None, screen: Box::new(screen) }
+        Self { route: None, server: None, screen: Box::new(screen) }
+    }
+}
+
+impl Pane {
+    fn with<R>(&mut self, cx: &mut Cx, f: impl FnOnce(&mut dyn Screen, &mut Cx) -> R) -> R {
+        let at = cx.at;
+        let (screen, server) = (&mut *self.screen, &mut self.server);
+        cx.app.on_server(server.clone(), |app| {
+            let out = f(screen, &mut Cx { app, at });
+            *server = app.on.clone();
+            out
+        })
     }
 }
 
@@ -27,19 +44,19 @@ pub struct Panes {
 }
 
 impl Panes {
-    fn show(&mut self, cx: &mut Cx, route: Route) {
+    fn show(&mut self, cx: &mut Cx, route: Route, server: Option<String>) {
         let spots = (self.place)(cx, &route);
         if spots.is_empty() {
-            return cx.app.open(route);
+            return cx.app.on_server(server, |app| app.open(route));
         }
         for (i, to) in spots {
             let Some(pane) = self.panes.get_mut(i) else { continue };
-            if pane.route.as_ref() == Some(&to) {
+            if pane.route.as_ref() == Some(&to) && pane.server == server {
                 continue;
             }
-            pane.screen.close(cx);
-            *pane = Pane::new(to);
-            pane.screen.open(cx);
+            pane.with(cx, |s, cx| s.close(cx));
+            *pane = Pane::at(to, server.clone());
+            pane.with(cx, |s, cx| s.open(cx));
         }
         cx.dirty();
     }
@@ -57,7 +74,7 @@ impl Screen for Panes {
             }
             let (was_w, was_pane) = (cx.room.w, cx.pane);
             (cx.room.w, cx.pane) = (w, true);
-            let node = pane.screen.view(cx);
+            let node = pane.with(cx, |s, cx| s.view(cx));
             (cx.room.w, cx.pane) = (was_w, was_pane);
             kids.push(wire(node, i));
         }
@@ -65,15 +82,15 @@ impl Screen for Panes {
     }
 
     fn open(&mut self, cx: &mut Cx) {
-        self.panes.iter_mut().for_each(|p| p.screen.open(cx));
+        self.panes.iter_mut().for_each(|p| p.with(cx, |s, cx| s.open(cx)));
     }
 
     fn close(&mut self, cx: &mut Cx) {
-        self.panes.iter_mut().for_each(|p| p.screen.close(cx));
+        self.panes.iter_mut().for_each(|p| p.with(cx, |s, cx| s.close(cx)));
     }
 
     fn event(&mut self, cx: &mut Cx, event: &Event) {
-        self.panes.iter_mut().for_each(|p| p.screen.event(cx, event));
+        self.panes.iter_mut().for_each(|p| p.with(cx, |s, cx| s.event(cx, event)));
     }
 
     fn part(&mut self, ty: TypeId) -> Option<&mut dyn Screen> {
@@ -102,11 +119,13 @@ fn through(a: Act, i: usize) -> Act {
         let Some(p) = any.downcast_mut::<Panes>() else { return };
         let Some(pane) = p.panes.get_mut(i) else { return };
         let was = cx.app.catch.replace(Vec::new());
-        let s: &mut dyn Any = &mut *pane.screen;
-        a(s, cx, said);
+        pane.with(cx, |s, cx| {
+            let any: &mut dyn Any = s;
+            a(any, cx, said);
+        });
         let got = std::mem::replace(&mut cx.app.catch, was).unwrap_or_default();
-        for route in got {
-            p.show(cx, route);
+        for (route, server) in got {
+            p.show(cx, route, server);
         }
     })
 }
