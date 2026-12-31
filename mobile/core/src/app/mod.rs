@@ -8,6 +8,7 @@ mod theme;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -713,6 +714,20 @@ impl App {
     pub fn top_route(&self) -> Option<Route> {
         self.surfaces.get(&self.at_top()?)?.route.clone()
     }
+
+    fn mend(&mut self) -> Vec<Cmd> {
+        let lost: Vec<u32> = self.stack.iter().copied().filter(|id| !self.surfaces.contains_key(id)).collect();
+        for id in lost {
+            self.stack.retain(|s| *s != id);
+            self.cmds.push(Cmd::Close { surface: id });
+        }
+        self.roots.retain(|id| self.surfaces.contains_key(id));
+        if self.stack.is_empty() {
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(|| self.open(Route::Home)));
+        }
+        self.sorry("Something went wrong on that screen.");
+        std::mem::take(&mut self.cmds)
+    }
 }
 
 fn with_op(args: Value, op: &str) -> Value {
@@ -862,10 +877,67 @@ impl Vouy {
     }
 
     pub fn event(&self, event: Event) -> Vec<Cmd> {
-        self.app().event(event)
+        let mut app = self.app();
+        match std::panic::catch_unwind(AssertUnwindSafe(|| app.event(event))) {
+            Ok(cmds) => cmds,
+            Err(_) => app.mend(),
+        }
     }
 
     pub fn fonts(&self) -> Vec<Vec<u8>> {
         crate::ui::text::font_files()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{Node, div};
+
+    struct Quiet;
+
+    impl Host for Quiet {
+        fn wake(&self) {}
+
+        fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+            text.chars().count() as f32 * size * 0.6
+        }
+
+        fn key_get(&self, _: String) -> Option<String> {
+            None
+        }
+
+        fn key_set(&self, _: String, _: String) -> bool {
+            true
+        }
+
+        fn key_remove(&self, _: String) {}
+    }
+
+    struct Boom(u32);
+
+    impl Screen for Boom {
+        fn view(&mut self, _: &mut Cx) -> Node {
+            self.0 += 1;
+            assert!(self.0 < 2, "a screen broke");
+            div()
+        }
+    }
+
+    #[test]
+    fn a_broken_screen_does_not_reach_the_phone() {
+        let dir = std::env::temp_dir().join(format!("vouy-boom-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let vouy = Vouy::new(Arc::new(Quiet), at.clone(), format!("{at}/cache"), "Test".into()).expect("the app opens");
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        vouy.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+        vouy.app().present(Boom(0), How::Push);
+        let cmds = vouy.event(Event::Room { room });
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Toast { bad: true, .. })));
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Close { .. })));
+        let again = vouy.event(Event::Room { room });
+        assert!(!again.iter().any(|c| matches!(c, Cmd::Toast { .. })));
+        assert_eq!(vouy.app().depth(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
