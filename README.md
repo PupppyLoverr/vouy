@@ -117,7 +117,7 @@ You need Zig 0.17.1, stable Rust and Bun.
 
 Run the tests with `zig build test-vouy --summary all` and `cargo test --manifest-path app/Cargo.toml`.
 
-More: [Architecture](docs/architecture.md) · [Remote engine](docs/remote-engine.md) · [Desktop notes](app/README.md)
+More: [Architecture](docs/architecture.md) · [Remote engine](docs/remote-engine.md) · [Desktop notes](app/README.md) · [Phone app](mobile/README.md)
 
 </details>
 
