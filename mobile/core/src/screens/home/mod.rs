@@ -1,19 +1,166 @@
+mod demo;
+mod look;
+mod main;
+mod more;
+mod side;
+mod start;
+mod states;
+mod words;
+
 use serde_json::Value;
 
 use super::Answer;
-use crate::app::{App, Route, Screen};
+use crate::app::{App, CrewStyle, Event, Mode, Part, Route, Screen, Wall};
+
+pub use demo::spare;
+#[allow(unused_imports)]
+pub use main::chat_wall;
+pub use states::tasks_state;
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Seen {
+    pub task: Option<String>,
+    pub shut: Vec<String>,
+    pub photo: Option<String>,
+    pub token: Option<String>,
+    pub sandbox: bool,
+}
+
+impl Part for Seen {
+    const NAME: &'static str = "seen";
+}
 
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
-    let _ = route;
-    None
+    Some(match route {
+        Route::Welcome => Box::new(start::Welcome),
+        Route::Scan => Box::new(start::Scan::default()),
+        Route::Confirm(what) => Box::new(start::Confirm::new(what)),
+        Route::Home => Box::new(main::Home),
+        Route::More => Box::new(more::More),
+        Route::Side => Box::new(side::Side),
+        Route::Backdrop => Box::new(look::Backdrop),
+        Route::Adjust => Box::new(look::Adjust::default()),
+        Route::Colour => Box::new(look::Colour),
+        Route::Photo => Box::new(look::Photo),
+        Route::CrewLook => Box::new(look::CrewLook),
+        _ => return None,
+    })
 }
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
-    let _ = (op, ask);
-    None
+    demo::answer(op, ask)
+}
+
+fn walls(app: &mut App, wall: Wall) {
+    app.set_style(|s| s.wall = wall);
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {
-    let _ = (name, app);
-    false
+    states::calm();
+    let plain = Wall::default();
+    match name {
+        "XWelcome" => {
+            app.core.remove_server(crate::demo::ID.into());
+            app.open(Route::Welcome);
+        }
+        "XScan" => {
+            app.core.remove_server(crate::demo::ID.into());
+            app.open(Route::Welcome);
+            app.open(Route::Scan);
+        }
+        "XConfirm" => {
+            app.core.remove_server(crate::demo::ID.into());
+            app.open(Route::Welcome);
+            app.open(Route::Confirm(start::SAMPLE.into()));
+        }
+        "XHome" | "XHomeL" => {
+            walls(app, plain);
+            if name == "XHomeL" {
+                app.set_style(|s| s.mode = Mode::Light);
+            }
+            app.open(Route::Home);
+        }
+        "XPhoto" => {
+            walls(app, Wall { name: "photo".into(), photo: Some("asset:demo-photo".into()), dim: 0.22, ..Wall::default() });
+            app.open(Route::Home);
+        }
+        "XGrain" => {
+            walls(app, Wall { name: "peaks".into(), dim: 0.44, ..Wall::default() });
+            app.open(Route::Home);
+        }
+        "XVouy" => {
+            walls(app, Wall { name: "vouy".into(), ..Wall::default() });
+            app.open(Route::Home);
+        }
+        "XChatBg" => {
+            walls(app, plain);
+            app.set_style(|s| s.chat_wall = Some(Wall { name: "vouy".into(), dim: 0.5, ..Wall::default() }));
+            app.open(Route::Tasks);
+            app.open(Route::Task(format!("{}/button", crate::demo::ID)));
+        }
+        "XEmpty" | "XOffline" => {
+            states::pretend(if name == "XEmpty" { states::Show::Empty } else { states::Show::Away(crate::demo::NOW - 60) });
+            app.open(Route::Tasks);
+        }
+        "XSide" => {
+            walls(app, plain);
+            app.parts.set::<Seen>(|s| s.task = Some(format!("{}/button", crate::demo::ID)));
+            app.open(Route::Home);
+            app.open(Route::Side);
+        }
+        "XPlaces" => app.open(Route::More),
+        "XBack" => {
+            walls(app, plain);
+            app.open(Route::More);
+            app.open(Route::Backdrop);
+        }
+        "XAdjust" => {
+            let wall = Wall { name: "photo".into(), photo: Some("asset:demo-photo".into()), dim: 0.22, take: true, ..Wall::default() };
+            app.set_style(|s| s.chat_wall = Some(wall.clone()));
+            walls(app, wall);
+            app.open(Route::More);
+            app.open(Route::Adjust);
+        }
+        "XColour" => {
+            app.open(Route::More);
+            app.open(Route::Colour);
+        }
+        "XCrewLook" => {
+            app.set_style(|s| s.crew = CrewStyle::Characters);
+            app.open(Route::More);
+            app.open(Route::CrewLook);
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub fn url(url: &str, app: &mut App) {
+    let url = url.trim();
+    if let Some(id) = url.strip_prefix("vouy://task/") {
+        let id = id.trim_end_matches('/');
+        if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            let here = app.here();
+            app.open(Route::Task(format!("{here}/{id}")));
+        }
+        return;
+    }
+    match app.core.read_link(url.into()) {
+        Ok(_) => app.open(Route::Confirm(url.into())),
+        Err(why) => {
+            app.open(if app.servers().is_empty() { Route::Welcome } else { Route::Home });
+            app.sorry(why.to_string());
+        }
+    }
+}
+
+pub fn heard(event: &Event, app: &mut App) {
+    if let Event::Token { token, sandbox } = event {
+        let (token, sandbox) = (token.clone(), *sandbox);
+        app.parts.set::<Seen>(|s| {
+            s.token = Some(token);
+            s.sandbox = sandbox;
+        });
+    }
 }

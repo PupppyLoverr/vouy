@@ -26,4 +26,24 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         core.phone.watch()
         return true
     }
+
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        core?.send(.url(url: url.absoluteString))
+        return true
+    }
+
+    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool {
+        guard let url = userActivity.webpageURL else { return false }
+        core?.send(.url(url: url.absoluteString))
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        #if DEBUG
+        core?.send(.token(token: token, sandbox: true))
+        #else
+        core?.send(.token(token: token, sandbox: false))
+        #endif
+    }
 }

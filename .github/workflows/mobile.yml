@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: mobile-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -69,20 +69,20 @@ jobs:
           udid="$(python3 scripts/ios/pick-sim.py)"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid" -b
       - name: Build
         run: |
+          set -o pipefail
           xcodebuild build-for-testing \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:|failed|Error" build.log | head -80; tail -30 build.log; exit 1; }
-          grep -E "warning:" build.log | grep -v "/Core/vouy_core.swift" | sort -u | head -40 || true
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | { grep -E "(error|warning): |\*\* " | grep -v "/Core/vouy_core.swift" || true; }
       - name: Size
         if: always()
         run: scripts/ios/size.sh build/Build/Products/Release-iphonesimulator/Vouy.app > out-size.txt || true; cat out-size.txt
       - name: Screenshots
         run: |
           mkdir -p shots
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
           start="$(date +"%Y-%m-%d %H:%M:%S")"
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
@@ -95,7 +95,18 @@ jobs:
           grep -o "first frame [0-9]* ms" start.log > out-start.txt || echo "no first frame line" > out-start.txt
           cat out-start.txt
           if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
-          ls shots | head -200
+          ls shots | wc -l
+      - name: Print screenshots
+        if: always()
+        run: |
+          cat out-size.txt out-start.txt || true
+          mkdir -p small
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f" .png)"
+            sips -Z 844 -s format jpeg -s formatOptions 80 "$f" --out "small/$name.jpg" > /dev/null
+            base64 -i "small/$name.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $name /"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

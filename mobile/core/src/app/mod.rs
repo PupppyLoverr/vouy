@@ -73,7 +73,10 @@ struct Ears(Arc<Queue>);
 
 impl CoreListener for Ears {
     fn servers_changed(&self) {
-        self.0.post(Box::new(App::dirty));
+        self.0.post(Box::new(|app| {
+            app.answers.retry_failed();
+            app.dirty();
+        }));
     }
 
     fn tasks_changed(&self) {
@@ -567,6 +570,13 @@ impl App {
             Event::Gone { surface } => self.drop_one(surface),
             Event::Url { url } => crate::screens::url(&url, self),
             Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
+            event @ (Event::Heard { .. } | Event::HeardError { .. }) => {
+                crate::screens::heard(&event, self);
+                if let Some(id) = self.at_top() {
+                    self.with(id, |s, cx| s.event(cx, &event));
+                }
+                self.dirty();
+            }
             event @ (Event::Token { .. } | Event::Allowed { .. } | Event::Unlocked { .. }) => {
                 crate::screens::heard(&event, self);
                 self.each(&event);

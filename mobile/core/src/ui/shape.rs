@@ -321,6 +321,8 @@ mod tests {
     fn every_icon_reads() {
         for (name, source) in ICONS {
             assert!(!read(source).strokes.is_empty(), "{name} has no paths");
+            let blank = ["M0 0h24v24H0z", "M0 0h24v24H0V0z"].iter().any(|d| source.contains(&format!("mask=\"url(#m)\" d=\"{d}\"")));
+            assert!(!blank, "{name} is a square behind a mask: turn it into plain paths in mobile/core/icons");
         }
     }
 

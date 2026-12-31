@@ -9,6 +9,8 @@ use crate::hub::Hub;
 use crate::{Server, WsIdentity};
 
 mod accounts;
+mod accounts_signin;
+mod accounts_store;
 mod crew;
 mod files;
 mod flock;
@@ -18,15 +20,30 @@ mod knows;
 mod machine;
 mod prefs;
 mod push;
+mod push_seal;
+pub mod sessions;
 mod sims;
 mod sites;
 mod studio;
 mod team;
 mod texts;
+mod texts_bot;
 mod tides;
 mod usage;
 
 pub use git::undo::{mark_begin, mark_end};
+pub use machine::here;
+pub use tides::tick as tides_tick;
+
+#[derive(Debug)]
+struct Held(std::fs::File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+pub use sites::tunnel;
 
 pub type Answer = Result<Value, String>;
 
@@ -45,7 +62,7 @@ pub struct Live {
 
 type Area = fn(&Place, &str, &Value) -> Answer;
 
-const AREAS: [(&str, Area); 11] = [
+const AREAS: [(&str, Area); 12] = [
     ("accounts", accounts::answer),
     ("crew", crew::answer),
     ("files", files::answer),
@@ -53,6 +70,7 @@ const AREAS: [(&str, Area); 11] = [
     ("imports", imports::answer),
     ("knows", knows::answer),
     ("prefs", prefs::answer),
+    ("sessions", sessions::answer),
     ("studio", studio::answer),
     ("texts", texts::answer),
     ("tides", tides::answer),
@@ -65,13 +83,23 @@ pub fn unknown() -> String {
 
 pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     let Some((area, verb)) = op.split_once('.') else { return Err(unknown()) };
+    if let Some(off) = team::turned_off(at, area) {
+        return Err(off);
+    }
     match area {
         "flock" => flock::live(at, verb, ask).await,
+        "knows" => knows::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
+        "prefs" => prefs::live(at, verb, ask).await,
+        "usage" => usage::live(at, verb, ask).await,
         "push" => push::live(at, verb, ask).await,
+        "accounts" => accounts::live(at, verb, ask).await,
+        "imports" => imports::live(at, verb, ask).await,
+        "texts" => texts::live(at, verb, ask).await,
         "sims" => sims::live(at, verb, ask).await,
         "sites" => sites::live(at, verb, ask).await,
         "team" => team::live(at, verb, ask).await,
+        "sessions" => sessions::live(at, verb, ask).await,
         "crew" if crew::LIVE.contains(&verb) => crew::live(at, verb, ask).await,
         "tides" if tides::LIVE.contains(&verb) => tides::live(at, verb, ask).await,
         "git" if git::LIVE.contains(&verb) => git::live(at, verb, ask).await,
@@ -87,7 +115,7 @@ pub async fn helper(at: &Live, op: &str, ask: &Value) -> Answer {
 pub async fn helper_on(server: &Server, op: &str, ask: &Value) -> Answer {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = server.config.command(&me);
-    c.args(["phone", op]).env("VOUY_WORK", &server.config.work).kill_on_drop(true);
+    c.args(["phone", op]).env("VOUY_WORK", &server.config.work).env_remove("VOUY_OWNER").kill_on_drop(true);
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
@@ -125,4 +153,13 @@ impl Live {
     pub fn tell(&self, area: &str) {
         self.hub.tell(&self.who, json!({"news": area}));
     }
+}
+
+pub use accounts_signin::copilot_token;
+pub use accounts_store::print_key as provider_key;
+pub use team::words;
+
+pub fn background(server: &Arc<Server>) {
+    tokio::spawn(texts_bot::run(server.clone()));
+    tokio::spawn(push::watch(server.clone(), server.hub.news()));
 }

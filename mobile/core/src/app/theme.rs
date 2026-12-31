@@ -28,6 +28,8 @@ pub struct Theme {
     pub thick: Color,
     pub active: Color,
     pub side: Color,
+    pub wave: &'static str,
+    pub solid: bool,
 }
 
 pub const DARK: Theme = Theme {
@@ -54,6 +56,8 @@ pub const DARK: Theme = Theme {
     thick: crate::ui::rgba(38, 38, 40, 0.78),
     active: hex(0x1c1c1c),
     side: hex(0x1a1a1a),
+    wave: "blue",
+    solid: false,
 };
 
 pub const LIGHT: Theme = Theme {
@@ -80,6 +84,8 @@ pub const LIGHT: Theme = Theme {
     thick: crate::ui::rgba(248, 248, 250, 0.84),
     active: hex(0xececee),
     side: hex(0xf7f7f7),
+    wave: "blue",
+    solid: false,
 };
 
 impl Theme {
@@ -111,11 +117,12 @@ pub struct Wall {
     pub dim: f32,
     pub blur: f32,
     pub grain: f32,
+    pub take: bool,
 }
 
 impl Default for Wall {
     fn default() -> Self {
-        Self { name: "vouy".into(), photo: None, dim: 0., blur: 0., grain: 0. }
+        Self { name: "plain".into(), photo: None, dim: 0., blur: 0., grain: 0., take: false }
     }
 }
 
@@ -130,6 +137,13 @@ pub struct Style {
     pub scale: f32,
     pub haptics: bool,
     pub waves: bool,
+    pub bubble: Option<u32>,
+    pub dots: String,
+    pub letters: bool,
+    pub less_motion: bool,
+    pub solid: bool,
+    pub crew_move: bool,
+    pub crew_dots: bool,
 }
 
 impl Default for Style {
@@ -143,6 +157,13 @@ impl Default for Style {
             scale: 1.,
             haptics: true,
             waves: true,
+            bubble: None,
+            dots: "blue".into(),
+            letters: false,
+            less_motion: false,
+            solid: false,
+            crew_move: true,
+            crew_dots: true,
         }
     }
 }
@@ -161,5 +182,30 @@ pub fn theme(style: &Style, system_dark: bool) -> Theme {
     if let Some(c) = style.accent {
         t.info = Color(c);
     }
+    if style.wall.take
+        && let Some(c) = wall_colour(&style.wall)
+    {
+        t.info = c;
+    }
+    if let Some(c) = style.bubble {
+        t.bub = Color(c);
+    }
+    t.wave = match style.dots.as_str() {
+        "critic" => "critic",
+        "scout" => "scout",
+        "tester" => "tester",
+        _ => "blue",
+    };
+    t.solid = style.solid;
     t
+}
+
+pub fn wall_colour(wall: &Wall) -> Option<Color> {
+    match (&wall.photo, wall.name.as_str()) {
+        (Some(p), _) if p == "asset:demo-photo" => Some(hex(0xf2b48c)),
+        (Some(_), _) => None,
+        (None, "vouy") => Some(hex(0x7a8cff)),
+        (None, "peaks" | "arches") => Some(hex(0xc8ccd6)),
+        _ => None,
+    }
 }

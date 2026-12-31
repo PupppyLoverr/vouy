@@ -18,6 +18,7 @@ struct Board: Codable, Hashable, Sendable {
         var name: String = ""
         var picture: String = ""
         var line: String = ""
+        var tint: String = ""
         var link: String = ""
     }
 

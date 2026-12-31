@@ -39,6 +39,7 @@ struct Engine {
     to: Mutex<Option<mpsc::UnboundedSender<String>>>,
     waiting: Waiting,
     next: AtomicU64,
+    pid: Option<u32>,
 }
 
 impl Engine {
@@ -50,6 +51,7 @@ impl Engine {
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.arg("acp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("The engine didn't start: {e}"))?;
+        let pid = child.id();
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let mut lines = BufReader::new(child.stdout.take().ok_or("no stdout")?).split(b'\n');
         let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -96,7 +98,7 @@ impl Engine {
             }
             let _ = timeout(Duration::from_secs(5), reader).await;
         });
-        Ok(Self { to: Mutex::new(Some(to)), waiting, next: AtomicU64::new(1) })
+        Ok(Self { to: Mutex::new(Some(to)), waiting, next: AtomicU64::new(1), pid })
     }
 
     fn write(&self, line: String) -> Result<(), String> {
@@ -120,10 +122,14 @@ impl Engine {
         }
     }
 
-    async fn hello(&self) -> Result<(), String> {
+    async fn hello(&self, words: &str) -> Result<(), String> {
+        let mut caps = json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}});
+        if !words.is_empty() {
+            caps["libvouy"] = json!({"instructions": words});
+        }
         self.call("initialize", json!({
             "protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "session": {"notices": {}}, "_meta": {"vouy": {"configOptionUpdates": true}}},
+            "clientCapabilities": caps,
             "clientInfo": {"name": "vouy-server", "title": "Vouy server", "version": env!("CARGO_PKG_VERSION")},
         })).await.map(drop)
     }
@@ -254,8 +260,9 @@ impl Run {
         i.over = true;
         i.asks.clear();
         i.failed = !i.prompts.is_empty();
-        if !i.prompts.is_empty() {
+        if i.failed {
             self.mark_end(&i);
+            crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &Err(words.clone()));
         }
         i.prompts.clear();
         self.say(json!({"run": self.id, "over": true, "error": words}));
@@ -339,6 +346,7 @@ impl Run {
         i.failed = got.is_err();
         i.quiet_since = Instant::now();
         self.mark_end(&i);
+        crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &got);
         self.say(match got {
             Ok(v) => json!({"run": self.id, "turn": "end", "stopReason": v["stopReason"]}),
             Err(e) => json!({"run": self.id, "turn": "end", "error": e}),
@@ -358,10 +366,12 @@ impl Run {
     fn answer(&self, ask: &str, option: &str, name: &str) -> Result<Value, String> {
         let mut i = lock(&self.inner);
         let Some(open) = i.asks.get(ask) else { return Ok(json!({"gone": true})) };
-        if !open.msg["options"].as_array().into_iter().flatten().any(|o| o["optionId"] == option) {
+        let typed = option.starts_with("__text__:") && open.msg["toolCall"]["_meta"]["vouy"]["question"] == true;
+        if !typed && !open.msg["options"].as_array().into_iter().flatten().any(|o| o["optionId"] == option) {
             return Err("That is not one of the choices.".into());
         }
         self.engine.write(json!({"jsonrpc": "2.0", "id": open.engine_id, "result": {"outcome": {"outcome": "selected", "optionId": option}}}).to_string())?;
+        crate::phone::sessions::answered(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &open.msg, option, name);
         i.asks.remove(ask);
         self.say(json!({"run": self.id, "ask": ask, "open": false, "by": name}));
         self.row(&i);
@@ -444,8 +454,38 @@ impl Hub {
         self.working_in(&cwd, "").then(|| "A task is working in this folder. Try again when it finishes.".into())
     }
 
+    pub fn news(&self) -> broadcast::Receiver<(String, Arc<str>)> {
+        self.news.subscribe()
+    }
+
+    pub fn asking(&self, run: &str) -> Option<(bool, Value)> {
+        let r = lock(&self.runs).get(run).cloned()?;
+        let i = lock(&r.inner);
+        let ask = i.asks.iter().next().map(|(n, a)| json!({"ask": n, "tool": a.msg["toolCall"], "options": a.msg["options"]}));
+        Some((i.watchers > 0, ask.unwrap_or_default()))
+    }
+
+    pub fn peek(&self, who: &WsIdentity) -> Vec<(Value, Vec<(String, Value)>, Option<Value>, Option<u32>)> {
+        lock(&self.runs).values().filter(|r| r.owner == owner(who)).map(|r| {
+            let i = lock(&r.inner);
+            let plan = i.log.iter().rev().find(|l| l.1.contains("\"sessionUpdate\":\"plan\"") || (l.1.contains("\"name\":\"update_plan\"") && l.1.contains("\"rawInput\""))).and_then(|l| serde_json::from_str(&l.1).ok());
+            (i.row(&r.id), i.asks.iter().map(|(n, a)| (n.clone(), a.msg.clone())).collect(), plan, r.engine.pid)
+        }).collect()
+    }
+
+    pub async fn call(&self, run: &str, who: &WsIdentity, method: &str, mut params: Value) -> Result<Value, String> {
+        let r = self.get(run, &owner(who))?;
+        params["sessionId"] = json!(lock(&r.inner).session);
+        r.engine.call(method, params).await
+    }
+
     fn get(&self, id: &str, owner: &str) -> Result<Arc<Run>, String> {
         lock(&self.runs).get(id).filter(|r| r.owner == owner).cloned().ok_or_else(|| "This task closed. Open it again.".into())
+    }
+
+    pub fn close(&self, who: &WsIdentity, session: &str) -> bool {
+        let id = lock(&self.runs).values().find(|r| r.owner == owner(who) && lock(&r.inner).session == session).map(|r| r.id.clone());
+        id.inspect(|id| self.drop_run(id)).is_some()
     }
 
     fn drop_run(&self, id: &str) {
@@ -528,7 +568,7 @@ impl Hub {
             run.heard(v);
         }
         let opened = async {
-            run.engine.hello().await?;
+            run.engine.hello(&crate::phone::words(server, who)).await?;
             match session {
                 None => run.engine.call("session/new", json!({"cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true}}})).await,
                 Some(s) => run.engine.call("session/load", json!({"sessionId": s, "cwd": cwd, "mcpServers": [], "_meta": {"vouy": {"profileMcpServers": true, "historyPages": true}}})).await,
@@ -554,6 +594,7 @@ impl Hub {
             if i.session.is_empty() || i.over {
                 return Err("The engine stopped.".into());
             }
+            crate::phone::sessions::opened(&server.config.data, &i.session, &run.owner);
         }
         lock(&self.runs).insert(id, run.clone());
         Ok(run)
@@ -561,6 +602,9 @@ impl Hub {
 
     async fn open(self: &Arc<Self>, server: &Arc<Server>, who: &WsIdentity, session: &str, cwd: &str) -> Result<Arc<Run>, String> {
         let _one = self.opening.lock().await;
+        if !crate::phone::sessions::may_open(&server.config.data, session, &owner(who)) {
+            return Err("This task is not there anymore.".into());
+        }
         let found = lock(&self.runs).values().find(|r| lock(&r.inner).session == session).cloned();
         if let Some(run) = found {
             if run.owner != owner(who) {
@@ -585,7 +629,7 @@ impl Hub {
         let mut slot = self.lister.lock().await;
         if slot.as_ref().is_none_or(|l| lock(&l.engine.waiting).is_none()) {
             let engine = Arc::new(Engine::start(server, |_, _| {})?);
-            engine.hello().await?;
+            engine.hello("").await?;
             *slot = Some(Lister { engine, used: Instant::now() });
         }
         let lister = slot.as_mut().ok_or("no engine")?;
@@ -614,11 +658,38 @@ impl Hub {
         if cursor.is_none() {
             rows.splice(0..0, live.into_values().filter(|r| r["title"].is_string()));
         }
+        crate::phone::sessions::dress(server, &owner(who), &mut rows);
         Ok(json!({"sessions": rows, "next": got["nextCursor"]}))
+    }
+
+    pub(crate) async fn job(self: &Arc<Self>, server: &Arc<Server>, who: &WsIdentity, cwd: &str, model: &str, title: &str, text: &str) -> Result<(String, String, Value, broadcast::Receiver<Arc<str>>), String> {
+        let run = self.start(server, who, None, cwd).await?;
+        let (session, options) = { let i = lock(&run.inner); (i.session.clone(), i.options.clone()) };
+        if let Some(c) = options.as_array().into_iter().flatten().find(|c| c["category"] == "model").filter(|_| !model.is_empty()) {
+            let _ = run.engine.call("session/set_config_option", json!({"sessionId": session, "configId": c["id"], "value": model})).await;
+        }
+        let _ = run.engine.call("_vouy/session/rename", json!({"sessionId": session, "title": title})).await;
+        lock(&run.inner).title = Some(title.into());
+        let rx = run.out.subscribe();
+        run.prompt("", &json!([{"type": "text", "text": text}]), who.clone())?;
+        Ok((run.id.clone(), session, options, rx))
+    }
+
+    pub(crate) fn decide(&self, run: &str, who: &WsIdentity, ask: &str, option: &str) -> Result<Value, String> {
+        self.get(run, &owner(who))?.answer(ask, option, "Vouy")
+    }
+
+    pub(crate) fn halt(&self, run: &str, who: &WsIdentity) -> Result<Value, String> {
+        self.get(run, &owner(who))?.stop()
+    }
+
+    pub(crate) fn tell_owner(&self, owner: &str, news: Value) {
+        let _ = self.news.send((owner.to_string(), news.to_string().into()));
     }
 
     pub async fn sweep(self: Arc<Self>, server: Arc<Server>) {
         let mut tick = tokio::time::interval(SWEEP);
+        crate::phone::background(&server);
         loop {
             tick.tick().await;
             let gone: Vec<String> = lock(&self.runs).values().filter(|r| {

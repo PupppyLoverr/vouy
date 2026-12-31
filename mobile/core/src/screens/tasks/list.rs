@@ -47,6 +47,9 @@ impl Tasks {
 
 impl Screen for Tasks {
     fn view(&mut self, cx: &mut Cx) -> Node {
+        if let Some(page) = super::super::home::tasks_state(cx) {
+            return page;
+        }
         let t = cx.t;
         let (mut open, mut rest): (Vec<TaskRow>, Vec<TaskRow>) =
             cx.tasks().into_iter().filter(|r| !r.more.archived).partition(|r| matches!(r.state, TaskState::Waiting | TaskState::Working));
