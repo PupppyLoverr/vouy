@@ -1,0 +1,850 @@
+mod ask;
+mod device;
+mod draft;
+mod part;
+mod route;
+mod theme;
+
+use std::any::Any;
+use std::collections::{HashMap, HashSet};
+use std::ops::{Deref, DerefMut};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+
+use crate::core::{Core, CoreListener, CoreResult, KeyVault, ServerView, Task, TaskRow, now};
+use crate::ui::html::{Place, body};
+use crate::ui::layout::base_font;
+use crate::ui::text::{Shaper, set_ruler};
+use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said};
+
+pub use ask::Asked;
+pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep};
+pub use draft::{Attached, Draft};
+pub use part::{Part, Parts};
+pub use route::Route;
+pub use theme::{CrewStyle, DARK, LIGHT, Mode, Style, Theme, Wall};
+
+pub trait Screen: Any + Send {
+    fn view(&mut self, cx: &mut Cx) -> Node;
+
+    fn open(&mut self, _cx: &mut Cx) {}
+
+    fn close(&mut self, _cx: &mut Cx) {}
+
+    fn event(&mut self, _cx: &mut Cx, _event: &Event) {}
+
+    fn dark(&self, cx: &App) -> bool {
+        cx.t.dark
+    }
+
+    fn swipes(&self) -> bool {
+        true
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut App) + Send>;
+
+struct Queue {
+    jobs: Mutex<Vec<Job>>,
+    woken: AtomicBool,
+    host: Arc<dyn Host>,
+}
+
+impl Queue {
+    fn post(&self, job: Job) {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).push(job);
+        if !self.woken.swap(true, Ordering::AcqRel) {
+            self.host.wake();
+        }
+    }
+
+    fn take(&self) -> Vec<Job> {
+        self.woken.store(false, Ordering::Release);
+        std::mem::take(&mut *self.jobs.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+struct Ears(Arc<Queue>);
+
+impl CoreListener for Ears {
+    fn servers_changed(&self) {
+        self.0.post(Box::new(App::dirty));
+    }
+
+    fn tasks_changed(&self) {
+        self.0.post(Box::new(App::dirty));
+    }
+
+    fn task_changed(&self, _: String) {
+        self.0.post(Box::new(App::dirty));
+    }
+
+    fn news(&self, server: String, area: String) {
+        self.0.post(Box::new(move |app| {
+            app.answers.forget(&server, &area);
+            app.dirty();
+        }));
+    }
+}
+
+struct Keys(Arc<dyn Host>);
+
+impl KeyVault for Keys {
+    fn get(&self, server: String) -> Option<String> {
+        self.0.key_get(server)
+    }
+
+    fn set(&self, server: String, key: String) -> bool {
+        self.0.key_set(server, key)
+    }
+
+    fn remove(&self, server: String) {
+        self.0.key_remove(server);
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Here {
+    pub server: Option<String>,
+    pub cwd: Option<String>,
+    pub welcomed: bool,
+}
+
+impl Part for Here {
+    const NAME: &'static str = "here";
+}
+
+struct Surface {
+    route: Option<Route>,
+    how: How,
+    screen: Box<dyn Screen>,
+    canvas: Canvas,
+    last: Option<Node>,
+    dirty: bool,
+    ease: Ease,
+    dark: Option<bool>,
+    again: Option<Instant>,
+}
+
+pub struct App {
+    pub core: Arc<Core>,
+    pub t: Theme,
+    pub room: Room,
+    pub keyboard: f32,
+    pub still: bool,
+    pub tablet: bool,
+    zone: i32,
+    pub parts: Parts,
+    pub drafts: HashMap<String, Draft>,
+    pub cache: PathBuf,
+    pub device: String,
+    answers: ask::Answers,
+    queue: Arc<Queue>,
+    system_dark: bool,
+    epoch: u64,
+    surfaces: HashMap<u32, Surface>,
+    roots: Vec<u32>,
+    stack: Vec<u32>,
+    gone: HashSet<u32>,
+    next: u32,
+    shaper: Shaper,
+    sent: HashSet<u32>,
+    cmds: Vec<Cmd>,
+    waiting: usize,
+}
+
+pub struct Cx<'a> {
+    pub app: &'a mut App,
+    pub at: u32,
+}
+
+impl Deref for Cx<'_> {
+    type Target = App;
+
+    fn deref(&self) -> &App {
+        self.app
+    }
+}
+
+impl DerefMut for Cx<'_> {
+    fn deref_mut(&mut self) -> &mut App {
+        self.app
+    }
+}
+
+impl App {
+    pub fn new(host: Arc<dyn Host>, dir: &str, cache: &str, device: &str) -> CoreResult<Self> {
+        let ruler = host.clone();
+        set_ruler(Box::new(move |t, face, size| ruler.measure(t.into(), matches!(face, Face::Mono | Face::MonoMedium), size)));
+        let queue = Arc::new(Queue { jobs: Mutex::default(), woken: AtomicBool::new(false), host: host.clone() });
+        let core = Core::new(dir.into(), Arc::new(Keys(host)), Arc::new(Ears(queue.clone())))?;
+        let _ = std::fs::create_dir_all(cache);
+        let mut app = Self {
+            core,
+            t: DARK,
+            room: Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() },
+            keyboard: 0.,
+            still: false,
+            tablet: false,
+            zone: 0,
+            parts: Parts::open(PathBuf::from(dir).join("app.json")),
+            drafts: HashMap::new(),
+            cache: cache.into(),
+            device: device.into(),
+            answers: ask::Answers::default(),
+            queue,
+            system_dark: true,
+            epoch: 0,
+            surfaces: HashMap::new(),
+            roots: Vec::new(),
+            stack: Vec::new(),
+            gone: HashSet::new(),
+            next: 1,
+            shaper: Shaper::default(),
+            sent: HashSet::new(),
+            cmds: Vec::new(),
+            waiting: 0,
+        };
+        app.restyle();
+        Ok(app)
+    }
+
+    pub fn style(&mut self) -> Style {
+        self.parts.get::<Style>().clone()
+    }
+
+    pub fn set_style(&mut self, change: impl FnOnce(&mut Style)) {
+        let was = self.style().mode;
+        self.parts.set::<Style>(change);
+        self.restyle();
+        let now = self.style().mode;
+        if was != now {
+            self.cmd(Cmd::Theme {
+                dark: match now {
+                    Mode::System => None,
+                    Mode::Dark => Some(true),
+                    Mode::Light => Some(false),
+                },
+            });
+        }
+    }
+
+    fn restyle(&mut self) {
+        let style = self.style();
+        self.t = theme::theme(&style, self.system_dark);
+        self.epoch += 1;
+        self.dirty();
+    }
+
+    pub fn dirty(&mut self) {
+        self.surfaces.values_mut().for_each(|s| s.dirty = true);
+    }
+
+    pub fn cmd(&mut self, cmd: Cmd) {
+        self.cmds.push(cmd);
+    }
+
+    pub fn tap(&mut self, tap: Tap) {
+        if self.style().haptics {
+            self.cmd(Cmd::Haptic { tap });
+        }
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>) {
+        self.cmd(Cmd::Toast { text: text.into(), bad: false });
+    }
+
+    pub fn sorry(&mut self, text: impl Into<String>) {
+        self.cmd(Cmd::Toast { text: text.into(), bad: true });
+    }
+
+    pub fn copy(&mut self, text: impl Into<String>) {
+        self.cmd(Cmd::Copy { text: text.into() });
+        self.toast("Copied");
+    }
+
+    pub fn now(&self) -> i64 {
+        now()
+    }
+
+    pub fn zone(&self) -> i64 {
+        if self.demo() { 0 } else { self.zone.into() }
+    }
+
+    pub fn demo(&self) -> bool {
+        self.core.servers().iter().any(|s| s.id == crate::demo::ID)
+    }
+
+    pub fn servers(&self) -> Vec<ServerView> {
+        self.core.servers()
+    }
+
+    pub fn here(&mut self) -> String {
+        let all = self.core.servers();
+        let want = self.parts.get::<Here>().server.clone();
+        want.filter(|w| all.iter().any(|s| s.id == *w)).or_else(|| all.first().map(|s| s.id.clone())).unwrap_or_default()
+    }
+
+    pub fn go_to_server(&mut self, id: &str) {
+        self.parts.set::<Here>(|h| h.server = Some(id.into()));
+        self.dirty();
+    }
+
+    pub fn tasks(&self) -> Vec<TaskRow> {
+        self.core.tasks()
+    }
+
+    pub fn task(&self, id: &str) -> Option<Arc<Task>> {
+        self.core.open_task(id.into()).ok()
+    }
+
+    pub fn draft(&mut self, key: &str) -> &mut Draft {
+        self.drafts.entry(key.into()).or_default()
+    }
+
+    pub fn get<T: DeserializeOwned + Send + Sync + 'static>(&mut self, op: &str, args: Value) -> Asked<T> {
+        let server = self.here();
+        self.get_at(&server, op, args)
+    }
+
+    pub fn get_at<T: DeserializeOwned + Send + Sync + 'static>(&mut self, server: &str, op: &str, args: Value) -> Asked<T> {
+        if server.is_empty() {
+            return Asked { data: None, error: Some("Connect your server first.".into()), busy: false };
+        }
+        let key = ask::name(server, op, &args);
+        let (asked, wants) = self.answers.read(&key, now());
+        if wants {
+            let work = self.core.call(server, with_op(args, op));
+            self.spawn(work, move |app, got| {
+                let changed = app.answers.store(&key, got, now());
+                if changed {
+                    app.dirty();
+                }
+            });
+        }
+        asked
+    }
+
+    pub fn guess(&mut self, op: &str, args: &Value, change: impl FnOnce(&mut Value)) {
+        let key = ask::name(&self.here(), op, args);
+        self.answers.change(&key, change);
+        self.dirty();
+    }
+
+    pub fn forget(&mut self, area: &str) {
+        let server = self.here();
+        self.answers.forget(&server, area);
+        self.dirty();
+    }
+
+    fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
+        let queue = self.queue.clone();
+        self.waiting += 1;
+        self.core.handle().spawn(async move {
+            let got = work.await;
+            queue.post(Box::new(move |app| {
+                app.waiting -= 1;
+                then(app, got);
+            }));
+        });
+    }
+
+    fn at_top(&self) -> Option<u32> {
+        self.stack.last().copied()
+    }
+
+    fn visible(&self) -> Vec<u32> {
+        let from = self.stack.iter().rposition(|id| self.surfaces.get(id).is_some_and(|s| !s.how.over())).unwrap_or(0);
+        self.stack[from..].to_vec()
+    }
+
+    pub fn open(&mut self, route: Route) {
+        let how = route.how();
+        if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route)) {
+            return;
+        }
+        if how == How::Root {
+            return self.root(route);
+        }
+        let screen = route.build();
+        self.put(Some(route), how, screen);
+    }
+
+    pub fn present(&mut self, screen: impl Screen, how: How) {
+        self.put(None, how, Box::new(screen));
+    }
+
+    fn put(&mut self, route: Option<Route>, how: How, screen: Box<dyn Screen>) -> u32 {
+        let id = self.next;
+        self.next += 1;
+        let ease = Ease::None;
+        self.surfaces.insert(id, Surface { route, how, screen, canvas: Canvas::default(), last: None, dirty: true, ease, dark: None, again: None });
+        if how != How::Root {
+            self.stack.push(id);
+        }
+        self.with(id, |s, cx| s.open(cx));
+        self.draw(id);
+        if let Some(s) = self.surfaces.get(&id) {
+            let (dark, swipe) = (s.screen.dark(self), s.screen.swipes());
+            if how != How::Root {
+                self.cmd(Cmd::Open { surface: id, how, dark, swipe });
+            }
+        }
+        id
+    }
+
+    fn root(&mut self, route: Route) {
+        let old: Vec<u32> = self.stack.iter().skip(1).copied().collect();
+        old.into_iter().rev().for_each(|id| self.close_one(id));
+        let found = self.roots.iter().copied().find(|id| self.surfaces.get(id).is_some_and(|s| s.route.as_ref() == Some(&route)));
+        let id = found.unwrap_or_else(|| {
+            let screen = route.build();
+            let id = self.put(Some(route), How::Root, screen);
+            self.roots.push(id);
+            id
+        });
+        self.stack = vec![id];
+        self.draw(id);
+        let dark = self.surfaces.get(&id).is_none_or(|s| s.screen.dark(self));
+        self.cmd(Cmd::Root { surface: id, dark });
+    }
+
+    fn close_one(&mut self, id: u32) {
+        self.stack.retain(|s| *s != id);
+        self.cmd(Cmd::Close { surface: id });
+        self.drop_one(id);
+    }
+
+    fn drop_one(&mut self, id: u32) {
+        self.stack.retain(|s| *s != id);
+        match self.surfaces.remove(&id) {
+            Some(mut s) => s.screen.close(&mut Cx { app: self, at: id }),
+            None => _ = self.gone.insert(id),
+        }
+        self.dirty();
+    }
+
+    pub fn close_from(&mut self, id: u32) {
+        let Some(at) = self.stack.iter().position(|s| *s == id).filter(|at| *at > 0) else { return };
+        let old = self.stack[at..].to_vec();
+        old.into_iter().rev().for_each(|id| self.close_one(id));
+    }
+
+    pub fn close_over(&mut self) {
+        while let Some(id) = self.at_top().filter(|id| self.surfaces.get(id).is_none_or(|s| s.how.over()) && self.stack.len() > 1) {
+            self.close_one(id);
+        }
+    }
+
+    fn with<R>(&mut self, id: u32, f: impl FnOnce(&mut dyn Screen, &mut Cx) -> R) -> Option<R> {
+        let mut s = self.surfaces.remove(&id)?;
+        let out = f(&mut *s.screen, &mut Cx { app: self, at: id });
+        if self.gone.remove(&id) {
+            s.screen.close(&mut Cx { app: self, at: id });
+        } else {
+            self.surfaces.insert(id, s);
+        }
+        Some(out)
+    }
+
+    fn run(&mut self, id: u32, act: &Act, said: &Said) {
+        self.with(id, |s, cx| {
+            let any: &mut dyn Any = s;
+            act(any, cx, said);
+        });
+        self.dirty();
+    }
+
+    fn draw(&mut self, id: u32) {
+        let Some(mut s) = self.surfaces.remove(&id) else { return };
+        s.dirty = false;
+        let node = s.screen.view(&mut Cx { app: self, at: id });
+        self.paint(id, &mut s, node);
+        self.surfaces.insert(id, s);
+    }
+
+    fn paint(&mut self, id: u32, s: &mut Surface, node: Node) {
+        let mut patch = s.canvas.draw(&node, self.room.w, self.room.h, &base_font(self.t.text), self.epoch, &mut self.shaper);
+        s.last = Some(node);
+        patch.shapes = s.canvas.shapes(&patch, &mut self.sent);
+        patch.ease = std::mem::take(&mut s.ease);
+        let dark = s.screen.dark(self);
+        if s.dark.replace(dark).is_some_and(|was| was != dark) {
+            self.cmd(Cmd::Bars { surface: id, dark });
+        }
+        if patch.order.is_some() || !patch.put.is_empty() || !patch.gone.is_empty() || !patch.nudges.is_empty() {
+            self.cmd(Cmd::Draw { surface: id, patch });
+        }
+    }
+
+    fn redraw(&mut self, id: u32) {
+        let Some(mut s) = self.surfaces.remove(&id) else { return };
+        if let Some(node) = s.last.take() {
+            self.paint(id, &mut s, node);
+        }
+        self.surfaces.insert(id, s);
+    }
+
+    fn flush(&mut self) -> Vec<Cmd> {
+        for _ in 0..6 {
+            let old: Vec<u32> = self.visible().into_iter().filter(|id| self.surfaces.get(id).is_some_and(|s| s.dirty)).collect();
+            if old.is_empty() {
+                break;
+            }
+            old.into_iter().for_each(|id| self.draw(id));
+        }
+        std::mem::take(&mut self.cmds)
+    }
+
+    fn work(&mut self) {
+        loop {
+            let jobs = self.queue.take();
+            if jobs.is_empty() {
+                break;
+            }
+            jobs.into_iter().for_each(|j| j(self));
+        }
+    }
+
+    pub fn event(&mut self, event: Event) -> Vec<Cmd> {
+        self.work();
+        match event {
+            Event::Start { room, dark, still, tablet, zone, screen } => {
+                (self.room, self.system_dark, self.still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
+                self.restyle();
+                match screen {
+                    Some(name) => crate::screens::preview(&name, self),
+                    None if self.core.servers().is_empty() => self.open(Route::Welcome),
+                    None => self.open(Route::Home),
+                }
+            }
+            Event::Room { room } => {
+                self.room = room;
+                self.epoch += 1;
+                self.dirty();
+            }
+            Event::Dark { on } => {
+                self.system_dark = on;
+                self.restyle();
+            }
+            Event::Still { on } => self.still = on,
+            Event::Zone { seconds } => {
+                self.zone = seconds;
+                self.dirty();
+            }
+            Event::Keyboard { h } => {
+                self.keyboard = h;
+                self.dirty();
+                self.surfaces.values_mut().for_each(|s| s.ease = Ease::Keyboard);
+            }
+            Event::Woke => {}
+            Event::Front => {
+                self.core.on_foreground();
+                self.each(&Event::Front);
+            }
+            Event::Back => {
+                self.each(&Event::Back);
+                self.core.on_background();
+            }
+            Event::Did { surface, item, what } => self.did(surface, item, what),
+            Event::Peek { surface } => {
+                if self.surfaces.get(&surface).is_some_and(|s| s.dirty) {
+                    self.draw(surface);
+                }
+            }
+            Event::Gone { surface } => self.drop_one(surface),
+            Event::Url { url } => crate::screens::url(&url, self),
+            Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
+            event @ (Event::Token { .. } | Event::Allowed { .. } | Event::Unlocked { .. }) => {
+                crate::screens::heard(&event, self);
+                self.each(&event);
+            }
+            event => {
+                if let Some(id) = self.at_top() {
+                    self.with(id, |s, cx| s.event(cx, &event));
+                }
+                self.dirty();
+            }
+        }
+        self.flush()
+    }
+
+    fn each(&mut self, event: &Event) {
+        for id in self.stack.clone() {
+            self.with(id, |s, cx| s.event(cx, event));
+        }
+        self.dirty();
+    }
+
+    fn did(&mut self, surface: u32, item: u64, what: Did) {
+        let mut said = Said::default();
+        let on = match what {
+            Did::Tap => On::Tap,
+            Did::Hold => On::Hold,
+            Did::Swipe { n } => On::Swipe(n),
+            Did::Drag { drag } => {
+                said.drag = drag;
+                On::Drag
+            }
+            Did::Pinch { drag } => {
+                said.drag = drag;
+                On::Pinch
+            }
+            Did::Text { text } => {
+                said.text = text;
+                On::Text
+            }
+            Did::Submit => On::Submit,
+            Did::Focus { on } => {
+                said.on = on;
+                On::Focus
+            }
+            Did::Toggle { on } => {
+                said.on = on;
+                On::Toggle
+            }
+            Did::Roll { at, hand } => {
+                said.n = at;
+                let Some(s) = self.surfaces.get_mut(&surface) else { return };
+                if s.canvas.rolled(item, at, hand) && !s.dirty {
+                    self.redraw(surface);
+                }
+                On::Scrolled
+            }
+            Did::Top => On::Top,
+            Did::End => On::End,
+            Did::Pull => On::Pull,
+            Did::Scan { text } => {
+                said.text = text;
+                On::Scan
+            }
+            Did::Page { url, title, loading, back, forward } => {
+                (said.text, said.more, said.on) = (url, title, loading);
+                said.n = f32::from(u8::from(back) + 2 * u8::from(forward));
+                On::Page
+            }
+            Did::Console { level, text } | Did::Part { path: level, text } => {
+                (said.more, said.text) = (level, text);
+                On::Page
+            }
+            Did::Snapshot { path } => {
+                (said.more, said.text) = ("snapshot".into(), path);
+                On::Page
+            }
+            Did::Link { url } => {
+                said.text = url.clone();
+                if self.surfaces.get(&surface).is_none_or(|s| s.canvas.act(item, On::Link).is_none()) {
+                    return self.cmd(Cmd::Visit { url });
+                }
+                On::Link
+            }
+        };
+        let Some(act) = self.surfaces.get(&surface).and_then(|s| s.canvas.act(item, on)) else { return };
+        self.run(surface, &act, &said);
+    }
+
+    pub fn settle(&mut self, most: Duration) -> Vec<Cmd> {
+        let end = Instant::now() + most;
+        let mut quiet = Instant::now();
+        let mut out = self.flush();
+        while Instant::now() < end {
+            let jobs = self.queue.take();
+            if !jobs.is_empty() || self.waiting > 0 {
+                quiet = Instant::now();
+            }
+            jobs.into_iter().for_each(|j| j(self));
+            out.extend(self.flush());
+            if quiet.elapsed() > Duration::from_millis(60) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        out
+    }
+
+    pub fn layers(&self, assets: &str) -> Vec<String> {
+        self.visible()
+            .iter()
+            .filter_map(|id| self.surfaces.get(id))
+            .map(|s| body(&s.canvas.list(), &Place { assets, offset: &|item| s.canvas.offset(item) }))
+            .collect()
+    }
+
+    pub fn top_canvas(&self) -> Option<&Canvas> {
+        self.surfaces.get(&self.at_top()?).map(|s| &s.canvas)
+    }
+
+    pub fn press(&mut self, words: &str) -> bool {
+        let Some(id) = self.at_top() else { return false };
+        let Some(item) = self.surfaces.get(&id).and_then(|s| s.canvas.find(words)) else { return false };
+        let on = self.surfaces.get(&id).is_some_and(|s| s.canvas.act(item, On::Tap).is_some());
+        self.did(id, item, if on { Did::Tap } else { Did::Toggle { on: true } });
+        self.dirty();
+        self.flush();
+        true
+    }
+
+    pub fn top_route(&self) -> Option<Route> {
+        self.surfaces.get(&self.at_top()?)?.route.clone()
+    }
+}
+
+fn with_op(args: Value, op: &str) -> Value {
+    let mut ask = if args.is_object() { args } else { json!({}) };
+    ask["op"] = json!(op);
+    ask
+}
+
+impl Cx<'_> {
+    pub fn back(&mut self) {
+        let at = self.at;
+        self.app.close_from(at);
+    }
+
+    pub fn swap(&mut self, route: Route) {
+        self.back();
+        self.app.open(route);
+    }
+
+    pub fn ease(&mut self, ease: Ease) {
+        self.app.surfaces.values_mut().for_each(|s| s.ease = ease);
+        self.app.dirty();
+    }
+
+    pub fn post<S: Screen>(&mut self, op: &str, args: Value, then: impl FnOnce(&mut S, &mut Cx, Result<Value, String>) + Send + 'static) {
+        let server = self.here();
+        self.post_at(&server, op, args, then);
+    }
+
+    pub fn post_at<S: Screen>(
+        &mut self,
+        server: &str,
+        op: &str,
+        args: Value,
+        then: impl FnOnce(&mut S, &mut Cx, Result<Value, String>) + Send + 'static,
+    ) {
+        let work = self.core.call(server, with_op(args, op));
+        let (server, area) = (server.to_string(), op.split('.').next().unwrap_or(op).to_string());
+        self.wait(work, move |s: &mut S, cx, got| {
+            cx.answers.forget(&server, &area);
+            then(s, cx, got);
+        });
+    }
+
+    pub fn save(&mut self, op: &str, args: Value) {
+        let server = self.here();
+        let work = self.core.call(&server, with_op(args, op));
+        let area = op.split('.').next().unwrap_or(op).to_string();
+        self.app.spawn(work, move |app, got| {
+            app.answers.forget(&server, &area);
+            if let Err(why) = got {
+                app.sorry(why);
+            }
+            app.dirty();
+        });
+    }
+
+    pub fn wait<S: Screen, T: Send + 'static>(
+        &mut self,
+        work: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut S, &mut Cx, T) + Send + 'static,
+    ) {
+        let at = self.at;
+        self.app.spawn(work, move |app, got| {
+            app.with(at, |s, cx| {
+                let any: &mut dyn Any = s;
+                if let Some(s) = any.downcast_mut::<S>() {
+                    then(s, cx, got);
+                }
+            });
+            app.dirty();
+        });
+    }
+
+    pub fn after<S: Screen>(&mut self, ms: u64, then: impl FnOnce(&mut S, &mut Cx) + Send + 'static) {
+        self.wait(tokio::time::sleep(Duration::from_millis(ms)), move |s: &mut S, cx, ()| then(s, cx));
+    }
+
+    pub fn again(&mut self, ms: u64) {
+        let (at, when) = (self.at, Instant::now() + Duration::from_millis(ms));
+        let queue = self.queue.clone();
+        self.core.handle().spawn(async move {
+            tokio::time::sleep_until(when.into()).await;
+            queue.post(Box::new(move |app| {
+                if let Some(s) = app.surfaces.get_mut(&at)
+                    && s.again.is_none_or(|last| when.saturating_duration_since(last) > Duration::from_millis(ms / 2))
+                {
+                    s.again = Some(when);
+                    s.dirty = true;
+                }
+            }));
+        });
+    }
+
+    pub fn under<S: Screen>(&mut self, f: impl FnOnce(&mut S, &mut Cx)) -> bool {
+        let found = self.stack.iter().rev().copied().find(|id| {
+            self.surfaces.get(id).is_some_and(|s| {
+                let any: &dyn Any = &*s.screen;
+                any.is::<S>()
+            })
+        });
+        let Some(id) = found else { return false };
+        self.app
+            .with(id, |s, cx| {
+                let any: &mut dyn Any = s;
+                if let Some(s) = any.downcast_mut::<S>() {
+                    f(s, cx);
+                }
+            })
+            .is_some()
+    }
+
+    pub fn scroll_to(&mut self, key: u64, at: f32, ease: bool) {
+        let surface = self.at;
+        self.cmd(Cmd::ScrollTo { surface, item: key, at, ease });
+    }
+
+    pub fn blur(&mut self) {
+        self.cmd(Cmd::Blur);
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct Vouy {
+    app: Mutex<App>,
+}
+
+impl Vouy {
+    fn app(&self) -> MutexGuard<'_, App> {
+        self.app.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum StartError {
+    #[error("{reason}")]
+    Failed { reason: String },
+}
+
+#[uniffi::export]
+impl Vouy {
+    #[uniffi::constructor]
+    pub fn new(host: Arc<dyn Host>, dir: String, cache: String, device: String) -> Result<Arc<Self>, StartError> {
+        let app = App::new(host, &dir, &cache, &device).map_err(|e| StartError::Failed { reason: e.to_string() })?;
+        Ok(Arc::new(Self { app: Mutex::new(app) }))
+    }
+
+    pub fn event(&self, event: Event) -> Vec<Cmd> {
+        self.app().event(event)
+    }
+
+    pub fn fonts(&self) -> Vec<Vec<u8>> {
+        crate::ui::text::font_files()
+    }
+}

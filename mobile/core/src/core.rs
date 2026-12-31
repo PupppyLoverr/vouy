@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,12 +21,13 @@ use crate::view::{self, AskView, FileChange, OptionView, PlanStep, Row};
 
 const PING: Duration = Duration::from_secs(15);
 const SILENT: Duration = Duration::from_secs(50);
+const PATIENCE: Duration = Duration::from_secs(190);
 const CACHED: usize = 100;
 const LIST_PAGES: usize = 4;
 const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
 
-#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum CoreError {
     #[error("{reason}")]
     Failed { reason: String },
@@ -45,21 +47,20 @@ impl From<&str> for CoreError {
     }
 }
 
-#[uniffi::export(with_foreign)]
 pub trait KeyVault: Send + Sync {
     fn get(&self, server: String) -> Option<String>;
     fn set(&self, server: String, key: String) -> bool;
     fn remove(&self, server: String);
 }
 
-#[uniffi::export(with_foreign)]
 pub trait CoreListener: Send + Sync {
     fn servers_changed(&self);
     fn tasks_changed(&self);
     fn task_changed(&self, task: String);
+    fn news(&self, server: String, area: String);
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Connection {
     Connecting,
     Online,
@@ -67,13 +68,13 @@ pub enum Connection {
     Refused { reason: String },
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LinkView {
     pub place: String,
     pub pinned: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ServerView {
     pub id: String,
     pub name: String,
@@ -85,7 +86,7 @@ pub struct ServerView {
     pub agreed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TaskState {
     Idle,
     Working,
@@ -93,7 +94,7 @@ pub enum TaskState {
     Failed,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TaskRow {
     pub id: String,
     pub server: String,
@@ -103,15 +104,31 @@ pub struct TaskRow {
     pub state: TaskState,
     pub detail: Option<String>,
     pub updated: Option<i64>,
+    pub more: RowMore,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RowMore {
+    pub pinned: bool,
+    pub archived: bool,
+    pub question: bool,
+    pub started: Option<i64>,
+    pub files: Option<u32>,
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+    pub why: Option<String>,
+    pub doing: Option<String>,
+    pub from: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct CommandView {
     pub name: String,
     pub detail: String,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug)]
 pub struct TaskView {
     pub id: String,
     pub title: String,
@@ -134,19 +151,19 @@ pub struct TaskView {
     pub note: Option<String>,
 }
 
-#[derive(Clone, uniffi::Record)]
+#[derive(Clone)]
 pub struct Picture {
     pub mime: String,
     pub data: Vec<u8>,
 }
 
-#[derive(Clone, uniffi::Record)]
+#[derive(Clone)]
 pub struct Pick {
     pub option: String,
     pub value: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Answered {
     Sent,
     Late,
@@ -170,6 +187,8 @@ struct Listed {
     state: TaskState,
     detail: Option<String>,
     updated: Option<i64>,
+    #[serde(default)]
+    more: RowMore,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -234,7 +253,6 @@ struct Data {
     note: Option<String>,
 }
 
-#[derive(uniffi::Object)]
 pub struct Task {
     id: String,
     server: Arc<Server>,
@@ -252,7 +270,6 @@ struct Inner {
     rt: tokio::runtime::Handle,
 }
 
-#[derive(uniffi::Object)]
 pub struct Core {
     inner: Arc<Inner>,
     _rt: tokio::runtime::Runtime,
@@ -262,8 +279,23 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn now() -> i64 {
+static SHIFT: AtomicI64 = AtomicI64::new(0);
+static STILL: AtomicI64 = AtomicI64::new(0);
+
+fn real_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+pub fn now() -> i64 {
+    match STILL.load(Ordering::Relaxed) {
+        0 => real_now() + SHIFT.load(Ordering::Relaxed),
+        still => still,
+    }
+}
+
+pub fn play_day(at: Option<i64>, still: bool) {
+    SHIFT.store(at.map_or(0, |at| at - real_now()), Ordering::Relaxed);
+    STILL.store(at.filter(|_| still).unwrap_or(0), Ordering::Relaxed);
 }
 
 fn epoch(iso: &str) -> Option<i64> {
@@ -364,6 +396,14 @@ impl Server {
     }
 }
 
+fn small(v: &Value) -> Option<u32> {
+    v.as_u64().and_then(|n| n.try_into().ok())
+}
+
+fn words(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
+}
+
 fn listed(v: &Value) -> Option<Listed> {
     let ask = (!v["ask"].is_null()).then(|| view::ask("", &json!({"toolCall": v["ask"], "options": []})));
     Some(Listed {
@@ -373,6 +413,18 @@ fn listed(v: &Value) -> Option<Listed> {
         state: state_of(&v["state"]),
         detail: ask.map(|a| a.detail),
         updated: v["epoch"].as_i64().or_else(|| epoch(v["updated"].as_str()?)),
+        more: RowMore {
+            pinned: v["pinned"] == true,
+            archived: v["archived"] == true,
+            question: v["question"] == true || v["ask"]["kind"] == "question",
+            started: v["started"].as_i64(),
+            files: small(&v["files"]),
+            added: small(&v["added"]),
+            removed: small(&v["removed"]),
+            why: words(&v["why"]),
+            doing: words(&v["doing"]),
+            from: words(&v["from"]),
+        },
     })
 }
 
@@ -453,6 +505,9 @@ impl Inner {
                 Some(Waits::Prompt(task, key)) => task.prompted(&key, answer),
                 None => {}
             };
+        }
+        if let Some(area) = v["news"].as_str() {
+            return self.listener.news(server.id(), area.into());
         }
         if !v["list"].is_null() {
             if let Some(mut row) = listed(&v["list"]) {
@@ -868,7 +923,6 @@ fn blocks(text: &str, pictures: &[Picture]) -> Value {
     Value::Array(all)
 }
 
-#[uniffi::export]
 impl Task {
     pub fn id(&self) -> String {
         self.id.clone()
@@ -1039,9 +1093,7 @@ impl Task {
     }
 }
 
-#[uniffi::export]
 impl Core {
-    #[uniffi::constructor]
     pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
@@ -1057,11 +1109,26 @@ impl Core {
         Ok(Arc::new(Self { inner, _rt: rt }))
     }
 
+    pub fn handle(&self) -> tokio::runtime::Handle {
+        self.inner.rt.clone()
+    }
+
+    pub fn call(&self, server: &str, ask: Value) -> impl Future<Output = Result<Value, String>> + Send + use<> {
+        let server = self.inner.server(server);
+        async move {
+            match server {
+                Some(s) => timeout(PATIENCE, s.call(ask)).await.unwrap_or_else(|_| Err("Your server is taking too long to answer.".into())),
+                None => Err("That server was removed.".into()),
+            }
+        }
+    }
+
     pub fn start_demo(&self) {
         if self.inner.server(demo::ID).is_some() {
             return;
         }
-        let server = Server::new(Saved { id: demo::ID.into(), url: String::new(), name: "Demo".into(), provider: None, agreed: true }, Shelf::default());
+        play_day(Some(demo::NOW), false);
+        let server = Server::new(Saved { id: demo::ID.into(), url: String::new(), name: "Office Mac mini".into(), provider: Some("claude".into()), agreed: true }, Shelf::default());
         lock(&self.inner.servers).push(server.clone());
         self.inner.start(server);
     }
@@ -1126,6 +1193,9 @@ impl Core {
 
     pub fn remove_server(&self, id: String) {
         let Some(server) = self.inner.server(&id) else { return };
+        if id == demo::ID {
+            play_day(None, false);
+        }
         *lock(&server.gone) = true;
         server.hang_up.notify_one();
         server.wake.notify_one();
@@ -1156,6 +1226,7 @@ impl Core {
                     state: r.state,
                     detail: r.detail.clone(),
                     updated: r.updated,
+                    more: r.more.clone(),
                 });
             }
         }

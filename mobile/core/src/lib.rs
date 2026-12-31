@@ -1,12 +1,14 @@
-uniffi::setup_scaffolding!("vouy_core");
-
-mod core;
-mod demo;
+pub mod app;
+pub mod core;
+pub mod demo;
+pub mod kit;
 mod link;
-mod markdown;
+pub mod markdown;
+pub mod screens;
 mod session;
-mod view;
+pub mod ui;
+pub mod view;
 
-pub use core::*;
-pub use markdown::{Block, Span, TableRow};
-pub use view::*;
+pub use app::Vouy;
+
+uniffi::setup_scaffolding!("vouy_core");

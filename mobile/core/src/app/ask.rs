@@ -1,0 +1,118 @@
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+const FRESH: i64 = 20;
+const MOST: usize = 300;
+
+pub struct Asked<T> {
+    pub data: Option<Arc<T>>,
+    pub error: Option<String>,
+    pub busy: bool,
+}
+
+impl<T> Asked<T> {
+    pub fn empty() -> Self {
+        Self { data: None, error: None, busy: true }
+    }
+}
+
+#[derive(Default)]
+struct Entry {
+    raw: Option<Value>,
+    typed: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
+    error: Option<String>,
+    at: i64,
+    stale: bool,
+    busy: bool,
+}
+
+#[derive(Default)]
+pub struct Answers {
+    all: HashMap<String, Entry>,
+}
+
+pub fn name(server: &str, op: &str, args: &Value) -> String {
+    format!("{server} {op} {args}")
+}
+
+impl Answers {
+    pub fn read<T: DeserializeOwned + Send + Sync + 'static>(&mut self, key: &str, now: i64) -> (Asked<T>, bool) {
+        if self.all.len() > MOST {
+            let mut ages: Vec<i64> = self.all.values().map(|e| e.at).collect();
+            ages.sort_unstable();
+            let old = ages[ages.len() / 2];
+            self.all.retain(|k, e| e.busy || e.at > old || k == key);
+        }
+        let e = self.all.entry(key.into()).or_insert_with(|| Entry { stale: true, ..Default::default() });
+        let wants = !e.busy && (e.stale || (e.error.is_none() && now - e.at > FRESH));
+        if wants {
+            e.busy = true;
+        }
+        let mut error = e.error.clone();
+        let data = match e.typed.get(&TypeId::of::<T>()) {
+            Some(d) => d.clone().downcast::<T>().ok(),
+            None => match e.raw.as_ref().map(|raw| serde_json::from_value::<T>(raw.clone())) {
+                Some(Ok(v)) => {
+                    let v = Arc::new(v);
+                    e.typed.insert(TypeId::of::<T>(), v.clone());
+                    Some(v)
+                }
+                Some(Err(why)) => {
+                    debug_assert!(false, "{key} answered in another shape: {why}");
+                    error.get_or_insert_with(|| "The server answered something this app can't read. Update both.".into());
+                    None
+                }
+                None => None,
+            },
+        };
+        (Asked { data, error, busy: e.busy }, wants)
+    }
+
+    pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
+        let e = self.all.entry(key.into()).or_default();
+        (e.busy, e.stale, e.at) = (false, false, now);
+        match got {
+            Ok(v) => {
+                let same = e.raw.as_ref() == Some(&v) && e.error.is_none();
+                if !same {
+                    e.raw = Some(v);
+                    e.typed.clear();
+                    e.error = None;
+                }
+                !same
+            }
+            Err(why) => {
+                e.error = Some(why);
+                true
+            }
+        }
+    }
+
+    pub fn change(&mut self, key: &str, f: impl FnOnce(&mut Value)) {
+        if let Some(e) = self.all.get_mut(key)
+            && let Some(raw) = &mut e.raw
+        {
+            f(raw);
+            e.typed.clear();
+        }
+    }
+
+    pub fn forget(&mut self, server: &str, area: &str) {
+        for (key, e) in &mut self.all {
+            let mut parts = key.splitn(3, ' ');
+            let hit = parts.next() == Some(server)
+                && parts.next().is_some_and(|op| op == area || op.split_once('.').is_some_and(|(a, _)| a == area));
+            if hit {
+                e.stale = true;
+            }
+        }
+    }
+
+    pub fn drop_server(&mut self, server: &str) {
+        self.all.retain(|k, _| k.split(' ').next() != Some(server));
+    }
+}

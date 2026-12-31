@@ -1,0 +1,620 @@
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use taffy::prelude::*;
+use taffy::{TaffyTree, compute_leaf_layout};
+
+use super::node::{Act, Font, InputSpec, Inside, Later, Node, On, ScrollSpec};
+use super::out::{Axis, Color, Face, Ink, Item, Kind, Look, Role, Shape, SwipeView, act, white};
+use super::shape;
+use super::text::{Align, Para, Piece, Shaper, Wrap};
+
+const AHEAD: f32 = 900.;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Enum)]
+pub enum Ease {
+    #[default]
+    None,
+    Quick,
+    Spring,
+    Keyboard,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Nudge {
+    pub id: u64,
+    pub by: f32,
+}
+
+#[derive(Clone, Debug, Default, uniffi::Record)]
+pub struct Patch {
+    pub order: Option<Vec<u64>>,
+    pub put: Vec<Item>,
+    pub gone: Vec<u64>,
+    pub shapes: Vec<Shape>,
+    pub nudges: Vec<Nudge>,
+    pub ease: Ease,
+}
+
+type Acts = Vec<(On, Act)>;
+
+struct Kept {
+    rev: u64,
+    wide: f32,
+    high: f32,
+    items: Vec<Arc<Item>>,
+    acts: Vec<(u64, Acts)>,
+    says: Vec<String>,
+    used: bool,
+}
+
+#[derive(Default)]
+struct Rolled {
+    at: f32,
+    ch: f32,
+    h: f32,
+    moved: bool,
+    anchor: Option<(u64, f32)>,
+}
+
+#[derive(Default)]
+pub struct Canvas {
+    items: HashMap<u64, Arc<Item>>,
+    order: Vec<u64>,
+    acts: HashMap<u64, Acts>,
+    kept: HashMap<u64, Kept>,
+    rolls: HashMap<u64, Rolled>,
+    epoch: u64,
+}
+
+enum Leaf {
+    Text(Box<Para>),
+    Later(u64, Later, Font),
+    Fixed,
+}
+
+struct Plan<'a> {
+    node: &'a Node,
+    id: NodeId,
+    path: u64,
+    font: Font,
+    kids: Vec<Plan<'a>>,
+}
+
+struct Pen<'c> {
+    shaper: &'c mut Shaper,
+    kept: &'c mut HashMap<u64, Kept>,
+    rolls: &'c mut HashMap<u64, Rolled>,
+    nudges: Vec<Nudge>,
+    epoch: u64,
+}
+
+#[derive(Default)]
+struct Sheet {
+    items: Vec<Arc<Item>>,
+    acts: Vec<(u64, Acts)>,
+    says: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+struct View {
+    parent: u64,
+    x: f32,
+    y: f32,
+    window: Option<(f32, f32, f32)>,
+    roll: u64,
+}
+
+fn step(parent: u64, by: impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (parent, by).hash(&mut h);
+    h.finish() | 1
+}
+
+fn neat(v: f32) -> f32 {
+    (v * 64.).round() / 64.
+}
+
+pub fn base_font(color: Color) -> Font {
+    Font {
+        size: Some(16.),
+        line: Some(24.),
+        track: Some(-0.16),
+        weight: Some(400),
+        mono: Some(false),
+        color: Some(color),
+        align: Some(Align::Left),
+        wrap: Some(Wrap::Pretty),
+        tabular: Some(false),
+        italic: Some(false),
+    }
+}
+
+fn ink(f: &Font) -> Ink {
+    Ink {
+        face: f.face(),
+        size: f.size.unwrap_or(16.),
+        track: f.track.unwrap_or(0.),
+        color: f.color.unwrap_or(white(1.)),
+        italic: f.italic.unwrap_or(false),
+        under: false,
+        strike: false,
+        tabular: f.tabular.unwrap_or(false),
+    }
+}
+
+fn input_para(shaper: &mut Shaper, spec: &InputSpec, font: &Font) -> Para {
+    let shown = if spec.text.is_empty() { &spec.hint } else { &spec.text };
+    let mut words = if shown.is_empty() { "\u{200b}".to_string() } else { shown.clone() };
+    if words.ends_with('\n') {
+        words.push('\u{200b}');
+    }
+    let wrap = if spec.multi { Wrap::Plain } else { Wrap::Never };
+    let most = if spec.multi { spec.most.max(1) } else { 1 };
+    shaper.para(vec![Piece { text: words, ink: ink(font), back: None }], font.line.unwrap_or(24.), Align::Left, wrap, most)
+}
+
+impl Pen<'_> {
+    fn plan<'a>(&mut self, tree: &mut TaffyTree<Leaf>, node: &'a Node, was: &Font, path: u64) -> Plan<'a> {
+        let font = node.font.over(was);
+        let mut kids = Vec::with_capacity(node.kids.len());
+        for (i, kid) in node.kids.iter().enumerate() {
+            let at = match kid.key {
+                Some(k) => step(path, (1u8, k)),
+                None => step(path, (0u8, i)),
+            };
+            kids.push(self.plan(tree, kid, &font, at));
+        }
+        let leaf = match &node.inside {
+            Inside::Text { spans, most, .. } => {
+                let pieces = spans
+                    .iter()
+                    .filter(|s| !s.text.is_empty())
+                    .map(|s| {
+                        let f = s.font.over(&font);
+                        Piece { text: s.text.clone(), ink: Ink { under: s.under, strike: s.strike, ..ink(&f) }, back: s.back.clone() }
+                    })
+                    .collect();
+                let wrap = font.wrap.unwrap_or_default();
+                let para = self.shaper.para(pieces, font.line.unwrap_or(24.), font.align.unwrap_or_default(), wrap, *most);
+                Some(Leaf::Text(Box::new(para)))
+            }
+            Inside::Input(spec) => Some(Leaf::Text(Box::new(input_para(self.shaper, spec, &font)))),
+            Inside::Later(l) => Some(Leaf::Later(path, l.clone(), font.clone())),
+            Inside::Box | Inside::Scroll(_) if !kids.is_empty() => None,
+            _ => Some(Leaf::Fixed),
+        };
+        let id = match leaf {
+            Some(leaf) => tree.new_leaf_with_context((*node.style).clone(), leaf),
+            None => tree.new_with_children((*node.style).clone(), &kids.iter().map(|k| k.id).collect::<Vec<_>>()),
+        }
+        .expect("a new node always fits");
+        Plan { node, id, path, font, kids }
+    }
+
+    fn solve(&mut self, tree: &mut TaffyTree<Leaf>, id: NodeId, space: taffy::Size<AvailableSpace>) {
+        let _ = tree.compute_layout_with_measure(id, space, |inputs, _, leaf, style| {
+            let mut first = None;
+            let mut out = compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.,
+                |known, avail| match leaf {
+                    Some(Leaf::Text(para)) => {
+                        let width = known.width.or(match avail.width {
+                            AvailableSpace::Definite(w) => Some(w),
+                            AvailableSpace::MinContent => Some(para.longest),
+                            AvailableSpace::MaxContent => None,
+                        });
+                        first = Some(para.baseline());
+                        let (w, h) = para.size(width);
+                        taffy::Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(h) }
+                    }
+                    Some(Leaf::Later(path, later, font)) => {
+                        let width = known.width.or(match avail.width {
+                            AvailableSpace::Definite(w) => Some(w),
+                            _ => None,
+                        });
+                        let Some(w) = width else { return taffy::Size::ZERO };
+                        taffy::Size { width: w, height: self.row(*path, later, font, w) }
+                    }
+                    _ => taffy::Size { width: known.width.unwrap_or(0.), height: known.height.unwrap_or(0.) },
+                },
+            );
+            if let Some(y) = first {
+                out.baselines.first = Some(y);
+            }
+            out
+        });
+    }
+
+    fn row(&mut self, path: u64, later: &Later, font: &Font, wide: f32) -> f32 {
+        let rev = later.rev ^ self.epoch;
+        if let Some(k) = self.kept.get_mut(&path)
+            && k.rev == rev
+            && (k.wide - wide).abs() < 0.01
+        {
+            k.used = true;
+            return k.high;
+        }
+        let node = (later.make)();
+        let mut tree = TaffyTree::new();
+        tree.disable_rounding();
+        let plan = self.plan(&mut tree, &node, font, step(path, "row"));
+        let mut style = (*node.style).clone();
+        style.size.width = Dimension::length(wide);
+        let _ = tree.set_style(plan.id, style);
+        let space = taffy::Size { width: AvailableSpace::Definite(wide), height: AvailableSpace::MaxContent };
+        self.solve(&mut tree, plan.id, space);
+        let high = tree.layout(plan.id).map_or(0., |l| l.size.height);
+        let mut sheet = Sheet::default();
+        self.lay(&tree, &plan, View { parent: path, x: 0., y: 0., window: None, roll: 0 }, &mut sheet);
+        self.kept.insert(path, Kept { rev, wide, high, items: sheet.items, acts: sheet.acts, says: sheet.says, used: true });
+        high
+    }
+
+    fn lay(&mut self, tree: &TaffyTree<Leaf>, plan: &Plan, view: View, out: &mut Sheet) {
+        let node = plan.node;
+        let Ok(spot) = tree.layout(plan.id) else { return };
+        let (w, h) = (spot.size.width, spot.size.height);
+        let (x, y) = (view.x + spot.location.x + node.shift.0, view.y + spot.location.y + node.shift.1);
+        if matches!(node.style.display, Display::None) {
+            return;
+        }
+        let plain = matches!(node.inside, Inside::Box)
+            && node.look.is_none()
+            && node.on.is_empty()
+            && node.flags == 0
+            && node.label.is_empty()
+            && node.swipes.is_empty();
+        if plain {
+            let inner = View { x, y, ..view };
+            for kid in &plan.kids {
+                self.lay(tree, kid, inner, out);
+            }
+            return;
+        }
+        if let Inside::Later(_) = node.inside {
+            self.lay_later(plan, view, (x, y, w, h), out);
+            return;
+        }
+        let (left, top) = (spot.padding.left, spot.padding.top);
+        let wide = w - left - spot.padding.right;
+        let mut look = node.look.as_deref().cloned();
+        let color = plan.font.color.unwrap_or(white(1.));
+        let mut says = Vec::new();
+        let kind = match &node.inside {
+            Inside::Box => Kind::Box,
+            Inside::Text { picks, .. } => match tree.get_node_context(plan.id) {
+                Some(Leaf::Text(para)) => {
+                    let mut set = para.place(wide, self.shaper);
+                    for r in &mut set.runs {
+                        (r.x, r.y, r.w) = (neat(r.x + left), neat(r.y + top), neat(r.w));
+                    }
+                    for c in &mut set.chips {
+                        (c.x, c.y, c.w) = (neat(c.x + left), neat(c.y + top), neat(c.w));
+                    }
+                    says.push(match &node.inside {
+                        Inside::Text { spans, .. } => spans.iter().map(|s| s.text.as_str()).collect::<String>(),
+                        _ => String::new(),
+                    });
+                    Kind::Text { runs: set.runs, chips: set.chips, inks: para.inks(), picks: *picks }
+                }
+                _ => Kind::Box,
+            },
+            Inside::Leaf(kind) => kind.clone(),
+            Inside::Tinted(shape, motion) => Kind::Shape { shape: *shape, color, motion: *motion },
+            Inside::Drawn(shape) => Kind::Drawing { shape: shape.clone(), color },
+            Inside::Mood(mood, motion) => Kind::Eyes { mood: *mood, color, motion: *motion },
+            Inside::Input(spec) => Kind::Input {
+                text: spec.text.clone(),
+                hint: spec.hint.clone(),
+                ink: ink(&plan.font),
+                hint_color: spec.hint_color.unwrap_or(color.alpha(0.5)),
+                tint: spec.tint.unwrap_or(color),
+                line: plan.font.line.unwrap_or(24.),
+                multi: spec.multi,
+                secure: spec.secure,
+                center: plan.font.align == Some(Align::Center),
+                keys: spec.keys,
+                ret: spec.ret,
+                focus: spec.focus,
+                dark: color.parts().0 > 128,
+            },
+            Inside::Scroll(spec) => self.scroll(tree, plan, spec),
+            Inside::Later(_) => return,
+        };
+        if matches!(kind, Kind::Scroll { .. })
+            && let Some(l) = &mut look
+        {
+            l.clip = true;
+        }
+        let mut acts = node.flags;
+        for (on, _) in &node.on {
+            acts |= match on {
+                On::Tap => act::TAP,
+                On::Hold => act::HOLD,
+                On::Drag => act::DRAG,
+                On::Pinch => act::PINCH,
+                On::Swipe(_) => act::SWIPE,
+                _ => 0,
+            };
+        }
+        let item = Item {
+            id: plan.path,
+            parent: view.parent,
+            x: neat(x),
+            y: neat(y),
+            w: neat(w),
+            h: neat(h),
+            look,
+            kind,
+            acts,
+            role: node.role,
+            label: node.label.clone(),
+            value: node.value.clone(),
+            on: node.picked,
+            swipes: node
+                .swipes
+                .iter()
+                .map(|s| SwipeView { label: s.label.clone(), color: s.color, shape: s.icon })
+                .collect(),
+        };
+        if !node.on.is_empty() {
+            out.acts.push((plan.path, node.on.clone()));
+        }
+        let place = out.items.len();
+        let scrolls = matches!(item.kind, Kind::Scroll { .. });
+        let labelled = !item.label.is_empty();
+        let speaks = acts & (act::TAP | act::HOLD) != 0 && !labelled;
+        out.items.push(Arc::new(item));
+        let mut inner = View { parent: plan.path, x: 0., y: 0., ..view };
+        if scrolls {
+            let roll = self.rolls.entry(plan.path).or_default();
+            inner.window = Some((roll.at, h, AHEAD));
+            inner.roll = plan.path;
+        } else if let Some((from, high, more)) = view.window {
+            inner.window = Some((from - y, high, more));
+        }
+        let mut below = Sheet::default();
+        for kid in &plan.kids {
+            self.lay(tree, kid, inner, &mut below);
+        }
+        says.append(&mut below.says);
+        out.items.append(&mut below.items);
+        out.acts.append(&mut below.acts);
+        if speaks && !says.is_empty() {
+            let mut full = (*out.items[place]).clone();
+            full.label = says.iter().filter(|s| !s.trim().is_empty()).cloned().collect::<Vec<_>>().join(", ");
+            out.items[place] = Arc::new(full);
+        }
+        if labelled {
+            out.says.push(node.label.clone());
+        } else {
+            out.says.append(&mut says);
+        }
+    }
+
+    fn lay_later(&mut self, plan: &Plan, view: View, (x, y, w, h): (f32, f32, f32, f32), out: &mut Sheet) {
+        if let Some((from, high, more)) = view.window {
+            if y + h >= from
+                && view.roll != 0
+                && let Some(roll) = self.rolls.get_mut(&view.roll)
+                && roll.anchor.is_none()
+            {
+                roll.anchor = Some((plan.path, y));
+            }
+            if y + h < from - more || y > from + high + more {
+                return;
+            }
+        }
+        let Some(kept) = self.kept.get(&plan.path) else { return };
+        let node = plan.node;
+        let mut item = Item {
+            id: plan.path,
+            parent: view.parent,
+            x: neat(x),
+            y: neat(y),
+            w: neat(w),
+            h: neat(h),
+            look: node.look.as_deref().cloned(),
+            kind: Kind::Box,
+            acts: node.flags | if node.on.is_empty() { 0 } else { act::TAP },
+            role: node.role,
+            label: node.label.clone(),
+            value: node.value.clone(),
+            on: node.picked,
+            swipes: Vec::new(),
+        };
+        if !node.on.is_empty() {
+            out.acts.push((plan.path, node.on.clone()));
+            if item.label.is_empty() {
+                item.label = kept.says.join(", ");
+            }
+        }
+        out.items.push(Arc::new(item));
+        out.items.extend(kept.items.iter().cloned());
+        out.acts.extend(kept.acts.iter().cloned());
+        out.says.extend(kept.says.iter().cloned());
+    }
+
+    fn scroll(&mut self, tree: &TaffyTree<Leaf>, plan: &Plan, spec: &ScrollSpec) -> Kind {
+        let Ok(spot) = tree.layout(plan.id) else { return Kind::Box };
+        let (w, h) = (spot.size.width, spot.size.height);
+        let (mut cw, mut ch) = (0f32, 0f32);
+        for kid in &plan.kids {
+            if let Ok(k) = tree.layout(kid.id) {
+                cw = cw.max(k.location.x + k.size.width + k.margin.right);
+                ch = ch.max(k.location.y + k.size.height + k.margin.bottom);
+            }
+        }
+        (cw, ch) = (cw + spot.padding.right, ch + spot.padding.bottom);
+        if spec.axis == Axis::Down {
+            cw = w;
+        }
+        if spec.axis == Axis::Across {
+            ch = h;
+        }
+        let (cw, ch) = (neat(cw.max(w)), neat(ch.max(h)));
+        let mut places = Vec::new();
+        find_rows(tree, &plan.kids, 0., &mut places);
+        let roll = self.rolls.entry(plan.path).or_default();
+        let fresh = roll.ch == 0.;
+        if fresh {
+            roll.at = spec.to.unwrap_or(if spec.end { ch - h } else { 0. });
+        } else if spec.end && !roll.moved {
+            roll.at = ch - h;
+        } else if let Some((path, was)) = roll.anchor
+            && let Some((_, now)) = places.iter().find(|(p, _)| *p == path)
+            && (now - was).abs() > 0.5
+        {
+            roll.at += now - was;
+            self.nudges.push(Nudge { id: plan.path, by: now - was });
+        }
+        roll.at = roll.at.clamp(0., (ch - h).max(0.));
+        roll.anchor = None;
+        (roll.ch, roll.h) = (ch, h);
+        Kind::Scroll {
+            cw,
+            ch,
+            axis: spec.axis,
+            to: spec.to,
+            end: spec.end,
+            pages: spec.pages,
+            bars: spec.bars,
+            pull: plan.node.on.iter().any(|(on, _)| *on == On::Pull),
+            zoom: spec.zoom,
+        }
+    }
+}
+
+fn find_rows(tree: &TaffyTree<Leaf>, kids: &[Plan], y: f32, out: &mut Vec<(u64, f32)>) {
+    for kid in kids {
+        let Ok(spot) = tree.layout(kid.id) else { continue };
+        let at = y + spot.location.y;
+        if matches!(kid.node.inside, Inside::Later(_)) {
+            out.push((kid.path, at));
+        } else if matches!(kid.node.inside, Inside::Box) {
+            find_rows(tree, &kid.kids, at, out);
+        }
+    }
+}
+
+impl Canvas {
+    pub fn draw(&mut self, root: &Node, w: f32, h: f32, font: &Font, epoch: u64, shaper: &mut Shaper) -> Patch {
+        self.epoch = epoch;
+        for k in self.kept.values_mut() {
+            k.used = false;
+        }
+        let mut pen = Pen { shaper, kept: &mut self.kept, rolls: &mut self.rolls, nudges: Vec::new(), epoch };
+        let mut tree = TaffyTree::with_capacity(256);
+        tree.disable_rounding();
+        let plan = pen.plan(&mut tree, root, font, 1);
+        let mut style = (*root.style).clone();
+        style.size = taffy::Size { width: Dimension::length(w), height: Dimension::length(h) };
+        let _ = tree.set_style(plan.id, style);
+        let space = taffy::Size { width: AvailableSpace::Definite(w), height: AvailableSpace::Definite(h) };
+        pen.solve(&mut tree, plan.id, space);
+        let mut sheet = Sheet::default();
+        pen.lay(&tree, &plan, View { parent: 0, x: 0., y: 0., window: None, roll: 0 }, &mut sheet);
+        let nudges = pen.nudges;
+        self.kept.retain(|_, k| k.used);
+        self.settle(sheet, nudges)
+    }
+
+    fn settle(&mut self, sheet: Sheet, nudges: Vec<Nudge>) -> Patch {
+        let order: Vec<u64> = sheet.items.iter().map(|i| i.id).collect();
+        let mut patch = Patch { nudges, ..Default::default() };
+        let mut next = HashMap::with_capacity(sheet.items.len());
+        for item in sheet.items {
+            let same = self.items.get(&item.id).is_some_and(|was| Arc::ptr_eq(was, &item) || **was == *item);
+            if !same {
+                patch.put.push((*item).clone());
+            }
+            let twin = next.insert(item.id, item);
+            debug_assert!(twin.is_none(), "two items share a key");
+        }
+        patch.gone = self.items.keys().filter(|id| !next.contains_key(id)).copied().collect();
+        if order != self.order {
+            patch.order = Some(order.clone());
+        }
+        self.items = next;
+        self.order = order;
+        self.acts = sheet.acts.into_iter().collect();
+        self.rolls.retain(|id, _| self.items.contains_key(id));
+        patch
+    }
+
+    pub fn shapes(&self, patch: &Patch, sent: &mut HashSet<u32>) -> Vec<Shape> {
+        let mut out = Vec::new();
+        let mut add = |id: u32| {
+            if sent.insert(id) {
+                out.extend(shape::get(id));
+            }
+        };
+        for item in &patch.put {
+            if let Kind::Shape { shape, .. } = item.kind {
+                add(shape);
+            }
+            item.swipes.iter().for_each(|s| add(s.shape));
+        }
+        out
+    }
+
+    pub fn act(&self, id: u64, on: On) -> Option<Act> {
+        self.acts.get(&id)?.iter().find(|(o, _)| *o == on).map(|(_, a)| a.clone())
+    }
+
+    pub fn rolled(&mut self, id: u64, at: f32, by_hand: bool) -> bool {
+        let Some(roll) = self.rolls.get_mut(&id) else { return false };
+        let far = (roll.at - at).abs() > AHEAD / 3.;
+        if by_hand || far {
+            roll.moved = at < roll.ch - roll.h - 24.;
+        }
+        roll.at = at;
+        roll.anchor = None;
+        true
+    }
+
+    pub fn at_end(&self, id: u64) -> bool {
+        self.rolls.get(&id).is_none_or(|r| !r.moved)
+    }
+
+    pub fn offset(&self, id: u64) -> f32 {
+        self.rolls.get(&id).map_or(0., |r| r.at)
+    }
+
+    pub fn list(&self) -> Vec<Arc<Item>> {
+        self.order.iter().filter_map(|id| self.items.get(id).cloned()).collect()
+    }
+
+    pub fn find(&self, words: &str) -> Option<u64> {
+        let hits = |i: &&Arc<Item>| i.acts & (act::TAP | act::HOLD | act::SWIPE) != 0 || matches!(i.kind, Kind::Toggle { .. } | Kind::Input { .. });
+        let all = self.list();
+        all.iter().filter(hits).find(|i| i.label == words).or_else(|| all.iter().filter(hits).find(|i| i.label.contains(words))).map(|i| i.id)
+    }
+
+    pub fn words(&self) -> String {
+        let mut out = String::new();
+        for item in self.list() {
+            if let Kind::Text { runs, .. } = &item.kind {
+                out.push_str(&runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join(" "));
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    pub fn roles(&self, role: Role) -> usize {
+        self.items.values().filter(|i| i.role == role).count()
+    }
+
+    pub fn forget(&mut self) {
+        self.items.clear();
+        self.order.clear();
+    }
+}
+
+pub const FACES: usize = Face::MonoMedium as usize + 1;
+pub type Plain = Look;

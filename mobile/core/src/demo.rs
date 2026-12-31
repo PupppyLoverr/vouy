@@ -6,15 +6,17 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::sleep;
 
 pub const ID: &str = "demo";
+pub const NOW: i64 = 1_798_710_060;
 
 struct Task {
     session: &'static str,
     cwd: &'static str,
     title: String,
     state: &'static str,
-    ago: i64,
+    at: i64,
     log: Vec<Value>,
     ask: Option<Value>,
+    more: Value,
 }
 
 struct Demo {
@@ -86,6 +88,14 @@ fn push_ask() -> Value {
         ]})
 }
 
+fn toggle_ask() -> Value {
+    json!({"toolCall": {"toolCallId": "p4", "kind": "question", "title": "Should the new page keep the yearly toggle?", "status": "pending", "rawInput": {}},
+        "options": [
+            {"optionId": "keep", "name": "Keep it", "kind": "allow_once"},
+            {"optionId": "drop", "name": "Drop it", "kind": "allow_once"},
+        ]})
+}
+
 fn options() -> Value {
     json!([
         {"id": "model", "name": "Model", "category": "model", "currentValue": "large", "options": [
@@ -101,7 +111,19 @@ impl Demo {
     }
 
     fn row(t: &Task) -> Value {
-        json!({"session": t.session, "run": t.session, "cwd": t.cwd, "title": t.title, "state": t.state, "ask": t.ask.as_ref().map(|a| a["toolCall"].clone()), "epoch": crate::core::now() - t.ago})
+        let mut row = t.more.clone();
+        for (k, v) in [
+            ("session", json!(t.session)),
+            ("run", json!(t.session)),
+            ("cwd", json!(t.cwd)),
+            ("title", json!(t.title)),
+            ("state", json!(t.state)),
+            ("ask", t.ask.as_ref().map_or(Value::Null, |a| a["toolCall"].clone())),
+            ("epoch", json!(t.at)),
+        ] {
+            row[k] = v;
+        }
+        row
     }
 
     fn add(&mut self, session: &str, u: Value) {
@@ -114,7 +136,7 @@ impl Demo {
     fn set(&mut self, session: &str, state: &'static str) {
         let Some(t) = self.tasks.iter_mut().find(|t| t.session == session) else { return };
         t.state = state;
-        t.ago = 0;
+        t.at = crate::core::now();
         let row = Self::row(t);
         self.say(json!({"list": row}));
     }
@@ -176,16 +198,21 @@ fn with_count(demo: &Arc<Mutex<Demo>>, session: &str) -> usize {
 }
 
 pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Value>) {
-    let task = |session, cwd, title: &str, state, ago, log| Task { session, cwd, title: title.into(), state, ago, log, ask: None };
+    let task = |session, cwd, title: &str, state, ago, log, more| Task { session, cwd, title: title.into(), state, at: NOW - ago, log, ask: None, more };
+    let said = |asked: &str, answer: &str| vec![chunk("user_message_chunk", asked), chunk("agent_message_chunk", answer)];
     let mut all = vec![
-        task("release", "/work/aurora", "Release 0.4.2", "waiting", 60, release()),
-        task("button", "/work/aurora", "Make the save button feel alive", "working", 20, [button(), button_rest()].concat()),
-        task("login", "/work/aurora", "Fix the login redirect", "idle", 1500, login()),
-        task("settings", "/work/aurora", "Polish the settings layout", "idle", 9000, vec![chunk("user_message_chunk", "Polish the settings layout"), chunk("agent_message_chunk", "Every row now lines up, and the page works with large text.")]),
-        task("tides", "/work/tidepool", "Add tide charts", "failed", 80_000, vec![chunk("user_message_chunk", "Add tide charts"), json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "kind": "execute", "title": "Run", "status": "failed", "rawInput": {"command": "npm run build"}, "content": [{"type": "content", "content": {"type": "text", "text": "error: chart.ts:14 is not a module"}}]}), chunk("agent_message_chunk", "The build failed because `chart.ts` has no exports. Should I rewrite it as a module?")]),
-        task("readme", "/work/notes", "Tidy the readme", "idle", 200_000, vec![chunk("user_message_chunk", "Tidy the readme"), chunk("agent_message_chunk", "The readme is now half as long and starts with how to install it.")]),
+        task("release", "/work/aurora", "Release 0.4.2", "waiting", 60, release(), json!({"files": 1})),
+        task("pricing", "/work/site", "Pricing pages", "waiting", 140, said("make one pricing page out of the three old ones", "The three pages are one now. Before I finish, I need one answer from you."), json!({"question": true})),
+        task("button", "/work/aurora", "Save button", "working", 0, [button(), button_rest()].concat(), json!({"started": NOW - 84, "files": 3, "doing": "Editing card.rs"})),
+        task("changes", "/work/aurora", "What changed in aurora", "working", 0, vec![chunk("user_message_chunk", "Tell me what changed in aurora since yesterday")], json!({"started": NOW - 12, "from": "tide", "doing": "Reading the commits"})),
+        task("login", "/work/aurora", "Fix the login redirect", "idle", 1500, login(), json!({"files": 3, "added": 28, "removed": 3})),
+        task("rain", "/work/umbrella", "Rain charts", "failed", 3600, vec![chunk("user_message_chunk", "add rain charts to the forecast page"), json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "kind": "execute", "title": "Run", "status": "failed", "rawInput": {"command": "npm run build"}, "content": [{"type": "content", "content": {"type": "text", "text": "Cannot find module d3-scale"}}]}), chunk("agent_message_chunk", "The build failed because `d3-scale` isn't installed. Should I install it?")], json!({"why": "Build failed"})),
+        task("brief", "/work", "Morning brief", "idle", 6019, said("Brief me on mail and calendar", "Two things need you today, and the afternoon is free."), json!({"from": "tide", "started": NOW - 6060})),
+        task("readme", "/work/notes", "Tidy the readme", "idle", 56_000, said("tidy the readme", "The readme is half as long now and starts with how to install it."), json!({"files": 1, "added": 12, "removed": 9})),
+        task("settings", "/work/aurora", "Polish the settings", "idle", 70_680, said("polish the settings page", "Every row lines up now, and the page works with large text."), json!({"files": 5, "added": 64, "removed": 41})),
     ];
     all[0].ask = Some(push_ask());
+    all[1].ask = Some(toggle_ask());
     let demo = Arc::new(Mutex::new(Demo { tasks: all, to: to.clone(), made: 0 }));
     let mut turns: Vec<tokio::task::JoinHandle<()>> = Vec::new();
     while let Some(line) = from.recv().await {
@@ -198,14 +225,14 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                 let rows: Vec<Value> = d.tasks.iter().map(Demo::row).collect();
                 ok(&d, json!({"sessions": rows, "next": null}));
             }
-            "folders" => ok(&d, json!({"work": "/work", "folders": ["aurora", "notes", "tidepool"]})),
+            "folders" => ok(&d, json!({"work": "/work", "folders": ["aurora", "notes", "site", "umbrella"]})),
             "new_folder" => ok(&d, json!({"path": format!("/work/{}", v["name"].as_str().unwrap_or_default())})),
             "open" => d.opened(&id, &run),
             "new" => {
                 d.made += 1;
                 let session: &'static str = Box::leak(format!("demo-{}", d.made).into_boxed_str());
                 let cwd: &'static str = Box::leak(v["cwd"].as_str().unwrap_or("/work/aurora").to_string().into_boxed_str());
-                d.tasks.insert(0, Task { session, cwd, title: "New task".into(), state: "idle", ago: 0, log: vec![], ask: None });
+                d.tasks.insert(0, Task { session, cwd, title: "New task".into(), state: "idle", at: crate::core::now(), log: vec![], ask: None, more: json!({}) });
                 d.opened(&id, session);
             }
             "prompt" => {
@@ -267,7 +294,11 @@ pub async fn serve(mut from: UnboundedReceiver<String>, to: UnboundedSender<Valu
                 let row = d.tasks.iter().find(|t| t.session == run).map(Demo::row);
                 d.say(json!({"list": row}));
             }
-            _ => ok(&d, json!({})),
+            op => match crate::screens::demo(op, &v) {
+                Some(Ok(v)) => ok(&d, v),
+                Some(Err(why)) => d.say(json!({"id": id, "error": why})),
+                None => d.say(json!({"id": id, "error": format!("The demo has no answer for {op}.")})),
+            },
         }
     }
     turns.into_iter().for_each(|t| t.abort());

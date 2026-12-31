@@ -1,0 +1,56 @@
+mod code;
+mod crew;
+mod home;
+mod knows;
+mod settings;
+mod studio;
+mod tasks;
+mod voice;
+mod write;
+
+use serde_json::Value;
+
+use crate::app::{App, Cx, Event, How, Route, Screen};
+use crate::kit;
+use crate::ui::{Mood, Node};
+
+pub type Answer = Option<Result<Value, String>>;
+
+pub fn build(route: &Route) -> Box<dyn Screen> {
+    let all = [home::build, write::build, tasks::build, voice::build, code::build, studio::build, crew::build, knows::build, settings::build];
+    all.iter().find_map(|b| b(route)).unwrap_or_else(|| Box::new(Soon(route.clone())))
+}
+
+pub fn demo(op: &str, ask: &Value) -> Answer {
+    let all = [home::demo, write::demo, tasks::demo, voice::demo, code::demo, studio::demo, crew::demo, knows::demo, settings::demo];
+    all.iter().find_map(|d| d(op, ask))
+}
+
+pub fn preview(name: &str, app: &mut App) {
+    app.core.start_demo();
+    crate::core::play_day(Some(crate::demo::NOW), true);
+    let all =
+        [home::preview, write::preview, tasks::preview, voice::preview, code::preview, studio::preview, crew::preview, knows::preview, settings::preview];
+    if !all.iter().any(|p| p(name, app)) {
+        app.open(Route::Home);
+    }
+}
+
+pub fn url(_url: &str, _app: &mut App) {}
+
+pub fn note(_id: &str, _action: &str, _text: &str, _app: &mut App) {}
+
+pub fn heard(_event: &Event, _app: &mut App) {}
+
+struct Soon(Route);
+
+impl Screen for Soon {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let name = format!("{:?}", self.0);
+        if self.0.how() == How::Sheet {
+            return kit::sheet(cx, &name, None, [kit::empty(&t, Mood::Idle, "Not built yet", "")]);
+        }
+        kit::page(cx, kit::list(cx, "", 160., [kit::empty(&t, Mood::Idle, &name, "Not built yet")]), [kit::top(cx, kit::back(&t), "", "", None)])
+    }
+}

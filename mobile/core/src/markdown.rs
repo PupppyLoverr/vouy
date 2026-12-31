@@ -1,6 +1,6 @@
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Span {
     pub text: String,
     pub bold: bool,
@@ -10,12 +10,12 @@ pub struct Span {
     pub link: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TableRow {
     pub cells: Vec<Vec<Span>>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Text { spans: Vec<Span>, quoted: bool },
     Heading { level: u8, spans: Vec<Span> },

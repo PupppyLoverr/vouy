@@ -6,14 +6,14 @@ use similar::{ChangeTag, TextDiff};
 use crate::markdown::{Block, blocks};
 use crate::session::{Call, ConfigOption, Diff, Item, Kind, Sending, Session};
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DiffLine {
     pub sign: i8,
     pub number: u32,
     pub text: String,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileChange {
     pub path: String,
     pub added: u32,
@@ -21,7 +21,7 @@ pub struct FileChange {
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StepIcon {
     Terminal,
     Edit,
@@ -33,7 +33,7 @@ pub enum StepIcon {
     Tool,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StepView {
     pub id: String,
     pub icon: StepIcon,
@@ -45,7 +45,7 @@ pub struct StepView {
     pub files: Vec<FileChange>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
     User { text: String, pictures: u32, key: Option<String>, waiting: bool, failed: bool },
     Answer { blocks: Vec<Block>, text: String },
@@ -54,20 +54,20 @@ pub enum RowKind {
     Error { text: String },
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: i64,
     pub kind: RowKind,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChoiceView {
     pub value: String,
     pub name: String,
     pub group: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OptionView {
     pub id: String,
     pub name: String,
@@ -77,14 +77,14 @@ pub struct OptionView {
     pub choices: Vec<ChoiceView>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AskChoice {
     pub id: String,
     pub name: String,
     pub kind: String,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AskView {
     pub id: String,
     pub question: String,
@@ -93,7 +93,7 @@ pub struct AskView {
     pub files: Vec<FileChange>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlanStep {
     pub text: String,
     pub status: String,
