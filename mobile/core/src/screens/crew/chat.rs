@@ -251,7 +251,7 @@ impl Screen for ChatScreen {
             .act(crate::ui::On::Top, act(move |s: &mut ChatScreen, cx, _| s.older_page(cx, first.clone())))
             .child(body);
         let stop = !answering.is_empty();
-        let hint = mate.as_ref().map_or("Message everyone".to_string(), |m| format!("Message {}", m.name));
+        let hint = mate.as_ref().map_or(if everyone { "Message everyone" } else { "Message" }.to_string(), |m| format!("Message {}", m.name));
         let wave = if everyone || !cx.style().crew_dots { "blue" } else { look::wave_of(mate.as_ref()) };
         let bar = say::bar::<ChatScreen>(cx, &self.say, Bar { key: &self.with, hint: &hint, wave, stop });
         let top = self.header(cx, mate.as_ref(), crew.data.as_ref().map_or(0, |c| c.everyone.count));
@@ -270,7 +270,11 @@ impl ChatScreen {
                     kit::part("todo", "Crew tasks").does(|cx| cx.present(TasksSheet, How::Sheet)),
                 ],
             );
-            let sub = if count == 1 { "1 teammate".to_string() } else { format!("{count} teammates") };
+            let sub = match count {
+                0 => String::new(),
+                1 => "1 teammate".to_string(),
+                n => format!("{n} teammates"),
+            };
             return vec![kit::top(cx, kit::back(&t), "Everyone", &sub, Some(tools))];
         }
         let id = self.with.clone();

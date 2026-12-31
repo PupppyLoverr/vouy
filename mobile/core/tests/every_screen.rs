@@ -604,6 +604,7 @@ fn every_screen_works_against_a_real_server() {
     }
     let app = drive(app, &mut w, &mut rig, &phone, &dir, &ids);
     faults.append(&mut w.faults);
+    let app = away(app, &mut w, &mut rig, &phone, &dir, &list, &mut faults);
     eprintln!("walked in {walked:?}, drove the main paths in {:?}", started.elapsed() - walked);
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
     drop(app);
@@ -818,6 +819,42 @@ fn drive(mut app: App, w: &mut Watch, rig: &mut Rig, phone: &Arc<Phone>, dir: &P
     app.open(Route::Write);
     w.see(&mut app, "Half a thought about", 5);
     let _ = server;
+    app
+}
+
+fn away(mut app: App, w: &mut Watch, rig: &mut Rig, phone: &Arc<Phone>, dir: &Path, list: &[Route], faults: &mut Vec<String>) -> App {
+    let gone = |a: &mut App| a.servers().iter().all(|s| s.line != Connection::Online);
+    rig.kill_server();
+    for fresh in [false, true] {
+        if fresh {
+            drop(app);
+            app = open_app(dir, phone);
+        }
+        if !w.wait(&mut app, Duration::from_secs(15), gone) {
+            faults.push("the app does not see the server go away".into());
+        }
+        for route in list {
+            app.open(Route::Home);
+            w.take(app.settle(Duration::from_millis(20)));
+            app.open(route.clone());
+            w.wait(&mut app, Duration::from_secs(3), |a| a.asking().is_empty() && !spinning(a));
+            let words = screen_words(&app);
+            let what = if fresh { "opened with no server" } else { "after the server went away" };
+            if spinning(&app) && !words.contains("Reconnecting") {
+                faults.push(format!("{route:?} {what} still shows a spinner:\n{words}"));
+            }
+            let calm = words.contains("Nothing needs you right now") || words.contains("0 teammates") || words.contains("No tasks yet");
+            if calm {
+                faults.push(format!("{route:?} {what} says all is well when it can't know:\n{words}"));
+            }
+            if std::env::var("AWAY").is_ok() {
+                eprintln!("== {what} {route:?} spin={}\n{}", spinning(&app), words.replace('\n', " | "));
+            }
+            app.refused();
+            app.faults();
+            w.seen.clear();
+        }
+    }
     app
 }
 

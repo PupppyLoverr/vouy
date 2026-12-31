@@ -22,6 +22,10 @@ pub fn waiting(n: usize) -> String {
     }
 }
 
+pub fn silent(server: &str) -> String {
+    format!("{server} isn't answering")
+}
+
 pub const LOST: &str = "Could not read your tasks";
 
 pub fn working(n: usize) -> String {

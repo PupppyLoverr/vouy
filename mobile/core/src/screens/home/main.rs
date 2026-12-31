@@ -205,7 +205,9 @@ impl Home {
         let shown_wall = on_wall(&wall);
         let ink = photo_ink(&wall).unwrap_or(t.muted);
         let lost = cx.servers().into_iter().any(|s| s.id == here && s.trouble.is_some()) && cx.tasks().iter().all(|r| r.server != here);
+        let quiet = away(cx).then(|| cx.servers().into_iter().find(|s| s.id == here)).flatten().filter(|_| open.is_empty());
         let (sub, to) = match (need.is_empty(), lost) {
+            _ if quiet.is_some() => (words::silent(&quiet.map(|s| s.name).unwrap_or_default()), Route::Tasks),
             (true, true) => (words::LOST.to_string(), Route::Tasks),
             (true, false) => (words::working(open.len()), Route::Tasks),
             (false, _) => (words::waiting(need.len()), Route::Needs),
