@@ -164,6 +164,10 @@ fn text(ask: &Value, key: &str) -> String {
     ask[key].as_str().unwrap_or_default().trim().to_string()
 }
 
+fn connector<'a>(s: &'a mut State, ask: &Value) -> Option<&'a mut Value> {
+    s.connectors.iter_mut().find(|c| c["name"] == ask["name"] && c["project"] == ask["project"])
+}
+
 fn by<'a>(list: &'a mut [Value], key: &str, id: &str) -> Option<&'a mut Value> {
     list.iter_mut().find(|x| x[key].as_str() == Some(id))
 }
@@ -486,7 +490,8 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         }
         "knows.login" | "knows.login_finish" => {
             let name = text(ask, "name");
-            if let Some(c) = by(&mut s.connectors, "name", &name) {
+            if op == "knows.login" {
+                let Some(c) = connector(s, ask) else { return Some(Err("That connector isn't there anymore.".into())) };
                 c["state"] = json!("ready");
             }
             json!({"name": name, "url": null, "state": "ready"})
@@ -507,7 +512,7 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
         }
         "knows.connector_test" => {
             let name = text(ask, "name");
-            let Some(c) = by(&mut s.connectors, "name", &name) else { return Some(Err("That connector isn't there anymore.".into())) };
+            let Some(c) = connector(s, ask) else { return Some(Err("That connector isn't there anymore.".into())) };
             if c["tools"].as_u64() == Some(0) {
                 c["tools"] = json!(6);
             }
@@ -515,21 +520,21 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             json!({"name": name, "state": "ready", "tools": c["tools"], "error": null})
         }
         "knows.connector_set" | "knows.connector_ask" => {
-            let name = text(ask, "name");
             let on = ask["on"].as_bool().unwrap_or(true);
-            if let Some(c) = by(&mut s.connectors, "name", &name) {
-                if op == "knows.connector_set" {
-                    c["on"] = json!(on);
-                    c["state"] = json!(if on { "ready" } else { "off" });
-                } else {
-                    c["ask"] = json!(on);
-                }
+            let Some(c) = connector(s, ask) else { return Some(Err("That connector isn't there anymore.".into())) };
+            if op == "knows.connector_set" {
+                c["on"] = json!(on);
+                c["state"] = json!(if on { "ready" } else { "off" });
+            } else {
+                c["ask"] = json!(on);
             }
             json!({})
         }
         "knows.connector_remove" => {
-            let name = text(ask, "name");
-            s.connectors.retain(|c| c["name"] != name.as_str());
+            if connector(s, ask).is_none() {
+                return Some(Err("That connector isn't there anymore.".into()));
+            }
+            s.connectors.retain(|c| c["name"] != ask["name"] || c["project"] != ask["project"]);
             json!({})
         }
         "usage.get" => usage(ask["range"].as_str().unwrap_or("7d")),

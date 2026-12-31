@@ -675,10 +675,10 @@ impl Screen for Model {
                 .child(div().inset(0.).fade(180., &[(0.1, 0.), (0.24, 1.), (0.7, 1.), (0.82, 0.)]).key("floor").child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: grid }).inset(0.).key("grid")))
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: shadow }).inset(0.).key("shadow"))
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h: stage_h, strokes: (*s).clone() }).abs().left(0.).top(top).wh(w, stage_h).key("mesh"));
-        } else if let Some(p) = self.native(cx, &f) {
+        } else if let Some(p) = (!matches!(f.format.as_str(), "gltf" | "glb")).then(|| self.native(cx, &f)).flatten() {
             stage = stage.child(model(p, false, t.dark).abs().left(0.).top(top).wh(w, stage_h).key("native"));
         } else {
-            let words = f.note.clone().unwrap_or_else(|| "This model is too big to show here. Export it to open it in another app.".into());
+            let words = f.note.clone().unwrap_or_else(|| "This kind of 3D file can't be drawn on the phone. Export it to open it in another app.".into());
             stage = stage.child(crate::kit::empty(&t, crate::ui::Mood::Idle, "Can't show this model", &words).abs().left(0.).right(0.).top(top + 120.));
         }
         stage = stage.drag(|s: &mut Model, cx, d| s.drag(cx, d)).pinch(|s: &mut Model, cx, d| s.pinch(cx, d));

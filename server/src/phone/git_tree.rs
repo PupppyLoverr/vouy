@@ -90,7 +90,7 @@ pub fn list(at: &Place, dir: &Path) -> Answer {
     let (rows, cut) = cut_list(rows);
     let name = main.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let changed = dirty(&main.path, &[]).map_or(0, |d| d.0.len());
-    Ok(json!({"project": name, "main": {"branch": main.branch, "path": real(&main.path), "changed": changed}, "worktrees": rows, "cut": cut}))
+    Ok(json!({"project": name, "main": {"branch": base, "path": real(&main.path), "changed": changed}, "worktrees": rows, "cut": cut}))
 }
 
 fn fnv(text: &str) -> u64 {

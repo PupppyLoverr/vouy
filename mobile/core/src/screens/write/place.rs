@@ -209,6 +209,7 @@ impl Screen for Browse {
                         files.push(Attached { name: name.clone(), mime: REMOTE.into(), path: full.clone().into(), size });
                     }
                     cx.close_over();
+                    super::compose::added(cx, &key);
                 }));
             }
         }
@@ -240,6 +241,7 @@ impl Screen for PagePick {
                         files.push(Attached { name: name.clone(), mime: REMOTE.into(), path: path.clone().into(), size: 0 });
                     }
                     cx.close_over();
+                    super::compose::added(cx, &key);
                 })
             })
             .collect();

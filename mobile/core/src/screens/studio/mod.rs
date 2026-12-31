@@ -69,6 +69,12 @@ pub fn preview(name: &str, app: &mut App) -> bool {
         let id = format!("{}/button", crate::demo::ID);
         app.parts.set::<crate::screens::home::Seen>(|s| s.task = Some(id));
     }
+    if let Route::Sheet(p) = &route {
+        let mut s = sheet::Sheet::new(p);
+        s.sel = (8, 2);
+        app.present(s, route.how());
+        return true;
+    }
     if let Route::Design(p) = &route {
         let mut d = design::Design::new(p);
         d.sel = Some(1);

@@ -445,14 +445,27 @@ impl Writes for Chat {
             compose::put_back(cx, &self.id, &d);
             return cx.sorry("This task isn't here anymore.");
         };
+        let plan = d.plan.then(|| crate::screens::write::plan_first(&task.view(0).options));
+        if matches!(plan, Some(None)) {
+            compose::put_back(cx, &self.id, &d);
+            return cx.sorry("This task can't plan first.");
+        }
         self.away = false;
-        if d.files.is_empty() {
+        cx.draft(&self.id).plan = false;
+        if d.files.is_empty() && plan.is_none() {
             return task.send(crate::screens::write::plain(&d), vec![]);
         }
         let key = self.id.clone();
         let server = self.id.split_once('/').map_or_else(|| cx.here(), |(s, _)| s.to_string());
         let up = crate::screens::write::Up { core: cx.core.clone(), server, cwd: task.cwd(), all: false };
-        cx.wait(crate::screens::write::prepare(d.clone(), Some(up)), move |_: &mut Chat, cx, got| match got {
+        let (first, ready) = (task.clone(), crate::screens::write::prepare(d.clone(), Some(up)));
+        let work = async move {
+            if let Some(p) = plan.flatten() {
+                first.set_option(p.option, p.value).await.map_err(|e| e.to_string())?;
+            }
+            ready.await
+        };
+        cx.wait(work, move |_: &mut Chat, cx, got| match got {
             Ok(ready) => task.clone().send(ready.text, ready.pictures),
             Err(why) => {
                 compose::put_back(cx, &key, &d);

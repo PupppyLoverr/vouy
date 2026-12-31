@@ -154,7 +154,8 @@ impl Screen for Worktrees {
             Some(d) => {
                 let n = d.worktrees.len();
                 let main_words = if d.main.changed > 0 { format!("Your folder, {}", look::many(d.main.changed.into(), "file changed", "files changed")) } else { "Your folder".into() };
-                kids.push(Self::row(cx, &d.main.branch, &main_words, None, vec![], n == 0).key("main").go(Route::Files(d.main.path.clone(), String::new())));
+                let main = if d.main.branch.is_empty() { "No branch" } else { &d.main.branch };
+                kids.push(Self::row(cx, main, &main_words, None, vec![], n == 0).key("main").go(Route::Files(d.main.path.clone(), String::new())));
                 for (i, w) in d.worktrees.iter().enumerate() {
                     let task = tasks.iter().find(|r| r.cwd == w.path || r.cwd == w.cwd);
                     let running = task.is_some_and(|r| matches!(r.state, TaskState::Working | TaskState::Waiting));

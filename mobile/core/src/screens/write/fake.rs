@@ -59,18 +59,16 @@ pub fn mine(op: &str, ask: &Value) -> Answer {
             json!({"tasks": tasks, "messages": messages, "cut": false})
         }
         "sessions.today" => {
-            let back = ask["back"].as_i64().unwrap_or(0);
-            let now = NOW + ask["zone"].as_i64().unwrap_or(0) * 60;
-            let from = NOW - now.rem_euclid(86_400) - back * 86_400;
+            let (from, to) = (ask["from"].as_i64().unwrap_or(0), ask["to"].as_i64().unwrap_or(0));
             let done = [(3, 2), (2, 0), (4, 3), (6, 5), (5, 2), (1, 4), (2, 1)];
             let mut tasks: Vec<Value> = TASKS
                 .iter()
                 .zip(done)
-                .filter(|(t, _)| (from..from + 86_400).contains(&(NOW - t.3)))
+                .filter(|(t, _)| (from..to).contains(&(NOW - t.3)))
                 .map(|(t, d)| json!({"session": t.0, "title": t.1, "project": t.2, "messages": d.0, "files": d.1, "at": NOW - t.3}))
                 .collect();
             tasks.sort_by_key(|t| std::cmp::Reverse(t["at"].as_i64()));
-            json!({"from": from, "tasks": tasks, "cut": false})
+            json!({"tasks": tasks, "cut": false})
         }
         "files.find" => {
             let names: Vec<Value> = FILES

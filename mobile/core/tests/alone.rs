@@ -1,0 +1,159 @@
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use vouy_mobile::app::{App, Cmd, Did, Event, Host, Room, Route};
+use vouy_mobile::ui::{Drag, Kind, Phase, act};
+
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Quiet;
+
+impl Host for Quiet {
+    fn wake(&self) {}
+
+    fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+        text.chars().count() as f32 * size * 0.6
+    }
+
+    fn key_get(&self, _: String) -> Option<String> {
+        None
+    }
+
+    fn key_set(&self, _: String, _: String) -> bool {
+        true
+    }
+
+    fn key_remove(&self, _: String) {}
+}
+
+fn start(name: &str) -> App {
+    let dir = std::env::temp_dir().join(format!("vouy-leaving-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some(name.into()) });
+    app.settle(Duration::from_millis(400));
+    app
+}
+
+fn words(app: &App) -> String {
+    app.top_canvas().map(|c| c.words()).unwrap_or_default()
+}
+
+fn press(app: &mut App, label: &str) {
+    let surface = app.at_top().expect("a screen");
+    let item = app.top_canvas().and_then(|c| c.find(label)).unwrap_or_else(|| panic!("no {label} in\n{}", words(app)));
+    app.event(Event::Did { surface, item, what: Did::Tap });
+    app.settle(Duration::from_millis(400));
+}
+
+fn did(app: &mut App, item: u64, what: Did) -> Vec<Cmd> {
+    let surface = app.at_top().expect("a screen");
+    let mut cmds = app.event(Event::Did { surface, item, what });
+    cmds.extend(app.settle(Duration::from_millis(400)));
+    cmds
+}
+
+fn write(app: &mut App, new: &str) {
+    let item = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| matches!(i.kind, Kind::Input { .. })).map(|i| i.id)).unwrap_or_else(|| panic!("no field in\n{}", words(app)));
+    did(app, item, Did::Text { text: new.into() });
+}
+
+fn leave(app: &mut App) -> Vec<Cmd> {
+    let surface = app.at_top().expect("a screen");
+    let mut cmds = app.event(Event::Gone { surface });
+    cmds.extend(app.settle(Duration::from_millis(400)));
+    cmds
+}
+
+#[test]
+fn leaving_a_document_keeps_what_was_typed() {
+    let _one = alone();
+    let mut app = start("XDoc");
+    press(&mut app, "Write more");
+    write(&mut app, "One last line before going back");
+    leave(&mut app);
+    app.open(Route::Doc("/work/aurora/release-notes.md".into()));
+    app.settle(Duration::from_millis(400));
+    assert!(words(&app).contains("One last line before going back"), "{}", words(&app));
+}
+
+#[test]
+fn leaving_a_sheet_keeps_what_was_typed() {
+    let _one = alone();
+    let mut app = start("XSheet");
+    press(&mut app, "A2");
+    press(&mut app, "A2");
+    write(&mut app, "Gardening");
+    leave(&mut app);
+    app.open(Route::Sheet("/work/aurora/budget.csv".into()));
+    app.settle(Duration::from_millis(400));
+    assert!(words(&app).contains("Gardening"), "{}", words(&app));
+}
+
+#[test]
+fn a_note_is_kept_when_the_board_moves_or_closes() {
+    let _one = alone();
+    let path = "/work/site/pricing.vouyboard.json";
+    let mut app = start("XBoard");
+    press(&mut app, "Read the old page");
+    press(&mut app, "Read the old page");
+    write(&mut app, "Call the printer");
+    let stage = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| i.acts & act::DRAG != 0 && i.label.is_empty()).map(|i| i.id)).expect("the board");
+    let surface = app.at_top().expect("a screen");
+    app.event(Event::Did { surface, item: stage, what: Did::Drag { drag: Drag { phase: Phase::Start, x: 300., y: 700., ..Default::default() } } });
+    app.settle(Duration::from_millis(400));
+    assert!(words(&app).contains("Call the printer"), "{}", words(&app));
+    press(&mut app, "Call the printer");
+    press(&mut app, "Call the printer");
+    write(&mut app, "Call the printer today");
+    leave(&mut app);
+    app.open(Route::Board(path.into()));
+    app.settle(Duration::from_millis(400));
+    assert!(words(&app).contains("Call the printer today"), "{}", words(&app));
+}
+
+fn fill(app: &mut App, n: usize, new: &str) {
+    let item = app.top_canvas().and_then(|c| c.list().into_iter().filter(|i| matches!(i.kind, Kind::Input { .. })).nth(n).map(|i| i.id)).unwrap_or_else(|| panic!("no field {n} in\n{}", words(app)));
+    did(app, item, Did::Text { text: new.into() });
+}
+
+fn said(app: &mut App, label: &str) -> Vec<String> {
+    let item = app.top_canvas().and_then(|c| c.find(label)).unwrap_or_else(|| panic!("no {label} in\n{}", words(app)));
+    let cmds = did(app, item, Did::Tap);
+    cmds.into_iter().filter_map(|c| if let Cmd::Toast { text, .. } = c { Some(text) } else { None }).collect()
+}
+
+#[test]
+fn a_connector_of_one_project_can_be_tested_and_removed() {
+    let _one = alone();
+    let mut app = start("XExt");
+    press(&mut app, "Add your own");
+    fill(&mut app, 0, "Rain data");
+    fill(&mut app, 1, "https://rain.example.com/mcp");
+    press(&mut app, "Use it in");
+    press(&mut app, "umbrella");
+    press(&mut app, "Add");
+    press(&mut app, "Rain data");
+    assert!(words(&app).contains("Used in umbrella"), "{}", words(&app));
+    assert_eq!(said(&mut app, "Test"), ["It works, 6 tools"]);
+    press(&mut app, "Remove");
+    press(&mut app, "Remove");
+    assert!(!words(&app).contains("Rain data"), "{}", words(&app));
+}
+
+#[test]
+fn a_memory_added_from_others_shows_where_it_went() {
+    let _one = alone();
+    let mut app = start("XMemory");
+    press(&mut app, "Others");
+    fill(&mut app, 0, "Deploy from the release branch");
+    let item = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| matches!(i.kind, Kind::Input { .. })).map(|i| i.id)).expect("the field");
+    did(&mut app, item, Did::Submit);
+    assert!(words(&app).contains("Deploy from the release branch"), "{}", words(&app));
+}

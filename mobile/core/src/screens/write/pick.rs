@@ -112,6 +112,7 @@ impl Screen for Attach {
             }
             if !files.is_empty() {
                 cx.back();
+                compose::added(cx, &self.key);
             }
         }
     }
@@ -143,6 +144,7 @@ impl Screen for Attach {
                 }
                 d.text.push('@');
                 cx.back();
+                compose::added(cx, &k);
             }),
             row_of("agent", "Start a Flock", "Several models on one goal").go(Route::Flock(None)),
             kit::line("Plan first", "Vouy shows a plan before it starts")
@@ -173,6 +175,7 @@ impl Screen for Add {
             }
             if !files.is_empty() {
                 cx.close_over();
+                compose::added(cx, &self.key);
             }
         }
     }

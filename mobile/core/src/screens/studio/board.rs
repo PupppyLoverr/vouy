@@ -382,10 +382,6 @@ impl Board {
         cx.get("studio.read", args(path))
     }
 
-    fn saves(s: &mut Board) -> &mut Saves {
-        &mut s.saves
-    }
-
     fn edit(&mut self, cx: &mut Cx, edit: Value, undo: Option<Value>) {
         let key = args(&self.path);
         let e2 = edit.clone();
@@ -401,7 +397,7 @@ impl Board {
             }
         }
         let path = self.path.clone();
-        self.saves.push(cx, &path, edit, Self::saves);
+        self.saves.push(cx, &path, edit);
     }
 
     fn fit(&mut self, cx: &Cx, f: &BoardFile) -> View {
@@ -424,6 +420,7 @@ impl Board {
         match (self.tool, d.phase) {
             (Tool::Select | Tool::Note, Phase::Start) => {
                 self.start = v;
+                self.write_done(cx);
                 self.sel = None;
             }
             (Tool::Select | Tool::Note, Phase::Move) => {
@@ -565,6 +562,10 @@ impl Board {
 }
 
 impl Screen for Board {
+    fn close(&mut self, cx: &mut Cx) {
+        self.write_done(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = Self::data(cx, &self.path);

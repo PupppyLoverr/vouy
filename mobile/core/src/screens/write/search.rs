@@ -63,7 +63,8 @@ pub struct Search {
 pub fn snippet(words: &str, q: &str) -> Option<String> {
     let flat = words.split_whitespace().collect::<Vec<_>>().join(" ");
     let low = flat.to_lowercase();
-    let at = low.find(&q.trim().to_lowercase()).filter(|_| low.len() == flat.len())?;
+    let at = low.find(&q.trim().to_lowercase())?;
+    let at = if low.len() == flat.len() { at } else { 0 };
     let mut from = at.saturating_sub(40);
     while !flat.is_char_boundary(from) {
         from -= 1;
@@ -390,6 +391,8 @@ mod tests {
         let got = snippet(&long, "login").unwrap();
         assert!(got.starts_with('…') && got.contains("login here"), "{got}");
         assert_eq!(snippet("nothing", "login"), None);
+        assert_eq!(snippet("İstanbul uçuşu", "").as_deref(), Some("İstanbul uçuşu"));
+        assert_eq!(snippet("İstanbul uçuşu", "uçuş").as_deref(), Some("İstanbul uçuşu"));
     }
 
     #[test]

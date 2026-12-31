@@ -106,7 +106,7 @@ fn colors(t: &Theme) -> Colors {
 
 pub struct Sheet {
     path: String,
-    sel: (usize, usize),
+    pub sel: (usize, usize),
     x: f32,
     y: f32,
     start: (f32, f32),
@@ -122,7 +122,7 @@ impl Sheet {
     pub fn new(path: &str) -> Self {
         Self {
             path: path.into(),
-            sel: (8, 2),
+            sel: (0, 0),
             x: 0.,
             y: 0.,
             start: (0., 0.),
@@ -145,6 +145,16 @@ impl Sheet {
         let rows = (f.rows.max(1) + 60) as f32;
         let tall = rows * ROW - (cx.room.h - cx.room.top - 57. - HEAD - 206.);
         (wide.max(0.), tall.max(0.))
+    }
+
+    fn tall(cx: &Cx) -> f32 {
+        (((cx.room.h - cx.room.top - 57. - HEAD - 206.) / ROW).floor() * ROW).max(ROW * 3.)
+    }
+
+    fn go_to(&mut self, cx: &Cx, r: usize, c: usize) {
+        self.sel = (r, c);
+        let above = (r.saturating_sub(1)) as f32 * ROW;
+        self.y = self.y.max((r as f32 + 2.) * ROW - Self::tall(cx)).min(above).max(0.);
     }
 
     fn pan(&mut self, cx: &mut Cx, d: Drag) {
@@ -239,7 +249,7 @@ impl Sheet {
             v["text"] = json!(grid);
         });
         let path = self.path.clone();
-        self.saves.push(cx, &path, edit, |s: &mut Sheet| &mut s.saves);
+        self.saves.push(cx, &path, edit);
     }
 
     fn add_row(&mut self, cx: &mut Cx) {
@@ -269,7 +279,7 @@ impl Sheet {
                 }
             }
         });
-        self.sel = (tail, 0);
+        self.go_to(cx, tail, 0);
         self.editing = Some(String::new());
         cx.dirty();
     }
@@ -311,7 +321,7 @@ impl Sheet {
         let at = (last + 1..f.rows + 1).find(|r| f.raw(*r, c).is_empty()).unwrap_or(f.rows);
         let formula = format!("=SUM({}2:{}{})", col_name(c), col_name(c), last + 1);
         self.set(cx, at, c, formula);
-        self.sel = (at, c);
+        self.go_to(cx, at, c);
     }
 }
 
@@ -347,6 +357,10 @@ fn shift_refs(v: &str, from: usize) -> String {
 }
 
 impl Screen for Sheet {
+    fn close(&mut self, cx: &mut Cx) {
+        self.commit(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = Self::data(cx, &self.path);
@@ -357,7 +371,7 @@ impl Screen for Sheet {
         let k = colors(&t);
         let top = cx.room.top + 57.;
         let w = cx.room.w;
-        let body_h = (((cx.room.h - top - HEAD - 206.) / ROW).floor() * ROW).max(ROW * 3.);
+        let body_h = Self::tall(cx);
         let (sx, sy) = (self.x, self.y);
         let c0 = col_at(sx);
         let c1 = col_at(sx + w - NUM) + 1;

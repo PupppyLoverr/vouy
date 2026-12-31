@@ -11,9 +11,13 @@ pub struct Writing {
 
 impl Writing {
     pub fn settle(&mut self, cx: &mut Cx, key: &str) {
-        if cx.keyboard > 0. {
+        let back = cx.uncovered();
+        if std::mem::take(&mut cx.draft(key).added) || (self.on && back) {
+            self.on = true;
+            self.fresh = cx.keyboard <= 0.;
+        } else if cx.keyboard > 0. {
             self.fresh = false;
-        } else if self.on && !self.fresh && !cx.draft(key).ready() {
+        } else if self.on && !self.fresh && !cx.covered() && !cx.draft(key).ready() {
             self.on = false;
         }
     }
@@ -58,6 +62,7 @@ pub fn put_back(cx: &mut Cx, key: &str, d: &Draft) {
     if now.files.is_empty() {
         now.files = d.files.clone();
     }
+    now.plan |= d.plan;
 }
 
 pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
@@ -72,7 +77,7 @@ pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
         let key = b.key.to_string();
         let field = input(d.text.clone(), b.hint)
             .multi(6)
-            .focus_now(true)
+            .focus_now(cx.keyboard > 0. || (w.fresh && !cx.covered()))
             .hint_color(t.soft)
             .flex1()
             .text_size(17.)
@@ -83,7 +88,7 @@ pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {
             .focused({
                 let key = b.key.to_string();
                 move |s: &mut S, cx, on| {
-                    if !on && !cx.draft(&key).ready() {
+                    if !on && !cx.covered() && !cx.draft(&key).ready() {
                         s.writing().on = false;
                         cx.dirty();
                     }
@@ -130,7 +135,7 @@ pub fn composer<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar, tab: kit::Tab, wall
             s.send(cx, d);
         })
         .busy(b.running)
-        .focus(w.fresh)
+        .focus(w.fresh && !cx.covered())
         .stop(|s: &mut S, cx| s.stop(cx));
         return write::composer::<S>(cx, b.key, b.hint, ask);
     }

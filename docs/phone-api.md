@@ -155,12 +155,12 @@ Unarchive button: `sessions.archive` with `on:false`. Select and delete: `sessio
 
 ### What you did on a day (`/today`)
 
-`sessions.today` `{"back":0,"zone":600}` →
+`sessions.today` `{"from":1798632000,"to":1798718400}` →
 
 ```json
-{"from":1798632000,"tasks":[{"session":"s1","title":"Fix the login redirect","project":"aurora","messages":3,"files":2,"at":1798710000}],"cut":false}
+{"tasks":[{"session":"s1","title":"Fix the login redirect","project":"aurora","messages":3,"files":2,"at":1798710000}],"cut":false}
 ```
-Read from your own tasks' logs, so no model is asked. `back`: 0 is today, up to 6 days back. `zone`: minutes ahead of UTC on the phone, so a day is the phone's day. `messages`: what you wrote that day. `files`: files changed, each counted once per task. A task with neither is left out. Newest first, at most 200 (`cut`).
+Read from your own tasks' logs, so no model is asked. `from` and `to`: where the day starts and ends on the phone, in seconds, so the clocks going forward or back are already counted. At most 26 hours, within the last seven days. `messages`: what you wrote that day. `files`: files changed, each counted once per task. A task with neither is left out. Newest first, at most 200 (`cut`).
 
 ### Inbox: Now (XNeeds)
 

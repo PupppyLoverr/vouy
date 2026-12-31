@@ -120,6 +120,16 @@ pub enum Mode {
     Light,
 }
 
+impl Mode {
+    pub fn dark(self) -> Option<bool> {
+        match self {
+            Self::System => None,
+            Self::Dark => Some(true),
+            Self::Light => Some(false),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CrewStyle {
     #[default]

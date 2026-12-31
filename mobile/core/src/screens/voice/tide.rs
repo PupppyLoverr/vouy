@@ -147,7 +147,7 @@ impl Sheet {
             "at": format!("{:02}:{:02}", self.hour, self.minute),
             "days": self.days,
             "every": self.every,
-            "project": self.project,
+            "project": self.project.clone().unwrap_or_default(),
             "access": self.access,
             "notify": self.notify,
         });
@@ -409,6 +409,11 @@ impl Screen for Sheet {
         let mut kids = vec![boxed];
         if self.repeat != "every" {
             kids.push(wheel(&t, self.hour, self.minute));
+            let zone = cx.get::<List>("tides.list", json!({})).data.map(|l| l.zone);
+            if let Some(shift) = zone.map(|z| cx.zone() - z).filter(|s| *s != 0) {
+                let here = (self.hour * 60 + self.minute + shift / 60).rem_euclid(1440);
+                kids.push(text(format!("On your server's clock. That's {}:{:02} on this phone.", here / 60, here % 60)).font(14., 20.).color(t.muted).text_center().pad(2., 24., 12., 24.));
+            }
         }
         if self.repeat == "days" {
             kids.push(days_row(&t, &self.days));

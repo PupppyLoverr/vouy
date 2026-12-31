@@ -414,6 +414,14 @@ pub struct Found {
     pub cut: bool,
 }
 
+pub fn added(cx: &mut Cx, key: &str) {
+    cx.draft(key).added = true;
+    if key == super::new::KEY {
+        cx.open(crate::app::Route::Write);
+    }
+    cx.dirty();
+}
+
 pub fn use_command(cx: &mut Cx, key: &str, name: &str) {
     super::slash::pick(cx, key, name);
 }

@@ -34,6 +34,7 @@ pub struct Said2 {
 
 pub struct Browser {
     pub url: Option<String>,
+    folder: Option<String>,
     shown: String,
     title: String,
     loading: bool,
@@ -66,6 +67,11 @@ pub fn heard(s: &Said) -> Heard {
         Web::Part => Heard::Part { path: s.more.clone(), text: s.text.clone() },
         Web::Snapshot => Heard::Snapshot { path: s.text.clone() },
     }
+}
+
+fn inside(folder: &str, cwd: &str) -> bool {
+    let rest = cwd.strip_prefix(folder.trim_end_matches('/'));
+    rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 
 pub fn full_url(typed: &str) -> String {
@@ -126,6 +132,7 @@ fn demo_html() -> String {
 impl Browser {
     pub fn new(url: Option<String>) -> Self {
         Self {
+            folder: url.clone().filter(|u| u.starts_with('/')),
             url: url.filter(|u| web_address(u)),
             shown: String::new(),
             title: String::new(),
@@ -213,7 +220,7 @@ impl Browser {
             return Some(u.clone());
         }
         let sites = cx.get::<Sites>("sites.list", json!({}));
-        let first = sites.data.and_then(|d| d.sites.first().map(|s| format!("http://{}/", s.url)));
+        let first = sites.data.and_then(|d| d.sites.iter().find(|s| self.folder.as_deref().is_none_or(|f| inside(f, &s.cwd))).map(|s| format!("http://{}/", s.url)));
         if first.is_some() {
             self.url.clone_from(&first);
         }
@@ -279,6 +286,7 @@ impl Screen for Browser {
                 let words = match (&sites.error, sites.busy) {
                     (_, true) => "Looking for sites on your server".to_string(),
                     (Some(why), _) => why.clone(),
+                    _ if self.folder.is_some() => format!("{} isn't running right now. Start it, or type an address above.", look::base(self.folder.as_deref().unwrap_or_default())),
                     _ => "Nothing is running on your server right now. Start your app, or type an address above.".to_string(),
                 };
                 let again = sites.error.is_some().then(|| row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").does(|cx| cx.forget("sites"))));
@@ -454,6 +462,14 @@ impl Screen for Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_opens_its_own_site() {
+        assert!(inside("/work/site", "/work/site") && inside("/work/site/", "/work/site/web"));
+        assert!(!inside("/work/site", "/work/site-old") && !inside("/work/site", "/work/aurora"));
+        let b = Browser::new(Some("/work/site".into()));
+        assert_eq!((b.url, b.folder.as_deref()), (None, Some("/work/site")));
+    }
 
     #[test]
     fn addresses_fill_in() {

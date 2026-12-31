@@ -695,11 +695,17 @@ pub struct Date {
 }
 
 pub fn date(cx: &App, at: i64) -> Date {
-    let local = at + cx.zone();
+    let local = at + cx.zone_at(at);
     let day = local.div_euclid(DAY);
     let (year, month, date) = civil(day);
     let s = local.rem_euclid(DAY);
     Date { day, year, month, date, hour: s / 3600, minute: s / 60 % 60 }
+}
+
+pub fn day_start(cx: &App, day: i64) -> i64 {
+    let flat = day * DAY;
+    let near = flat - cx.zone_at(flat);
+    flat - cx.zone_at(near)
 }
 
 pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

@@ -385,7 +385,7 @@ impl Screen for More {
             None,
             [
                 one("diff", "Changes", Route::Changes(path.clone())),
-                one("browser-window", "Preview", Route::Browser(None)),
+                one("browser-window", "Preview", Route::Browser(Some(path.clone()))),
                 kit::menu_row(&t, "phone", "Simulator", false).does({
                     let from = path.clone();
                     move |cx| {

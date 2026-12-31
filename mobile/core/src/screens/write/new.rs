@@ -28,6 +28,7 @@ pub struct Ideas {
 #[derive(Default)]
 pub struct Write {
     pub sending: bool,
+    pub typed: bool,
 }
 
 fn idea_icon(kind: &str) -> &'static str {
@@ -238,6 +239,11 @@ impl Screen for Write {
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        let back = cx.uncovered();
+        if std::mem::take(&mut cx.draft(KEY).added) || back {
+            self.typed = false;
+        }
+        self.typed |= cx.keyboard > 0. || listen::state(KEY).is_some();
         let d = cx.draft(KEY).clone();
         let open = !matches!(compose::popup_of(&d.text), compose::Popup::None) && listen::state(KEY).is_none();
         let talk = kit::circ(&t, "wave", "Talk").go(Route::Voice(None));
@@ -254,7 +260,7 @@ impl Screen for Write {
             kids.push(kit::foot_fade(cx, 232.));
             kids.push(kit::wave(cx, "blue").bottom(26.));
         }
-        let mut ask = Ask::new(|s: &mut Write, cx, d| s.go(cx, d)).sending(self.sending);
+        let mut ask = Ask::new(|s: &mut Write, cx, d| s.go(cx, d)).sending(self.sending).focus(!self.typed && !self.sending && !cx.covered());
         if !open {
             ask = ask.above(Self::chips(cx));
         }

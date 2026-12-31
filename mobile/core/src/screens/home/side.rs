@@ -106,7 +106,7 @@ impl Screen for Side {
         let order: Vec<String> = cx.get::<Projects>("files.projects", json!({})).data.map(|p| p.projects.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
         let mates: Vec<Mate> = cx.get::<Crew>("crew.list", json!({})).data.map(|c| c.mates.clone()).unwrap_or_default();
         let rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here && !r.more.archived).collect();
-        let today = kit::date(cx, cx.now()).day * kit::DAY - cx.zone();
+        let today = kit::day_start(cx, kit::date(cx, cx.now()).day);
 
         let name = server.as_ref().map_or_else(|| "Add".into(), |s| words::short(&s.name));
         let dot_c = server.as_ref().map_or(t.faint, |s| dot(&t, &s.line));

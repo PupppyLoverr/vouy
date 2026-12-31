@@ -1,3 +1,4 @@
+use serde_json::{Value, json};
 use serde::Deserialize;
 
 fn yes() -> bool {
@@ -169,6 +170,12 @@ pub struct Connector {
     pub on: bool,
     pub ask: bool,
     pub error: Option<String>,
+}
+
+impl Connector {
+    pub fn which(&self) -> Value {
+        json!({"name": self.name, "project": self.project})
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

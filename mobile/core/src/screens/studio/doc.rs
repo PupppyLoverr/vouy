@@ -145,7 +145,7 @@ impl Doc {
 
     fn send(&mut self, cx: &mut Cx, edit: Value) {
         let path = self.path.clone();
-        self.saves.push(cx, &path, edit, |s: &mut Doc| &mut s.saves);
+        self.saves.push(cx, &path, edit);
     }
 
     fn tick(&mut self, cx: &mut Cx, b: &Block) {
@@ -167,6 +167,15 @@ impl Doc {
             self.commit(cx);
         }
         self.edit = Some(Edit { at: i, words: b.text.clone(), kind: b.kind.clone() });
+        cx.dirty();
+    }
+
+    fn more(&mut self, cx: &mut Cx) {
+        if self.edit.is_some() {
+            self.commit(cx);
+        } else {
+            self.edit = Some(Edit { at: usize::MAX, words: String::new(), kind: "p".into() });
+        }
         cx.dirty();
     }
 
@@ -267,6 +276,10 @@ impl Doc {
 }
 
 impl Screen for Doc {
+    fn close(&mut self, cx: &mut Cx) {
+        self.commit(cx);
+    }
+
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = Self::data(cx, &self.path);
@@ -295,16 +308,9 @@ impl Screen for Doc {
             kids.push(self.block(&t, at, &Block { kind: self.edit.as_ref().map_or("p".into(), |e| e.kind.clone()), line: usize::MAX, ..Default::default() }, above));
         }
         if f.blocks.is_empty() && self.edit.is_none() {
-            kids.push(text("Tap to start writing").font(17., 27.).color(t.muted));
+            kids.push(text("Tap to start writing").font(17., 27.).color(t.muted).role(Role::Button).tap(|s: &mut Doc, cx| s.more(cx)));
         }
-        let space = div().h(160.).role(Role::Button).say("Write more").tap(move |s: &mut Doc, cx| {
-            if s.edit.is_some() {
-                s.commit(cx);
-            } else {
-                s.edit = Some(Edit { at: usize::MAX, words: String::new(), kind: "p".into() });
-            }
-            cx.dirty();
-        });
+        let space = div().h(160.).role(Role::Button).say("Write more").tap(|s: &mut Doc, cx| s.more(cx));
         let page = scroll().inset(0.).key("page").child(kit::column(col().pt(cx.room.top + 61.).pb(220.).child(col().pad(14., 24., 0., 24.).kids(kids)).child(space)));
         let above = self.edit.as_ref().map(|e| {
             let one = |label: &str, kind: &'static str, glyph: Option<&str>| {

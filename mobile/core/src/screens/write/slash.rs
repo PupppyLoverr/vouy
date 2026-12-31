@@ -115,22 +115,30 @@ fn run(cx: &mut Cx, key: &str, name: &str, words: &str) {
     }
 }
 
+fn yours(list: &Commands, name: &str) -> bool {
+    list.items.iter().any(|c| c.name == name && c.kind == "yours")
+}
+
+fn built_in(cx: &mut Cx, name: &str) -> bool {
+    SCREENS.contains(&name) && !cx.get::<Commands>("knows.commands", json!({})).data.is_some_and(|l| yours(&l, name))
+}
+
 pub fn pick(cx: &mut Cx, key: &str, name: &str) {
-    if SCREENS.contains(&name) {
+    if built_in(cx, name) {
         cx.draft(key).text.clear();
         return run(cx, key, name, "");
     }
     cx.draft(key).text = format!("/{name} ");
+    super::compose::added(cx, key);
 }
 
 pub fn typed(cx: &mut Cx, key: &str) -> bool {
     let text = cx.draft(key).text.clone();
     let Some((name, words)) = split(&text) else { return false };
-    if !SCREENS.contains(&name) {
+    let (name, words) = (name.to_string(), words.to_string());
+    if !built_in(cx, &name) {
         return false;
     }
-    let name = name.to_string();
-    let words = words.to_string();
     cx.draft(key).text.clear();
     run(cx, key, &name, &words);
     true
@@ -143,6 +151,13 @@ mod tests {
 
     fn pair(n: &str, a: &str) -> (String, String) {
         (n.into(), a.into())
+    }
+
+    #[test]
+    fn your_own_command_wins_over_a_page_of_the_same_name() {
+        let of = |name: &str, kind: &str| Command { name: name.into(), kind: kind.into(), ..Default::default() };
+        let list = Commands { items: vec![of("today", "yours"), of("usage", "app")] };
+        assert!(yours(&list, "today") && !yours(&list, "usage") && !yours(&list, "find"));
     }
 
     #[test]

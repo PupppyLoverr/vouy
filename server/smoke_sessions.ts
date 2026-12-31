@@ -196,8 +196,9 @@ need((await a.call("sessions.archived")).months.length === 0, "a task can be tak
 const found = await a.call("sessions.search", { q: "yearly toggle" });
 need(found.messages.some((m: any) => m.session === session && m.snippet.includes("yearly toggle")), "search finds words inside messages");
 need((await a.call("sessions.search", { q: "x" })).error, "a one letter search is refused");
-const did = await a.call("sessions.today", { back: 0, zone: 0 });
-need(did.from % 86400 === 0 && did.tasks.some((t: any) => t.session === session && t.messages > 0), "what was done today lists the task that just ran");
+const at = Math.floor(Date.now() / 1000);
+const did = await a.call("sessions.today", { from: at - 43200, to: at + 43200 });
+need(did.tasks.some((t: any) => t.session === session && t.messages > 0), "what was done today lists the task that just ran");
 const shared = await a.call("sessions.share", { session });
 need(shared.text.includes("**You:**") && shared.text.includes("**Vouy:**") && !shared.cut, "a task can be shared as text");
 

@@ -58,8 +58,8 @@ impl Ext {
             .map(|(i, c)| {
                 let c = c.clone();
                 let rev = hash((format!("{c:?}"), i + 1 == n, look));
-                one(("c", c.name.clone()), rev, move || {
-                    let name = c.name.clone();
+                one(("c", c.name.clone(), c.project.clone()), rev, move || {
+                    let (name, project) = (c.name.clone(), c.project.clone());
                     let face = icon_box(&t, kit::brand(if c.icon.is_empty() { &c.name } else { &c.icon }, 23.).color(t.text));
                     let title = if c.title.is_empty() { &c.name } else { &c.title };
                     let about = match (&c.error, c.about.is_empty()) {
@@ -68,7 +68,7 @@ impl Ext {
                         _ => c.about.clone(),
                     };
                     item(&t, Some(face), title, &about, Some(status(&t, &c)), 82., i + 1 == n).role(Role::Button).say(title.clone()).does(move |cx| {
-                        cx.present(Detail { name: name.clone() }, How::Sheet)
+                        cx.present(Detail { name: name.clone(), project: project.clone() }, How::Sheet)
                     })
                 })
             })
@@ -270,8 +270,8 @@ fn status(t: &Theme, c: &Connector) -> Node {
     match c.state.as_str() {
         "ready" => icon("check", 20.).color(t.good).mr(-3.).say("Connected"),
         "needs_login" => {
-            let (name, title) = (c.name.clone(), c.title.clone());
-            small(t, "Sign in").does(move |cx| connect(cx, "knows.login", json!({"name": name}), &title))
+            let (it, title) = (c.which(), c.title.clone());
+            small(t, "Sign in").does(move |cx| connect(cx, "knows.login", it.clone(), &title))
         }
         "waiting" => kit::tag(t, "Waits for you", Some(t.wait)),
         "failed" => kit::tag(t, "Failed", Some(t.bad)),
@@ -353,6 +353,7 @@ impl Own {
             args["address"] = json!(address);
         }
         self.busy = true;
+        let project = self.project.clone();
         cx.post("knows.connector_add", args, move |s: &mut Own, cx, got| {
             s.busy = false;
             match got {
@@ -361,7 +362,7 @@ impl Own {
                     let login = v["needs_login"].as_bool().unwrap_or(false);
                     cx.back();
                     if login {
-                        connect(cx, "knows.login", json!({"name": added}), &name);
+                        connect(cx, "knows.login", json!({"name": added, "project": project}), &name);
                     } else {
                         cx.toast(format!("Added {name}"));
                     }
@@ -425,13 +426,27 @@ impl Own {
 
 pub struct Detail {
     pub name: String,
+    pub project: Option<String>,
+}
+
+impl Detail {
+    fn flip(cx: &mut Cx, it: &Value, field: &'static str, op: &str, on: bool) {
+        cx.guess("knows.connectors", &json!({}), |v| {
+            for x in v["items"].as_array_mut().into_iter().flatten().filter(|x| x["name"] == it["name"] && x["project"] == it["project"]) {
+                x[field] = json!(on);
+            }
+        });
+        let mut ask = it.clone();
+        ask["on"] = json!(on);
+        cx.save(op, ask);
+    }
 }
 
 impl Screen for Detail {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let got = cx.get::<Connectors>("knows.connectors", json!({}));
-        let Some(c) = got.data.and_then(|all| all.items.iter().find(|c| c.name == self.name).cloned()) else {
+        let Some(c) = got.data.and_then(|all| all.items.iter().find(|c| c.name == self.name && c.project == self.project).cloned()) else {
             return kit::sheet(cx, "Connector", None, [kit::note(&t, "This connector isn't there anymore.")]);
         };
         let title = if c.title.is_empty() { c.name.clone() } else { c.title.clone() };
@@ -444,36 +459,29 @@ impl Screen for Detail {
             _ => "Off".into(),
         };
         let place = c.project.clone().unwrap_or_else(|| "every project".into());
-        let name = c.name.clone();
-        let on = kit::tog(&t, c.on).say("Use it").switched(move |_: &mut Detail, cx, on| {
-            cx.guess("knows.connectors", &json!({}), |v| set_where(&mut v["items"], "name", &name, "on", on));
-            cx.save("knows.connector_set", json!({"name": name, "on": on}));
-        });
-        let name = c.name.clone();
-        let ask = kit::tog(&t, c.ask).say("Ask before each use").switched(move |_: &mut Detail, cx, on| {
-            cx.guess("knows.connectors", &json!({}), |v| set_where(&mut v["items"], "name", &name, "ask", on));
-            cx.save("knows.connector_ask", json!({"name": name, "on": on}));
-        });
+        let it = c.which();
+        let on = kit::tog(&t, c.on).say("Use it").switched(move |_: &mut Detail, cx, on| Self::flip(cx, &it, "on", "knows.connector_set", on));
+        let it = c.which();
+        let ask = kit::tog(&t, c.ask).say("Ask before each use").switched(move |_: &mut Detail, cx, on| Self::flip(cx, &it, "ask", "knows.connector_ask", on));
         let rows = [kit::line("Use it", "").right(on).node(&t), kit::line("Ask before each use", "").right(ask).node(&t)];
-        let (n1, n2, n3) = (c.name.clone(), c.name.clone(), c.name.clone());
+        let (n1, n2, n3) = (c.which(), c.which(), c.which());
         let title2 = title.clone();
         let test = super::bt(&t, "Test", Look::Fill).does(move |cx| {
-            let n = n1.clone();
-            cx.post("knows.connector_test", json!({"name": n}), |_: &mut Detail, cx, got| match got {
+            cx.post("knows.connector_test", n1.clone(), |_: &mut Detail, cx, got| match got {
                 Ok(v) if v["state"] == "ready" => cx.toast(format!("It works, {}", tools_words(v["tools"].as_u64().unwrap_or(0)))),
                 Ok(v) => cx.sorry(v["error"].as_str().unwrap_or("It didn't answer.").to_string()),
                 Err(why) => cx.sorry(why),
             });
         });
         let login = (c.kind == "address").then(|| {
-            super::bt(&t, if c.state == "needs_login" { "Sign in" } else { "Sign in again" }, Look::Fill).does(move |cx| connect(cx, "knows.login", json!({"name": n2}), &title2))
+            super::bt(&t, if c.state == "needs_login" { "Sign in" } else { "Sign in again" }, Look::Fill).does(move |cx| connect(cx, "knows.login", n2.clone(), &title2))
         });
         let title3 = title.clone();
         let remove = super::bt(&t, "Remove", Look::Bad).does(move |cx| {
             let n = n3.clone();
             cx.present(
                 Confirm::new(&format!("Remove {title3}?"), "Vouy forgets it and its sign-in.", "Remove", move |cx| {
-                    cx.save("knows.connector_remove", json!({"name": n}));
+                    cx.save("knows.connector_remove", n.clone());
                     cx.close_over();
                 }),
                 How::Sheet,

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vouy_mobile::app::{App, Cmd, Did, Event, Host, Room, Route};
+use vouy_mobile::app::{App, Cmd, Did, Event, Host, Mode, Picked, Room, Route, ZoneTurn};
+use vouy_mobile::ui::{Kind, Role, act};
 use vouy_mobile::view::RowKind;
 
 
@@ -235,4 +236,186 @@ fn the_keyboard_goes_away_unless_the_next_page_has_a_field() {
     }
     let mut app = start("XCommands");
     assert!(!hides(&mut app, "/find"), "/find has a field of its own, so the keyboard stays");
+}
+
+fn tap(app: &mut App, label: &str) {
+    if hides(app, label) {
+        app.event(Event::Keyboard { h: 0. });
+        app.settle(Duration::from_millis(100));
+    }
+}
+
+fn field(app: &App) -> Option<(String, bool)> {
+    app.top_canvas().and_then(|c| {
+        c.list().into_iter().find_map(|i| match &i.kind {
+            Kind::Input { text, focus, .. } => Some((text.to_string(), *focus)),
+            _ => None,
+        })
+    })
+}
+
+fn keys(app: &mut App) {
+    app.event(Event::Keyboard { h: 302. });
+    app.settle(Duration::from_millis(100));
+}
+
+#[test]
+fn telling_vouy_something_starts_with_the_keyboard() {
+    let mut app = start("XHome");
+    press(&mut app, "Tell Vouy");
+    assert_eq!(app.top_route(), Some(Route::Write));
+    assert_eq!(field(&app), Some((String::new(), true)));
+    keys(&mut app);
+    app.event(Event::Keyboard { h: 0. });
+    app.settle(Duration::from_millis(100));
+    assert_eq!(field(&app), Some((String::new(), false)), "a keyboard put away stays away");
+}
+
+#[test]
+fn what_is_added_on_home_shows_in_the_message_box() {
+    let mut app = start("XHome");
+    press(&mut app, "Add");
+    press(&mut app, "Mention");
+    assert_eq!(app.top_route(), Some(Route::Write));
+    assert_eq!(field(&app), Some(("@".into(), true)));
+    let mut app = start("XHome");
+    press(&mut app, "Add");
+    press(&mut app, "Commands");
+    press(&mut app, "/review");
+    assert_eq!(app.top_route(), Some(Route::Write));
+    assert_eq!(field(&app), Some(("/review ".into(), true)));
+}
+
+#[test]
+fn adding_in_a_task_opens_its_message_box() {
+    for open in [false, true] {
+        let mut app = start("XTask");
+        if open {
+            press(&mut app, "Tell Vouy more");
+            keys(&mut app);
+        }
+        tap(&mut app, "Add");
+        tap(&mut app, "Mention");
+        assert_eq!(field(&app), Some(("@".into(), true)), "open before: {open}");
+        assert!(words(&app).contains("card.rs"), "the list of files is shown\n{}", words(&app));
+    }
+}
+
+#[test]
+fn a_reply_survives_opening_the_add_sheet() {
+    let mut app = start("XCrewChat");
+    let surface = app.at_top().expect("a screen");
+    let canvas = app.top_canvas().expect("a canvas");
+    let held = canvas.list().into_iter().find(|i| i.acts & act::HOLD != 0 && i.label.contains("Fine by me")).expect("a message that can be held");
+    app.event(Event::Did { surface, item: held.id, what: Did::Hold });
+    app.settle(Duration::from_millis(300));
+    press(&mut app, "Reply");
+    keys(&mut app);
+    assert!(words(&app).contains("Replying to Critic"), "{}", words(&app));
+    tap(&mut app, "Add");
+    assert_eq!(app.keyboard, 0.);
+    let sheet = app.at_top().expect("the sheet");
+    app.event(Event::Gone { surface: sheet });
+    app.settle(Duration::from_millis(300));
+    assert!(words(&app).contains("Replying to Critic"), "{}", words(&app));
+    assert_eq!(field(&app), Some((String::new(), true)), "the keyboard comes back");
+}
+
+#[test]
+fn the_look_picked_in_the_app_is_told_to_the_phone_again() {
+    let dir = std::env::temp_dir().join(format!("vouy-commands-{}-theme", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let open = || App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    open().set_style(|s| s.mode = Mode::Light);
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    let cmds = open().event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::Theme { dark: Some(false) })));
+}
+
+#[test]
+fn days_follow_the_clocks_going_forward() {
+    let mut app = App::new(Arc::new(Quiet), &std::env::temp_dir().join(format!("vouy-commands-{}-zone", std::process::id())).display().to_string(), "/tmp", "Test").expect("the app opens");
+    let forward = 1_774_746_000;
+    app.event(Event::Turns { turns: vec![ZoneTurn { at: 1_761_440_400, before: 7200, after: 3600 }, ZoneTurn { at: forward, before: 3600, after: 7200 }] });
+    assert_eq!((app.zone_at(forward - 1), app.zone_at(forward), app.zone_at(0)), (3600, 7200, 7200));
+    let sunday = vouy_mobile::kit::date(&app, forward).day;
+    let start = |day| vouy_mobile::kit::day_start(&app, day);
+    assert_eq!((start(sunday) - start(sunday - 1), start(sunday + 1) - start(sunday), start(sunday + 2) - start(sunday + 1)), (86_400, 82_800, 86_400));
+    assert_eq!(vouy_mobile::kit::date(&app, start(sunday + 1)).clock(), "0:00");
+}
+
+fn did(app: &mut App, item: u64, what: Did) -> Vec<Cmd> {
+    let surface = app.at_top().expect("a screen");
+    let mut cmds = app.event(Event::Did { surface, item, what });
+    cmds.extend(app.settle(Duration::from_millis(400)));
+    cmds
+}
+
+fn write(app: &mut App, new: &str) {
+    let item = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| matches!(i.kind, Kind::Input { .. })).map(|i| i.id)).unwrap_or_else(|| panic!("no field in\n{}", words(app)));
+    did(app, item, Did::Text { text: new.into() });
+}
+
+fn leave(app: &mut App) -> Vec<Cmd> {
+    let surface = app.at_top().expect("a screen");
+    let mut cmds = app.event(Event::Gone { surface });
+    cmds.extend(app.settle(Duration::from_millis(400)));
+    cmds
+}
+
+#[test]
+fn plan_first_in_a_task_makes_the_task_plan() {
+    let mut app = start("XTask");
+    let mode = |app: &App| app.core.loaded(TASK).and_then(|t| t.view(0).options.iter().find(|o| o.category == "mode").map(|o| o.current.clone()));
+    assert_eq!(mode(&app).as_deref(), Some("ask"));
+    press(&mut app, "Tell Vouy more");
+    keys(&mut app);
+    tap(&mut app, "Add");
+    let item = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| i.role == Role::Switch && i.label == "Plan first").map(|i| i.id)).expect("the switch");
+    did(&mut app, item, Did::Toggle { on: true });
+    leave(&mut app);
+    write(&mut app, "add a dark mode");
+    press(&mut app, "Send");
+    assert_eq!(mode(&app).as_deref(), Some("plan"));
+    assert!(!words(&app).contains("Plan first"), "the choice is used up\n{}", words(&app));
+}
+
+#[test]
+fn a_keyboard_put_away_stays_away_after_a_photo() {
+    let mut app = start("XHome");
+    press(&mut app, "Tell Vouy");
+    keys(&mut app);
+    tap(&mut app, "Add");
+    tap(&mut app, "Photos");
+    let files = vec![Picked { name: "cat.jpg".into(), mime: "image/jpeg".into(), path: "/tmp/cat.jpg".into(), size: 10 }];
+    app.event(Event::Files { files });
+    app.settle(Duration::from_millis(300));
+    assert_eq!(field(&app).map(|f| f.1), Some(true));
+    keys(&mut app);
+    app.event(Event::Keyboard { h: 0. });
+    app.settle(Duration::from_millis(100));
+    assert_eq!(field(&app).map(|f| f.1), Some(false));
+    tap(&mut app, "Add");
+    leave(&mut app);
+    assert_eq!(field(&app).map(|f| f.1), Some(false));
+}
+
+#[test]
+fn typing_goes_on_after_a_sheet_with_a_keyboard_of_its_own() {
+    let mut app = start("XTask");
+    press(&mut app, "Tell Vouy more");
+    let under = app.at_top().expect("the task");
+    let asks = |cmds: &[Cmd]| {
+        cmds.iter().rev().find_map(|c| match c {
+            Cmd::Draw { surface, patch } if *surface == under => patch.put.iter().find_map(|i| match &i.kind {
+                Kind::Input { focus, .. } => Some(*focus),
+                _ => None,
+            }),
+            _ => None,
+        })
+    };
+    let item = app.top_canvas().and_then(|c| c.find("Add")).expect("the plus");
+    assert_eq!(asks(&did(&mut app, item, Did::Tap)), Some(false), "the field rests under the sheet");
+    assert_eq!(asks(&leave(&mut app)), Some(true), "and types again after it");
 }

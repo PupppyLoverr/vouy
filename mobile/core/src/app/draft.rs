@@ -23,6 +23,7 @@ pub struct Draft {
     pub cwd: Option<String>,
     pub plan: bool,
     pub picks: Vec<(String, String)>,
+    pub added: bool,
 }
 
 impl Draft {

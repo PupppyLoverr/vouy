@@ -115,9 +115,12 @@ impl Screen for TaskMenu {
                     cx.open(Route::Files(cwd.clone(), String::new()));
                 }
             }))
-            .child(one("browser-window", "Browser").tap(|_: &mut TaskMenu, cx| {
-                cx.close_over();
-                cx.open(Route::Browser(None));
+            .child(one("browser-window", "Browser").tap({
+                let cwd = cwd.clone();
+                move |_: &mut TaskMenu, cx| {
+                    cx.close_over();
+                    cx.open(Route::Browser(Some(cwd.clone())));
+                }
             }))
             .child(one("git-branch", "Worktrees").tap({
                 let cwd = cwd.clone();

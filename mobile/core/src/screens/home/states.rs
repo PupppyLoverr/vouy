@@ -165,8 +165,10 @@ fn shown_row(t: Theme, r: TaskRow, last: bool) -> Node {
 
 pub fn tasks_state(cx: &mut Cx) -> Option<Node> {
     let here = cx.here();
-    let rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here && !r.more.archived).collect();
-    match show(cx, &rows)? {
+    let mut rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here).collect();
+    let show = show(cx, &rows)?;
+    rows.retain(|r| !r.more.archived);
+    match show {
         Show::Empty => Some(empty(cx)),
         Show::Early => Some(early(cx)),
         Show::Away(since) => Some(stood(cx, since, rows)),

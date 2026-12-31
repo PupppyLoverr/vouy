@@ -43,6 +43,7 @@ pub struct Commit {
     body: String,
     writing: bool,
     editing: bool,
+    fresh: bool,
     skip: HashSet<String>,
     busy: bool,
     tries: u8,
@@ -50,7 +51,7 @@ pub struct Commit {
 
 impl Commit {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, skip: HashSet::new(), busy: false, tries: 0 }
+        Self { path: path.into(), pr: None, title: String::new(), body: String::new(), writing: false, editing: false, fresh: false, skip: HashSet::new(), busy: false, tries: 0 }
     }
 
     fn files(&self, all: &Changed) -> Vec<String> {
@@ -140,7 +141,7 @@ impl Commit {
         let t = &cx.t;
         let shell = col().px(16.).pt(13.).pb(14.).round(14.).bg(look::well(t));
         if self.editing {
-            let title = input(self.title.clone(), "Title").font(17., 24.).weight(500).hint_color(t.muted).spec(|s| s.tint = Some(t.info)).key("title").typed(|s: &mut Self, _, w| s.title = w.into());
+            let title = input(self.title.clone(), "Title").font(17., 24.).weight(500).hint_color(t.muted).spec(|s| s.tint = Some(t.info)).key("title").focus_now(self.fresh).typed(|s: &mut Self, _, w| s.title = w.into()).focused(|s: &mut Self, _, on| s.fresh &= !on);
             let body = input(self.body.clone(), "More about it")
                 .multi(6)
                 .font(15., 21.)
@@ -160,7 +161,7 @@ impl Commit {
             .child(title)
             .when(!self.body.trim().is_empty(), |n| n.child(text(self.body.clone()).font(15., 21.).color(t.muted).mt(6.)))
             .say("Edit the message")
-            .tap(|s: &mut Self, _| s.editing = true)
+            .tap(|s: &mut Self, _| (s.editing, s.fresh) = (true, true))
     }
 }
 

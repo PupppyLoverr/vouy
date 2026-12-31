@@ -56,6 +56,14 @@ fn keep(list: &mut Vec<String>, line: String) {
     list.push(line);
 }
 
+fn full(v: Value) -> Value {
+    match v {
+        Value::Object(o) => o.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, full(v))).collect(),
+        Value::Array(a) => a.into_iter().map(full).collect(),
+        v => v,
+    }
+}
+
 pub fn name(server: &str, op: &str, args: &Value) -> String {
     format!("{server} {op} {args}")
 }
@@ -81,7 +89,7 @@ impl Answers {
         let mut bad = None;
         let data = match e.typed.get(&TypeId::of::<T>()) {
             Some(d) => d.clone().downcast::<T>().ok(),
-            None => match e.raw.as_ref().map(|raw| serde_json::from_value::<T>(raw.clone())) {
+            None => match e.raw.as_ref().map(|raw| serde_json::from_value::<T>(raw.clone()).or_else(|_| serde_json::from_value(full(raw.clone())))) {
                 Some(Ok(v)) => {
                     let v = Arc::new(v);
                     e.typed.insert(TypeId::of::<T>(), v.clone());
@@ -177,6 +185,23 @@ mod tests {
         if let Some(e) = a.all.get_mut(key) {
             e.since = Instant::now().checked_sub(SLOW);
         }
+    }
+
+    #[test]
+    fn an_empty_field_never_hides_the_whole_answer() {
+        #[derive(Default, serde::Deserialize)]
+        #[serde(default)]
+        struct Main {
+            branch: String,
+            files: Vec<Option<u8>>,
+        }
+        let mut a = Answers::default();
+        a.read::<Main>("a", 0);
+        a.store("a", Ok(json!({"branch": null, "files": [1, null]})), 0);
+        let got = a.read::<Main>("a", 0).0;
+        assert!(got.error.is_none() && a.faults.is_empty());
+        let main = got.data.expect("an answer");
+        assert_eq!((main.branch.as_str(), main.files.as_slice()), ("", [Some(1), None].as_slice()));
     }
 
     #[test]

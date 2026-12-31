@@ -178,6 +178,9 @@ impl Screen for Tides {
                 if list.tides.iter().any(|x| x.running) || list.runs.iter().any(|r| r.state == "running") {
                     cx.again(5000);
                 }
+                if cx.zone() != list.zone {
+                    intro.push_str(" Times are on your server's clock.");
+                }
                 kids.push(text(intro).font(16., 23.).color(t.muted).pad(12., 24., 16., 24.));
                 if list.tides.is_empty() {
                     kids.push(kit::empty(&t, Mood::Idle, "No Tides yet", "Tell Vouy what to do and when, like every weekday at 9 check the open pull requests."));

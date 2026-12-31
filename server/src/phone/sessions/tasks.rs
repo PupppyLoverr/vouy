@@ -24,7 +24,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "share" => share(at, &tasks, ask),
         "archived" => Ok(archived(at, &tasks, ask["q"].as_str().unwrap_or_default(), store::now())),
         "search" => search(at, &tasks, ask),
-        "today" => Ok(today(at, &tasks, ask, store::now())),
+        "today" => today(at, &tasks, ask, store::now()),
         "pages" => Ok(pages(at, &tasks)),
         "forget" => store::erase(&at.home, &ids(ask)).map(|n| json!({"deleted": n})),
         "wipe" => wipe(at, ask),
@@ -259,10 +259,9 @@ fn search(at: &Place, tasks: &[Task], ask: &Value) -> Answer {
     Ok(json!({"tasks": found, "messages": messages, "cut": cut}))
 }
 
-fn day(now: u64, zone: i64, back: u64) -> std::ops::Range<u64> {
-    let local = now as i64 + zone * 60;
-    let start = local.div_euclid(86_400) * 86_400 - zone * 60 - back as i64 * 86_400;
-    start.max(0) as u64..(start + 86_400).max(0) as u64
+fn day(ask: &Value, now: u64) -> Option<std::ops::Range<u64>> {
+    let (from, to) = (ask["from"].as_u64()?, ask["to"].as_u64()?);
+    (from < to && to - from <= 26 * 3600 && to + 8 * 86_400 > now && from < now + 86_400).then_some(from..to)
 }
 
 fn tally(log: impl std::io::BufRead, day: &std::ops::Range<u64>) -> (usize, usize, u64) {
@@ -286,8 +285,8 @@ fn tally(log: impl std::io::BufRead, day: &std::ops::Range<u64>) -> (usize, usiz
     (said, files.len(), last)
 }
 
-fn today(at: &Place, tasks: &[Task], ask: &Value, now: u64) -> Value {
-    let day = day(now, ask["zone"].as_i64().unwrap_or(0).clamp(-840, 840), ask["back"].as_u64().unwrap_or(0).min(6));
+fn today(at: &Place, tasks: &[Task], ask: &Value, now: u64) -> Answer {
+    let day = day(ask, now).ok_or("Pick one of the last seven days.")?;
     let mut rows: Vec<(u64, Value)> = vec![];
     for t in tasks.iter().filter(|t| t.updated >= day.start) {
         let Some(file) = store::log_path(&at.home, &t.id).and_then(|p| std::fs::File::open(p).ok()) else { continue };
@@ -299,7 +298,7 @@ fn today(at: &Place, tasks: &[Task], ask: &Value, now: u64) -> Value {
     rows.sort_by_key(|(last, _)| std::cmp::Reverse(*last));
     let cut = rows.len() > PAGES;
     rows.truncate(PAGES);
-    json!({"from": day.start, "tasks": rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>(), "cut": cut})
+    Ok(json!({"tasks": rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>(), "cut": cut}))
 }
 
 fn written(home: &Path, id: &str) -> Vec<String> {
@@ -424,13 +423,13 @@ mod tests {
     #[test]
     fn a_day_is_the_phones_day_and_only_real_changes_count() {
         let now = 1_798_712_400;
-        let here = day(now, 0, 0);
-        assert!(here.contains(&now) && here.start % 86_400 == 0 && here.end - here.start == 86_400);
-        assert_eq!(day(now, 0, 1).end, here.start);
-        let east = day(now, 600, 0);
-        assert!(east.contains(&now) && (east.start + 36_000) % 86_400 == 0);
-        let west = day(now, -480, 0);
-        assert!(west.contains(&now) && (west.start as i64 - 28_800) % 86_400 == 0);
+        let ask = |from: u64, to: u64| day(&json!({"from": from, "to": to}), now);
+        let here = ask(now - 3600, now + 23 * 3600).unwrap();
+        assert_eq!(here, now - 3600..now + 23 * 3600);
+        assert!(ask(now - 6 * 86_400, now - 5 * 86_400 + 3600).is_some());
+        assert!(ask(now - 9 * 86_400, now - 8 * 86_400).is_none());
+        assert!(ask(now - 5 * 86_400, now).is_none());
+        assert!(ask(now, now).is_none() && day(&json!({}), now).is_none());
         let file = |p: &str, a: &str, s: &str| json!({"path": p, "action": a, "status": s});
         let log = [
             json!({"type": "user", "ts": 9_000_000_000_000u64, "data": {"text": "too late"}}),
@@ -468,9 +467,11 @@ mod tests {
         assert_eq!(found["tasks"].as_array().unwrap().len(), 1);
         assert_eq!(found["messages"][0]["snippet"], "please fix login");
         assert!(answer(&at, "search", &me(json!({"q": "x"}))).is_err());
-        let done = today(&at, &store::tasks(&home).into_iter().filter(|t| t.id == "a1").collect::<Vec<_>>(), &json!({"zone": 0}), 1_798_712_400);
+        let done = today(&at, &store::tasks(&home).into_iter().filter(|t| t.id == "a1").collect::<Vec<_>>(), &json!({"from": 1_798_675_200u64, "to": 1_798_761_600u64}), 1_798_712_400).unwrap();
         assert_eq!((done["tasks"][0]["title"].as_str(), done["tasks"][0]["messages"].as_u64()), (Some("Fix the login redirect"), Some(1)));
-        assert_eq!(answer(&at, "today", &me(json!({"back": 6}))).unwrap()["cut"], false);
+        let now = store::now();
+        assert_eq!(answer(&at, "today", &me(json!({"from": now - 86_400, "to": now}))).unwrap()["cut"], false);
+        assert!(answer(&at, "today", &me(json!({}))).is_err());
         let shared = answer(&at, "share", &me(json!({"session": "a1"}))).unwrap();
         assert!(shared["text"].as_str().unwrap().contains("**You:** please fix login"));
         let pages = answer(&at, "pages", &me(json!({}))).unwrap();

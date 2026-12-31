@@ -25,7 +25,7 @@ use crate::ui::text::{Shaper, set_ruler};
 use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said, Web};
 
 pub use ask::{Asked, SLOW_WORDS};
-pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep};
+pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep, ZoneTurn};
 pub use draft::{Attached, Draft};
 pub use panes::{Pane, Panes};
 pub use part::{Part, Parts};
@@ -153,6 +153,8 @@ pub struct App {
     pub pane: bool,
     catch: Option<Vec<Route>>,
     zone: i32,
+    turns: Vec<ZoneTurn>,
+    resting: Option<u32>,
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
     pub cache: PathBuf,
@@ -211,6 +213,8 @@ impl App {
             pane: false,
             catch: None,
             zone: 0,
+            turns: Vec::new(),
+            resting: None,
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
             cache: cache.into(),
@@ -250,13 +254,14 @@ impl App {
         self.restyle();
         let now = self.style().mode;
         if was != now {
-            self.cmd(Cmd::Theme {
-                dark: match now {
-                    Mode::System => None,
-                    Mode::Dark => Some(true),
-                    Mode::Light => Some(false),
-                },
-            });
+            self.cmd(Cmd::Theme { dark: now.dark() });
+        }
+    }
+
+    fn dress(&mut self) {
+        let dark = self.style().mode.dark();
+        if dark.is_some() {
+            self.cmd(Cmd::Theme { dark });
         }
     }
 
@@ -305,7 +310,15 @@ impl App {
     }
 
     pub fn zone(&self) -> i64 {
-        if self.demo() { 0 } else { self.zone.into() }
+        self.zone_at(self.now())
+    }
+
+    pub fn zone_at(&self, at: i64) -> i64 {
+        if self.demo() {
+            return 0;
+        }
+        let past = self.turns.iter().rev().find(|t| t.at <= at).map(|t| t.after);
+        past.or_else(|| self.turns.first().map(|t| t.before)).unwrap_or(self.zone).into()
     }
 
     pub fn demo(&self) -> bool {
@@ -401,8 +414,12 @@ impl App {
     }
 
     pub fn guess(&mut self, op: &str, args: &Value, change: impl FnOnce(&mut Value)) {
-        let key = ask::name(&self.here(), op, args);
-        self.answers.change(&key, change);
+        let server = self.here();
+        self.guess_at(&server, op, args, change);
+    }
+
+    pub fn guess_at(&mut self, server: &str, op: &str, args: &Value, change: impl FnOnce(&mut Value)) {
+        self.answers.change(&ask::name(server, op, args), change);
         self.dirty();
     }
 
@@ -502,16 +519,18 @@ impl App {
         if let Some(s) = self.surfaces.get(&id) {
             let (dark, swipe) = (s.screen.dark(self), s.screen.swipes());
             if how != How::Root {
-                self.rest_keys(id);
+                self.rest_keys(id, how.over());
                 self.cmd(Cmd::Open { surface: id, how, dark, swipe });
             }
         }
         id
     }
 
-    fn rest_keys(&mut self, id: u32) {
-        let types = |s: &Surface| s.canvas.list().iter().any(|i| matches!(i.kind, crate::ui::Kind::Input { focus: true, .. }));
-        if self.keyboard > 0. && !self.surfaces.get(&id).is_some_and(types) {
+    fn rest_keys(&mut self, id: u32, over: bool) {
+        let under = self.stack.iter().rev().copied().find(|s| *s != id);
+        let types = self.surfaces.get(&id).is_some_and(|s| s.canvas.list().iter().any(|i| matches!(i.kind, crate::ui::Kind::Input { focus: true, .. })));
+        if self.keyboard > 0. && !types {
+            self.resting = under.filter(|_| over);
             self.cmd(Cmd::Blur);
         }
     }
@@ -528,7 +547,7 @@ impl App {
         });
         self.stack = vec![id];
         self.draw(id);
-        self.rest_keys(id);
+        self.rest_keys(id, false);
         let dark = self.surfaces.get(&id).is_none_or(|s| s.screen.dark(self));
         self.cmd(Cmd::Root { surface: id, dark });
     }
@@ -641,6 +660,7 @@ impl App {
             Event::Start { room, dark, still, tablet, zone, screen } => {
                 (self.room, self.system_dark, self.phone_still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
                 self.restyle();
+                self.dress();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
                     None => {
@@ -674,6 +694,10 @@ impl App {
             Event::Zone { seconds } => {
                 self.zone = seconds;
                 crate::screens::heard(&Event::Zone { seconds }, self);
+                self.dirty();
+            }
+            Event::Turns { turns } => {
+                self.turns = turns;
                 self.dirty();
             }
             Event::Keyboard { h } => {
@@ -923,6 +947,18 @@ impl Cx<'_> {
     pub fn back(&mut self) {
         let at = self.at;
         self.app.close_from(at);
+    }
+
+    pub fn covered(&self) -> bool {
+        self.app.at_top() != Some(self.at)
+    }
+
+    pub fn uncovered(&mut self) -> bool {
+        let back = !self.covered() && self.app.resting == Some(self.at);
+        if back {
+            self.app.resting = None;
+        }
+        back
     }
 
     pub fn swap(&mut self, route: Route) {

@@ -159,7 +159,7 @@ pub fn read(path: &Path, text: &str) -> Value {
         })
         .collect();
     let (w, h) = size(text);
-    json!({"format": "svg", "svg": text, "width": w, "height": h, "layers": list})
+    json!({"format": "svg", "svg": text, "width": w.unwrap_or(0.), "height": h.unwrap_or(0.), "layers": list})
 }
 
 fn without(s: &str, tag: &str) -> String {

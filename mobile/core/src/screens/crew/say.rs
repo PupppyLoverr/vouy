@@ -14,10 +14,14 @@ pub struct Say {
 
 impl Say {
     pub fn settle(&mut self, cx: &mut Cx, key: &str) {
-        if cx.keyboard > 0. {
+        let back = cx.uncovered();
+        if std::mem::take(&mut cx.draft(key).added) || (self.open && back) {
+            self.open = true;
+            self.fresh = cx.keyboard <= 0.;
+        } else if cx.keyboard > 0. {
             self.fresh = false;
             self.open |= cx.draft(key).ready();
-        } else if self.open && !self.fresh && !cx.draft(key).ready() && !write::listening(key) {
+        } else if self.open && !self.fresh && !cx.covered() && !cx.draft(key).ready() && !write::listening(key) {
             self.open = false;
             self.reply = None;
         }
@@ -86,7 +90,7 @@ pub fn bar<S: Talks>(cx: &mut Cx, say: &Say, b: Bar) -> Node {
     let t = cx.t;
     if say.open {
         let key = b.key.to_string();
-        let mut ask = Ask::new(move |s: &mut S, cx, d| send(s, cx, key.clone(), d)).busy(b.stop).focus(say.fresh).crew().stop(|s: &mut S, cx| s.stop(cx));
+        let mut ask = Ask::new(move |s: &mut S, cx, d| send(s, cx, key.clone(), d)).busy(b.stop).focus(say.fresh && !cx.covered()).crew().stop(|s: &mut S, cx| s.stop(cx));
         if let Some((_, name)) = &say.reply {
             ask = ask.above(reply_bar::<S>(cx, name));
         }

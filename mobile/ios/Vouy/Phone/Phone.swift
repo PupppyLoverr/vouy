@@ -113,7 +113,23 @@ import UIKit
         send(.back)
     }
 
+    static func turns() -> [ZoneTurn] {
+        let zone = TimeZone.current
+        let year: TimeInterval = 366 * 86_400
+        let end = Date().addingTimeInterval(year)
+        var at = Date().addingTimeInterval(-2 * year)
+        var out: [ZoneTurn] = []
+        while out.count < 16, let next = zone.nextDaylightSavingTimeTransition(after: at), next > at, next < end {
+            let before = zone.secondsFromGMT(for: next.addingTimeInterval(-60))
+            let after = zone.secondsFromGMT(for: next.addingTimeInterval(60))
+            out.append(ZoneTurn(at: Int64(next.timeIntervalSince1970), before: Int32(before), after: Int32(after)))
+            at = next
+        }
+        return out
+    }
+
     @objc private func zoneChanged() {
+        send(.turns(turns: Phone.turns()))
         send(.zone(seconds: Int32(TimeZone.current.secondsFromGMT())))
     }
 

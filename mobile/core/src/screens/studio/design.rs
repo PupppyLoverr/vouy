@@ -346,10 +346,6 @@ impl Design {
         cx.get("studio.read", args(path))
     }
 
-    fn saves(s: &mut Design) -> &mut Saves {
-        &mut s.saves
-    }
-
     pub fn choose(&mut self, cx: &mut Cx, i: usize) {
         self.sel = if self.sel == Some(i) { None } else { Some(i) };
         cx.tap(crate::app::Tap::Light);
@@ -363,7 +359,7 @@ impl Design {
         };
         edit["layer"] = json!(id);
         let path = self.path.clone();
-        self.saves.push(cx, &path, edit, Self::saves);
+        self.saves.push(cx, &path, edit);
     }
 
     fn drag(&mut self, cx: &mut Cx, d: Drag) {

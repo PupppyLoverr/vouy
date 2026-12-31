@@ -51,6 +51,7 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
         let dark = scene.traitCollection.userInterfaceStyle != .light
         let room = core.stage.room()
         log.notice("room \(room.w, privacy: .public) \(room.h, privacy: .public) \(room.top, privacy: .public) \(room.bottom, privacy: .public)")
+        core.send(.turns(turns: Phone.turns()))
         core.send(.start(room: room, dark: dark, still: UIAccessibility.isReduceMotionEnabled, tablet: scene.traitCollection.userInterfaceIdiom == .pad, zone: Int32(TimeZone.current.secondsFromGMT()), screen: screen))
         Start.mark("start handled", log: log)
         Start.firstFrame(log: log)

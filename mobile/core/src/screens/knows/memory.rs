@@ -54,7 +54,7 @@ impl Memory {
             cx.present(
                 Field::new("Remember", "", "Staging is at staging.aurora.test", "Remember", move |cx, words| {
                     let (words, p) = (words.to_string(), p.clone());
-                    cx.under(|_: &mut Memory, cx| add(cx, &words, p));
+                    cx.under(|s: &mut Memory, cx| s.save(cx, &words, p));
                 }).note("Not keys, tokens or passwords. Vouy won't keep those."),
                 How::Sheet,
             );
@@ -63,7 +63,14 @@ impl Memory {
         let p = if self.place.unwrap_or(1) == 1 { project(cx) } else { None };
         self.q.clear();
         cx.blur();
-        add(cx, &words, p);
+        self.save(cx, &words, p);
+    }
+
+    fn save(&mut self, cx: &mut Cx, words: &str, project: Option<String>) {
+        if project.is_none() {
+            self.place = Some(0);
+        }
+        add(cx, words, project);
     }
 }
 

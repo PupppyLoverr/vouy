@@ -195,6 +195,11 @@ pub fn model_value(o: &OptionView, d: &Draft, models: Option<&Models>) -> Option
     models.and_then(|m| m.picked(d)).and_then(|m| choose(o, &[&m.model, &m.name]))
 }
 
+pub fn plan_first(options: &[OptionView]) -> Option<Pick> {
+    let o = options.iter().find(|o| o.category == "mode")?;
+    choose(o, &["plan", "Plan only"]).map(|value| Pick { option: o.id.clone(), value })
+}
+
 pub fn picks(options: &[OptionView], d: &Draft, models: Option<&Models>) -> Vec<Pick> {
     let mut out = Vec::new();
     let model = models.and_then(|m| m.picked(d));

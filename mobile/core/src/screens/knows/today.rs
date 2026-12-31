@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::sheets::Choose;
-use crate::app::{Cmd, Cx, How, Route, Screen};
+use crate::app::{App, Cmd, Cx, How, Route, Screen};
 use crate::kit::{self, Tab};
 use crate::ui::{Node, row, text};
 
@@ -22,7 +22,6 @@ struct Row {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct Day {
-    from: i64,
     tasks: Vec<Row>,
     cut: bool,
 }
@@ -30,6 +29,11 @@ struct Day {
 #[derive(Default)]
 pub struct Today {
     back: i64,
+}
+
+fn span(cx: &App, back: i64) -> (i64, i64) {
+    let day = kit::date(cx, cx.now()).day - back;
+    (kit::day_start(cx, day), kit::day_start(cx, day + 1))
 }
 
 fn many(n: usize, one: &str) -> String {
@@ -68,10 +72,9 @@ impl Day {
 impl Screen for Today {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let now = cx.now();
-        let name = kit::day_name(cx, now - self.back * 86_400);
-        let zone = cx.zone();
-        let got = cx.get::<Day>("sessions.today", json!({"back": self.back, "zone": zone}));
+        let (from, to) = span(cx, self.back);
+        let name = kit::day_name(cx, from + 43_200);
+        let got = cx.get::<Day>("sessions.today", json!({"from": from, "to": to}));
         let here = cx.here();
         let mut kids = vec![kit::title(&name).px(24.).pb(if got.data.is_some() { 2. } else { 18. })];
         let data = got.data.clone();
@@ -102,8 +105,7 @@ impl Screen for Today {
             None => cx.toast("Nothing to share yet"),
         });
         let day = kit::circ(&t, "calendar", "Another day").tap(|s: &mut Today, cx| {
-            let now = cx.now();
-            let items = (0..DAYS).map(|n| (n.to_string(), kit::day_name(cx, now - n * 86_400), String::new())).collect();
+            let items = (0..DAYS).map(|n| (n.to_string(), kit::day_name(cx, span(cx, n).0 + 43_200), String::new())).collect();
             let then = |cx: &mut Cx, id: &str| {
                 let back = id.parse().unwrap_or(0);
                 cx.under::<Today>(move |s, _| s.back = back);

@@ -77,6 +77,13 @@ pub enum WebStep {
     Pick,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct ZoneTurn {
+    pub at: i64,
+    pub before: i32,
+    pub after: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Picked {
     pub name: String,
@@ -114,6 +121,7 @@ pub enum Did {
 pub enum Event {
     Start { room: Room, dark: bool, still: bool, tablet: bool, zone: i32, screen: Option<String> },
     Zone { seconds: i32 },
+    Turns { turns: Vec<ZoneTurn> },
     Room { room: Room },
     Dark { on: bool },
     Still { on: bool },
