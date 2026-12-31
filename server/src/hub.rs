@@ -256,9 +256,13 @@ impl Run {
             }
             ("libvouy/tool_call", Some(id)) => {
                 let (to, id) = (lock(&self.engine.to).clone(), id.clone());
-                if let Some(server) = self.server.upgrade() {
-                    let call = crate::phone::tools::Call { run: self.id.clone(), cwd: i.cwd.clone(), said: crate::phone::tools::said(i.log.iter().map(|l| &*l.1)), who: i.by.clone() };
-                    crate::phone::tools::spawn(server, call, v["params"].clone(), move |result| drop(to.map(|t| t.send(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()))));
+                let reply = move |result: Value| drop(to.map(|t| t.send(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string())));
+                match self.server.upgrade() {
+                    Some(server) => {
+                        let call = crate::phone::tools::Call { run: self.id.clone(), cwd: i.cwd.clone(), said: crate::phone::tools::said(i.log.iter().map(|l| &*l.1)), who: i.by.clone() };
+                        crate::phone::tools::spawn(server, call, v["params"].clone(), reply);
+                    }
+                    None => reply(json!({"content": "The server is stopping.", "isError": true})),
                 }
             }
             (_, Some(id)) => {

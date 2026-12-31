@@ -125,7 +125,7 @@ pub fn run(at: &Place, args: &Value, cwd: &str, said: &[String]) -> Result<Strin
                 .filter(|r| r.on && r.applies(&project))
                 .map(|r| (terms(&format!("{} {} {}", r.content, r.tags, r.category)).intersection(&want).count() * 3 + usize::from(r.scope == "project") * 4, r))
                 .collect();
-            scored.sort_by(|a, b| b.0.cmp(&a.0));
+            scored.sort_by_key(|a| std::cmp::Reverse(a.0));
             let found: Vec<Value> = scored.into_iter().take(most).map(|(_, r)| json!({"id": r.id, "scope": r.scope, "category": r.category, "content": r.content, "tags": r.tags})).collect();
             Ok(serde_json::to_string_pretty(&json!({"query": query, "matches": found})).unwrap_or_default())
         }

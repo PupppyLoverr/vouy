@@ -99,8 +99,8 @@ need(!text(del.lines).includes("\\\"ok\\\":true"), "deleting a Tide asks and a n
 const { run: second } = await a.call("new", { cwd });
 await a.call("prompt", { run: second, key: "k-new", prompt: tool("team_ask", { prompt: "x" }) });
 await a.find((v) => v.run === second && v.turn === "end", "a task with several off");
-const log = readFileSync(modelLog, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-need(!log.at(-1).tools.includes("team_ask") && log.at(-1).tools.includes("media_generate"), "team_ask is only offered while several is on");
+const asked = readFileSync(modelLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.tools.length && JSON.stringify(l.last).includes('{\\"prompt\\":\\"x\\"}'));
+need(asked.length && asked.every((l) => !l.tools.includes("team_ask") && l.tools.includes("media_generate")), "team_ask is only offered while several is on");
 
 const at = a.all.length;
 await a.call("prompt", { run, key: "k-slow", prompt: tool("media_generate", { modality: "image", prompt: "SLOW fox" }) });
