@@ -11,7 +11,7 @@ case "$platform" in
   *) target=aarch64-apple-ios-sim; platform=iphonesimulator ;;
 esac
 
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 clean() { env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" IPHONEOS_DEPLOYMENT_TARGET=26.0 ${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} "$@"; }
 
 stamp="$out/$platform/stamp"
