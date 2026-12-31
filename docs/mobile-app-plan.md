@@ -321,7 +321,9 @@ Measured on the Mac runner, iPhone simulator, Release:
 | Main binary | 26.0 MB | 16.7 MB |
 | Widgets | 2.1 MB | 1.5 MB |
 | Zipped, close to the download | 11.5 MB | 10.9 MB |
-| Home, first frame, 10 starts: fastest, middle | 1.17 s, 1.53 s | 1.26 s, 1.30 s |
+| Home, first frame, 10 starts: fastest, middle | 1.17 s, 1.53 s | 1.00 s, 1.24 s |
+
+Built for a real iPhone, unsigned: 24.4 MB installed, 12.8 MB zipped, main binary 16.6 MB. It is larger than the simulator's because the asset catalogue is.
 
 A shared Mac runner's simulator starts apps far slower than a phone, so the start times only compare builds with each other. Measure on a real iPhone before the store build.
 
