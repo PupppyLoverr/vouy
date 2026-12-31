@@ -7,6 +7,7 @@
 mod gate;
 mod hub;
 mod org;
+mod phone;
 mod setup;
 
 use std::collections::{HashMap, HashSet};
@@ -1565,6 +1566,7 @@ async fn main() {
             n => { println!("Removed {n}. It is cut off within {} seconds.", PING.as_secs()); Ok(()) }
         }),
         ["health"] => TcpStream::connect(format!("127.0.0.1:{}", config.port())).await.map(drop).map_err(|e| e.to_string()),
+        ["phone", op] => { phone::child(op); Ok(()) }
         ["mkdir", path] => std::fs::create_dir(path).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "There is a project with this name already.".into() } else { e.to_string() }),
         _ => { println!("{HELP}"); Ok(()) }
     };

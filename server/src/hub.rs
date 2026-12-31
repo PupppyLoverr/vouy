@@ -393,6 +393,10 @@ impl Hub {
         }
     }
 
+    pub fn tell(&self, who: &WsIdentity, news: Value) {
+        let _ = self.news.send((owner(who), news.to_string().into()));
+    }
+
     fn get(&self, id: &str, owner: &str) -> Result<Arc<Run>, String> {
         lock(&self.runs).get(id).filter(|r| r.owner == owner).cloned().ok_or_else(|| "This task closed. Open it again.".into())
     }
@@ -754,7 +758,10 @@ impl Phone {
                 Err(e) => Err(e),
             },
             "new_folder" => new_folder(&server.config, ask["name"].as_str().unwrap_or_default()).await,
-            _ => Err("This server is older or newer than your app. Update both.".into()),
+            op => {
+                let live = crate::phone::Live { server: server.clone(), hub: hub.clone(), who: who.clone() };
+                crate::phone::live(&live, op, &ask).await
+            }
         };
         self.say(&id, answer);
     }
