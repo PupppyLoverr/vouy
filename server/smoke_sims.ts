@@ -70,8 +70,9 @@ if (phone) {
   const shot = await a.call("sims.shot", { sim: phone.id });
   need(shot.image && shot.width > 0, "a running simulator sends its screen");
   await a.call("sims.watch", { sim: phone.id, seconds: 2 });
-  await a.find((v: any) => v.news === "sims" && v.sim === phone.id && v.image, "a streamed picture");
-  need(true, "pictures stream on their own");
+  const told = await a.find((v: any) => v.news === "sims" && v.sim === phone.id, "a new picture is told");
+  need(!told.image && told.at > 0, "the news is small and carries no picture");
+  need((await a.call("sims.shot", { sim: phone.id })).image, "the told picture is fetched with sims.shot");
 }
 
 console.log("all sims checks passed");

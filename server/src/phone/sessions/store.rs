@@ -326,6 +326,16 @@ pub fn conversation(home: &Path, id: &str) -> Vec<(bool, String, u64)> {
         .collect()
 }
 
+pub fn first_prompt(home: &Path, id: &str) -> Option<String> {
+    let mut head = Vec::new();
+    std::fs::File::open(log_path(home, id)?).ok()?.take(96 << 10).read_to_end(&mut head).ok()?;
+    String::from_utf8_lossy(&head).lines()
+        .filter(|l| l.contains("\"type\":\"user\""))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v["data"]["text"].as_str().map(|t| visible(t).lines().next().unwrap_or_default().trim().chars().take(60).collect::<String>()))
+        .find(|t| !t.is_empty() && !t.starts_with('<'))
+}
+
 pub fn keep_turns(log: &str, turns: u64) -> Option<String> {
     let mut out = String::new();
     let mut seen = 0u64;

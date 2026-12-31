@@ -18,6 +18,7 @@ mod git;
 mod imports;
 mod knows;
 mod machine;
+mod news;
 pub mod pet;
 mod prefs;
 mod push;
@@ -87,6 +88,14 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     if let Some(off) = team::turned_off(at, area) {
         return Err(off);
     }
+    let got = route(at, area, verb, op, ask).await;
+    if got.is_ok() {
+        news::changed(at, op, ask, got.as_ref().unwrap_or(&Value::Null));
+    }
+    got
+}
+
+async fn route(at: &Live, area: &str, verb: &str, op: &str, ask: &Value) -> Answer {
     match area {
         "flock" => flock::live(at, verb, ask).await,
         "knows" => knows::live(at, verb, ask).await,
@@ -165,4 +174,5 @@ pub use team::words;
 pub fn background(server: &Arc<Server>) {
     tokio::spawn(texts_bot::run(server.clone()));
     tokio::spawn(push::watch(server.clone(), server.hub.news()));
+    tokio::spawn(machine::daily());
 }

@@ -71,6 +71,66 @@ pub fn ended(owner: &str, session: &str, cwd: &str, title: Option<&str>, got: &R
     });
 }
 
+pub fn placeholder(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty() || ["untitled", "untitled session", "untitled task", "new task", "new chat"].iter().any(|p| t.eq_ignore_ascii_case(p))
+}
+
+pub fn why_of(turn: &store::Turn, began: Option<u64>) -> Option<Option<String>> {
+    turn.started.filter(|s| began.is_none_or(|b| *s >= b)).map(|_| turn.why.clone())
+}
+
+pub async fn why_failed(server: Arc<Server>, session: String, began: Option<u64>, got: Value) -> Result<Value, String> {
+    if got["stopReason"] == "cancelled" {
+        return Ok(got);
+    }
+    let why = tokio::task::spawn_blocking(move || {
+        let home = home(&server);
+        why_of(&store::turn_of(&home, &session), began).unwrap_or_else(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            why_of(&store::turn_of(&home, &session), began).flatten()
+        })
+    })
+    .await
+    .ok()
+    .flatten();
+    why.map_or(Ok(got), Err)
+}
+
+pub fn cwd_of(server: &Server, session: &str) -> Option<String> {
+    store::tasks(&home(server)).into_iter().find(|t| t.id == session).map(|t| t.cwd)
+}
+
+pub fn rows(server: &Server, owner: &str, ids: &[String], live: &[Value]) -> Vec<Value> {
+    let tasks = store::tasks(&home(server));
+    let mut rows: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| {
+            live.iter().find(|r| r["session"] == id.as_str()).cloned().or_else(|| {
+                tasks.iter().find(|t| &t.id == id).map(|t| json!({"session": t.id, "cwd": t.cwd, "title": t.title, "state": "idle", "epoch": t.updated}))
+            })
+        })
+        .collect();
+    dress(server, owner, &mut rows);
+    rows
+}
+
+static FIRST: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn first_cached(home: &Path, id: &str) -> Option<String> {
+    let cache = FIRST.get_or_init(Mutex::default);
+    if let Some(t) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
+        return Some(t.clone());
+    }
+    let t = store::first_prompt(home, id)?;
+    let mut all = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() > 4_000 {
+        all.clear();
+    }
+    all.insert(id.to_string(), t.clone());
+    Some(t)
+}
+
 fn turn_cached(home: &Path, id: &str) -> store::Turn {
     let Some(path) = store::log_path(home, id) else { return store::Turn::default() };
     let Ok(meta) = std::fs::metadata(&path) else { return store::Turn::default() };
@@ -106,6 +166,9 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
     for r in rows.iter_mut() {
         let id = r["session"].as_str().unwrap_or_default().to_string();
         let t = turn_cached(&home, &id);
+        if r["title"].as_str().is_none_or(placeholder) {
+            r["title"] = first_cached(&home, &id).map_or(Value::Null, Value::String);
+        }
         r["project"] = json!(store::project(r["cwd"].as_str().unwrap_or_default()));
         r["pinned"] = json!(pinned.contains(&id));
         r["archived"] = json!(archived.contains(&id));
@@ -198,8 +261,16 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                     });
                 }
             }
-            if matches!(verb, "delete" | "archive" | "pin" | "fork") {
+            if matches!(verb, "delete" | "fork") {
                 at.tell("sessions");
+            }
+            if matches!(verb, "archive" | "pin") {
+                let owners = &ask["_owners"];
+                let ids: Vec<String> = ask["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(ask["session"].as_str()).filter(|id| inbox::owner_of(owners, id) == owner).map(str::to_string).collect();
+                let live: Vec<Value> = peek.into_iter().map(|p| p.0).collect();
+                for r in rows(&at.server, &owner, &ids, &live) {
+                    at.hub.tell(&at.who, json!({"list": r}));
+                }
             }
             Ok(got)
         }
@@ -442,6 +513,17 @@ async fn plan(at: &Live, ask: &Value) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_turn_is_read_from_its_own_lines() {
+        let failed = store::Turn { started: Some(100), why: Some("Invalid request".into()), ..Default::default() };
+        assert_eq!(why_of(&failed, Some(100)), Some(Some("Invalid request".into())));
+        assert_eq!(why_of(&failed, Some(101)), None);
+        assert_eq!(why_of(&failed, None), Some(Some("Invalid request".into())));
+        let fine = store::Turn { started: Some(200), ..Default::default() };
+        assert_eq!(why_of(&fine, Some(150)), Some(None));
+        assert_eq!(why_of(&store::Turn::default(), Some(150)), None);
+    }
 
     #[test]
     fn programs_read_like_what_was_typed() {
