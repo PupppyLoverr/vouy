@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -10,6 +11,7 @@ use super::parts::Push;
 use super::sheets::choose;
 use super::{nav, page, quiet, sw};
 use crate::app::{App, Asked, Cmd, Cx, Event, Need, Route, Screen};
+use crate::core::Task;
 use crate::kit;
 use crate::ui::Node;
 
@@ -382,11 +384,21 @@ fn note_server(app: &mut App, data: &Value, session: &str) -> String {
     app.servers().into_iter().map(|s| s.id).find(|s| app.task(&format!("{s}/{session}")).is_some()).unwrap_or(here)
 }
 
+fn noted(app: &App, data: &Value, task: Option<String>) -> Option<Arc<Task>> {
+    let task = task?;
+    app.task(&task).or_else(|| app.core.noted_task(task, data["cwd"].as_str().unwrap_or_default()).ok())
+}
+
+fn answered(app: &mut App, id: &str) {
+    app.cmd(Cmd::Unnotify { id: id.into() });
+}
+
 pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
     let data = open_note(app, id);
     let session = data["session"].as_str().unwrap_or_default().to_string();
     let server = note_server(app, &data, &session);
     let task = (!session.is_empty()).then(|| format!("{server}/{session}"));
+    let key = id.to_string();
     match action {
         "dismiss" => {}
         "allow" | "deny" => {
@@ -396,25 +408,31 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
                 if !super::hold(app, move |app| open_task(app, &s, &d, t)) {
                     open_task(app, &server, &data, task);
                 }
-                return;
+                return answered(app, id);
             };
             let choice = if action == "allow" { option(&data, "allow_once", "allow_once") } else { option(&data, "reject_once", "reject_once") };
-            let open = app.core.call(&server, json!({"op": "open", "session": session, "cwd": data["cwd"], "run": run}));
-            let answer = app.core.call(&server, json!({"op": "answer", "run": run, "ask": ask, "option": choice}));
-            let work = async move {
-                open.await?;
-                answer.await
-            };
-            app.spawn(work, |app, got| {
+            let open = json!({"op": "open", "session": session, "cwd": data["cwd"], "run": run});
+            let answer = json!({"op": "answer", "run": run, "ask": ask, "option": choice});
+            let work = app.core.errand(&server, vec![open, answer]);
+            app.spawn(work, move |app, got| {
                 if let Err(why) = got {
                     failed(app, &why);
                 }
+                answered(app, &key);
             });
         }
-        "reply" => match task.and_then(|t| app.task(&t)) {
-            Some(t) if !text.trim().is_empty() => t.send(text.trim().to_string(), Vec::new()),
-            Some(_) => {}
-            None => failed(app, "That task is not on this phone anymore."),
+        "reply" => match noted(app, &data, task) {
+            Some(t) if !text.trim().is_empty() => app.spawn(t.reply(text.trim().to_string()), move |app, got| {
+                if let Err(why) = got {
+                    failed(app, &why);
+                }
+                answered(app, &key);
+            }),
+            Some(_) => answered(app, id),
+            None => {
+                failed(app, "That task is not on this phone anymore.");
+                answered(app, id);
+            }
         },
         _ => open_task(app, &server, &data, task),
     }
@@ -424,9 +442,10 @@ fn open_task(app: &mut App, server: &str, data: &Value, task: Option<String>) {
     if app.servers().iter().any(|s| s.id == server) {
         app.go_to_server(server);
     }
-    match (data["kind"].as_str(), task) {
+    let found = noted(app, data, task).map(|t| t.id());
+    match (data["kind"].as_str(), found) {
         (Some("tide"), _) => app.open(Route::Tides),
-        (_, Some(t)) if app.task(&t).is_some() => app.open(Route::Task(t)),
+        (_, Some(t)) => app.open(Route::Task(t)),
         _ => app.open(Route::Tasks),
     }
 }
