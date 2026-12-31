@@ -439,12 +439,9 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
 }
 
 fn open_task(app: &mut App, server: &str, data: &Value, task: Option<String>) {
-    if app.servers().iter().any(|s| s.id == server) {
-        app.go_to_server(server);
-    }
     let found = noted(app, data, task).map(|t| t.id());
     match (data["kind"].as_str(), found) {
-        (Some("tide"), _) => app.open(Route::Tides),
+        (Some("tide"), _) => app.open_at(server, Route::Tides),
         (_, Some(t)) => app.open(Route::Task(t)),
         _ => app.open(Route::Tasks),
     }

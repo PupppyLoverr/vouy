@@ -25,7 +25,9 @@ impl Host for Quiet {
 }
 
 fn start(name: &str) -> App {
-    let dir = std::env::temp_dir().join(format!("vouy-wired-{}-{name}", std::process::id()));
+    static OPENED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vouy-wired-{}-{name}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
     let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");

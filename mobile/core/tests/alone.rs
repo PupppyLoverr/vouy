@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use vouy_mobile::app::{App, Cmd, Did, Event, Host, Picked, Room, Route};
+use vouy_mobile::app::{App, Cmd, Did, Draft, Event, Host, Picked, Room, Route};
 use vouy_mobile::ui::{Drag, Kind, Phase, act};
 
 static ONE: Mutex<()> = Mutex::new(());
@@ -31,7 +31,9 @@ impl Host for Quiet {
 }
 
 fn start(name: &str) -> App {
-    let dir = std::env::temp_dir().join(format!("vouy-leaving-{}-{name}", std::process::id()));
+    static OPENED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vouy-leaving-{}-{name}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
     let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
@@ -277,4 +279,31 @@ fn a_pull_request_on_a_clean_branch_asks_for_a_title() {
     let cmds = did(&mut app, item, Did::Tap);
     assert!(cmds.iter().any(|c| matches!(c, Cmd::Visit { url } if url.ends_with("/pull/42"))), "{cmds:?}");
     assert!(words(&app).contains("Nothing changed"), "{}", words(&app));
+}
+
+#[test]
+fn a_notification_from_another_server_leaves_the_pages_below_where_they_were() {
+    let dir = std::env::temp_dir().join(format!("vouy-leaving-{}-note", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let servers = r#"[{"id":"office","url":"vouy://127.0.0.1:9/?pin=abc","name":"Office","provider":null,"agreed":true},{"id":"home","url":"vouy://127.0.0.2:9/?pin=abd","name":"Home","provider":null,"agreed":true}]"#;
+    std::fs::write(dir.join("servers.json"), servers).expect("servers");
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+    let first = app.chosen();
+    let other = app.servers().into_iter().map(|s| s.id).find(|s| *s != first).expect("a second server");
+    app.open(Route::Chat("crew:scout".into()));
+    let note = format!(r#"{{"kind":"done","session":"s-77","cwd":"/work/aurora","project":"aurora","server":"{other}"}}"#);
+    app.event(Event::Note { id: note, action: "open".into(), text: String::new() });
+    app.settle(Duration::from_millis(100));
+    assert_eq!(app.top_route(), Some(Route::Task(format!("{other}/s-77"))));
+    assert_eq!(app.chosen(), first, "a notification does not switch the app to its server");
+    app.give_back("side:home/s-77", &Draft { text: "kept".into(), ..Default::default() });
+    assert_eq!(app.draft("side:home/s-77").text, "kept");
+    app.remove_server("home");
+    assert!(!app.drafts.contains_key("side:home/s-77"), "removing a server drops its side chats");
+    app.give_back("gone/everyone", &Draft { text: "words".into(), ..Default::default() });
+    assert!(!app.drafts.contains_key("gone/everyone"), "a removed server keeps no words");
 }

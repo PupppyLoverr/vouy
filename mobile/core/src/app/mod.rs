@@ -197,6 +197,11 @@ impl DerefMut for Cx<'_> {
     }
 }
 
+fn owner(key: &str) -> Option<&str> {
+    let bare = key.strip_prefix("kept:").or_else(|| key.strip_prefix("side:")).unwrap_or(key);
+    bare.split_once('/').map(|(server, _)| server)
+}
+
 impl App {
     pub fn new(host: Arc<dyn Host>, dir: &str, cache: &str, device: &str) -> CoreResult<Self> {
         let ruler = host.clone();
@@ -367,6 +372,13 @@ impl App {
         });
     }
 
+    pub fn give_back(&mut self, key: &str, old: &Draft) {
+        let gone = owner(key).is_some_and(|server| !self.servers().iter().any(|s| s.id == server));
+        if !gone {
+            self.draft(key).give_back(old);
+        }
+    }
+
     pub fn go_to_server(&mut self, id: &str) {
         if self.chosen() != id {
             let d = self.draft("new");
@@ -382,8 +394,7 @@ impl App {
     pub fn remove_server(&mut self, id: &str) {
         self.core.remove_server(id.into());
         self.answers.drop_server(id);
-        let mine = format!("{id}/");
-        self.drafts.retain(|k, d| !k.trim_start_matches("kept:").starts_with(&mine) && d.server.as_deref() != Some(id));
+        self.drafts.retain(|k, d| owner(k) != Some(id) && d.server.as_deref() != Some(id));
         let here = self.parts.get::<Here>();
         if here.server.as_deref() == Some(id) || here.folders.contains_key(id) {
             self.parts.set::<Here>(|h| {
@@ -544,7 +555,7 @@ impl App {
             return caught.push((route, server));
         }
         let how = route.how();
-        if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route) && (how == How::Root || s.server == server)) {
+        if self.at_top().and_then(|id| self.surfaces.get(&id)).is_some_and(|s| s.route.as_ref() == Some(&route) && (how == How::Root || server.is_none() || s.server == server)) {
             return;
         }
         if how == How::Root {

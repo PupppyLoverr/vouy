@@ -36,7 +36,9 @@ fn alone() -> RwLockWriteGuard<'static, ()> {
 }
 
 fn start(name: &str, w: f32, h: f32) -> App {
-    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-{name}-{w}", std::process::id()));
+    static OPENED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vouy-walk-{}-{name}-{w}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
     let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");

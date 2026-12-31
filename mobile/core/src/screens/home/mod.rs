@@ -208,7 +208,6 @@ pub fn url(url: &str, app: &mut App) {
             None => (app.here(), id.trim_end_matches('/')),
         };
         if plain(&server) && plain(id) {
-            app.go_to_server(&server);
             app.open(Route::Task(format!("{server}/{id}")));
         }
         return;

@@ -64,11 +64,11 @@ fn send<S: Talks>(s: &mut S, cx: &mut Cx, key: String, d: Draft) {
     let phone = d.files.iter().any(|f| write::needs_upload(f, true));
     let cwd = if phone { write::crew_place(cx, &d) } else { String::new() };
     if phone && cwd.is_empty() {
-        cx.draft(&key).give_back(&d);
+        cx.give_back(&key, &d);
         return cx.sorry("Pick a project first, so the files have a place on the server.");
     }
     let Some((op, mut args)) = s.ask() else {
-        return cx.draft(&key).give_back(&d);
+        return cx.give_back(&key, &d);
     };
     cx.blur();
     s.say().open = false;
@@ -98,7 +98,7 @@ fn send<S: Talks>(s: &mut S, cx: &mut Cx, key: String, d: Draft) {
                 }
             }
             Err(why) => {
-                cx.draft(&key).give_back(&d);
+                cx.give_back(&key, &d);
                 if let Some(s) = s {
                     s.say().begin();
                     s.say().reply = reply;

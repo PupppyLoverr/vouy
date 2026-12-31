@@ -214,12 +214,14 @@ impl Write {
             };
             match cx.core.new_task(server.clone(), cwd.clone(), ready.text, ready.pictures, picks) {
                 Ok(task) => {
+                    cx.keep_folder(&server, &cwd);
+                    let keep = cx.draft(KEY).clone();
+                    if open || !keep.ready() {
+                        *cx.draft(KEY) = Draft { picks: keep.picks, server: keep.server, cwd: keep.cwd, ..Default::default() };
+                    }
                     if !open {
                         return cx.toast("Started. It's in Tasks.");
                     }
-                    let keep = cx.draft(KEY).clone();
-                    *cx.draft(KEY) = Draft { picks: keep.picks, server: keep.server, cwd: keep.cwd, ..Default::default() };
-                    cx.keep_folder(&server, &cwd);
                     cx.swap(Route::Task(task.id()));
                 }
                 Err(why) => {
@@ -232,7 +234,7 @@ impl Write {
 }
 
 fn put_back(cx: &mut Cx, d: &Draft) {
-    cx.draft(KEY).give_back(d);
+    cx.give_back(KEY, d);
 }
 
 impl Screen for Write {

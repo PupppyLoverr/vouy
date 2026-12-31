@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use vouy_mobile::app::{App, Cmd, Did, Event, Host, Mode, Picked, Room, Route, ZoneTurn};
@@ -29,7 +30,9 @@ impl Host for Quiet {
 const TASK: &str = "demo/button";
 
 fn start(name: &str) -> App {
-    let dir = std::env::temp_dir().join(format!("vouy-commands-{}-{name}", std::process::id()));
+    static OPENED: AtomicU32 = AtomicU32::new(0);
+    let n = OPENED.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("vouy-commands-{}-{name}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let at = dir.display().to_string();
     let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");

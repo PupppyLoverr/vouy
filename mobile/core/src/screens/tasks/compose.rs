@@ -55,7 +55,7 @@ fn take(cx: &mut Cx, key: &str) -> Option<Draft> {
 }
 
 pub fn put_back(cx: &mut Cx, key: &str, d: &Draft) {
-    cx.draft(key).give_back(d);
+    cx.give_back(key, d);
 }
 
 pub fn pill<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar) -> Node {

@@ -174,12 +174,10 @@ impl Servers {
         let mut rows = vec![
             head_row(cx, e, self.pings.get(&e.id).copied()),
             nav(&t, "AI account", &default).does(move |cx| {
-                cx.go_to_server(&a);
-                cx.open(Route::Providers);
+                cx.open_at(&a, Route::Providers);
             }),
             nav(&t, &version, if info.update_ready { "Update ready" } else { "" }).does(move |cx| {
-                cx.go_to_server(&b);
-                cx.open(Route::About);
+                cx.open_at(&b, Route::About);
             }),
             nav(&t, "Phones and computers", &devices).does(move |cx| cx.present(Devices { server: c.clone() }, How::Push)),
         ];
