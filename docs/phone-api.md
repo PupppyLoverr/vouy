@@ -1547,7 +1547,8 @@ screenshots) are not listed.
 Send one as the text `/name` plus any words after it, in a task's prompt, as typed. The server puts
 the desktop's words in front of the message before the engine gets it, each as its own text block
 wrapped in `<vouy-command>...</vouy-command>`, exactly as the desktop app does (the words live in
-`server/src/phone/commands.rs`; a test checks them against `app/src/commands.rs`). Arguments after
+`server/src/phone/commands.rs`; a test checks them against `app/src/commands.rs`; the server gets them
+from its own helper op `knows.expand`, which a phone cannot send). Arguments after
 the name work, and `{args}` in your own command is replaced by them. One command at the start counts;
 `$skill` and `$server` words anywhere add their own words, and `$ls`, `$status`, `$diff`, `$log`,
 `$cat`, `$git`, `$run` and your own `$` commands run through the shell tool, as on the desktop. An
@@ -2359,5 +2360,5 @@ Ask: `{"pid": 4121}` for a program, or `{"server": true}` for the server's own l
 
 The server runs some ops of its own in a short-lived helper. A phone that sends one gets "This server is older or newer than your app. Update both."
 They are `accounts.row`, `accounts.save_signin`, `crew.post`, `crew.prompt`, `crew.reply`, `crew.task_next`, `crew.task_done`,
-`crew.task_halt`, `crew.task_resume`, `git.describe`, `git.mark_begin`, `git.mark_end`, `git.told`, `git.turns`,
+`crew.task_halt`, `crew.task_resume`, `git.describe`, `knows.expand`, `git.mark_begin`, `git.mark_end`, `git.told`, `git.turns`,
 `sessions.forget`, `texts.paired`, `texts.bot_error`, `tides.begin`, `tides.due`, `tides.finish`, `tides.settle`, `tides.touch`.
