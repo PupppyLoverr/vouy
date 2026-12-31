@@ -327,7 +327,17 @@ impl Chat {
             };
             let h = hash((rev, &look, t.dark));
             let r = r.clone();
-            kids.push(one(("row", *id), h, move || rows::draw(&t, &r, &look)));
+            let said = match &r.kind {
+                RowKind::Answer { text, .. } => Some(text.clone()),
+                _ => None,
+            };
+            kids.push(one(("row", *id), h, move || {
+                let n = rows::draw(&t, &r, &look);
+                match said.clone() {
+                    Some(w) => n.hold(move |_: &mut Chat, cx| reply_menu(cx, &w)),
+                    None => n,
+                }
+            }));
             let Some(&i) = ends.get(id) else { continue };
             let last = i + 1 == turns.len();
             if last && busy {
@@ -435,6 +445,19 @@ impl Writes for Chat {
             }
         });
     }
+}
+
+fn reply_menu(cx: &mut Cx, words: &str) {
+    let words = words.to_string();
+    let items = vec![("copy".to_string(), "Copy".to_string()), ("report".into(), "Report this reply".into())];
+    crate::screens::settings::choose(cx, "", items, "", move |cx, pick| {
+        if pick == "report" {
+            crate::screens::settings::report(cx, &words, "A reply in a task");
+        } else {
+            cx.copy(words.clone());
+            cx.toast("Copied");
+        }
+    });
 }
 
 impl Screen for Chat {

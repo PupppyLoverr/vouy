@@ -6,6 +6,7 @@ mod guard;
 mod licences;
 mod main;
 mod parts;
+mod report;
 mod servers;
 mod sheets;
 mod team;
@@ -15,6 +16,7 @@ use serde_json::Value;
 
 pub use alerts::{Choices, alerts_now, leave, note};
 pub use parts::Phone;
+pub use report::report;
 pub use sheets::choose;
 
 use super::Answer;

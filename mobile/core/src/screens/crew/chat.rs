@@ -325,11 +325,25 @@ impl ChatScreen {
         if let Some(c) = &m.card {
             body.extend(card(cx, m, c, mates, &self.with));
         }
-        let (id, name) = (m.id.clone(), m.name.clone());
-        let reply = move |s: &mut ChatScreen, cx: &mut Cx| {
-            s.say.reply = Some((id.clone(), name.clone()));
-            s.say.begin();
+        let (id, name, words) = (m.id.clone(), m.name.clone(), m.text.clone());
+        let reply = move |_: &mut ChatScreen, cx: &mut Cx| {
             cx.tap(crate::app::Tap::Light);
+            let (id, name, words) = (id.clone(), name.clone(), words.clone());
+            let items = vec![("reply".to_string(), "Reply".to_string()), ("copy".into(), "Copy".into()), ("report".into(), "Report this reply".into())];
+            crate::screens::settings::choose(cx, "", items, "", move |cx, pick| match pick {
+                "reply" => {
+                    let (id, name) = (id.clone(), name.clone());
+                    cx.under::<ChatScreen>(move |s, _| {
+                        s.say.reply = Some((id, name));
+                        s.say.begin();
+                    });
+                }
+                "copy" => {
+                    cx.copy(words.clone());
+                    cx.toast("Copied");
+                }
+                _ => crate::screens::settings::report(cx, &words, &format!("Crew chat, {name}")),
+            });
         };
         if !self.everyone() {
             return col().gap(16.).kids(replied).kids(body).hold(reply);
