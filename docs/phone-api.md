@@ -97,13 +97,32 @@ Unarchive button: `sessions.archive` with `on:false`. Select and delete: `sessio
    "choices":[{"id":"reject_once","label":"Don't allow","kind":"reject_once"},{"id":"allow_once","label":"Allow","kind":"allow_once"}],"reply":false,"at":1798710000},
   {"kind":"question","run":"r8","session":"s2","title":"Pricing pages","project":"site","ask":"2","what":"Should the new page keep the yearly toggle?","code":null,
    "choices":[{"id":"q0","label":"Keep it","kind":"allow_once"},{"id":"q1","label":"Drop it","kind":"allow_once"}],"reply":true,"at":1798710100},
-  {"kind":"failed","run":null,"session":"s3","title":"Rain charts","project":"tides","cwd":"/work/tides","what":"Build failed","why":"Cannot find module d3-scale","at":1798709000}
+  {"kind":"failed","run":null,"session":"s3","title":"Rain charts","project":"tides","cwd":"/work/tides","what":"Build failed","why":"Cannot find module d3-scale",
+   "fix":{"label":"Install it","prompt":"It stopped because d3-scale is missing. Install d3-scale the way this project installs its packages, then try again."},"at":1798709000}
 ]}
 ```
+- `fix` on a `failed` item, or null when the server has no reason to show: a missing package, module or command seen in the failure or in the last tool output of that turn gives `Install it`; any other failure gives `{"label":"Try again","prompt":"It stopped with this problem: <why> Try again."}`. One tap sends `prompt` to that task as a new message and dismisses the item; no model is asked to make it.
 - Answer `ask`/`question` with the hub's own `{"op":"answer","run":"r7","ask":"1","option":"allow_once"}`. A typed reply (`reply:true`): `option` = `"__text__:" + the words`.
 - `failed`: Open = hub `open`; anything else (Install it) = a new `prompt` in that task; `sessions.dismiss` `{"session":"s3"}` → `{}` takes it off the list (only your own tasks; otherwise "That task is not there anymore.").
 - `at` of an `ask` or `question` is when you asked for the list, not when the task started waiting.
 - Choices come in the engine's order. Kinds: `allow_once`, `allow_always`, `reject_once`, `reject_always`.
+
+### Ideas for a new task (XNewTask)
+
+`sessions.ideas` `{}` →
+
+```json
+{"ideas":[
+  {"title":"Fix Rain charts","sub":"umbrella, No module named 'pandas'","kind":"failed","project":"umbrella","prompt":"The task \"Rain charts\" stopped with this problem: No module named 'pandas' Find out why and fix it."},
+  {"title":"Commit the work in aurora","sub":"aurora, 3 files changed","kind":"changes","project":"aurora","prompt":"Look over the uncommitted changes in aurora (3 files changed) and commit them with a short message."},
+  {"title":"Follow up on Look for bugs","sub":"aurora, The login page loses your place after a refresh","kind":"tide","project":"aurora","prompt":"The tide \"Look for bugs\" found this: ... Follow up on it."},
+  {"title":"Do the TODO in login.rs","sub":"aurora, keep the place after login","kind":"todo","project":"aurora","prompt":"In src/auth/login.rs in aurora there is a TODO: \"keep the place after login\". Do it."}
+]}
+```
+- At most four, mixed by kind, only from what the server can see without asking a model: a task of yours that failed in the last two days (not dismissed), uncommitted changes in a git project, a tide run of the last day whose answer says something (not "nothing new" and the like), and a TODO or FIXME in a changed file. Empty `ideas` when there is nothing.
+- Projects looked at: the ones your tasks ran in, newest first, at most six. Without an organization (one owner) every project in the work folder counts.
+- `project` is a folder name in the work folder, or `""` when the idea has none (a tide that runs in the home folder): then the phone leaves the project as it was. Tapping an idea fills the composer with `prompt`.
+- Fast: git is given about 200 ms in all and the answer is kept for a minute per person.
 
 ### Inbox: History (XHistory)
 
@@ -283,6 +302,32 @@ Search by file name and by text. Respects `.gitignore`. Request: `{"q": "login",
 - `hit`: `[start, end]` character positions of the match in `name` or `snippet`, for the blue highlight.
 - Links are listed by name but their text is not searched, so nothing outside the projects is read.
 - At most 50 names and 100 text lines. `cut: true` when there was more, or the search stopped after 3 seconds.
+
+### files.upload
+
+Pictures and files picked on the phone, sent in parts into a hidden folder of a project: `<project>/.vouy/uploads/`. That folder holds a `.gitignore` with `*`, so git never sees it, and files older than 30 days are deleted there whenever something new arrives. The composer uses it for every file that is not a small text file (text up to 200 KB still goes inside the message); pictures up to 8 MB also still go to the model as pictures. Teammates get the paths with `crew.send` `files`.
+
+First part (no `upload` yet):
+
+```json
+{"op":"files.upload","cwd":"/work/aurora","name":"IMG_2041.heic","size":1500000,"at":0,"data":"<base64 of at most 1 MB>"}
+```
+
+```json
+{"upload":"9f2c4e1a7b3d5f60a1b2c3d4e5f60718","got":1048576,"size":1500000,"done":false,"path":null}
+```
+
+Next parts send `upload` and `at` = the `got` they were given; the last answer is
+
+```json
+{"upload":"9f2c4e1a7b3d5f60a1b2c3d4e5f60718","got":1500000,"size":1500000,"done":true,"path":"/work/aurora/.vouy/uploads/IMG_2041.heic","name":"IMG_2041.heic"}
+```
+
+- `cwd`: any folder in a project (or a task's `cwd`); the file goes to that project's uploads folder. The work folder itself is refused with "Pick a project first."
+- `got` is how much the server has. If `at` is not `got` (a part was lost), nothing is written and the answer says `got` again, so the phone sends from there. Progress is `got / size`.
+- At most 64 MB a file: a bigger `size` is refused at once with "This file is over 64 MB, too big to send from the phone." Parts of at most 1 MB (the phone sends 512 KB).
+- The name keeps only its last part; a name already there becomes `IMG_2041 2.heic`.
+- In an organization, an upload can only be finished by the person who began it. Unfinished uploads are deleted after a day.
 
 ## git
 
@@ -526,11 +571,12 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 
 ```json
 {"machine":"Office Mac mini","sims":[
-  {"id":"ios:6F1C...","kind":"ios","name":"iPhone 17","os":"iOS 26.0","on":true},
-  {"id":"android:emulator-5554","kind":"android","name":"Pixel 8","os":"Android","on":true},
-  {"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false}],
+  {"id":"ios:6F1C...","kind":"ios","name":"iPhone 17","os":"iOS 26.0","on":true,"project":"umbrella","cwd":"/work/umbrella"},
+  {"id":"android:emulator-5554","kind":"android","name":"Pixel 8","os":"Android","on":true,"project":null,"cwd":null},
+  {"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false,"project":null,"cwd":null}],
  "note":null}
 ```
+`project` and `cwd`: the project this person opened the simulator from, or null. The server can't see which project an app on a simulator was built from, so it only knows what the phone told it: send `"cwd"` (any folder in a project) with `sims.start`, `sims.watch` or `sims.open` and the row keeps that project until the server restarts. Each person has their own. A folder outside the work folder is refused with "Only folders in your projects can be used." When `project` is null the phone shows the simulator's name instead.
 `note` says plainly what is missing, for example on Linux: "iPhone simulators need a Mac with Xcode. Android emulators need the Android tools on this computer." The list is then empty or Android only.
 
 ### Use one
@@ -542,11 +588,13 @@ Send `{"id":1,"op":"sims.<verb>","sim":"ios:6F1C...", ...}`. `sim` names a simul
 | `sims.shot` | `{"sim":"ios:6F1C..."}` | `{"image":"<base64>","mime":"image/jpeg","width":786,"height":1704}` |
 | `sims.watch` | `{"sim":"ios:6F1C...","seconds":30}` | `{"watching":30}`; then pictures arrive on their own as `{"news":"sims","sim":"ios:6F1C...","image":"<base64>","mime":"image/jpeg","at":1798710000}` about twice a second, for up to 60 seconds. Ask again to go on; `seconds:0` stops. |
 | `sims.tap` | `{"sim":"ios:6F1C...","x":0.5,"y":0.82}` (0 to 1 across the screen picture) | `{}` |
+| `sims.swipe` | `{"sim":"ios:6F1C...","x":0.5,"y":0.8,"x2":0.5,"y2":0.2}` (from x,y to x2,y2, 0 to 1 like a tap) | `{}` |
+| `sims.rotate` | `{"sim":"android:emulator-5554","turn":"left"}` (`up`, `left`, `right` or `down`) | `{"turn":"left"}`. Android only: iPhone simulators answer "iPhone simulators can only be turned in the Simulator app on the Mac." The phone turns its frame only when this works. |
 | `sims.type` | `{"sim":"ios:6F1C...","text":"hello"}` | `{}` |
 | `sims.home` | `{"sim":"ios:6F1C..."}` | `{}` |
 | `sims.open` | `{"sim":"ios:6F1C...","url":"http://localhost:3000"}` | `{}` |
 
-On iPhone simulators, tap, type and the home button need `idb` (fb-idb) installed on the Mac; without it the answer says so. Android uses `adb`.
+On iPhone simulators, tap, swipe, type and the home button need `idb` (fb-idb) installed on the Mac; without it the answer says so. Android uses `adb`.
 
 Ids: `ios:<udid>` for iPhone simulators, `android:<serial>` for a running Android emulator or device, `avd:<name>` for an Android emulator that is not running yet (it can only be started). Android pictures come as `image/png`.
 
@@ -765,6 +813,8 @@ Request: `{"with": "crew:scout"}` or `{"with": "everyone"}`. Optional `before` (
 
 Request: `{"to": "crew:scout", "text": "did anyone ask for it back?"}` or `{"to": "everyone", "text": "@Scout can you tell the others about the yearly toggle?", "reply_to": null}`
 
+Optional `files`: up to 8 paths of files on the server, usually ones the phone just sent with `files.upload`: `{"to": "crew:maker", "text": "use this", "files": ["/work/site/.vouy/uploads/Price idea.png"]}`. Each must be a file inside the projects; it is added to the message as `@/work/site/.vouy/uploads/Price idea.png`, so the teammate can open it.
+
 Answer at once: `{"message": {...the person's message...}, "answering": ["crew:scout"]}`
 
 In the Everyone chat, the teammates named with @ answer (`@everyone` calls the whole crew, at most 4); without a name the one the words are about answers. In a one-to-one chat that teammate answers. News comes as answers arrive. At most 6000 characters.
@@ -798,6 +848,16 @@ Request: `{"mate": "pixel"}`. A ready teammate is only put away and comes back w
 #### crew.bring
 
 Request: `{"mate": "crew:keeper"}`. Answer: a teammate.
+
+#### crew.away
+
+The ready teammates that were put away with `crew.remove`, to bring one back with `crew.bring`. Request: `{}`
+
+```json
+{"mates": [{"id": "crew:keeper", "name": "Keeper", "job": "Remembers decisions", "look": "keeper", "ready": true, "...": "a teammate"}]}
+```
+
+Empty `mates` when nobody is put away. Teammates a person made are deleted by `crew.remove`, so they never show here. The phone shows "Keeper is put away" quietly at the end of the Crew list; tapping it opens a sheet with Bring back.
 
 #### crew.looks
 
@@ -1907,21 +1967,22 @@ Plaintext JSON, ready to show:
 ```json
 {"kind":"ask","title":"Release 0.4.2 needs you","body":"Run git push origin main?","session":"s_81fa","run":"9c0e1a22b7d4f310",
  "cwd":"/work/aurora","project":"aurora","ask":"hub-17","options":[{"id":"allow_once","name":"Allow","kind":"allow_once"},{"id":"reject_once","name":"Don't allow","kind":"reject_once"}],
- "cut":false,"at":1798709460}
+ "cut":false,"at":1798709460,"server":"office-7f3a"}
 ```
+
+- `server`: the phone's own id for the server this came from, as the phone gave it in `push.register` (null if it gave none). Every message has it, also with "Hide details" on, so a tapped notification opens the right server.
 
 - `kind`: `ask`, `done`, `failed`, `tide`.
 - `cut`: true when the command was shortened. Then show no Allow button, only Open (plan section 7).
-- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...}` and has no task fields,
+- With "Hide details" on, the plaintext is only `{"kind":"ask","title":"Vouy needs you","body":"","at":...,"server":"office-7f3a"}` and has no task fields,
   and the `ASK` category is left out, so the notification has no Allow buttons (it opens the app instead).
 - To answer from the Lock Screen, open the hub, `open` the session with `run`, then `answer` with `ask` and the option id.
 
 Live Activity (Progress on the Lock Screen): the phone may also send an ActivityKit push token per task. Updates go with
 APNs push type `liveactivity`, `{"aps":{"timestamp":..,"event":"update","content-state":{"v":1,"epk":..,"n":..,"box":..}}}`,
-where `box` holds `{"title":"Save button","state":"working","since":1798709376}`; `event` is `end` when the turn ends.
-An update is sent when the task's state changes (`working`, `waiting`, `idle`, `failed`), not on every step: the server
-does not send the current step ("Editing card.rs") or "2 of 3" yet, so the Live Activity shows the title, the state and
-a timer from `since`.
+where `box` holds `{"title":"Save button","state":"working","since":1798709376,"doing":"Editing card.rs","server":"office-7f3a"}`; `event` is `end` when the turn ends.
+`since` is when the turn started. `doing` is what the task does right now (the hub row's `doing`), or null. An update is sent when
+the task's state changes (`working`, `waiting`, `idle`, `failed`), and while it works when `doing` changes, at most every 15 seconds.
 
 ### push.get
 
@@ -1945,10 +2006,11 @@ Request:
 
 ```json
 {"device":"<stable id the phone makes>","token":"<APNs device token, hex>","key":"<b64 X25519 public key, 32 bytes>",
- "env":"production","topic":"uy.vo.mobile","tz":60,"name":"Sam's iPhone"}
+ "env":"production","topic":"uy.vo.mobile","tz":60,"name":"Sam's iPhone","server":"office-7f3a"}
 ```
 
 `env`: `production` or `sandbox`. `tz`: the phone's offset from UTC in minutes now (send again when it changes).
+`server`: the phone's own id for this server (letters, digits, `-`, `_`, `.`, at most 64); it comes back in every message.
 Answer: the same as `push.get`. A phone can hold one entry per server person; registering again replaces it.
 
 ### push.set
@@ -2033,6 +2095,12 @@ connected (null when never seen since the server started). `me`: the device aski
 #### machine.remove
 Ask: `{"device": "aX2b9c1LmQwe"}` (the `id` from `machine.devices`). Answer: `{"removed": "Sam's MacBook"}`. It is cut off at once.
 Removing yourself works too and closes your connection.
+
+#### machine.leave
+For a phone that removes this server from its own list (Settings, Servers, Remove; Cancel on the connect page; Erase everything). Any member may send it.
+Ask: `{"device": "<this phone's push id>"}` (`device` optional). Answer: `{"left": true, "key": true, "push": true}`.
+- It forgets only the phone asking: its own key (`key` true when one was removed; a member signed in with Google has none) and the push registration of `device` (`push` true when one was removed). Nothing else changes, tasks stay.
+- The connection is closed a second later. Adding the server again needs a new link.
 
 #### machine.ping
 Ask: `{}`. Answer: `{"at": 1767200460123}` (server time in milliseconds). The phone
