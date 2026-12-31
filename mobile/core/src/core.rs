@@ -754,11 +754,11 @@ impl Inner {
         self.listener.tasks_changed();
     }
 
-    fn became(&self, server: &Arc<Server>, session: &str, sid: &str) -> bool {
+    fn became(&self, server: &Arc<Server>, session: &str, sid: &str) {
         let id = server.id();
         {
             let mut shelf = lock(&server.shelf);
-            let Some(at) = shelf.queued.iter().position(|r| r.session == session) else { return false };
+            let Some(at) = shelf.queued.iter().position(|r| r.session == session) else { return };
             let mut row = shelf.queued.remove(at);
             row.session = sid.into();
             row.more.doing = None;
@@ -770,10 +770,9 @@ impl Inner {
             let at = told.0;
             told.1.insert(sid.into(), at);
         }
-        let _ = std::fs::remove_file(self.task_file(&id, session));
         self.save_shelf(server);
+        let _ = std::fs::remove_file(self.task_file(&id, session));
         self.listener.tasks_changed();
-        true
     }
 
     fn trim(&self) {
@@ -956,7 +955,7 @@ impl Data {
             fresh.mark(&out.key, Sending::Failed);
         }
         self.failed.retain(|o| o.key != out.key);
-        self.failed.push(Out { tried: None, ..out });
+        self.failed.push(out);
         if self.failed.len() > 20 {
             self.failed.remove(0);
         }
@@ -1068,18 +1067,15 @@ impl Task {
         if v["options"].is_array() {
             lock(&self.server.shelf).options = v["options"].clone();
         }
-        let became = match (self.queued(), v["session"].as_str(), self.inner.upgrade()) {
-            (Some(session), Some(sid), Some(inner)) => inner.became(&self.server, session, sid),
-            _ => false,
-        };
+        if let (Some(session), Some(sid), Some(inner)) = (self.queued(), v["session"].as_str(), self.inner.upgrade()) {
+            self.save();
+            inner.became(&self.server, session, sid);
+        }
         for (config, value) in picks {
             let (tx, _) = oneshot::channel();
             let _ = self.server.send(json!({"op": "option", "run": run, "config": config, "value": value}), Waits::Reply(tx));
         }
         self.flush();
-        if became {
-            self.save();
-        }
         self.tell();
     }
 
@@ -1098,6 +1094,9 @@ impl Task {
             d.outbox.iter_mut().for_each(|o| o.tried = run.clone());
             d.outbox.iter().map(|o| json!({"op": "prompt", "run": run, "key": o.key, "prompt": o.blocks})).collect()
         };
+        if !ready.is_empty() {
+            self.save();
+        }
         for ask in ready {
             let key = ask["key"].as_str().unwrap_or_default().to_string();
             let _ = self.server.send(ask, Waits::Prompt(self.clone(), key));
@@ -1108,10 +1107,14 @@ impl Task {
         let mut d = lock(&self.data);
         let out = d.outbox.iter().position(|o| o.key == key).map(|at| d.outbox.remove(at));
         match answer {
-            Ok(_) => d.now().mark(key, Sending::Sent),
+            Ok(_) => {
+                d.failed.retain(|o| o.key != key);
+                d.session.mark(key, Sending::Sent);
+                d.now().mark(key, Sending::Sent);
+            }
             Err(e) => {
-                let out = out.unwrap_or_else(|| Out { key: key.into(), blocks: Value::Array(vec![]), tried: None });
-                d.fail(out, Some(e));
+                let blocks = out.map_or_else(|| Value::Array(vec![]), |o| o.blocks);
+                d.fail(Out { key: key.into(), blocks, tried: None }, Some(e));
             }
         }
         drop(d);
@@ -1185,10 +1188,15 @@ impl Task {
             return;
         }
         let kept = self.queued().filter(|s| lock(&self.server.shelf).queued.iter().any(|r| r.session == *s));
-        let d = lock(&self.data);
-        if let Some(sid) = d.sid.as_deref().or(kept).filter(|_| d.fresh.is_none()) {
-            write(&inner.task_file(&self.server.id(), sid), &*d);
+        let mut d = lock(&self.data);
+        let Some(sid) = d.sid.as_deref().or(kept) else { return };
+        let file = inner.task_file(&self.server.id(), sid);
+        if d.fresh.is_none() {
+            return write(&file, &*d);
         }
+        let at = (d.run.take(), std::mem::take(&mut d.seq), d.cursor.take());
+        write(&file, &*d);
+        (d.run, d.seq, d.cursor) = at;
     }
 
     fn queued(&self) -> Option<&str> {
@@ -1338,10 +1346,13 @@ impl Task {
     }
 
     fn put(self: Arc<Self>, blocks: Value, text: &str, n: u32) -> Option<String> {
+        self.put_as(random(), blocks, text, n)
+    }
+
+    fn put_as(self: Arc<Self>, key: String, blocks: Value, text: &str, n: u32) -> Option<String> {
         if blocks.as_array().is_none_or(Vec::is_empty) {
             return None;
         }
-        let key = random();
         {
             let mut d = lock(&self.data);
             d.note = None;
@@ -1374,6 +1385,7 @@ impl Task {
                     return got;
                 }
                 if Instant::now() > end {
+                    self.held_back(&key);
                     return Err(SLOW.into());
                 }
                 sleep(Duration::from_millis(100)).await;
@@ -1388,15 +1400,17 @@ impl Task {
                 Kind::User { key: Some(k), text, pictures, sending: Sending::Failed } if *k == key => Some((text.clone(), *pictures)),
                 _ => None,
             });
-            let kept = d.failed.iter().find(|o| o.key == key).map(|o| o.blocks.clone());
+            let out = d.failed.iter().find(|o| o.key == key).cloned();
             d.forget(&key);
-            shown.map(|(text, n)| match kept.filter(|b| b.as_array().is_some_and(|b| !b.is_empty())) {
-                Some(blocks) => (blocks, text, n),
-                None => (blocks(&text, &[]), text, 0),
+            let again = out.as_ref().is_some_and(|o| o.tried.is_some());
+            let kept = out.map(|o| o.blocks).filter(|b| b.as_array().is_some_and(|b| !b.is_empty()));
+            shown.map(|(text, n)| match kept {
+                Some(blocks) => (blocks, text, n, again),
+                None => (blocks(&text, &[]), text, 0, again),
             })
         };
-        if let Some((blocks, text, n)) = again {
-            let _ = self.put(blocks, &text, n);
+        if let Some((blocks, text, n, again)) = again {
+            let _ = self.put_as(if again { key } else { random() }, blocks, &text, n);
         }
     }
 
@@ -1772,6 +1786,10 @@ impl Core {
         Ok(self.inner.task(&server, session, cwd))
     }
 
+    pub fn hold(&self) {
+        *lock(&self.inner.away) = true;
+    }
+
     pub fn on_foreground(&self) {
         *lock(&self.inner.away) = false;
         let servers = lock(&self.inner.servers).clone();
@@ -2101,6 +2119,50 @@ mod tests {
         assert_eq!(read::<Data>(&file).unwrap().outbox.len(), 1);
         task.prompted(&key, Ok(json!({})));
         assert!(read::<Data>(&file).unwrap().outbox.is_empty(), "it would be sent twice");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_message_sent_while_the_history_loads_is_not_kept_either() {
+        let dir = std::env::temp_dir().join(format!("vouy-replay-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        let task = core.noted_task("far/s9".into(), "/w/aurora").unwrap();
+        let key = task.clone().put(blocks("Ship it", &[]), "Ship it", 0).unwrap();
+        {
+            let mut d = lock(&task.data);
+            let fresh = d.session.fresh();
+            (d.run, d.seq, d.fresh) = (Some("r1".into()), 4, Some((fresh, 9)));
+            d.outbox[0].tried = Some("r1".into());
+        }
+        task.save();
+        let file = core.inner.task_file("far", "s9");
+        let kept = read::<Data>(&file).unwrap();
+        assert_eq!((kept.outbox.len(), kept.outbox[0].tried.as_deref(), kept.run, kept.seq), (1, Some("r1"), None, 0));
+        task.prompted(&key, Ok(json!({})));
+        let kept = read::<Data>(&file).unwrap().loaded();
+        assert!(kept.outbox.is_empty() && kept.failed.is_empty(), "it would be sent twice");
+        assert!(kept.session.items.iter().all(|i| !i.waits()));
+        assert!(!kept.session.items.iter().any(|i| matches!(i.kind, Kind::User { sending: Sending::Failed, .. })), "a sent message looks unsent");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn trying_again_keeps_the_key_when_nobody_knows_if_it_arrived() {
+        let dir = std::env::temp_dir().join(format!("vouy-again-{}", random()));
+        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
+        let saved = Saved { id: "far".into(), url: "vouy://127.0.0.1:1/?pin=p".into(), name: "Mac".into(), provider: None, agreed: true };
+        lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
+        let task = core.noted_task("far/s9".into(), "/w/aurora").unwrap();
+        let key = task.clone().put(blocks("Ship it", &[]), "Ship it", 0).unwrap();
+        lock(&task.data).outbox[0].tried = Some("r1".into());
+        task.held_back(&key);
+        task.clone().retry(key.clone());
+        assert_eq!(lock(&task.data).outbox[0].key, key, "the server could not tell it is the same message");
+        task.prompted(&key, Err("Refused.".into()));
+        task.clone().retry(key.clone());
+        assert_ne!(lock(&task.data).outbox[0].key, key, "the server would only repeat its refusal");
         let _ = std::fs::remove_dir_all(dir);
     }
 

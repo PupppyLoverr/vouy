@@ -208,6 +208,7 @@ impl App {
         set_ruler(Box::new(move |t, face, size| ruler.measure(t.into(), matches!(face, Face::Mono | Face::MonoMedium), size)));
         let queue = Arc::new(Queue { jobs: Mutex::default(), woken: AtomicBool::new(false), host: host.clone() });
         let core = Core::new(dir.into(), Arc::new(Keys(host)), Arc::new(Ears(queue.clone())))?;
+        core.hold();
         let _ = std::fs::create_dir_all(cache);
         let mut app = Self {
             core,
@@ -737,6 +738,7 @@ impl App {
         match event {
             Event::Start { room, dark, still, tablet, zone, screen } => {
                 (self.room, self.system_dark, self.phone_still, self.tablet, self.zone) = (room, dark, still, tablet, zone);
+                self.core.on_foreground();
                 self.restyle();
                 self.dress();
                 match screen {
