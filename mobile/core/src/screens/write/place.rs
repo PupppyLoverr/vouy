@@ -6,7 +6,8 @@ use super::send::REMOTE;
 use crate::app::{Attached, Cx, Screen};
 use crate::core::Connection;
 use crate::kit;
-use crate::ui::{Mood, Node, col, icon, scroll};
+use crate::kit::Look;
+use crate::ui::{Mood, Node, col, icon, row, scroll};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -62,11 +63,16 @@ fn rows_box(cx: &Cx, kids: Vec<Node>) -> Node {
     scroll().max_h((cx.room.h * 0.6).max(240.)).child(col().kids(kids))
 }
 
-fn quiet(cx: &Cx, busy: bool, error: Option<String>, empty: &str) -> Node {
+pub fn oops(cx: &Cx, why: &str, area: &'static str) -> Node {
+    let t = cx.t;
+    col().pb(24.).child(kit::failed(&t, why)).child(row().px(40.).mt(18.).child(kit::bt(&t, "Try again", Look::Fill).does(move |cx| cx.forget(area))))
+}
+
+fn quiet(cx: &Cx, busy: bool, error: Option<String>, empty: &str, area: &'static str) -> Node {
     let t = cx.t;
     match (busy, error) {
         (true, _) => kit::loading(&t),
-        (_, Some(why)) => kit::failed(&t, &why),
+        (_, Some(why)) => oops(cx, &why, area),
         _ => kit::empty(&t, Mood::Idle, empty, "").pb(30.),
     }
 }
@@ -104,7 +110,7 @@ impl Screen for Server {
                 })
             })
             .collect();
-        let body = if rows.is_empty() { quiet(cx, false, None, "No servers yet") } else { rows_box(cx, rows) };
+        let body = if rows.is_empty() { quiet(cx, false, None, "No servers yet", "files") } else { rows_box(cx, rows) };
         kit::sheet(cx, "Server", None, [body])
     }
 }
@@ -135,21 +141,36 @@ impl Screen for Project {
                 })
             })
             .collect();
-        let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No projects on this server") } else { rows_box(cx, rows) };
+        let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No projects on this server", "files") } else { rows_box(cx, rows) };
         kit::sheet(cx, "Project", None, [body])
     }
 }
 
 pub struct Browse {
     pub key: String,
-    pub path: String,
+    pub trail: Vec<String>,
+}
+
+impl Browse {
+    pub fn new(key: String) -> Self {
+        Self { key, trail: Vec::new() }
+    }
+
+    fn server(&self, cx: &mut Cx) -> String {
+        if self.key == KEY {
+            let d = cx.draft(KEY).clone();
+            return server_of(cx, &d);
+        }
+        cx.task(&self.key).and_then(|t| t.id().split_once('/').map(|(s, _)| s.to_string())).unwrap_or_else(|| cx.here())
+    }
 }
 
 impl Screen for Browse {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        if self.path.is_empty() {
-            let got = cx.get::<Projects>("files.projects", json!({}));
+        let server = self.server(cx);
+        let Some(path) = self.trail.last().cloned() else {
+            let got = cx.get_at::<Projects>(&server, "files.projects", json!({}));
             let rows: Vec<Node> = got
                 .data
                 .iter()
@@ -157,21 +178,20 @@ impl Screen for Browse {
                 .map(|p| {
                     let path = p.path.clone();
                     kit::line(p.name.clone(), "").left(icon("folder", 23.)).right(kit::chev(&t)).node(&t).key(&p.path).tap(move |s: &mut Browse, _| {
-                        s.path = path.clone();
+                        s.trail.push(path.clone());
                     })
                 })
                 .collect();
-            let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No projects") } else { rows_box(cx, rows) };
+            let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No projects", "files") } else { rows_box(cx, rows) };
             return kit::sheet(cx, "From a project", None, [body]);
-        }
-        let got = cx.get::<Listing>("files.list", json!({"path": self.path}));
+        };
+        let got = cx.get_at::<Listing>(&server, "files.list", json!({"path": path}));
         let mut rows = vec![kit::line("Back", "").left(icon("arrow-left", 23.)).node(&t).key("up").tap(|s: &mut Browse, _| {
-            let base = s.path.trim_end_matches('/');
-            let up = base.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default();
-            s.path = if up.matches('/').count() < 2 { String::new() } else { up };
+            s.trail.pop();
         })];
-        for it in got.data.iter().flat_map(|l| l.items.iter()) {
-            let full = format!("{}/{}", self.path.trim_end_matches('/'), it.name);
+        let items = got.data.as_ref().map(|l| l.items.clone()).unwrap_or_default();
+        for it in items {
+            let full = format!("{}/{}", path.trim_end_matches('/'), it.name);
             if it.kind == "dir" {
                 rows.push(
                     kit::line(it.name.clone(), "")
@@ -179,7 +199,7 @@ impl Screen for Browse {
                         .right(kit::val(&t, it.count.to_string()))
                         .node(&t)
                         .key(&full)
-                        .tap(move |s: &mut Browse, _| s.path = full.clone()),
+                        .tap(move |s: &mut Browse, _| s.trail.push(full.clone())),
                 );
             } else {
                 let (name, size, key) = (it.name.clone(), it.size, self.key.clone());
@@ -192,7 +212,10 @@ impl Screen for Browse {
                 }));
             }
         }
-        let title = crate::view::base(&self.path).to_string();
+        if rows.len() == 1 {
+            rows.push(quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "This folder is empty", "files"));
+        }
+        let title = crate::view::base(&path).to_string();
         kit::sheet(cx, &title, None, [rows_box(cx, rows)])
     }
 }
@@ -220,7 +243,7 @@ impl Screen for PagePick {
                 })
             })
             .collect();
-        let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No pages yet") } else { rows_box(cx, rows) };
+        let body = if rows.is_empty() { quiet(cx, got.busy && got.data.is_none(), got.error.clone(), "No pages yet", "sessions") } else { rows_box(cx, rows) };
         kit::sheet(cx, "A page", None, [body])
     }
 }

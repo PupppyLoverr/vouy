@@ -145,6 +145,10 @@ pub fn low(cx: &Cx) -> f32 {
     if cx.keyboard > 0. { cx.keyboard + 12. } else { (cx.room.bottom - 12.).max(12.) }
 }
 
+pub fn side_room(cx: &Cx) -> f32 {
+    ((cx.room.w - 720.) / 2.).max(12.)
+}
+
 pub enum Popup {
     None,
     Slash(String),
@@ -274,19 +278,19 @@ fn model_chip(cx: &mut Cx, key: &str) -> Node {
         },
         None => ("Model".into(), String::new()),
     };
-    let mut spans = vec![span(name)];
-    if !effort.is_empty() {
-        spans.push(span(" "));
-        spans.push(span(effort).weight(400).color(t.muted));
-    }
     row()
+        .gap(6.)
         .h(40.)
         .px(15.)
         .round(20.)
         .bg(soft_button(&t))
+        .text_size(15.)
+        .weight(500)
+        .nowrap()
         .say("Model")
         .role(Role::Button)
-        .child(rich(spans).text_size(15.).weight(500).nowrap())
+        .child(text(name).one_line())
+        .when(!effort.is_empty(), |n| n.child(text(effort).weight(400).color(t.muted)))
         .go(Route::Model(key.into()))
 }
 
@@ -302,13 +306,15 @@ fn plan_chip(t: &Theme, key: &str) -> Node {
         .color(ink)
         .say("Plan first")
         .role(Role::Button)
-        .child(text("Plan first").text_size(15.).weight(500).nowrap())
+        .child(text("Plan first").text_size(15.).weight(500).track(0.).nowrap())
         .child(icon("close", 15.))
         .does(move |cx| cx.draft(&k).plan = false)
 }
 
 fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> Option<Node> {
     let t = cx.t;
+    let files_h = if cx.draft(key).files.is_empty() { 0. } else { 76. };
+    let fit = (((cx.room.h - low(cx) - cx.room.top - 60. - 132. - files_h) / 48.).floor() as usize).clamp(1, 6);
     let text = cx.draft(key).text.clone();
     match popup_of(&text) {
         Popup::None => None,
@@ -321,7 +327,7 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
                     }
                 }
             }
-            let hits: Vec<(String, String)> = all.into_iter().filter(|(n, _)| n.starts_with(&q)).take(6).collect();
+            let hits: Vec<(String, String)> = all.into_iter().filter(|(n, _)| n.starts_with(&q)).take(fit).collect();
             if hits.is_empty() {
                 return None;
             }
@@ -339,7 +345,7 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
         Popup::At(q) => {
             let mut rows = Vec::new();
             if let Some(got) = cx.get::<Crew>("crew.list", json!({})).data {
-                for m in got.mates.iter().filter(|m| m.name.to_lowercase().starts_with(&q)).take(6) {
+                for m in got.mates.iter().filter(|m| m.name.to_lowercase().starts_with(&q)).take(fit) {
                     let face = kit::head(cx, m.id.trim_start_matches("crew:"), 34., false);
                     let (k, name) = (key.to_string(), m.name.clone());
                     let lit = rows.is_empty();
@@ -351,7 +357,7 @@ fn popup(cx: &mut Cx, key: &str, crew: bool, commands: &[(String, String)]) -> O
             }
             if !crew && q.chars().count() >= 2 {
                 let got = cx.get::<Found>("files.find", json!({"q": q, "text": false}));
-                for f in got.data.iter().flat_map(|g| g.names.iter()).take(6 - rows.len().min(6)) {
+                for f in got.data.iter().flat_map(|g| g.names.iter()).take(fit - rows.len().min(fit)) {
                     let (k, path) = (key.to_string(), f.path.clone());
                     let lit = rows.is_empty();
                     rows.push(shelf_row(&t, lit, Some(icon("file", 22.).color(t.soft)), &f.name, &f.place).key(&f.path).does(move |cx| {
@@ -418,13 +424,17 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
     let listening = listen::state(key);
     let shown = if listening.is_some() { None } else { popup(cx, key, ask.crew, &ask.commands) };
     let top = shown.or(ask.above);
+    let files_h = if d.files.is_empty() { 0. } else { 76. };
+    let above_h = if top.is_some() { 58. } else { 0. };
+    let room = cx.room.h - low(cx) - cx.room.top - 60. - above_h - 70. - files_h;
+    let most = ((room / 24.).floor() as usize).clamp(2, 8);
     let inside = match listening {
         Some((sure_words, live)) => {
             let mut spans = vec![span(sure_words)];
             if !live.is_empty() {
                 spans.push(span(live).color(t.muted));
             }
-            let words = div().pad(8., 10., 14., 10.).child(rich(spans).font(17., 24.));
+            let words = div().pad(8., 10., 14., 10.).child(rich(spans).font(17., 24.).plain_wrap());
             let k = key.to_string();
             let k2 = key.to_string();
             let bar = row()
@@ -437,7 +447,7 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
         None => {
             let k = key.to_string();
             let field = input(d.text.clone(), hint)
-                .multi(8)
+                .multi(most)
                 .font(17., 24.)
                 .hint_color(t.muted)
                 .spec(|s| s.tint = Some(t.info))
@@ -482,7 +492,8 @@ pub fn composer<S: Screen>(cx: &mut Cx, key: &str, hint: &str, ask: Ask<S>) -> N
         }
     };
     let panel = kit::thick(col().p(8.), &t, 28.).key("composer").child(inside);
-    div().abs().left(12.).right(12.).bottom(low(cx)).key("compose").kids(top).child(panel)
+    let side = side_room(cx);
+    div().abs().left(side).right(side).bottom(low(cx)).key("compose").kids(top).child(panel)
 }
 
 #[cfg(test)]

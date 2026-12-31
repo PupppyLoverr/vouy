@@ -4,7 +4,7 @@ use serde_json::json;
 use super::compose::Found;
 use crate::app::{Cx, Part, Route, Screen, Theme};
 use crate::kit;
-use crate::ui::{Color, Keys, Mood, Node, Return, Span, col, div, icon, input, rich, row, scroll, span, text};
+use crate::ui::{Color, Keys, Mood, Node, Return, Span, col, div, hash, icon, input, later, rich, row, scroll, span, text};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -142,11 +142,15 @@ impl Search {
             let n = tasks.len();
             for (i, x) in tasks.into_iter().enumerate() {
                 let sub = format!("{}, {}", x.project, long_ago(now, x.updated));
-                let face = kit::face(&t, mood_of(&x.state), 28.);
-                let (to, q2) = (format!("{server}/{}", x.session), q.clone());
-                kids.push(hit_row(&t, marked(&x.title, &q, t.info), &sub, Some(face), i + 1 < n).key(&x.session).does(move |cx| {
-                    Search::remember(cx, &q2);
-                    cx.open(Route::Task(to.clone()));
+                let (to, q2, title, state, line) = (format!("{server}/{}", x.session), q.clone(), x.title.clone(), x.state.clone(), i + 1 < n);
+                let rev = hash((&title, &sub, &state, &q, line, t.dark));
+                kids.push(later(&x.session, rev, move || {
+                    let face = kit::face(&t, mood_of(&state), 28.);
+                    let (to, q2) = (to.clone(), q2.clone());
+                    hit_row(&t, marked(&title, &q2, t.info), &sub, Some(face), line).does(move |cx| {
+                        Search::remember(cx, &q2);
+                        cx.open(Route::Task(to.clone()));
+                    })
                 }));
             }
             if !h.messages.is_empty() {
@@ -154,10 +158,14 @@ impl Search {
             }
             let n = h.messages.len();
             for (i, m) in h.messages.iter().enumerate() {
-                let (to, q2) = (format!("{server}/{}", m.session), q.clone());
-                kids.push(hit_row(&t, marked(&m.snippet, &q, t.info), &m.title, None, i + 1 < n).key(format!("m{}{}", m.session, m.at)).does(move |cx| {
-                    Search::remember(cx, &q2);
-                    cx.open(Route::Task(to.clone()));
+                let (to, q2, snippet, title, line) = (format!("{server}/{}", m.session), q.clone(), m.snippet.clone(), m.title.clone(), i + 1 < n);
+                let rev = hash((&snippet, &title, &q, line, t.dark));
+                kids.push(later(format!("m{}-{}-{i}", m.session, m.at), rev, move || {
+                    let (to, q2) = (to.clone(), q2.clone());
+                    hit_row(&t, marked(&snippet, &q2, t.info), &title, None, line).does(move |cx| {
+                        Search::remember(cx, &q2);
+                        cx.open(Route::Task(to.clone()));
+                    })
                 }));
             }
         }
@@ -165,22 +173,32 @@ impl Search {
             && !f.names.is_empty()
         {
             kids.push(label(&t, "Files", kids.is_empty()));
-            let n = f.names.len().min(20);
-            for (i, x) in f.names.iter().take(20).enumerate() {
-                let (srv, path, q2) = (server.clone(), x.path.clone(), q.clone());
-                kids.push(hit_row(&t, marked(&x.name, &q, t.info), &x.place, None, i + 1 < n).key(&x.path).does(move |cx| {
-                    Search::remember(cx, &q2);
-                    cx.open(Route::File(srv.clone(), path.clone()));
+            let n = f.names.len();
+            for (i, x) in f.names.iter().enumerate() {
+                let (srv, path, q2, name, place, line) = (server.clone(), x.path.clone(), q.clone(), x.name.clone(), x.place.clone(), i + 1 < n);
+                let rev = hash((&name, &place, &q, line, t.dark));
+                kids.push(later(&x.path, rev, move || {
+                    let (srv, path, q2) = (srv.clone(), path.clone(), q2.clone());
+                    hit_row(&t, marked(&name, &q2, t.info), &place, None, line).does(move |cx| {
+                        Search::remember(cx, &q2);
+                        cx.open(Route::File(srv.clone(), path.clone()));
+                    })
                 }));
             }
         }
+        if got.data.as_ref().is_some_and(|h| h.cut) || files.data.as_ref().is_some_and(|f| f.cut) {
+            kids.push(kit::note(&t, "Showing the first matches. Add words to narrow it down.").px(24.).mt(12.));
+        }
+        let missed: Vec<String> = [got.error.clone().filter(|_| got.data.is_none()), files.error.clone().filter(|_| files.data.is_none())].into_iter().flatten().collect();
         if kids.is_empty() {
             let waiting = (got.busy && got.data.is_none()) || (files.busy && files.data.is_none());
-            kids.push(match (waiting, got.error.clone()) {
+            kids.push(match (waiting, missed.first()) {
                 (true, _) => kit::loading(&t),
-                (_, Some(why)) => kit::failed(&t, &why),
+                (_, Some(why)) => super::place::oops(cx, why, "sessions"),
                 _ => kit::empty(&t, Mood::Idle, "Nothing found", "Try other words."),
             });
+        } else if let Some(why) = missed.first() {
+            kids.push(kit::note(&t, why.clone()).px(24.).mt(12.));
         }
         kids
     }
@@ -220,7 +238,8 @@ impl Screen for Search {
         let ready = q.trim().chars().count() >= 2;
         let kids = if ready { Self::results(cx, &q) } else { Self::recent(cx) };
         let bottom = if cx.keyboard > 0. { cx.keyboard + 10. } else { (cx.room.bottom - 9.).max(14.) };
-        let list = scroll().inset(0.).key("list").child(col().pt(cx.room.top + 19.).pb(bottom + 70.).kids(kids));
+        let kb = cx.keyboard.max(0.);
+        let list = scroll().abs().left(0.).right(0.).top(0.).bottom(kb).key("list").child(col().pt(cx.room.top + 19.).pb(bottom - kb + 70.).kids(kids));
         let strip = |n: Node| n.abs().left(0.).right(0.).top(0.).h(cx.room.top + 13.);
         let fade = div()
             .abs()

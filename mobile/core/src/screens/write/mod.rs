@@ -21,7 +21,7 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
         Route::Who => Box::new(pick::Who { key: new::KEY.into() }),
         Route::Attach(key) => Box::new(pick::Attach { key: key.clone(), wants: false }),
         Route::Model(key) => Box::new(pick::Model { key: key.clone() }),
-        Route::Commands(key) => Box::new(pick::Commands { key: key.clone() }),
+        Route::Commands(key) => Box::new(pick::Commands { key: key.clone(), mine: None }),
         Route::Search => Box::new(search::Search),
         _ => return None,
     })
@@ -38,6 +38,8 @@ pub fn fallback(op: &str, ask: &Value) -> Answer {
 pub fn heard(event: &Event, app: &mut App) {
     listen::heard(event, app);
 }
+
+const SHOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/pictures/demo-shot.webp");
 
 fn typing(app: &mut App, key: &str, words: &str) {
     app.draft(key).text = words.into();
@@ -65,7 +67,7 @@ pub fn preview(name: &str, app: &mut App) -> bool {
             let d = app.draft(key);
             d.plan = true;
             d.files = vec![
-                Attached { name: "now.png".into(), mime: "image/png".into(), path: "asset:demo-shot".into(), size: 48_000 },
+                Attached { name: "now.webp".into(), mime: "image/webp".into(), path: SHOT.into(), size: std::fs::metadata(SHOT).map_or(0, |m| m.len()) },
                 Attached { name: "button.rs".into(), mime: send::REMOTE.into(), path: "/work/aurora/src/ui/button.rs".into(), size: 4010 },
                 Attached { name: "save.rs".into(), mime: send::REMOTE.into(), path: "/work/aurora/tests/save.rs".into(), size: 1980 },
             ];
