@@ -1,0 +1,253 @@
+import UIKit
+
+final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
+    var field: UITextField?
+    var area: UITextView?
+    let hint = UILabel()
+    var said: [String] = []
+    var focused = false
+    var ret: Return = .line
+    var lineHeight: CGFloat = 24
+    var attrs: [NSAttributedString.Key: Any] = [:]
+
+    override var sort: Sort { .input }
+    override var catches: Bool { true }
+    override var wantsTaps: Bool { true }
+
+    var editor: UIView? { field ?? area }
+    var current: String { field?.text ?? area?.text ?? "" }
+
+    override func pressed() {
+        editor?.becomeFirstResponder()
+    }
+
+    func focus() {
+        editor?.becomeFirstResponder()
+    }
+
+    override func show(_ kind: Kind, was: Kind?) {
+        guard case .input(let text, let hintText, let ink, let hintColor, let tint, let line, let multi, let secure, let center, let keys, let r, let focus, let dark) = kind else { return }
+        ret = r
+        lineHeight = cg(line)
+        let font = Fonts.font(ink)
+        let size = cg(ink.size)
+        let para = NSMutableParagraphStyle()
+        para.alignment = center ? .center : .natural
+        para.minimumLineHeight = lineHeight
+        para.maximumLineHeight = lineHeight
+        let shift = (lineHeight - size * 1.3) / 2
+        attrs = [.font: font, .foregroundColor: uiColor(ink.color), .kern: NSNumber(value: ink.track), .paragraphStyle: para]
+        if multi { attrs[.baselineOffset] = NSNumber(value: Double(shift)) }
+
+        if multi {
+            if field != nil {
+                field?.removeFromSuperview()
+                field = nil
+            }
+            let a = area ?? makeArea()
+            a.frame = bounds
+            a.typingAttributes = attrs
+            a.tintColor = uiColor(tint)
+            a.keyboardAppearance = dark ? .dark : .light
+            configure(a, keys: keys, ret: r)
+            if text != a.text && !said.contains(text) {
+                a.attributedText = NSAttributedString(string: text, attributes: attrs)
+            } else if was == nil || !sameInk(was, ink) {
+                let keep = a.selectedRange
+                a.attributedText = NSAttributedString(string: a.text, attributes: attrs)
+                a.selectedRange = keep
+            }
+            var hintAttrs = attrs
+            hintAttrs[.foregroundColor] = uiColor(hintColor)
+            hint.attributedText = NSAttributedString(string: hintText, attributes: hintAttrs)
+            hint.numberOfLines = 0
+            let fits = hint.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
+            hint.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(fits.height, max(bounds.height, lineHeight)))
+            hint.isHidden = !a.text.isEmpty
+        } else {
+            if area != nil {
+                area?.removeFromSuperview()
+                area = nil
+            }
+            let f = field ?? makeField()
+            f.frame = CGRect(x: 0, y: max((min(bounds.height, lineHeight) - lineHeight) / 2, 0), width: bounds.width, height: max(lineHeight, min(bounds.height, lineHeight)))
+            var plain = attrs
+            plain[.paragraphStyle] = nil
+            f.defaultTextAttributes = plain
+            f.textAlignment = center ? .center : .natural
+            f.tintColor = uiColor(tint)
+            f.keyboardAppearance = dark ? .dark : .light
+            f.isSecureTextEntry = secure
+            var hintAttrs = plain
+            hintAttrs[.foregroundColor] = uiColor(hintColor)
+            f.attributedPlaceholder = NSAttributedString(string: hintText, attributes: hintAttrs)
+            configure(f, keys: keys, ret: r)
+            if text != (f.text ?? "") && !said.contains(text) { f.text = text }
+        }
+        if focus && !focused && editor?.isFirstResponder == false {
+            editor?.becomeFirstResponder()
+        } else if !focus && focused && editor?.isFirstResponder == true {
+            editor?.resignFirstResponder()
+        }
+        focused = focus
+    }
+
+    func sameInk(_ was: Kind?, _ ink: Ink) -> Bool {
+        if case .input(_, _, let old, _, _, _, _, _, _, _, _, _, _) = was { return old == ink }
+        return false
+    }
+
+    func configure(_ t: UIView, keys: Keys, ret: Return) {
+        var kb: UIKeyboardType = .default
+        var correct: UITextAutocorrectionType = .default
+        var caps: UITextAutocapitalizationType = .sentences
+        var content: UITextContentType?
+        switch keys {
+        case .text: break
+        case .plain:
+            correct = .no
+            caps = .none
+        case .url:
+            kb = .URL
+            correct = .no
+            caps = .none
+            content = .URL
+        case .email:
+            kb = .emailAddress
+            correct = .no
+            caps = .none
+            content = .emailAddress
+        case .number:
+            kb = .decimalPad
+            correct = .no
+        case .search:
+            kb = .default
+            caps = .none
+        }
+        var key: UIReturnKeyType = .default
+        switch ret {
+        case .line: key = .default
+        case .send: key = .send
+        case .done: key = .done
+        case .next: key = .next
+        case .search: key = .search
+        }
+        if let f = t as? UITextField {
+            if f.keyboardType != kb { f.keyboardType = kb }
+            f.autocorrectionType = correct
+            f.autocapitalizationType = caps
+            f.spellCheckingType = correct == .no ? .no : .default
+            f.smartQuotesType = keys == .plain || keys == .url ? .no : .default
+            f.textContentType = content
+            f.returnKeyType = key
+        } else if let a = t as? UITextView {
+            if a.keyboardType != kb { a.keyboardType = kb }
+            a.autocorrectionType = correct
+            a.autocapitalizationType = caps
+            a.spellCheckingType = correct == .no ? .no : .default
+            a.smartQuotesType = keys == .plain || keys == .url ? .no : .default
+            a.textContentType = content
+            a.returnKeyType = key
+        }
+    }
+
+    func makeField() -> UITextField {
+        let f = UITextField()
+        f.delegate = self
+        f.borderStyle = .none
+        f.backgroundColor = .clear
+        f.addTarget(self, action: #selector(changed), for: .editingChanged)
+        slot(3, f)
+        f.autoresizingMask = []
+        field = f
+        return f
+    }
+
+    func makeArea() -> UITextView {
+        let a = UITextView()
+        a.delegate = self
+        a.backgroundColor = .clear
+        a.textContainerInset = .zero
+        a.textContainer.lineFragmentPadding = 0
+        a.isScrollEnabled = true
+        a.showsVerticalScrollIndicator = false
+        a.contentInsetAdjustmentBehavior = .never
+        a.scrollsToTop = false
+        hint.isUserInteractionEnabled = false
+        a.addSubview(hint)
+        slot(3, a)
+        area = a
+        return a
+    }
+
+    @objc func changed() {
+        guard let n = item else { return }
+        let t = current
+        said.append(t)
+        if said.count > 8 { said.removeFirst(said.count - 8) }
+        hint.isHidden = !t.isEmpty
+        surface?.did(n.id, .text(text: t))
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        changed()
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        if let n = item { surface?.did(n.id, .submit) }
+        return false
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        if text == "\n" && ret != .line {
+            if let n = item { surface?.did(n.id, .submit) }
+            return false
+        }
+        return true
+    }
+
+    func began() {
+        focused = true
+        if let n = item { surface?.did(n.id, .focus(on: true)) }
+    }
+
+    func ended() {
+        focused = false
+        if let n = item { surface?.did(n.id, .focus(on: false)) }
+    }
+
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        began()
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        ended()
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        began()
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        ended()
+    }
+
+    override func speak(_ n: Item) {
+        super.speak(n)
+        isAccessibilityElement = false
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        area?.frame = bounds
+    }
+
+    override func recycle() {
+        if editor?.isFirstResponder == true { editor?.resignFirstResponder() }
+        super.recycle()
+        said.removeAll()
+        focused = false
+        field?.text = ""
+        area?.text = ""
+    }
+}

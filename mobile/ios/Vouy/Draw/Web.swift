@@ -1,0 +1,185 @@
+import Network
+import UIKit
+import WebKit
+
+@MainActor final class Relay: NSObject, @preconcurrency WKScriptMessageHandler {
+    weak var to: WebItem?
+
+    init(_ to: WebItem) {
+        self.to = to
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        to?.heard(message.body)
+    }
+}
+
+final class WebItem: ItemView, @preconcurrency WKNavigationDelegate, @preconcurrency WKUIDelegate {
+    var web: WKWebView?
+    var net = ""
+    var loaded = ""
+
+    override var sort: Sort { .web }
+    override var catches: Bool { true }
+
+    static let console = #"""
+    (function(){if(window.__vouyLog)return;window.__vouyLog=1;var post=function(l,a){try{window.webkit.messageHandlers.vouy.postMessage({kind:'console',level:l,text:Array.prototype.map.call(a,function(x){try{return typeof x==='string'?x:JSON.stringify(x)}catch(e){return String(x)}}).join(' ')})}catch(e){}};['log','info','warn','error','debug'].forEach(function(l){var o=console[l];console[l]=function(){post(l,arguments);if(o)o.apply(console,arguments)}});window.addEventListener('error',function(e){post('error',[e.message])});})();
+    """#
+
+    static let pick = #"""
+    (function(){if(window.__vouyPick)return;window.__vouyPick=1;var box=document.createElement('div');box.style.cssText='position:fixed;pointer-events:none;border:2px solid #7aa2ff;border-radius:4px;z-index:2147483647;left:0;top:0;width:0;height:0';document.documentElement.appendChild(box);function path(el){var p=[];while(el&&el.nodeType===1&&p.length<8){var s=el.tagName.toLowerCase();if(el.id){p.unshift(s+'#'+el.id);break}var i=1,sib=el;while((sib=sib.previousElementSibling))if(sib.tagName===el.tagName)i++;p.unshift(s+':nth-of-type('+i+')');el=el.parentElement}return p.join(' > ')}function pick(e){e.preventDefault();e.stopPropagation();var el=e.target,r=el.getBoundingClientRect();box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';window.webkit.messageHandlers.vouy.postMessage({kind:'part',path:path(el),text:(el.innerText||el.alt||el.value||'').slice(0,800)});document.removeEventListener('click',pick,true);setTimeout(function(){box.remove();window.__vouyPick=0},700)}document.addEventListener('click',pick,true)})();
+    """#
+
+    func make(proxy: String?, pass: String?) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let content = WKUserContentController()
+        content.add(Relay(self), name: "vouy")
+        content.addUserScript(WKUserScript(source: WebItem.console, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        config.userContentController = content
+        config.allowsInlineMediaPlayback = true
+        if let proxy, let endpoint = WebItem.endpoint(proxy) {
+            let store = WKWebsiteDataStore.nonPersistent()
+            var p = ProxyConfiguration(httpCONNECTProxy: endpoint)
+            if let pass, let cut = pass.firstIndex(of: ":") {
+                p.applyCredential(username: String(pass[..<cut]), password: String(pass[pass.index(after: cut)...]))
+            }
+            store.proxyConfigurations = [p]
+            config.websiteDataStore = store
+        }
+        let w = WKWebView(frame: bounds, configuration: config)
+        w.navigationDelegate = self
+        w.uiDelegate = self
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.scrollView.contentInsetAdjustmentBehavior = .never
+        w.allowsBackForwardNavigationGestures = true
+        w.scrollView.scrollsToTop = false
+        return w
+    }
+
+    static func endpoint(_ proxy: String) -> NWEndpoint? {
+        let text = proxy.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: "")
+        guard let cut = text.lastIndex(of: ":"), let port = NWEndpoint.Port(String(text[text.index(after: cut)...])) else { return nil }
+        return .hostPort(host: NWEndpoint.Host(String(text[..<cut])), port: port)
+    }
+
+    override func show(_ kind: Kind, was: Kind?) {
+        guard case .web(let url, let html, let proxy, let pass, let padTop, let padBottom, let rev, let dark) = kind else { return }
+        let key = "\(proxy ?? "")|\(pass ?? "")"
+        if web == nil || key != net {
+            web?.removeFromSuperview()
+            let w = make(proxy: proxy, pass: pass)
+            web = w
+            net = key
+            loaded = ""
+            slot(3, w)
+        }
+        guard let w = web else { return }
+        let insets = UIEdgeInsets(top: cg(padTop), left: 0, bottom: cg(padBottom), right: 0)
+        if w.scrollView.contentInset != insets {
+            w.scrollView.contentInset = insets
+            w.scrollView.verticalScrollIndicatorInsets = insets
+        }
+        w.overrideUserInterfaceStyle = dark ? .dark : .light
+        w.underPageBackgroundColor = dark ? .black : .white
+        let want = "\(url)#\(rev)#\(html?.hashValue ?? 0)"
+        guard want != loaded else { return }
+        loaded = want
+        if let html {
+            w.loadHTMLString(html, baseURL: URL(string: url))
+        } else if let u = URL(string: url) {
+            var again = false
+            if case .web(_, _, _, _, _, _, let r, _) = was { again = r != rev }
+            if w.url == nil || w.url?.absoluteString != u.absoluteString || again { w.load(URLRequest(url: u)) }
+        }
+    }
+
+    func step(_ s: WebStep) {
+        guard let w = web else { return }
+        switch s {
+        case .back: w.goBack()
+        case .forward: w.goForward()
+        case .reload: w.reload()
+        case .stop: w.stopLoading()
+        case .pick: w.evaluateJavaScript(WebItem.pick)
+        case .snapshot:
+            Task { [weak self] in
+                guard let self, let image = try? await w.takeSnapshot(configuration: nil), let data = image.pngData() else { return }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("snap-\(UUID().uuidString).png")
+                do {
+                    try data.write(to: url)
+                    if let n = self.item { self.surface?.did(n.id, .snapshot(path: url.path)) }
+                } catch {}
+            }
+        }
+    }
+
+    func heard(_ body: Any) {
+        guard let n = item, let d = body as? [String: Any] else { return }
+        switch d["kind"] as? String {
+        case "console":
+            surface?.did(n.id, .console(level: d["level"] as? String ?? "log", text: d["text"] as? String ?? ""))
+        case "part":
+            surface?.did(n.id, .part(path: d["path"] as? String ?? "", text: d["text"] as? String ?? ""))
+        default:
+            break
+        }
+    }
+
+    func page(_ loading: Bool) {
+        guard let n = item, let w = web else { return }
+        surface?.did(n.id, .page(url: w.url?.absoluteString ?? "", title: w.title ?? "", loading: loading, back: w.canGoBack, forward: w.canGoForward))
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        page(true)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        page(true)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        page(false)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        page(false)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        page(false)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = navigationAction.request.url else { return .allow }
+        let scheme = url.scheme?.lowercased() ?? ""
+        let web = ["http", "https", "about", "data", "blob", "file"].contains(scheme)
+        if !web || navigationAction.targetFrame == nil {
+            if let n = item { surface?.did(n.id, .link(url: url.absoluteString)) }
+            return .cancel
+        }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, let n = item { surface?.did(n.id, .link(url: url.absoluteString)) }
+        return nil
+    }
+
+    override func speak(_ n: Item) {
+        super.speak(n)
+        isAccessibilityElement = false
+    }
+
+    override func recycle() {
+        super.recycle()
+        web?.stopLoading()
+        web?.configuration.userContentController.removeAllScriptMessageHandlers()
+        web?.removeFromSuperview()
+        web = nil
+        slots[3] = nil
+        loaded = ""
+        net = ""
+    }
+}

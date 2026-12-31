@@ -1,0 +1,58 @@
+import UIKit
+import UserNotifications
+
+@MainActor final class Notes: NSObject, UNUserNotificationCenterDelegate {
+    weak var phone: Phone?
+    private let center = UNUserNotificationCenter.current()
+
+    func start() {
+        center.delegate = self
+        let allow = UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: "deny", title: "Don't allow", options: [])
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Answer", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Answer")
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "ask", actions: [deny, allow], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "reply", actions: [reply], intentIdentifiers: [], options: []),
+        ])
+        center.getNotificationSettings { @Sendable settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
+    func notify(id: String, title: String, body: String, thread: String, actions: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        if !thread.isEmpty { content.threadIdentifier = thread }
+        content.categoryIdentifier = actions ? "ask" : "reply"
+        content.userInfo = ["id": id]
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    func forget(_ id: String) {
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+    }
+
+    func badge(_ n: Int) {
+        center.setBadgeCount(n)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        let id = content.userInfo["id"] as? String ?? response.notification.request.identifier
+        let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+        let action: String = switch response.actionIdentifier {
+        case UNNotificationDefaultActionIdentifier: "open"
+        case UNNotificationDismissActionIdentifier: "dismiss"
+        default: response.actionIdentifier
+        }
+        await MainActor.run { phone?.send(.note(id: id, action: action, text: text)) }
+    }
+}
