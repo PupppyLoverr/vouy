@@ -297,7 +297,11 @@ impl Confirm {
     fn agree(&mut self, cx: &mut Cx) {
         if let Step::Ready(f) = &self.step {
             let id = f.id.clone();
+            let older: Vec<String> = cx.servers().into_iter().filter(|s| s.id != id && s.place == f.place).map(|s| s.id).collect();
             cx.core.agree(id.clone());
+            for gone in older {
+                cx.app.remove_server(&gone);
+            }
             finish(cx, &id);
         }
     }

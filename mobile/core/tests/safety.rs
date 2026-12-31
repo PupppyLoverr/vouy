@@ -197,3 +197,25 @@ fn a_local_site_never_gets_the_server_key() {
     assert!(webs.iter().all(|p| !p.contains("very-secret-key")), "{webs:?}");
     assert!(!format!("{cmds:?}").contains("very-secret-key"));
 }
+
+#[test]
+fn pairing_again_drops_what_the_older_pairing_left() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let servers = r#"[{"id":"old","url":"vouy://127.0.0.1:9/?pin=abc","name":"Office","provider":null,"agreed":true},{"id":"new","url":"vouy://127.0.0.1:9/?pin=abd","name":"Office","provider":null,"agreed":false}]"#;
+    let dir = std::env::temp_dir().join(format!("vouy-safety-{}-again", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("servers.json"), servers).expect("servers");
+    let at = dir.display().to_string();
+    let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test phone").expect("the app opens");
+    let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+    app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+    app.draft("old/s1").text = "a plan for the old pairing".into();
+    app.open(Route::Confirm("new".into()));
+    app.settle(Duration::from_millis(100));
+    assert!(app.press("Agree and connect"), "{}", words(&app));
+    app.settle(Duration::from_millis(100));
+    let ids: Vec<String> = app.servers().into_iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec!["new".to_string()]);
+    assert!(!app.drafts.contains_key("old/s1"), "the older pairing's draft stayed");
+}
