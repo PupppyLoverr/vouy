@@ -282,3 +282,18 @@ pub struct Account {
 pub struct Accounts {
     pub accounts: Vec<Account>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_real_put_away_list_reads() {
+        let raw = r##"{"mates":[{"id":"crew:keeper","name":"Keeper","job":"Watches scope and risks","rules":"","model":null,"access":"read","allowed":"Only read","first":true,"look":"keeper","colour":"#7060CF","hats":{"neck":null,"feet":null,"face":null,"head":"cap"},"fur":"fur-violet","state":"idle","doing":null,"last":null,"unread":0,"ready":true}]}"##;
+        let got: Away = serde_json::from_str(raw).unwrap();
+        let m = &got.mates[0];
+        assert_eq!((m.id.as_str(), m.name.as_str(), m.look.as_str(), m.ready), ("crew:keeper", "Keeper", "keeper", true));
+        assert_eq!(m.hats.head.as_deref(), Some("cap"));
+        assert!(serde_json::from_str::<Away>(r#"{"mates":[]}"#).unwrap().mates.is_empty());
+    }
+}

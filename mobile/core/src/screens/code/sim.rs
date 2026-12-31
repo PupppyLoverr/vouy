@@ -361,6 +361,15 @@ mod tests {
     }
 
     #[test]
+    fn real_list_rows_say_their_project() {
+        let raw = r#"{"machine":"vm","sims":[{"id":"android:emulator-5554","kind":"android","name":"Pixel 9","os":"Android","on":true,"project":"umbrella","cwd":"/work/umbrella"},{"id":"avd:Pixel_9","kind":"android","name":"Pixel 9","os":"Android","on":false,"project":null,"cwd":null}],"note":"iPhone simulators need a Mac with Xcode."}"#;
+        let got: Sims = serde_json::from_str(raw).unwrap();
+        assert_eq!((got.sims[0].project.as_deref(), got.sims[0].cwd.as_deref()), (Some("umbrella"), Some("/work/umbrella")));
+        assert_eq!((got.sims[1].project.as_deref(), got.sims[1].on), (None, false));
+        assert!(got.note.is_some());
+    }
+
+    #[test]
     fn running_iphone_is_picked_first() {
         let all = vec![
             Sim { id: "avd:Pixel_9".into(), kind: "android".into(), ..Default::default() },

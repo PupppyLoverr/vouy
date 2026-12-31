@@ -54,18 +54,37 @@ async fn upload_one(up: &Up, f: &Attached) -> Result<String, String> {
         let data = base64::engine::general_purpose::STANDARD.encode(&bytes[at as usize..end]);
         let ask = json!({"op": "files.upload", "cwd": up.cwd, "name": f.name, "size": size, "at": at, "data": data, "upload": upload});
         let got = up.core.call(&up.server, ask).await?;
-        let now = got["got"].as_u64().unwrap_or(0);
-        if got["done"] == true {
-            SENT.fetch_add(size.saturating_sub(at), Ordering::Relaxed);
-            return got["path"].as_str().map(str::to_string).ok_or_else(|| format!("{} didn't arrive.", f.name));
+        match step(at, end as u64, &got) {
+            Step::Done(path) => {
+                SENT.fetch_add(size.saturating_sub(at), Ordering::Relaxed);
+                return path.ok_or_else(|| format!("{} didn't arrive.", f.name));
+            }
+            Step::Stuck => return Err(format!("{} stopped arriving. Try again.", f.name)),
+            Step::More(now, id) => {
+                SENT.fetch_add(now.saturating_sub(at), Ordering::Relaxed);
+                upload = id;
+                at = now;
+            }
         }
-        if now <= at && end > at as usize {
-            return Err(format!("{} stopped arriving. Try again.", f.name));
-        }
-        SENT.fetch_add(now.saturating_sub(at), Ordering::Relaxed);
-        upload = got["upload"].clone();
-        at = now;
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Done(Option<String>),
+    More(u64, serde_json::Value),
+    Stuck,
+}
+
+fn step(at: u64, end: u64, got: &serde_json::Value) -> Step {
+    let now = got["got"].as_u64().unwrap_or(0);
+    if got["done"] == true {
+        return Step::Done(got["path"].as_str().map(str::to_string));
+    }
+    if now <= at && end > at {
+        return Step::Stuck;
+    }
+    Step::More(now, got["upload"].clone())
 }
 
 pub async fn upload(up: &Up, files: &[Attached]) -> Result<Vec<String>, String> {
@@ -254,6 +273,16 @@ mod tests {
         assert_eq!(t, "look @/work/site/.vouy/uploads/p.png");
         assert_eq!(progress(), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_server_upload_answers_read_right() {
+        let part: serde_json::Value = serde_json::from_str(r#"{"upload":"1cce4d44fa0822ad752de52fe1b6dbbe","got":1048576,"size":1500000,"done":false,"path":null}"#).unwrap();
+        assert_eq!(step(0, 524_288, &part), Step::More(1_048_576, json!("1cce4d44fa0822ad752de52fe1b6dbbe")));
+        let done: serde_json::Value = serde_json::from_str(r#"{"upload":"1cce4d44fa0822ad752de52fe1b6dbbe","got":1500000,"size":1500000,"done":true,"path":"/work/aurora/.vouy/uploads/photo.heic","name":"photo.heic"}"#).unwrap();
+        assert_eq!(step(1_048_576, 1_500_000, &done), Step::Done(Some("/work/aurora/.vouy/uploads/photo.heic".into())));
+        let behind: serde_json::Value = serde_json::from_str(r#"{"upload":"94461c7ee69e8a12aa55dbbff1edf0aa","got":0,"size":3,"done":false,"path":null}"#).unwrap();
+        assert_eq!(step(0, 3, &behind), Step::Stuck);
     }
 
     #[test]

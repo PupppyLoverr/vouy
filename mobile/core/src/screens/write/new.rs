@@ -260,3 +260,19 @@ impl Screen for Write {
         div().bg(t.bg).kids(kids)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_ideas_read_with_their_icons() {
+        let raw = r#"{"ideas":[{"title":"Fix done: hello","sub":"aurora, Invalid request","kind":"failed","project":"aurora","prompt":"The task \"done: hello\" stopped with this problem: Invalid request Find out why and fix it."},{"title":"Commit the work in aurora","sub":"aurora, 1 file changed","kind":"changes","project":"aurora","prompt":"Look over the uncommitted changes in aurora (1 file changed) and commit them with a short message."},{"title":"Follow up on Look for bugs","sub":"Tide, The login page loses your place","kind":"tide","project":"","prompt":"x"},{"title":"Do the TODO in todo.txt","sub":"aurora, keep the place after login","kind":"todo","project":"aurora","prompt":"In todo.txt in aurora there is a TODO: \"keep the place after login\". Do it."}]}"#;
+        let got: Ideas = serde_json::from_str(raw).unwrap();
+        assert_eq!(got.ideas.len(), 4);
+        assert_eq!(got.ideas[1].sub, "aurora, 1 file changed");
+        assert!(got.ideas.iter().all(|i| idea_icon(&i.kind) != "task"));
+        assert!(got.ideas[2].project.is_empty());
+        assert_eq!(serde_json::from_str::<Ideas>(r#"{"ideas":[]}"#).unwrap().ideas.len(), 0);
+    }
+}
