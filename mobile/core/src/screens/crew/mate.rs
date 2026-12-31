@@ -101,7 +101,7 @@ impl Screen for MatePage {
                 kids.push(kit::grp(
                     &t,
                     [
-                        kit::line("Rules", "").right(row().shrink(1.).child(text(rules).one_line().shrink(1.).mr(6.)).child(kit::chev(&t))).node(&t).role(Role::Button).does(move |cx| cx.present(Rules::new(&r1), How::Sheet)),
+                        kit::line("Rules", "").right(row().shrink(1.).max_w((cx.room.w.min(600.) - 160.).max(120.)).child(text(rules).one_line().shrink(1.).mr(6.)).child(kit::chev(&t))).node(&t).role(Role::Button).does(move |cx| cx.present(Rules::new(&r1), How::Sheet)),
                         kit::line("Model", "").right(kit::val(&t, model)).node(&t).role(Role::Button).does(move |cx| cx.present(Models { id: r2.id.clone(), now: r2.model.clone() }, How::Sheet)),
                         kit::line("Allowed to", "").right(kit::val(&t, allowed)).node(&t).role(Role::Button).does(move |cx| cx.present(Access { id: r3.id.clone(), now: r3.access.clone() }, How::Sheet)),
                         kit::line("May write to you first", "").right(kit::tog(&t, m.first).say("May write to you first").switched(move |_: &mut MatePage, cx, on| edit(cx, &who, "first", json!(on)))).node(&t),

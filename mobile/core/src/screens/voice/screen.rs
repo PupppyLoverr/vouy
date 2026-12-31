@@ -178,7 +178,7 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
     let short = (cx.room.h - 844.).min(0.);
     let tight = ask && cx.room.h < 760.;
     let lift = if tight { 0.35 * top } else { 0. };
-    let mut c = col().abs().left(36.).right(36.).top(top + cx.room.top - 47. + short * 0.5 - lift).items_center().text_center().when(!tight, |n| n.child(face(cx, call)));
+    let mut c = col().items_center().text_center().when(!tight, |n| n.child(face(cx, call)));
     let mut words = col().mt(gap).items_center();
     if everyone && let Some(who) = &call.who {
         let id = who.to_lowercase();
@@ -222,14 +222,17 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
         words = words.child(row().middle().mt(16.).font(16., 23.).color(t.muted).child(s));
     }
     c = c.child(words);
-    let mut all = div().abs().inset(0.).child(c);
+    let mut place = col().abs().left(36.).right(36.).top(top + cx.room.top - 47. + short * 0.5 - lift).items_center();
     if everyone {
         let who = speaker(call).unwrap_or_default();
         let others: Vec<&str> = ["scout", "maker", "critic", "tester", "writer", "keeper"].into_iter().filter(|m| *m != who).take(5).collect();
         let heads: Vec<Node> = others.into_iter().map(|m| kit::head(cx, m, 42., false).opacity(0.5)).collect();
-        all = all.child(row().abs().left(0.).right(0.).top(540. + cx.room.top - 47. + short * 0.8).middle().gap(16.).kids(heads));
+        c = c.min_h(528. - top + short * 0.3 + lift);
+        place = place.child(c).child(row().middle().gap(16.).mt(12.).kids(heads));
+    } else {
+        place = place.child(c);
     }
-    all
+    div().abs().inset(0.).child(place)
 }
 
 fn big_rich(spans: Vec<crate::ui::Span>) -> Node {

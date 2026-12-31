@@ -232,7 +232,7 @@ pub fn chip(t: &Theme, name: &str, words: &str) -> Node {
     kit::tinted(row().h(38.).px(15.).gap(8.).shrink0().text_size(15.).weight(500).color(t.text), t, kit::pill_tint(t), 10., 19.)
         .role(Role::Button)
         .say(words)
-        .child(icon(name, 17.))
+        .when(!name.is_empty(), |n| n.child(icon(name, 17.)))
         .child(text(words).nowrap().track(0.))
 }
 

@@ -263,7 +263,7 @@ impl Inbox {
             let mut sub = vec![span(d.text.clone())];
             if let Some(code) = &d.code {
                 sub.push(span(" "));
-                sub.push(span(code.clone()).mono().track(-0.16).text_size(14.));
+                sub.push(span(code.clone()).mono().text_size(14.));
             }
             let id = Self::id(cx, &d.session);
             let words = col().flex1().child(text(d.title.clone()).font(17., 24.).weight(500).one_line()).child(rich(sub).font(15., 21.).color(t.muted).one_line());
