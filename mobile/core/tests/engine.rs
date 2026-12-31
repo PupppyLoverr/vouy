@@ -1,0 +1,99 @@
+use std::time::Instant;
+
+use vouy_mobile::ui::layout::base_font;
+use vouy_mobile::ui::text::Shaper;
+use vouy_mobile::ui::{Canvas, Kind, Node, Patch, col, div, hex, later, scroll, text};
+
+struct Chat {
+    canvas: Canvas,
+    shaper: Shaper,
+    first: i64,
+    last: i64,
+    tail: String,
+}
+
+impl Chat {
+    fn new(rows: i64) -> Self {
+        Self { canvas: Canvas::default(), shaper: Shaper::default(), first: 0, last: rows, tail: String::new() }
+    }
+
+    fn tree(&self) -> Node {
+        let rows = (self.first..self.last).map(|i| {
+            let tail = if i + 1 == self.last { self.tail.clone() } else { String::new() };
+            let rev = tail.len() as u64;
+            later(i, rev, move || div().py(6.).child(text(format!("Row {i} says something that is long enough to need a second line on a phone. {tail}"))))
+        });
+        div().child(scroll().inset(0.).key("list").starts_at_end().child(col().px(20.).kids(rows)))
+    }
+
+    fn draw(&mut self) -> Patch {
+        let tree = self.tree();
+        self.canvas.draw(&tree, 390., 844., &base_font(hex(0xffffff)), 0, &mut self.shaper)
+    }
+
+    fn list(&self) -> (u64, f32, f32) {
+        self.canvas
+            .list()
+            .iter()
+            .find_map(|i| if let Kind::Scroll { ch, .. } = i.kind { Some((i.id, i.h, ch)) } else { None })
+            .expect("a list")
+    }
+
+    fn shows(&self, words: &str) -> bool {
+        self.canvas.words().contains(words)
+    }
+}
+
+#[test]
+fn a_long_chat_starts_at_its_end_and_sends_only_what_is_near() {
+    let mut chat = Chat::new(2000);
+    let patch = chat.draw();
+    let (id, h, ch) = chat.list();
+    assert!((chat.canvas.offset(id) - (ch - h)).abs() < 1.);
+    assert!(chat.shows("Row 1999 ") && !chat.shows("Row 1000 "));
+    assert!(patch.put.len() < 150, "{} items", patch.put.len());
+}
+
+#[test]
+fn new_text_moves_only_the_last_row() {
+    let mut chat = Chat::new(2000);
+    chat.draw();
+    let began = Instant::now();
+    for _ in 0..40 {
+        chat.tail.push_str("and more words ");
+        let patch = chat.draw();
+        assert!(patch.put.len() < 40, "{} items", patch.put.len());
+    }
+    println!("{:.2} ms an update", began.elapsed().as_secs_f32() * 1000. / 40.);
+    let (id, h, ch) = chat.list();
+    assert!((chat.canvas.offset(id) - (ch - h)).abs() < 1.);
+}
+
+#[test]
+fn reading_further_up_is_left_alone() {
+    let mut chat = Chat::new(300);
+    chat.draw();
+    let (id, ..) = chat.list();
+    chat.canvas.rolled(id, 4000., true);
+    chat.draw();
+    let before = chat.canvas.words();
+    chat.tail.push_str("and more words and more words and more words and more words and more words");
+    let patch = chat.draw();
+    assert_eq!(chat.canvas.offset(id), 4000.);
+    assert!(patch.nudges.is_empty());
+    assert_eq!(before, chat.canvas.words());
+}
+
+#[test]
+fn older_rows_on_top_do_not_move_the_page() {
+    let mut chat = Chat::new(300);
+    chat.draw();
+    let (id, ..) = chat.list();
+    chat.canvas.rolled(id, 2000., true);
+    chat.draw();
+    chat.first = -50;
+    let patch = chat.draw();
+    let by = patch.nudges.first().expect("a nudge").by;
+    assert!(by > 1000.);
+    assert!((chat.canvas.offset(id) - 2000. - by).abs() < 1.);
+}
