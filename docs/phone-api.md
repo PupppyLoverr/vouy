@@ -1539,9 +1539,39 @@ you type in the search; with no search it shows `popular` from `knows.connectors
 
 #### Pets
 
-The desktop app keeps its pets in its own settings on its own computer, and the server
-runs with a home of its own, so the server has no pet ops. The phone keeps its pets itself
-(name, colour, how it talks, which one shows), and has no "Show on your computer" switch.
+The phone keeps its pets itself (name, colour, how it talks, which one shows, Lock
+Screen). The desktop app keeps its pets in its own settings on its own computer. The one
+thing they share is whether your pet shows on your computer: see `pet` below.
+
+## pet: your pet on your computer (live)
+
+Screen: XPet, the switch "Show on your computer". The server keeps it per person (the
+owner, or each member of an organization) in `pets.json` in its data folder:
+`{"owner": {"computer": true}, "member:<id>": {"computer": false}}`.
+
+#### pet.get
+Ask: `{}`.
+```json
+{"computer": true, "computers": 1}
+```
+- `computer`: your pet shows on your computer. False when it was never set.
+- `computers`: how many of your desktop apps are connected to this server and follow
+  the switch now. With 0 the phone says under the group that it shows there once Vouy on
+  your computer is connected to this server (an older desktop app never connects this way).
+
+#### pet.set
+Ask: `{"computer": false}`. Without a true or false: `{"error": "Say on or off."}`.
+Answer: the `pet.get` answer, changed. Your phones hear `{"news": "pet"}`.
+
+#### The desktop's side
+The desktop app keeps one connection to each server it is connected to, with the same
+key it uses for projects there: `{"do": "pet", "key": "..."}`. The server answers
+`{"ok": true, "computer": true}` (`null` when it was never set: then the desktop tells it
+its own state), and then sends `{"computer": false}` each time the switch changes. When
+the person turns pets on or off on the desktop, it sends `{"computer": true}`. Each
+change, and each desktop that comes or goes, sends `{"news": "pet"}` to that person's
+phones. In an organization with the desktop app turned off, the answer is
+`{"error": "Desktop App access is disabled by your organization admin."}`.
 
 ## accounts: AI accounts, models and the default
 

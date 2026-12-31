@@ -21,6 +21,7 @@ struct State {
     prefs: Value,
     programs: Vec<Value>,
     tools: Vec<Value>,
+    pet: bool,
 }
 
 fn memo(id: i64, text: &str, on: bool, from: &str, at: i64, project: Option<&str>) -> Value {
@@ -136,6 +137,7 @@ fn fresh() -> State {
             json!({"id": "opencode", "name": "OpenCode", "chats": 12, "projects": 2, "new": 12, "on": false}),
             json!({"id": "gemini", "name": "Gemini CLI", "chats": 9, "projects": 0, "new": 9, "on": false}),
         ],
+        pet: true,
     }
 }
 
@@ -250,7 +252,7 @@ pub fn spare(op: &str, _ask: &Value) -> Answer {
 
 pub fn answer(op: &str, ask: &Value) -> Answer {
     let area = op.split('.').next().unwrap_or_default();
-    if !matches!(area, "knows" | "usage" | "prefs" | "imports") && !matches!(op, "sessions.archived" | "machine.programs" | "machine.program_stop" | "machine.logs" | "machine.info" | "machine.update") {
+    if !matches!(area, "knows" | "usage" | "prefs" | "imports" | "pet") && !matches!(op, "sessions.archived" | "machine.programs" | "machine.program_stop" | "machine.logs" | "machine.info" | "machine.update") {
         return None;
     }
     if op == "knows.commands" {
@@ -568,6 +570,11 @@ pub fn answer(op: &str, ask: &Value) -> Answer {
             }
             json!({"tool": id, "on": on})
         }
+        "pet.set" => {
+            s.pet = ask["computer"].as_bool().unwrap_or(s.pet);
+            json!({"computer": s.pet, "computers": 1})
+        }
+        "pet.get" => json!({"computer": s.pet, "computers": 1}),
         "imports.progress" => json!({"running": false, "tool": null, "done": 0, "total": 0}),
         "imports.bring" => {
             let ids: Vec<String> = ask["tools"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();

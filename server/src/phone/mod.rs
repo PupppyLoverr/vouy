@@ -18,6 +18,7 @@ mod git;
 mod imports;
 mod knows;
 mod machine;
+pub mod pet;
 mod prefs;
 mod push;
 mod push_seal;
@@ -91,6 +92,7 @@ pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
         "knows" => knows::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,
         "prefs" => prefs::live(at, verb, ask).await,
+        "pet" => pet::live(at, verb, ask).await,
         "usage" => usage::live(at, verb, ask).await,
         "push" => push::live(at, verb, ask).await,
         "accounts" => accounts::live(at, verb, ask).await,
