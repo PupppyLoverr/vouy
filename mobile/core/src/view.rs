@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
@@ -120,7 +121,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 pub fn file_change(d: &Diff) -> FileChange {
     let old = d.old.as_deref().unwrap_or_default();
-    let diff = TextDiff::from_lines(old, &d.new);
+    let diff = TextDiff::configure().deadline(Instant::now() + Duration::from_millis(40)).diff_lines(old, &d.new);
     let (mut added, mut removed, mut lines) = (0, 0, Vec::new());
     for group in diff.grouped_ops(3) {
         if !lines.is_empty() {
@@ -412,5 +413,15 @@ mod tests {
     fn an_approval_names_what_it_is_for() {
         let a = ask("7", &json!({"toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"command": "git push"}}, "options": [{"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"}]}));
         assert_eq!((a.question.as_str(), a.detail.as_str(), a.choices.len()), ("Allow Vouy to run this?", "git push", 1));
+    }
+
+    #[test]
+    fn a_huge_rewrite_counts_quickly() {
+        let old: String = (0..20_000).map(|i| format!("old {i}\n")).collect();
+        let new: String = (0..20_000).map(|i| format!("new {i}\n")).collect();
+        let began = std::time::Instant::now();
+        let f = file_change(&Diff { path: "a".into(), old: Some(old), new });
+        assert_eq!((f.added, f.removed, f.lines.len()), (20_000, 20_000, 400));
+        assert!(began.elapsed().as_millis() < 1500, "{:?}", began.elapsed());
     }
 }
