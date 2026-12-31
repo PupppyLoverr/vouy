@@ -249,5 +249,7 @@ mod tests {
         let s = super::said("fatal: unable to access 'https://sam:ghp_abcdefgh12345678@github.com/sam/aurora.git/': The requested URL returned error: 403");
         assert!(!s.contains("ghp_") && !s.contains("sam:") && s.starts_with("Unable to access"), "{s}");
         assert_eq!(super::said("error: failed to push some refs"), "Failed to push some refs.");
+        let bare = super::said("fatal: unable to access 'https://0123456789abcdef0123456789abcdef01234567@github.com/sam/aurora.git/': 403");
+        assert!(!bare.contains("0123456789abcdef") && bare.contains("github.com"), "{bare}");
     }
 }

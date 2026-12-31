@@ -54,7 +54,7 @@ fn userinfo(word: &str) -> Option<String> {
     let rest = &word[at..];
     let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let auth = rest[..host_end].rfind('@')?;
-    rest[..auth].contains(':').then(|| format!("{}[hidden]@{}", &word[..at], &rest[auth + 1..]))
+    (auth > 0).then(|| format!("{}[hidden]@{}", &word[..at], &rest[auth + 1..]))
 }
 
 pub fn clean(line: &str) -> String {
