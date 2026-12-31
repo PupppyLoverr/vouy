@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vouy_mobile::app::{App, Event, Host, Room};
+use vouy_mobile::app::{App, Cmd, Event, Host, Room};
 use vouy_mobile::ui::html;
 
 struct Quiet;
@@ -65,7 +65,10 @@ fn main() {
             if !app.press(words) {
                 eprintln!("{name}: nothing to press named {words}");
             }
-            app.settle(Duration::from_secs(2));
+            if app.settle(Duration::from_secs(2)).iter().any(|c| matches!(c, Cmd::Blur)) {
+                app.event(Event::Keyboard { h: 0. });
+                app.settle(Duration::from_secs(1));
+            }
         }
         let mut layers = app.layers(&assets);
         if app.keyboard > 0. {

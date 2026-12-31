@@ -502,10 +502,18 @@ impl App {
         if let Some(s) = self.surfaces.get(&id) {
             let (dark, swipe) = (s.screen.dark(self), s.screen.swipes());
             if how != How::Root {
+                self.rest_keys(id);
                 self.cmd(Cmd::Open { surface: id, how, dark, swipe });
             }
         }
         id
+    }
+
+    fn rest_keys(&mut self, id: u32) {
+        let types = |s: &Surface| s.canvas.list().iter().any(|i| matches!(i.kind, crate::ui::Kind::Input { focus: true, .. }));
+        if self.keyboard > 0. && !self.surfaces.get(&id).is_some_and(types) {
+            self.cmd(Cmd::Blur);
+        }
     }
 
     fn root(&mut self, route: Route) {
@@ -520,6 +528,7 @@ impl App {
         });
         self.stack = vec![id];
         self.draw(id);
+        self.rest_keys(id);
         let dark = self.surfaces.get(&id).is_none_or(|s| s.screen.dark(self));
         self.cmd(Cmd::Root { surface: id, dark });
     }

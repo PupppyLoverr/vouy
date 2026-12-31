@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use vouy_mobile::app::{App, Did, Event, Host, Room, Route};
+use vouy_mobile::app::{App, Cmd, Did, Event, Host, Room, Route};
 use vouy_mobile::view::RowKind;
 
 
@@ -47,6 +47,14 @@ fn press(app: &mut App, label: &str) {
     let item = app.top_canvas().and_then(|c| c.find(label)).unwrap_or_else(|| panic!("no {label} in\n{}", words(app)));
     app.event(Event::Did { surface, item, what: Did::Tap });
     app.settle(Duration::from_millis(400));
+}
+
+fn hides(app: &mut App, label: &str) -> bool {
+    let surface = app.at_top().expect("a screen");
+    let item = app.top_canvas().and_then(|c| c.find(label)).unwrap_or_else(|| panic!("no {label} in\n{}", words(app)));
+    let mut cmds = app.event(Event::Did { surface, item, what: Did::Tap });
+    cmds.extend(app.settle(Duration::from_millis(400)));
+    cmds.iter().any(|c| matches!(c, Cmd::Blur))
 }
 
 fn typing(app: &mut App, key: &str, text: &str) {
@@ -217,3 +225,14 @@ fn find_searches_this_task_and_goes_to_the_message() {
     assert!(matches!(app.top_route(), Some(Route::Steps(t, _)) if t == key), "{:?}", app.top_route());
 }
 
+
+#[test]
+fn the_keyboard_goes_away_unless_the_next_page_has_a_field() {
+    for name in ["/today", "/usage", "/permissions"] {
+        let mut app = start("XCommands");
+        assert!(app.keyboard > 0.);
+        assert!(hides(&mut app, name), "{name} leaves the keyboard over the page");
+    }
+    let mut app = start("XCommands");
+    assert!(!hides(&mut app, "/find"), "/find has a field of its own, so the keyboard stays");
+}
