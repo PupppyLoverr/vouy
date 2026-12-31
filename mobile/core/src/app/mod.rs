@@ -348,7 +348,11 @@ impl App {
 
     pub fn forget(&mut self, area: &str) {
         let server = self.here();
-        self.answers.forget(&server, area);
+        self.forget_at(&server, area);
+    }
+
+    pub fn forget_at(&mut self, server: &str, area: &str) {
+        self.answers.forget(server, area);
         self.dirty();
     }
 

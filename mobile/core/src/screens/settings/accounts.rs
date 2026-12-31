@@ -7,7 +7,7 @@ use super::sheets::{Save, Typed, choose, confirm};
 use super::{head, page, pill, quiet, red};
 use crate::app::{App, Asked, Cmd, Cx, How, Route, Screen, Theme};
 use crate::kit::{self, Look};
-use crate::ui::{Keys, Mood, Node, Return, Role, center, col, icon, input, row, scroll, text};
+use crate::ui::{Keys, Mood, Node, Return, Role, center, col, icon, input, one, row, scroll, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -81,11 +81,11 @@ pub fn brand(t: &Theme, name: &str) -> Node {
     center().w(28.).shrink0().color(t.text).child(icon(file, 24.))
 }
 
-fn status(t: &Theme, a: &Acct) -> Node {
+fn status(t: &Theme, a: &Acct, most: f32) -> Node {
     if a.works {
-        row().child(text(a.status.clone()).mr(8.)).child(icon("check", 20.).color(t.good).mr(-3.))
+        row().child(text(a.status.clone()).one_line().max_w(most).mr(8.)).child(icon("check", 20.).color(t.good).mr(-3.))
     } else {
-        row().child(text(a.status.clone()).color(t.bad).mr(6.)).child(kit::chev(t))
+        row().child(text(a.status.clone()).one_line().max_w(most).color(t.bad).mr(6.)).child(kit::chev(t))
     }
 }
 
@@ -154,6 +154,7 @@ impl Screen for Providers {
                 ),
             );
         }
+        let most = super::room(cx);
         let have: Vec<Node> = d
             .accounts
             .iter()
@@ -162,7 +163,7 @@ impl Screen for Providers {
                 let a2 = a.clone();
                 kit::line(a.name.clone(), "")
                     .left(brand(&t, &a.icon))
-                    .right(status(&t, a))
+                    .right(status(&t, a, most))
                     .node(&t)
                     .key(&a.id)
                     .role(Role::Button)
@@ -237,10 +238,10 @@ impl Screen for Account {
             Some(h) => format!("{}, {h}", a.status),
             None => a.status.clone(),
         };
-        rows.push(text(sub).font(16., 23.).color(if a.works { t.muted } else { t.bad }).px(18.).pb(8.));
+        rows.push(col().px(18.).pb(8.).child(text(sub).font(16., 23.).color(if a.works { t.muted } else { t.bad })));
         let mine: Vec<Model> = models.data.as_ref().map(|m| m.models.iter().filter(|m| m.account == a.id).cloned().collect()).unwrap_or_default();
         if !mine.is_empty() {
-            rows.push(text("New tasks use").font(15., 21.).color(t.muted).px(18.).pt(8.).pb(2.));
+            rows.push(col().px(18.).pt(8.).pb(2.).child(text("New tasks use").font(15., 21.).color(t.muted)));
             for m in mine {
                 let on = m.default;
                 let (acc, model) = (m.account.clone(), m.model.clone());
@@ -251,7 +252,12 @@ impl Screen for Account {
                         .gap(12.)
                         .role(Role::Button)
                         .picked(on)
-                        .child(col().flex1().child(text(m.name.clone()).font(17., 24.).one_line()).child(text(m.sub.clone()).font(14., 19.).color(t.muted).one_line()))
+                        .child(
+                            col()
+                                .flex1()
+                                .child(text(m.name.clone()).font(17., 24.).one_line())
+                                .child(text(m.sub.clone()).font(14., 19.).color(t.muted).one_line()),
+                        )
                         .when(on, |n| n.child(icon("check", 21.).color(t.info)))
                         .does(move |cx| {
                             let (a2, m2) = (acc.clone(), model.clone());
@@ -268,7 +274,7 @@ impl Screen for Account {
             }
         }
         if a.admin || a.how == "admin" {
-            rows.push(text("Your organization admin set this account.").font(15., 21.).color(t.muted).px(18.).pt(12.));
+            rows.push(col().px(18.).pt(12.).child(text("Your organization admin set this account.").font(15., 21.).color(t.muted)));
             return kit::sheet(cx, &a.name, None, [scroll().max_h((cx.room.h * 0.62).max(240.)).child(col().kids(rows))]);
         }
         let mut acts = Vec::new();
@@ -323,7 +329,17 @@ impl SignIn {
             cx.cmd(Cmd::Visit { url: url.into() });
         }
         cx.present(
-            SignIn { name: name.into(), flow: s("flow"), code: v["code"].as_str().map(String::from), wait: s("wait"), say: s("say"), address: String::new(), why: None, busy: false, done: false },
+            SignIn {
+                name: name.into(),
+                flow: s("flow"),
+                code: v["code"].as_str().map(String::from),
+                wait: s("wait"),
+                say: s("say"),
+                address: String::new(),
+                why: None,
+                busy: false,
+                done: false,
+            },
             How::Sheet,
         );
     }
@@ -380,7 +396,7 @@ impl Screen for SignIn {
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let mut kids = vec![text(self.say.clone()).font(16., 23.).color(t.muted).px(18.)];
+        let mut kids = vec![col().px(18.).child(text(self.say.clone()).font(16., 23.).color(t.muted))];
         if let Some(code) = &self.code {
             let c = code.clone();
             kids.push(text(code.clone()).font(34., 42.).weight(600).mono().track(2.).text_center().pt(18.).can_pick().does(move |cx| cx.copy(c.clone())));
@@ -409,10 +425,12 @@ impl Screen for SignIn {
             kids.push(row().middle().gap(10.).pt(18.).color(t.muted).child(kit::spin(&t)).child(text("Waiting for the page").text_size(15.)));
         }
         if let Some(why) = &self.why {
-            kids.push(text(why.clone()).font(15., 21.).color(t.bad).px(18.).pt(10.));
+            kids.push(col().px(18.).pt(10.).child(text(why.clone()).font(15., 21.).color(t.bad)));
         }
         if self.wait == "paste" {
-            kids.push(row().px(18.).pt(18.).child(kit::bt(&t, if self.busy { "Checking" } else { "Finish" }, Look::Main).tap(|s: &mut SignIn, cx| s.finish(cx))));
+            kids.push(
+                row().px(18.).pt(18.).child(kit::bt(&t, if self.busy { "Checking" } else { "Finish" }, Look::Main).tap(|s: &mut SignIn, cx| s.finish(cx))),
+            );
         }
         kit::sheet(cx, &format!("Sign in to {}", self.name), None, kids)
     }
@@ -429,6 +447,8 @@ pub struct Own {
     typing_key: bool,
     busy: bool,
     testing: bool,
+    loading: bool,
+    failed: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -463,6 +483,8 @@ pub fn mask(key: &str) -> String {
 impl Own {
     pub fn new(account: Option<String>) -> Self {
         Self {
+            loading: account.is_some(),
+            failed: None,
             account,
             name: String::new(),
             url: String::new(),
@@ -497,7 +519,8 @@ impl Own {
             s.testing = false;
             match got {
                 Ok(v) => {
-                    let found: Vec<String> = v["models"].as_array().map(|l| l.iter().filter_map(|m| m.as_str().map(String::from)).collect()).unwrap_or_default();
+                    let found: Vec<String> =
+                        v["models"].as_array().map(|l| l.iter().filter_map(|m| m.as_str().map(String::from)).collect()).unwrap_or_default();
                     let old = std::mem::take(&mut s.models);
                     s.models = found.iter().map(|m| (m.clone(), old.iter().find(|(o, _)| o == m).is_none_or(|(_, on)| *on))).collect();
                     let n = s.models.len();
@@ -538,21 +561,50 @@ fn field(t: &Theme, label: &str, body: Node) -> Node {
 
 impl Screen for Own {
     fn open(&mut self, cx: &mut Cx) {
-        let Some(id) = self.account.clone() else { return };
+        self.load(cx);
+    }
+
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        if self.loading || self.failed.is_some() {
+            let body = match &self.failed {
+                Some(why) => {
+                    col().child(kit::failed(&t, why)).child(row().px(40.).mt(18.).child(kit::bt(&t, "Try again", Look::Fill).tap(|s: &mut Own, cx| s.load(cx))))
+                }
+                None => kit::loading(&t),
+            };
+            return page(cx, kit::back(&t), "Your own", None, vec![body]);
+        }
+        self.form(cx)
+    }
+}
+
+impl Own {
+    fn load(&mut self, cx: &mut Cx) {
+        let Some(id) = self.account.clone() else {
+            return;
+        };
+        self.loading = true;
+        self.failed = None;
         cx.post("accounts.own_get", json!({"account": id}), |s: &mut Own, cx, got| match got {
             Ok(v) => {
+                s.loading = false;
                 let g: OwnGot = serde_json::from_value(v).unwrap_or_default();
                 s.name = g.name;
                 s.url = g.url;
                 s.kind = if g.kind.is_empty() { "openai".into() } else { g.kind };
                 s.hint = g.hint.unwrap_or_default();
                 s.models = g.models.into_iter().map(|m| (m.id, m.on)).collect();
+                cx.dirty();
             }
-            Err(why) => cx.sorry(why),
+            Err(why) => {
+                s.loading = false;
+                s.failed = Some(why);
+            }
         });
     }
 
-    fn view(&mut self, cx: &mut Cx) -> Node {
+    fn form(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let plain = |v: &str, hint: &str, keys: Keys, key: &str| {
             input(v.to_string(), hint.to_string()).h(24.).font(17., 24.).key(key.to_string()).keys(keys, Return::Next).hint_color(t.faint)
@@ -589,16 +641,23 @@ impl Screen for Own {
         let models = if self.models.is_empty() {
             kit::grp(&t, [kit::line("Test the address to see them", "").node(&t).role(Role::Button).tap(|s: &mut Own, cx| s.test(cx))])
         } else {
-            kit::grp(
-                &t,
-                self.models.iter().enumerate().map(|(i, (m, on))| {
-                    super::sw(&t, m, "", *on).key(m).switched(move |s: &mut Own, _cx, on| {
-                        if let Some(r) = s.models.get_mut(i) {
-                            r.1 = on;
-                        }
+            let rows = self
+                .models
+                .iter()
+                .enumerate()
+                .map(|(i, (m, on))| {
+                    let (m, on) = (m.clone(), *on);
+                    one(m.clone(), crate::ui::hash((&m, on)), move || {
+                        let row = super::sw(&t, &m, "", on).switched(move |s: &mut Own, _cx, on| {
+                            if let Some(r) = s.models.get_mut(i) {
+                                r.1 = on;
+                            }
+                        });
+                        super::lined(&t, i == 0, row)
                     })
-                }),
-            )
+                })
+                .collect();
+            super::long(&t, rows)
         };
         let mut kids = vec![fields, kit::note(&t, "The key is saved on your server, not on this phone."), head(&t, "Works like"), kinds, models_head, models];
         if let Some(id) = self.account.clone() {
@@ -609,9 +668,14 @@ impl Screen for Own {
                     [red(&t, "Remove").does(move |cx| {
                         let id = id.clone();
                         confirm(cx, &format!("Remove {name}?"), "Vouy forgets this address and its key on your server.", "Remove", move |cx| {
-                            cx.save("accounts.remove", json!({"account": id}));
-                            cx.close_over();
-                            cx.open(Route::Providers);
+                            super::ask(cx, "accounts.remove", json!({"account": id}), |app, got| match got {
+                                Ok(_) => {
+                                    if let Some(at) = app.at_top().filter(|_| app.top_route().is_some_and(|r| matches!(r, Route::Own(_)))) {
+                                        app.close_from(at);
+                                    }
+                                }
+                                Err(why) => app.sorry(why),
+                            });
                         });
                     })],
                 )

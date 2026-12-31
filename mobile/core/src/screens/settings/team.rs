@@ -8,7 +8,7 @@ use super::sheets::{Save, Typed, choose, confirm};
 use super::{letter, page, quiet, sw};
 use crate::app::{App, Asked, Cmd, Cx, Event, How, Route, Screen, Source};
 use crate::kit::{self, Look};
-use crate::ui::{Keys, Mood, Node, Return, Role, center, col, div, icon, input, row, text};
+use crate::ui::{Keys, Mood, Node, Return, Role, Row, center, col, div, icon, input, one, row, text};
 
 pub struct Profile;
 
@@ -221,45 +221,50 @@ impl Screen for TeamAdmin {
         if !d.org {
             return page(cx, kit::back(&t), "Team", None, vec![kit::empty(&t, Mood::Idle, "No team on this server", "Only you use it, through its link.")]);
         }
-        let mut rows: Vec<Node> = d
+        let admin = d.admin;
+        let most = super::room(cx);
+        let mut rows: Vec<Row> = d
             .members
             .iter()
-            .map(|m| {
-                let words = if m.label.is_empty() { role_name(&m.role).to_string() } else { m.label.clone() };
-                let right = if d.admin && !m.you { super::more(&t, &words) } else { kit::val(&t, words) };
-                let line = kit::line(m.name.clone(), "").left(letter(&m.name, &m.color, 36., 16.)).right(right).node(&t).key(&m.id).say(m.name.clone());
-                if d.admin && !m.you {
+            .enumerate()
+            .map(|(i, m)| {
+                let m = m.clone();
+                one(m.id.clone(), crate::ui::hash((&m.name, &m.label, &m.role, &m.color, &m.state, admin)), move || {
+                    let words = if m.label.is_empty() { role_name(&m.role).to_string() } else { m.label.clone() };
+                    let open = admin && !m.you;
+                    let right = super::cut(&t, &words, most);
+                    let line = kit::line(m.name.clone(), "").left(letter(&m.name, &m.color, 36., 16.)).right(right).node(&t).say(m.name.clone());
                     let m2 = m.clone();
-                    line.role(Role::Button).does(move |cx| member_sheet(cx, &m2))
-                } else {
-                    line
-                }
+                    let line = if open { line.role(Role::Button).does(move |cx| member_sheet(cx, &m2)) } else { line };
+                    super::lined(&t, i == 0, line)
+                })
             })
             .collect();
         if d.admin {
             let left = d.left;
-            let seats = if left == 1 { "1 seat left".to_string() } else { format!("{left} seats left") };
-            rows.push(
-                kit::line("Invite someone", "")
+            let first = rows.is_empty();
+            rows.push(one("invite", u64::from(left), move || {
+                let seats = if left == 1 { "1 seat left".to_string() } else { format!("{left} seats left") };
+                let line = kit::line("Invite someone", "")
                     .left(center().w(36.).shrink0().color(t.text).child(icon("plus", 24.)))
-                    .right(super::more(&t, &seats))
+                    .right(super::cut(&t, &seats, most))
                     .node(&t)
-                    .key("invite")
                     .role(Role::Button)
                     .does(move |cx| {
                         if left == 0 {
                             cx.sorry("All seats are taken.");
                             return;
                         }
-                        cx.present(Invite { email: String::new(), name: String::new(), left, why: None, busy: false }, How::Sheet);
-                    }),
-            );
+                        cx.present(Invite { email: String::new(), name: String::new(), admin: false, left, why: None, busy: false }, How::Sheet);
+                    });
+                super::lined(&t, first, line)
+            }));
         }
         let mut kids = Vec::new();
         if rows.is_empty() {
             kids.push(kit::note(&t, "Nobody here yet."));
         } else {
-            kids.push(kit::grp(&t, rows));
+            kids.push(super::long(&t, rows));
         }
         if d.admin {
             kids.push(super::head(&t, "Members may use"));
@@ -291,6 +296,7 @@ impl Screen for TeamAdmin {
 pub struct Invite {
     email: String,
     name: String,
+    admin: bool,
     left: u32,
     why: Option<String>,
     busy: bool,
@@ -307,7 +313,7 @@ impl Invite {
             return;
         }
         self.busy = true;
-        let mut args = json!({"email": email, "role": "member"});
+        let mut args = json!({"email": email, "role": if self.admin { "admin" } else { "member" }});
         if !self.name.trim().is_empty() {
             args["name"] = json!(self.name.trim());
         }
@@ -332,7 +338,7 @@ impl Screen for Invite {
         };
         let seats = if self.left == 1 { "1 seat left".to_string() } else { format!("{} seats left", self.left) };
         let mut kids = vec![
-            text(format!("They join by signing in with Google at your server's address. {seats}.")).font(16., 23.).color(t.muted).px(18.),
+            col().px(18.).child(text(format!("They join by signing in with Google at your server's address. {seats}.")).font(16., 23.).color(t.muted)),
             col()
                 .px(18.)
                 .pt(16.)
@@ -341,10 +347,15 @@ impl Screen for Invite {
                     s.email = w.into();
                     s.why = None;
                 }))
-                .child(field(&self.name, "Name, if you like", "name", Keys::Text, Return::Send).typed(|s: &mut Invite, _cx, w| s.name = w.into()).submit(|s: &mut Invite, cx| s.send(cx))),
+                .child(
+                    field(&self.name, "Name, if you like", "name", Keys::Text, Return::Send)
+                        .typed(|s: &mut Invite, _cx, w| s.name = w.into())
+                        .submit(|s: &mut Invite, cx| s.send(cx)),
+                ),
         ];
+        kids.push(col().mx(-16.).pt(16.).child(kit::grp(&t, [sw(&t, "Make an admin", "", self.admin).switched(|s: &mut Invite, _cx, on| s.admin = on)])));
         if let Some(why) = &self.why {
-            kids.push(text(why.clone()).font(15., 21.).color(t.bad).px(18.).pt(10.));
+            kids.push(col().px(18.).pt(10.).child(text(why.clone()).font(15., 21.).color(t.bad)));
         }
         kids.push(row().px(18.).pt(18.).child(kit::bt(&t, if self.busy { "Sending" } else { "Invite" }, Look::Main).tap(|s: &mut Invite, cx| s.send(cx))));
         kit::sheet(cx, "Invite someone", None, kids)
