@@ -38,6 +38,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
             case .authorized:
                 build()
             case .notDetermined:
+                if UserDefaults.standard.string(forKey: "screen") != nil { return }
                 AVCaptureDevice.requestAccess(for: .video) { ok in
                     Task { @MainActor [weak self] in
                         guard ok, let self, self.wanted else { return }
