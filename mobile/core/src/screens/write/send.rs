@@ -82,7 +82,7 @@ pub fn picks(options: &[OptionView], d: &Draft, models: Option<&Models>) -> Vec<
             "thought_level" => choose(o, &[&effort]),
             "mode" if d.plan => choose(o, &["plan", "Plan only"]),
             _ if id.contains("effort") => choose(o, &[&effort]),
-            _ if id == "fast" => pick(d, "fast").filter(|v| *v == "true").and_then(|_| choose(o, &["true", "on"])),
+            _ if id == "fast" => pick(d, "fast").and_then(|v| if v == "true" { choose(o, &["true", "on"]) } else { choose(o, &["false", "off"]) }),
             _ => None,
         };
         if let Some(value) = value.filter(|v| *v != o.current) {
@@ -126,6 +126,15 @@ mod tests {
         d.picks.push(("effort".into(), "high".into()));
         let got = picks(&opts, &d, None);
         assert_eq!(got[0].value, "high");
+    }
+
+    #[test]
+    fn fast_mode_goes_both_ways() {
+        let opts = [option("fast", "other", "true", &[("true", "On"), ("false", "Off")])];
+        let mut d = Draft::default();
+        assert!(picks(&opts, &d, None).is_empty());
+        d.picks.push(("fast".into(), "false".into()));
+        assert_eq!(picks(&opts, &d, None)[0].value, "false");
     }
 
     #[test]

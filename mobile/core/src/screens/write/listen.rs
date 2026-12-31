@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use crate::app::{App, Cmd, Cx, Event};
+use crate::app::{App, Cmd, Cx, Event, Need};
 
 #[derive(Clone, Default)]
 struct Ear {
@@ -97,6 +97,11 @@ pub fn heard(event: &Event, app: &mut App) {
             *e = None;
             drop(e);
             app.sorry(why);
+        }
+        Event::Allowed { need: Need::Microphone | Need::Speech, yes: false } => {
+            *e = None;
+            drop(e);
+            app.sorry("Vouy needs the microphone and speech to hear you. Turn them on in Settings.");
         }
         _ => return,
     }

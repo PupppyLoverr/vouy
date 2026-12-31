@@ -52,7 +52,11 @@ impl Screen for Who {
             }));
         }
         if got.data.is_none() {
-            rows.push(if got.busy { kit::loading(&t).h(60.) } else { kit::note(&t, got.error.clone().unwrap_or_default()) });
+            rows.push(match (got.busy, got.error.clone()) {
+                (true, _) => kit::loading(&t).h(60.),
+                (_, Some(why)) => kit::failed(&t, &why),
+                _ => kit::note(&t, "No teammates yet"),
+            });
         }
         rows.push(div().h(1.).mx(18.).my(8.).bg(t.line));
         let plus = center().size(42.).round(21.).bg(glow(&t)).child(icon("plus", 22.));
@@ -125,11 +129,7 @@ impl Screen for Attach {
                 cx.present(Add { key, wants: false }, How::Sheet);
             }),
         ]);
-        let skill_words = match skills {
-            Some(1) => "1 on this server".to_string(),
-            Some(n) => format!("{n} on this server"),
-            None => "Ways Vouy can work".into(),
-        };
+        let skill_words = skills.map_or_else(|| "Ways Vouy can work".to_string(), |n| format!("{n} on this server"));
         let k = key.clone();
         let k2 = key.clone();
         let row_of = |icon_name: &str, title: &str, sub: &str| kit::line(title, sub).left(icon(icon_name, 23.)).right(kit::chev(&t)).strong().node(&t);
@@ -187,7 +187,7 @@ impl Screen for Add {
             }),
             row_of("folder", "From a project", "A file on your server").tap(|s: &mut Add, cx| {
                 let key = s.key.clone();
-                cx.present(Browse { key, path: String::new() }, How::Sheet);
+                cx.present(Browse::new(key), How::Sheet);
             }),
             row_of("st-doc", "A page", "A note or table Vouy wrote").tap(|s: &mut Add, cx| {
                 let key = s.key.clone();
@@ -214,17 +214,17 @@ fn icon_of(name: &str) -> &str {
 }
 
 impl Model {
-    fn change_task(cx: &mut Cx, key: &str, value: &str, category: &str) {
+    fn change_task(cx: &mut Cx, key: &str) {
         let Some(task) = cx.task(key) else { return };
-        let view = task.view(0);
-        let Some(o) = view.options.iter().find(|o| o.category == category || o.id.to_lowercase().contains(category)) else { return };
-        let Some(c) = o.choices.iter().find(|c| c.value == value || c.value.contains(value) || c.name == value) else { return };
-        let (id, v) = (o.id.clone(), c.value.clone());
-        cx.wait(task.set_option(id, v), |_: &mut Model, cx, got| {
-            if let Err(why) = got {
-                cx.sorry(why.to_string());
-            }
-        });
+        let d = cx.draft(key).clone();
+        let models = cx.get::<Models>("accounts.models", json!({})).data;
+        for p in super::send::picks(&task.view(0).options, &d, models.as_deref()) {
+            cx.wait(task.clone().set_option(p.option, p.value), |_: &mut Model, cx, got| {
+                if let Err(why) = got {
+                    cx.sorry(why.to_string());
+                }
+            });
+        }
     }
 }
 
@@ -247,7 +247,7 @@ impl Screen for Model {
             .iter()
             .map(|x| {
                 let on = model_id(x) == model_id(&picked);
-                let (k, id, value) = (key.clone(), model_id(x), x.model.clone());
+                let (k, id) = (key.clone(), model_id(x));
                 let face = center().w(24.).shrink0().child(kit::brand(icon_of(&x.icon), 22.).color(t.text));
                 let mut l = kit::line(x.name.clone(), x.sub.clone()).left(face).strong();
                 if on {
@@ -255,7 +255,7 @@ impl Screen for Model {
                 }
                 l.node(&t).key(model_id(x)).does(move |cx| {
                     set_pick(cx.draft(&k), "model", &id);
-                    Model::change_task(cx, &k, &value, "model");
+                    Model::change_task(cx, &k);
                 })
             })
             .collect();
@@ -274,7 +274,10 @@ impl Screen for Model {
                 .min_h(60.)
                 .mt(8.)
                 .child(col().child(text("Fast mode").font(17., 23.).weight(500)).child(text("Quicker answers, costs more").font(15., 20.).color(t.muted)))
-                .child(kit::tog(&t, fast).say("Fast mode").switched(move |_: &mut Model, cx, on| set_pick(cx.draft(&k), "fast", if on { "true" } else { "false" }))),
+                .child(kit::tog(&t, fast).say("Fast mode").switched(move |_: &mut Model, cx, on| {
+                    set_pick(cx.draft(&k), "fast", if on { "true" } else { "false" });
+                    Model::change_task(cx, &k);
+                })),
         );
         kids.push(div().h(1.).pad(0., 0., 0., 0.).mx(18.).mt(8.).mb(16.).bg(if t.dark { white(0.12) } else { t.line }));
         kids.push(lower);
@@ -299,7 +302,7 @@ fn slider(cx: &Cx, key: &str, efforts: &[String], at: usize, m: &Models) -> Node
         let on = i == at;
         bar = bar.child(div().abs().left(x(i) - 24.).top(0.).wh(48., 36.).say(m.label(e)).does(move |cx| {
             set_pick(cx.draft(&k), "effort", &value);
-            Model::change_task(cx, &k, &value, "effort");
+            Model::change_task(cx, &k);
         }));
         labels = labels.child(
             text(m.label(e))
@@ -317,12 +320,16 @@ fn slider(cx: &Cx, key: &str, efforts: &[String], at: usize, m: &Models) -> Node
 
 pub struct Commands {
     pub key: String,
+    pub mine: Option<Vec<(String, String)>>,
 }
 
 impl Screen for Commands {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let mut all: Vec<(String, String)> = cx.task(&self.key).map(|task| task.view(0).commands.iter().map(|c| (c.name.clone(), c.detail.clone())).collect()).unwrap_or_default();
+        if self.mine.is_none() {
+            self.mine = Some(cx.task(&self.key).map(|task| task.view(0).commands.iter().map(|c| (c.name.clone(), c.detail.clone())).collect()).unwrap_or_default());
+        }
+        let mut all = self.mine.clone().unwrap_or_default();
         let got = cx.get::<List>("knows.commands", json!({}));
         for c in got.data.iter().flat_map(|l| l.items.iter()) {
             if !all.iter().any(|(n, _)| *n == c.name) {

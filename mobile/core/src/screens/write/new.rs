@@ -63,15 +63,18 @@ pub fn short(name: &str) -> String {
 }
 
 impl Write {
-    fn room_for_ideas(cx: &mut Cx) -> usize {
+    fn chips_top(cx: &mut Cx) -> f32 {
         let d = cx.draft(KEY).clone();
-        let per_line = ((cx.room.w - 60.) / 8.6).max(10.);
-        let lines = (d.text.chars().count() as f32 / per_line).ceil().clamp(1., 8.);
+        let per_line = ((cx.room.w - 2. * compose::side_room(cx) - 36.) / 8.6).max(10.);
+        let lines = (d.text.chars().count() as f32 / per_line).ceil().clamp(1., 8.).min(((cx.room.h - compose::low(cx) - cx.room.top - 188. - if d.files.is_empty() { 0. } else { 76. }) / 24.).floor().max(2.));
         let files = if d.files.is_empty() { 0. } else { 76. };
         let composer = 78. + lines * 24. + files;
-        let chips_top = cx.room.h - compose::low(cx) - composer - 58.;
+        cx.room.h - compose::low(cx) - composer - 58.
+    }
+
+    fn room_for_ideas(cx: &mut Cx) -> usize {
         let start = cx.room.top + 113.;
-        ((chips_top - start + 8.) / 62.).floor().max(0.) as usize
+        ((Self::chips_top(cx) - start + 8.) / 62.).floor().max(0.) as usize
     }
 
     fn ideas(cx: &mut Cx) -> Vec<Node> {
@@ -140,6 +143,10 @@ impl Write {
 
     fn go(&mut self, cx: &mut Cx, d: Draft) {
         if let Some(to) = d.who.first().cloned() {
+            if d.files.iter().any(|f| !send::remote(f)) {
+                put_back(cx, &d);
+                return cx.sorry("Teammates can't take files from the phone. Remove them or send this to Vouy.");
+            }
             let text = send::plain(&d);
             self.sending = true;
             return cx.post("crew.send", json!({"to": to, "text": text}), move |s: &mut Write, cx, got| {
@@ -147,15 +154,19 @@ impl Write {
                 match got {
                     Ok(_) => cx.swap(Route::Chat(to.clone())),
                     Err(why) => {
-                        cx.draft(KEY).text = d.text.clone();
+                        put_back(cx, &d);
                         cx.sorry(why);
                     }
                 }
             });
         }
         let server = server_of(cx, &d);
+        if server.is_empty() {
+            put_back(cx, &d);
+            return cx.sorry("Connect a server first.");
+        }
         let Some(cwd) = project_of(cx, &d) else {
-            cx.draft(KEY).text = d.text;
+            put_back(cx, &d);
             return cx.sorry("Pick a project first.");
         };
         let options = cx.core.start_options(server.clone());
@@ -168,7 +179,7 @@ impl Write {
             let ready = match got {
                 Ok(r) => r,
                 Err(why) => {
-                    cx.draft(KEY).text = d.text.clone();
+                    put_back(cx, &d);
                     return cx.sorry(why);
                 }
             };
@@ -180,12 +191,18 @@ impl Write {
                     cx.swap(Route::Task(task.id()));
                 }
                 Err(why) => {
-                    cx.draft(KEY).text = d.text.clone();
+                    put_back(cx, &d);
                     cx.sorry(why.to_string());
                 }
             }
         });
     }
+}
+
+fn put_back(cx: &mut Cx, d: &Draft) {
+    let now = cx.draft(KEY);
+    now.text = d.text.clone();
+    now.files = d.files.clone();
 }
 
 impl Screen for Write {
@@ -201,9 +218,9 @@ impl Screen for Write {
         let open = !matches!(compose::popup_of(&d.text), compose::Popup::None) && listen::state(KEY).is_none();
         let talk = kit::circ(&t, "wave", "Talk").go(Route::Voice(None));
         let mut kids = vec![];
-        if !open {
-            let mut head = col().abs().left(24.).right(24.).top(cx.room.top + 69.).key("head").child(kit::title("New task")).child(div().h(10.));
-            if d.files.is_empty() {
+        if !open && Self::chips_top(cx) >= cx.room.top + 107. {
+            let mut head = col().abs().left(compose::side_room(cx) + 12.).right(compose::side_room(cx) + 12.).top(cx.room.top + 69.).key("head").child(kit::title("New task")).child(div().h(10.));
+            if d.files.is_empty() && d.who.is_empty() {
                 head = head.kids(Self::ideas(cx));
             }
             kids.push(head);
