@@ -14,6 +14,7 @@ use serde_json::Value;
 
 pub use alerts::{Choices, alerts_now, leave, note};
 pub use parts::Phone;
+pub use sheets::choose;
 
 use super::Answer;
 use crate::app::{App, Cx, Event, How, Route, Screen, Theme};
@@ -40,6 +41,10 @@ pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
 
 pub fn demo(op: &str, ask: &Value) -> Answer {
     demo::answer(op, ask)
+}
+
+pub fn reset() {
+    demo::reset();
 }
 
 pub fn preview(name: &str, app: &mut App) -> bool {

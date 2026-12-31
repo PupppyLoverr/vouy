@@ -36,6 +36,10 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     demo::answer(op, ask)
 }
 
+pub fn reset() {
+    demo::reset();
+}
+
 pub fn preview(name: &str, app: &mut App) -> bool {
     let aurora = "/work/aurora".to_string();
     match name {

@@ -484,7 +484,7 @@ impl Screen for Sheet {
                 s.sort_by(cx, c, up);
             }))),
             ("trash", format!("Delete row {}", r + 1), act(|cx| _ = cx.under::<Sheet>(|s, cx| s.delete_row(cx)))),
-            ("download", "Export as CSV".into(), super::export::<Sheet>(&path, Some("csv"))),
+            ("download", "Export as CSV".into(), super::export(&path, Some("csv"))),
         ];
         let sub = match (f.cut, f.place.is_empty()) {
             (true, _) => format!("Only the first {} rows shown", f.text.len()),
@@ -498,7 +498,7 @@ impl Screen for Sheet {
             .child(body)
             .child(head)
             .child(div().abs().left(0.).right(0.).top(0.).h(top).bg(t.bg).key("cover"))
-            .child(super::bar(cx, &name, &sub, super::export::<Sheet>(&self.path, Some("csv")), super::more(menu)))
+            .child(super::bar(cx, &name, &sub, super::export(&self.path, Some("csv")), super::more(menu)))
             .child(super::foot(cx, "Ask about this sheet", ask, Some(above)))
     }
 }

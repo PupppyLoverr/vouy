@@ -332,10 +332,10 @@ impl Screen for Doc {
                 let all = f.text.clone();
                 act(move |cx| cx.copy(all.clone()))
             }),
-            ("download", "Export".into(), super::export::<Doc>(&path, None)),
+            ("download", "Export".into(), super::export(&path, None)),
         ];
         let ask = super::ask_vouy(&self.path, &format!("In {}, ", if f.place.is_empty() { name.clone() } else { f.place.clone() }));
-        kit::page(cx, page, [super::bar(cx, &name, &sub, super::export::<Doc>(&self.path, None), super::more(menu)), super::foot(cx, "Tell Vouy what to write", ask, above)])
+        kit::page(cx, page, [super::bar(cx, &name, &sub, super::export(&self.path, None), super::more(menu)), super::foot(cx, "Tell Vouy what to write", ask, above)])
     }
 }
 

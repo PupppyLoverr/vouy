@@ -253,7 +253,7 @@ impl Screen for Model {
                 if on {
                     l = l.right(icon("check", 21.).color(t.info));
                 }
-                l.node(&t).key(model_id(x)).does(move |cx| {
+                l.node(&t).key(model_id(x)).picked(on).does(move |cx| {
                     set_pick(cx.draft(&k), "model", &id);
                     Model::change_task(cx, &k);
                 })
@@ -300,7 +300,7 @@ fn slider(cx: &Cx, key: &str, efforts: &[String], at: usize, m: &Models) -> Node
     for (i, e) in efforts.iter().enumerate() {
         let (k, value) = (key.to_string(), e.clone());
         let on = i == at;
-        bar = bar.child(div().abs().left(x(i) - 24.).top(0.).wh(48., 36.).say(m.label(e)).does(move |cx| {
+        bar = bar.child(div().abs().left(x(i) - 24.).top(0.).wh(48., 36.).say(m.label(e)).picked(on).does(move |cx| {
             set_pick(cx.draft(&k), "effort", &value);
             Model::change_task(cx, &k);
         }));

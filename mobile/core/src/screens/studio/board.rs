@@ -702,8 +702,8 @@ impl Screen for Board {
                 s.view = None;
                 cx.dirty();
             }))),
-            ("download", "Export as SVG".into(), super::export::<Board>(&path, Some("svg"))),
-            ("share", "Share the file".into(), super::export::<Board>(&path, None)),
+            ("download", "Export as SVG".into(), super::export(&path, Some("svg"))),
+            ("share", "Share the file".into(), super::export(&path, None)),
         ];
         let title = if !f.title.is_empty() { f.title.clone() } else if !f.name.is_empty() { f.name.clone() } else { super::stem(&self.path) };
         let sub = if f.project.is_empty() { "Whiteboard".into() } else { format!("Whiteboard in {}", f.project) };
@@ -712,7 +712,7 @@ impl Screen for Board {
             .bg(t.bg)
             .child(canvas)
             .child(super::haze(cx))
-            .child(super::bar(cx, &title, &sub, super::export::<Board>(&self.path, Some("svg")), super::more(menu)))
+            .child(super::bar(cx, &title, &sub, super::export(&self.path, Some("svg")), super::more(menu)))
             .child(super::bare_foot(cx, "Tell Vouy what to draw", ask, Some(above)))
     }
 }

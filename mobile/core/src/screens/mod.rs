@@ -29,6 +29,12 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
 
 pub fn preview(name: &str, app: &mut App) {
     crate::demo::on_a_desk(app.wide());
+    code::reset();
+    knows::reset();
+    voice::reset();
+    studio::reset();
+    crew::reset();
+    settings::reset();
     app.core.start_demo();
     knows::sample_pet(app);
     crate::core::play_day(Some(crate::demo::NOW), true);

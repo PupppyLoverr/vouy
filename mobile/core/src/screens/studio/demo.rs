@@ -167,7 +167,13 @@ fn layer_info(layers: &[Layer]) -> Vec<Value> {
         .collect()
 }
 
-static FILES: LazyLock<Mutex<Vec<File>>> = LazyLock::new(|| {
+static FILES: LazyLock<Mutex<Vec<File>>> = LazyLock::new(|| Mutex::new(first()));
+
+pub fn reset() {
+    *FILES.lock().unwrap_or_else(|e| e.into_inner()) = first();
+}
+
+fn first() -> Vec<File> {
     let budget = cells(&[
         &["Item", "Q1", "Q2", "Q3"],
         &["Hosting", "420", "440", "460"],
@@ -180,15 +186,15 @@ static FILES: LazyLock<Mutex<Vec<File>>> = LazyLock::new(|| {
         &["Total", "=SUM(B2:B8)", "=SUM(C2:C8)", "=SUM(D2:D8)"],
     ]);
     let file = |path: &str, name: &str, at: i64, body: Body| File { path: path.into(), name: name.into(), at, stamp: 1, body };
-    Mutex::new(vec![
+    vec![
         file("/work/aurora/budget.csv", "Budget 2027", NOW - 60, Body::Sheet(budget)),
         file("/work/aurora/release-notes.md", "Release notes", NOW - 1060, Body::Doc(NOTES.into())),
         file("/work/site/pricing.vouyboard.json", "Pricing page", NOW - 2 * DAY - 3000, Body::Board("Pricing page".into(), board())),
         file("/work/site/poster.svg", "Poster", NOW - 3 * DAY - 2000, Body::Design(poster())),
         file("/work/shop/bracket.stl", "Shelf bracket", NOW - 3 * DAY - 9000, Body::Model),
         file("/work/site/logo-loop.html", "Logo loop", NOW - 4 * DAY, Body::Html),
-    ])
-});
+    ]
+}
 
 fn files() -> std::sync::MutexGuard<'static, Vec<File>> {
     FILES.lock().unwrap_or_else(|e| e.into_inner())

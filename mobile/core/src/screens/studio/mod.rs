@@ -41,6 +41,10 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     demo::answer(op, ask)
 }
 
+pub fn reset() {
+    demo::reset();
+}
+
 pub fn preview(name: &str, app: &mut App) -> bool {
     let (base, light) = match name.strip_suffix("Light").or_else(|| name.strip_suffix('L').filter(|b| b.len() > 2)) {
         Some(b) => (b, true),
@@ -149,7 +153,7 @@ pub fn haze(cx: &App) -> Node {
     div().abs().left(0.).right(0.).top(0.).h(cx.room.top + 57.).blur(5.).fade(180., &[(0., 1.), (0.6, 1.), (1., 0.)]).key("haze")
 }
 
-pub fn share_file(cx: &mut Cx, got: Result<Value, String>) {
+pub fn share_file(cx: &mut App, got: Result<Value, String>) {
     let saved = got.and_then(|v| {
         let name = file_name(v["name"].as_str().unwrap_or("file"));
         let data = STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|_| "The file came back broken.".to_string())?;
@@ -165,14 +169,17 @@ pub fn share_file(cx: &mut Cx, got: Result<Value, String>) {
     }
 }
 
-pub fn export<S: Screen>(path: &str, how: Option<&'static str>) -> Do {
+pub fn export(path: &str, how: Option<&'static str>) -> Do {
     let path = path.to_string();
     act(move |cx| {
         let mut a = args(&path);
+        a["op"] = json!("studio.export");
         if let Some(h) = how {
             a["as"] = json!(h);
         }
-        cx.post("studio.export", a, |_: &mut S, cx, got| share_file(cx, got));
+        let server = cx.here();
+        let work = cx.core.call(&server, a);
+        cx.app.spawn(work, share_file);
     })
 }
 

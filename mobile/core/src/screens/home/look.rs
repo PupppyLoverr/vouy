@@ -48,13 +48,13 @@ fn own(size: f32, on: bool) -> Node {
     div().size(size).shrink0().round(size / 2.).clip().role(Role::Button).say("Pick your own").picked(on).child(crate::ui::picture(id, size, size))
 }
 
-pub fn slider<S: Screen>(t: &Theme, at: f32, key: &str, set: impl Fn(&mut Cx, f32) + Send + Sync + Clone + 'static) -> Node {
+pub fn slider<S: Screen>(t: &Theme, label: &str, at: f32, key: &str, set: impl Fn(&mut Cx, f32) + Send + Sync + 'static) -> Node {
     let at = at.clamp(0., 1.);
-    let set2 = set.clone();
     div()
         .h(28.)
         .key(key)
         .role(Role::Slider)
+        .say(label)
         .value(format!("{}%", (at * 100.).round()))
         .child(div().abs().left(0.).right(0.).top(11.).h(6.).round(3.).bg(if t.dark { white(0.18) } else { crate::ui::black(0.12) }))
         .child(div().abs().left(0.).top(11.).h(6.).w(17.).round(3.).bg(t.text))
@@ -73,7 +73,6 @@ pub fn slider<S: Screen>(t: &Theme, at: f32, key: &str, set: impl Fn(&mut Cx, f3
                 set(cx, ((d.x - 14.) / (d.w - 28.).max(1.)).clamp(0., 1.));
             }
         })
-        .tap(move |_: &mut S, cx| set2(cx, at))
 }
 
 fn style_set(cx: &mut Cx, f: impl FnOnce(&mut Style)) {
@@ -237,7 +236,7 @@ impl Screen for Adjust {
                 .py(8.)
                 .px(18.)
                 .child(row().between().items_baseline().font(17., 24.).child(text(label)).child(text(value).text_size(15.).color(t.muted)))
-                .child(div().mt(3.).child(slider::<Adjust>(&t, at, key, move |cx, v| {
+                .child(div().mt(3.).child(slider::<Adjust>(&t, label, at, key, move |cx, v| {
                     style_set(cx, |s| {
                         set(&mut s.wall, v);
                         if s.chat_wall.is_some() {
@@ -447,7 +446,7 @@ impl Screen for Colour {
             .gap(16.)
             .px(18.)
             .child(text("A").text_size(14.))
-            .child(div().flex1().child(slider::<Colour>(&t, ((style.scale - 0.8) / 0.4).clamp(0., 1.), "size", |cx, v| {
+            .child(div().flex1().child(slider::<Colour>(&t, "Text size", ((style.scale - 0.8) / 0.4).clamp(0., 1.), "size", |cx, v| {
                 style_set(cx, |s| s.scale = 0.8 + (v * 8.).round() / 8. * 0.4)
             })))
             .child(text("A").text_size(23.));
@@ -456,7 +455,11 @@ impl Screen for Colour {
             [
                 text("The button now springs when you press it.").font(17. * style.scale, 26. * style.scale).py(14.).px(18.),
                 size,
-                kit::line("Font", "").right(kit::val(&t, "Geist")).node(&t).role(Role::Button).does(|cx| cx.toast("Geist is the only font for now")),
+                kit::line("Font", "").right(kit::val(&t, if style.mono { "Geist Mono" } else { "Geist" })).node(&t).role(Role::Button).does(move |cx| {
+                    let fonts = vec![("geist".to_string(), "Geist".to_string()), ("mono".to_string(), "Geist Mono".to_string())];
+                    let on = if cx.style().mono { "mono" } else { "geist" };
+                    crate::screens::settings::choose(cx, "Font", fonts, on, |cx, id| style_set(cx, |s| s.mono = id == "mono"));
+                }),
             ],
         )
         .mt(14.);

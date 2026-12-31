@@ -59,6 +59,10 @@ fn with(f: impl FnOnce(&mut Call)) {
     }
 }
 
+pub fn reset() {
+    fake::reset();
+}
+
 pub fn preview(name: &str, app: &mut App) -> bool {
     let vouy = To::Vouy(Some("demo/button".into()));
     match name {

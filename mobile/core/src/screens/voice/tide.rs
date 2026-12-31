@@ -280,13 +280,15 @@ fn wheel(t: &Theme, hour: i64, minute: i64) -> Node {
             .child(text(fmt(v)))
             .child(text(next).color(t.faint).role(Role::Button).tap(move |s: &mut Sheet, _| s.step(hour, 1)))
             .drag(move |s: &mut Sheet, _, d: Drag| {
-                let moved = d.y - s.pull;
-                let by = (moved / 44.).trunc();
+                if d.phase == Phase::Start {
+                    s.pull = 0.;
+                }
+                let by = ((d.dy - s.pull) / 44.).trunc();
                 if by != 0. {
                     s.step(hour, -(by as i64));
                     s.pull += by * 44.;
                 }
-                if d.phase != Phase::Move {
+                if matches!(d.phase, Phase::End | Phase::Cancel) {
                     s.pull = 0.;
                 }
             })

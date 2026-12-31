@@ -30,6 +30,7 @@ pub struct Theme {
     pub side: Color,
     pub wave: &'static str,
     pub solid: bool,
+    pub mono: bool,
 }
 
 pub const DARK: Theme = Theme {
@@ -58,6 +59,7 @@ pub const DARK: Theme = Theme {
     side: hex(0x1a1a1a),
     wave: "blue",
     solid: false,
+    mono: false,
 };
 
 pub const LIGHT: Theme = Theme {
@@ -86,6 +88,7 @@ pub const LIGHT: Theme = Theme {
     side: hex(0xf7f7f7),
     wave: "blue",
     solid: false,
+    mono: false,
 };
 
 impl Theme {
@@ -143,6 +146,7 @@ pub struct Style {
     pub letters: bool,
     pub less_motion: bool,
     pub solid: bool,
+    pub mono: bool,
     pub crew_move: bool,
     pub crew_dots: bool,
 }
@@ -163,6 +167,7 @@ impl Default for Style {
             letters: false,
             less_motion: false,
             solid: false,
+            mono: false,
             crew_move: true,
             crew_dots: true,
         }
@@ -198,6 +203,7 @@ pub fn theme(style: &Style, system_dark: bool) -> Theme {
         _ => "blue",
     };
     t.solid = style.solid;
+    t.mono = style.mono;
     t
 }
 

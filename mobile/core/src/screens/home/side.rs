@@ -188,6 +188,7 @@ impl Screen for Side {
                     .gap(10.)
                     .text_size(16.)
                     .role(Role::Button)
+                    .picked(on)
                     .key(&r.id)
                     .child(text(r.title.clone()).one_line().flex1())
                     .kids(right(&t, r))
