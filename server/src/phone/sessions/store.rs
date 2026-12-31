@@ -149,7 +149,15 @@ pub struct Turn {
 fn failure_words(f: &Value) -> Option<String> {
     let words = f.as_str().map(str::to_string).or_else(|| f["message"].as_str().map(str::to_string)).or_else(|| f["kind"].as_str().map(str::to_string))?;
     let line = words.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().chars().take(200).collect::<String>();
-    (!line.is_empty()).then_some(line)
+    if line.is_empty() {
+        return None;
+    }
+    if line.contains(char::is_whitespace) {
+        return Some(line);
+    }
+    let words = line.replace(['_', '-'], " ");
+    let mut c = words.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect())
 }
 
 pub fn last_turn(text: &str) -> Turn {
@@ -372,6 +380,7 @@ mod tests {
         let exact = log.clone() + &line(json!({"kind": "item", "type": "tool_result", "data": {"call_id": "c3", "status": "success", "committed_file_presentation": {"additions": 7, "deletions": 3}}}));
         assert_eq!(last_turn(&exact).added, Some(7));
         assert_eq!(keep_turns(&log, 1).unwrap().lines().count(), 2);
+        assert_eq!(failure_words(&json!("invalid_request")).as_deref(), Some("Invalid request"));
         assert!(keep_turns(&log, 3).is_none());
         assert_eq!(visible("<system-reminder>x</system-reminder>\nship it"), "ship it");
     }

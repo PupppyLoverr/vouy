@@ -300,6 +300,17 @@ fn bare(command: &str) -> String {
     procs::short(command)
 }
 
+fn wrapper(command: &str) -> bool {
+    let first = command.split_whitespace().next().map(|w| w.rsplit('/').next().unwrap_or(w)).unwrap_or_default();
+    SHELLS.contains(&first) || command.contains("__vouy_")
+}
+
+pub fn label(all: &[procs::Proc], top: &procs::Proc) -> String {
+    let mut line = vec![top.clone()];
+    line.extend(procs::below(all, top.pid));
+    line.iter().find(|p| !wrapper(&p.command)).map_or_else(|| bare(&top.command), |p| procs::short(&p.command))
+}
+
 pub fn programs(all: &[procs::Proc], engine: Option<u32>, cwd: &Path) -> Vec<procs::Proc> {
     let Some(engine) = engine else { return vec![] };
     let Ok(root) = cwd.canonicalize() else { return vec![] };
@@ -317,6 +328,23 @@ fn status(s: &str) -> &'static str {
     }
 }
 
+pub fn steps_of(u: &Value) -> Vec<Value> {
+    if let Some(entries) = u["entries"].as_array() {
+        return entries.iter().map(|e| json!({"text": e["content"], "status": status(e["status"].as_str().unwrap_or_default())})).collect();
+    }
+    u["rawInput"]["plan"].as_array().into_iter().flatten().map(|e| json!({"text": e["step"].as_str().unwrap_or_default().trim(), "status": status(e["status"].as_str().unwrap_or_default())})).collect()
+}
+
+pub fn saved_steps(log: &str) -> Vec<Value> {
+    log.lines()
+        .rev()
+        .filter(|l| l.contains("\"tool_name\":\"update_plan\""))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find_map(|v| v["data"]["arguments_json"].as_str().and_then(|a| serde_json::from_str::<Value>(a).ok()))
+        .map(|args| steps_of(&json!({"rawInput": args})))
+        .unwrap_or_default()
+}
+
 fn helper_state(a: &Value) -> &'static str {
     match a["state"].as_str().unwrap_or_default() {
         "awaiting_approval" | "awaiting_answer" => "waiting",
@@ -330,13 +358,11 @@ async fn plan(at: &Live, ask: &Value) -> Answer {
     let run = ask["run"].as_str().unwrap_or_default().to_string();
     let (_, _, plan, _) = at.hub.peek(&at.who).into_iter().find(|(row, _, _, _)| row["run"] == run).ok_or("This task closed. Open it again.")?;
     let (cwd, engine) = run_of(at, ask)?;
-    let steps: Vec<Value> = plan
-        .as_ref()
-        .and_then(|p| p["msg"]["update"]["entries"].as_array().cloned())
-        .unwrap_or_default()
-        .iter()
-        .map(|e| json!({"text": e["content"], "status": status(e["status"].as_str().unwrap_or_default())}))
-        .collect();
+    let session = at.hub.peek(&at.who).into_iter().find(|(row, _, _, _)| row["run"] == run).and_then(|(row, _, _, _)| row["session"].as_str().map(str::to_string)).unwrap_or_default();
+    let steps = match plan.as_ref().map(|p| &p["msg"]["update"]) {
+        Some(u) => steps_of(u),
+        None => store::log_path(&home(&at.server), &session).and_then(|p| store::tail(&p, store::TAIL)).map(|t| saved_steps(&t)).unwrap_or_default(),
+    };
     let agents = at.hub.call(&run, &at.who, "_vouy/subagent", json!({"action": "list"})).await.unwrap_or_default();
     let helpers: Vec<Value> = agents["agents"]
         .as_array()
@@ -359,7 +385,7 @@ async fn plan(at: &Live, ask: &Value) -> Answer {
                 let mut open: Vec<u16> = ports.iter().filter(|(_, pid)| tree.contains(pid)).map(|(port, _)| *port).collect();
                 open.dedup();
                 let url = open.first().map(|port| format!("localhost:{port}"));
-                json!({"pid": p.pid, "command": bare(&p.command), "since": p.since, "ports": open, "url": url})
+                json!({"pid": p.pid, "command": label(&all, &p), "since": p.since, "ports": open, "url": url})
             })
             .collect::<Vec<Value>>()
     })
@@ -377,7 +403,12 @@ mod tests {
         assert_eq!(bare("/bin/bash -c npm run dev"), "npm run dev");
         assert_eq!(bare("bash -lc cd web && vite"), "cd web && vite");
         assert_eq!(bare("/usr/bin/python3 -m http.server 8000"), "python3 -m http.server 8000");
+        let ps = [procs::Proc { pid: 2, ppid: 1, since: 0, command: "exe __vouy_foreground_session__ none /bin/bash -c exec".into() }, procs::Proc { pid: 3, ppid: 2, since: 0, command: "/usr/bin/python3 -m http.server 8765".into() }];
+        assert_eq!(label(&ps, &ps[0]), "python3 -m http.server 8765");
         assert_eq!(status("in_progress"), "doing");
+        let saved = format!("{}\n", json!({"kind": "item", "type": "tool_call", "data": {"tool_name": "update_plan", "arguments_json": "{\"plan\":[{\"step\":\" Read \",\"status\":\"completed\"}]}"}}));
+        assert_eq!(saved_steps(&saved), vec![json!({"text": "Read", "status": "done"})]);
+        assert_eq!(steps_of(&json!({"entries": [{"content": "A", "status": "pending"}]})), vec![json!({"text": "A", "status": "todo"})]);
         assert_eq!(helper_state(&json!({"state": "awaiting_answer"})), "waiting");
         assert_eq!(helper_state(&json!({"state": "idle", "lastOutcome": "failed"})), "failed");
         assert_eq!(helper_state(&json!({"state": "finished"})), "idle");

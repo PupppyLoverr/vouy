@@ -405,7 +405,7 @@ impl Hub {
     pub fn peek(&self, who: &WsIdentity) -> Vec<(Value, Vec<(String, Value)>, Option<Value>, Option<u32>)> {
         lock(&self.runs).values().filter(|r| r.owner == owner(who)).map(|r| {
             let i = lock(&r.inner);
-            let plan = i.log.iter().rev().find(|l| l.1.contains("\"sessionUpdate\":\"plan\"")).and_then(|l| serde_json::from_str(&l.1).ok());
+            let plan = i.log.iter().rev().find(|l| l.1.contains("\"sessionUpdate\":\"plan\"") || (l.1.contains("\"name\":\"update_plan\"") && l.1.contains("\"rawInput\""))).and_then(|l| serde_json::from_str(&l.1).ok());
             (i.row(&r.id), i.asks.iter().map(|(n, a)| (n.clone(), a.msg.clone())).collect(), plan, r.engine.pid)
         }).collect()
     }
