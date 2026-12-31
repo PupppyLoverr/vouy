@@ -1,0 +1,225 @@
+use serde::Deserialize;
+use serde_json::json;
+
+use super::compose::{self, Ask, Models, chip};
+use super::{listen, place, send};
+use crate::app::{Cx, Draft, Here, How, Route, Screen};
+use crate::kit;
+use crate::ui::{Node, col, div, icon, row, text};
+
+pub const KEY: &str = "new";
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Idea {
+    pub title: String,
+    pub sub: String,
+    pub kind: String,
+    pub project: String,
+    pub prompt: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Ideas {
+    pub ideas: Vec<Idea>,
+}
+
+#[derive(Default)]
+pub struct Write {
+    pub sending: bool,
+}
+
+fn idea_icon(kind: &str) -> &'static str {
+    match kind {
+        "ci" => "branch",
+        "review" => "chat",
+        "draft" => "file-edit",
+        _ => "task",
+    }
+}
+
+pub fn server_of(cx: &mut Cx, d: &Draft) -> String {
+    let all = cx.servers();
+    d.server.clone().filter(|s| all.iter().any(|v| v.id == *s)).unwrap_or_else(|| cx.here())
+}
+
+pub fn project_of(cx: &mut Cx, d: &Draft) -> Option<String> {
+    if let Some(c) = &d.cwd {
+        return Some(c.clone());
+    }
+    let server = server_of(cx, d);
+    let here = cx.parts.get::<Here>().cwd.clone();
+    if here.is_some() && d.server.is_none() {
+        return here;
+    }
+    let mut rows: Vec<_> = cx.tasks().into_iter().filter(|r| r.server == server && !r.cwd.is_empty()).collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.updated));
+    rows.first().map(|r| r.cwd.clone())
+}
+
+pub fn short(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or(name).to_string()
+}
+
+impl Write {
+    fn room_for_ideas(cx: &mut Cx) -> usize {
+        let d = cx.draft(KEY).clone();
+        let per_line = ((cx.room.w - 60.) / 8.6).max(10.);
+        let lines = (d.text.chars().count() as f32 / per_line).ceil().clamp(1., 8.);
+        let files = if d.files.is_empty() { 0. } else { 76. };
+        let composer = 78. + lines * 24. + files;
+        let chips_top = cx.room.h - compose::low(cx) - composer - 58.;
+        let start = cx.room.top + 113.;
+        ((chips_top - start + 8.) / 62.).floor().max(0.) as usize
+    }
+
+    fn ideas(cx: &mut Cx) -> Vec<Node> {
+        let t = cx.t;
+        let got = cx.get::<Ideas>("sessions.ideas", json!({}));
+        let fit = Self::room_for_ideas(cx);
+        let mut list = got.data.map(|d| d.ideas.clone()).unwrap_or_default();
+        list.truncate(fit);
+        let n = list.len();
+        list.into_iter()
+            .enumerate()
+            .map(|(i, idea)| {
+                let words = col()
+                    .flex1()
+                    .child(text(idea.title.clone()).font(17., 23.).weight(500).one_line())
+                    .child(text(idea.sub.clone()).font(15., 20.).color(t.muted).one_line());
+                let (prompt, project) = (idea.prompt.clone(), idea.project.clone());
+                row()
+                    .gap(14.)
+                    .h(62.)
+                    .key(&idea.title)
+                    .child(icon(idea_icon(&idea.kind), 21.).color(t.muted))
+                    .child(words)
+                    .when(i + 1 < n, |r| r.child(kit::hair(&t, 35., 0.)))
+                    .does(move |cx| {
+                        let work = cx.get::<place::Projects>("files.projects", json!({})).data.map(|p| p.work.clone()).unwrap_or_default();
+                        let d = cx.draft(KEY);
+                        d.text = prompt.clone();
+                        if !work.is_empty() {
+                            d.cwd = Some(format!("{work}/{project}"));
+                        }
+                    })
+            })
+            .collect()
+    }
+
+    fn chips(cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let d = cx.draft(KEY).clone();
+        let who = d.who.first().cloned();
+        let who_chip = match &who {
+            Some(id) => {
+                let name = cx
+                    .get::<compose::Crew>("crew.list", json!({}))
+                    .data
+                    .and_then(|c| c.mates.iter().find(|m| m.id == *id).map(|m| m.name.clone()))
+                    .unwrap_or_else(|| id.trim_start_matches("crew:").to_string());
+                let face = kit::head(cx, id.trim_start_matches("crew:"), 24., false);
+                chip(&t, face, &name)
+            }
+            None => chip(&t, kit::mark(24.), "Vouy"),
+        };
+        let project = project_of(cx, &d).map(|c| crate::view::base(&c).to_string()).unwrap_or_else(|| "Project".into());
+        let server = server_of(cx, &d);
+        let server_name = cx.servers().into_iter().find(|s| s.id == server).map_or_else(|| "Server".into(), |s| short(&s.name));
+        row()
+            .gap(8.)
+            .mb(10.)
+            .key("chips")
+            .child(who_chip.go(Route::Who))
+            .when(who.is_none(), |r| {
+                r.child(chip(&t, icon("folder", 18.), &project).does(|cx| cx.present(place::Project, How::Sheet)))
+                    .child(chip(&t, icon("laptop", 18.), &server_name).does(|cx| cx.present(place::Server, How::Sheet)))
+            })
+    }
+
+    fn go(&mut self, cx: &mut Cx, d: Draft) {
+        if let Some(to) = d.who.first().cloned() {
+            let text = send::plain(&d);
+            self.sending = true;
+            return cx.post("crew.send", json!({"to": to, "text": text}), move |s: &mut Write, cx, got| {
+                s.sending = false;
+                match got {
+                    Ok(_) => cx.swap(Route::Chat(to.clone())),
+                    Err(why) => {
+                        cx.draft(KEY).text = d.text.clone();
+                        cx.sorry(why);
+                    }
+                }
+            });
+        }
+        let server = server_of(cx, &d);
+        let Some(cwd) = project_of(cx, &d) else {
+            cx.draft(KEY).text = d.text;
+            return cx.sorry("Pick a project first.");
+        };
+        let options = cx.core.start_options(server.clone());
+        let models = cx.get::<Models>("accounts.models", json!({})).data;
+        let picks = send::picks(&options, &d, models.as_deref());
+        self.sending = true;
+        cx.draft(KEY).files = d.files.clone();
+        cx.wait(send::prepare(d.clone()), move |s: &mut Write, cx, got| {
+            s.sending = false;
+            let ready = match got {
+                Ok(r) => r,
+                Err(why) => {
+                    cx.draft(KEY).text = d.text.clone();
+                    return cx.sorry(why);
+                }
+            };
+            match cx.core.new_task(server.clone(), cwd.clone(), ready.text, ready.pictures, picks) {
+                Ok(task) => {
+                    let keep = cx.draft(KEY).clone();
+                    *cx.draft(KEY) = Draft { picks: keep.picks, server: keep.server, cwd: keep.cwd, ..Default::default() };
+                    cx.parts.set::<Here>(|h| h.cwd = Some(cwd.clone()));
+                    cx.swap(Route::Task(task.id()));
+                }
+                Err(why) => {
+                    cx.draft(KEY).text = d.text.clone();
+                    cx.sorry(why.to_string());
+                }
+            }
+        });
+    }
+}
+
+impl Screen for Write {
+    fn close(&mut self, cx: &mut Cx) {
+        if listen::listening() {
+            listen::stop(cx, KEY, true);
+        }
+    }
+
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let d = cx.draft(KEY).clone();
+        let open = !matches!(compose::popup_of(&d.text), compose::Popup::None) && listen::state(KEY).is_none();
+        let talk = kit::circ(&t, "wave", "Talk").go(Route::Voice(None));
+        let mut kids = vec![];
+        if !open {
+            let mut head = col().abs().left(24.).right(24.).top(cx.room.top + 69.).key("head").child(kit::title("New task")).child(div().h(10.));
+            if d.files.is_empty() {
+                head = head.kids(Self::ideas(cx));
+            }
+            kids.push(head);
+        }
+        let calm = cx.keyboard <= 0.;
+        if calm {
+            kids.push(kit::foot_fade(cx, 232.));
+            kids.push(kit::wave(cx, "blue").bottom(26.));
+        }
+        let mut ask = Ask::new(|s: &mut Write, cx, d| s.go(cx, d)).sending(self.sending);
+        if !open {
+            ask = ask.above(Self::chips(cx));
+        }
+        let hint = if d.who.is_empty() { "Tell Vouy" } else { "Write a message" };
+        kids.push(compose::composer(cx, KEY, hint, ask));
+        kids.push(kit::top(cx, kit::close(&t), "", "", Some(talk)));
+        div().bg(t.bg).kids(kids)
+    }
+}
