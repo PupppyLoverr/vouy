@@ -16,6 +16,14 @@ use crate::view_settings::Section;
 pub struct Servers {
     open: Option<(String, Option<Result<Vec<String>, String>>)>,
     connecting: bool,
+    asking: bool,
+    phone: Option<Phone>,
+}
+
+struct Phone {
+    server: String,
+    link: String,
+    code: std::sync::Arc<gpui::RenderImage>,
 }
 
 impl VouyApp {
@@ -205,6 +213,58 @@ impl VouyApp {
         }
     }
 
+    fn pair_phone(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.servers.asking {
+            return;
+        }
+        self.servers.asking = true;
+        cx.notify();
+        let ask = id.clone();
+        let made = cx.background_executor().spawn(async move {
+            let link = re::phone_link(&ask)?;
+            let code = drawn(&link).ok_or_else(|| tr("Could not render QR code"))?;
+            Ok::<_, String>((link, code))
+        });
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _ = this.update(cx, |app, cx| {
+                app.servers.asking = false;
+                match made {
+                    Ok((link, code)) => {
+                        app.servers.phone = Some(Phone { server: id, link, code });
+                        cx.notify();
+                    }
+                    Err(e) => app.done(Err(e), "", false, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn phone_panel(&self, phone: &Phone, cx: &mut Context<Self>) -> AnyElement {
+        let t = *Theme::get(cx);
+        let link = phone.link.clone();
+        let copy = button("server-phone-copy", tr("Copy link"), false, cx).on_click(cx.listener(move |this, _, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
+            this.done(Ok(()), "Mobile pair link copied", false, cx);
+        }));
+        let hide = button("server-phone-hide", tr("Hide QR"), false, cx).on_click(cx.listener(|this, _, _, cx| {
+            this.servers.phone = None;
+            cx.notify();
+        }));
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(div().text_size(px(13.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(t.text).child(tr("Scan with Vouy mobile")))
+            .child(div().text_size(px(12.)).text_color(t.muted).child(tr("Open Vouy on your phone and tap Scan the code. The code works once, for one hour.")))
+            .child(div().pt(px(4.)).flex().gap(px(6.)).child(copy).child(hide));
+        let code = div().p(px(10.)).rounded(px(14.)).bg(gpui::white()).child(gpui::img(phone.code.clone()).size(px(148.)));
+        div().p(px(16.)).rounded(px(18.)).bg(t.hover).flex().items_center().gap(px(16.)).child(code).child(words).into_any_element()
+    }
+
     fn ensure_org_loaded(&self, id: &str, cx: &mut Context<Self>) {
         if re::org_info(id).is_some() || !re::claim_org_fetch(id) {
             return;
@@ -224,7 +284,7 @@ impl VouyApp {
         let mut rows: Vec<AnyElement> = re::servers()
             .into_iter()
             .enumerate()
-            .map(|(i, s)| {
+            .flat_map(|(i, s)| {
                 self.ensure_org_loaded(&s.id, cx);
                 let org_line = re::org_info(&s.id).map(|org| match org.user_email {
                     Some(email) => format!("{} · {} / {} seats · {email}", org.name, org.seat_count, org.max_seats),
@@ -245,13 +305,18 @@ impl VouyApp {
                 }));
                 let id_open = s.id.clone();
                 let open = button(("server-open", i), tr("Open"), false, cx).on_click(cx.listener(move |this, _, _, cx| this.open_server(id_open.clone(), cx)));
-                self.row(
-                    s.name,
-                    org_line,
-                    div().flex().items_center().gap(px(6.)).child(open).child(admin).child(remove).into_any_element(),
-                    cx,
-                )
-                .into_any_element()
+                let id_phone = s.id.clone();
+                let phone = button(("server-phone", i), tr("Pair mobile app"), false, cx).on_click(cx.listener(move |this, _, _, cx| this.pair_phone(id_phone.clone(), cx)));
+                let panel = self.servers.phone.as_ref().filter(|p| p.server == s.id).map(|p| self.phone_panel(p, cx));
+                let row = self
+                    .row(
+                        s.name,
+                        org_line,
+                        div().flex().items_center().gap(px(6.)).child(open).child(phone).child(admin).child(remove).into_any_element(),
+                        cx,
+                    )
+                    .into_any_element();
+                [Some(row), panel].into_iter().flatten()
             })
             .collect();
         let link = self.prefs.server_link.clone();
@@ -278,6 +343,20 @@ impl VouyApp {
     }
 }
 
+fn drawn(link: &str) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    const EACH: u32 = 8;
+    const RIM: u32 = 2;
+    let code = qrcode::QrCode::new(link).ok()?;
+    let (wide, cells) = (code.width() as u32, code.to_colors());
+    let side = (wide + RIM * 2) * EACH;
+    let dark = |v: u32| (v / EACH).checked_sub(RIM).filter(|v| *v < wide);
+    let pixels = image::RgbaImage::from_fn(side, side, |x, y| match (dark(x), dark(y)) {
+        (Some(x), Some(y)) if cells[(y * wide + x) as usize] == qrcode::Color::Dark => image::Rgba([0, 0, 0, 255]),
+        _ => image::Rgba([255, 255, 255, 255]),
+    });
+    Some(std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)])))
+}
+
 fn free_name(taken: &[String]) -> String {
     let used = |n: &str| taken.iter().any(|p| p.rsplit('/').next() == Some(n));
     (1..).map(|i| if i == 1 { "project".to_string() } else { format!("project-{i}") }).find(|n| !used(n)).unwrap_or_default()
@@ -285,6 +364,14 @@ fn free_name(taken: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_link_becomes_a_square_code() {
+        let link = format!("vouy://192.168.1.9:7332/?pin={}&code={}", "p".repeat(43), "c".repeat(22));
+        let size = super::drawn(&link).unwrap().size(0);
+        assert_eq!(size.width, size.height);
+        assert!(size.width.0 % 8 == 0 && size.width.0 > 200);
+    }
+
     #[test]
     fn a_new_project_never_takes_a_used_name() {
         let taken = ["vouy:/a/work/project".to_string(), "vouy:/a/work/project-2".to_string()];

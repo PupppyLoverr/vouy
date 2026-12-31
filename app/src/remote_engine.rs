@@ -324,6 +324,13 @@ impl Address {
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         format!("vouy://{host}:{}/{}", self.port, self.pin.as_ref().map(|p| format!("?pin={p}")).unwrap_or_default())
     }
+
+    fn with_code(&self, code: &str, here: impl FnOnce() -> String) -> String {
+        let local = self.host == "localhost" || self.host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        let host = if local { here() } else { self.host.clone() };
+        let url = Address { host, port: self.port, pin: self.pin.clone(), code: None, token: None }.url();
+        format!("{url}{}code={code}", if self.pin.is_some() { '&' } else { '?' })
+    }
 }
 
 /// Trusts one certificate and no other, whoever signed it.
@@ -522,6 +529,13 @@ pub fn new_folder(id: &str, name: &str) -> Result<String, String> {
     v["path"].as_str().map(|p| folder(id, p)).ok_or_else(|| tr("This server is older or newer than your app. Update both."))
 }
 
+pub fn phone_link(id: &str) -> Result<String, String> {
+    let to = read_link(&server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?.url)?;
+    let v = ask(id, json!({"do": "new_code"}))?;
+    let code = v["code"].as_str().filter(|c| !c.is_empty()).ok_or_else(|| tr("This server is older or newer than your app. Update both."))?;
+    Ok(to.with_code(code, crate::view_settings::local_lan_ip))
+}
+
 /// Starts an engine on the server. What it says can be read from `out`.
 pub fn start(id: &str, lines: Receiver<Vec<u8>>, mut out: std::io::PipeWriter, last: Arc<std::sync::Mutex<String>>) -> Result<(), String> {
     let s = server(id).ok_or_else(|| tr("This project's server was removed. Connect to it again in Settings."))?;
@@ -626,6 +640,17 @@ mod tests {
         for bad in ["https://x.y", "vouy://", "vouy://pair?url=http://1.2.3.4&token=t", "vouy://a@b/", "vouy://YOUR-SERVER:7332/?code=c&pin=p"] {
             assert!(read_link(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_link_for_a_phone_reaches_the_same_server() {
+        let home = || "192.168.1.9".to_string();
+        let far = read_link("vouy://box.example:7332/?pin=p1").unwrap().with_code("c1", home);
+        assert_eq!(far, "vouy://box.example:7332/?pin=p1&code=c1");
+        let own = read_link("vouy://127.0.0.1:7332/?pin=p1").unwrap().with_code("c1", home);
+        assert_eq!(own, "vouy://192.168.1.9:7332/?pin=p1&code=c1");
+        assert_eq!(read_link("vouy://localhost:9/?pin=p").unwrap().with_code("c", home), "vouy://192.168.1.9:9/?pin=p&code=c");
+        assert_eq!(read_link("vouy://vouy.example.com/").unwrap().with_code("c", home), "vouy://vouy.example.com:443/?code=c");
     }
 
     #[test]

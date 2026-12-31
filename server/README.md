@@ -45,6 +45,10 @@ In the Vouy app, open **Settings**, **General**, **Your servers**:
 - Click **Connect with Google** (launches `<server>/auth/google?client=desktop`), **or**
 - Paste a one-time link from the setup output or `docker compose exec vouy vouy-server link`.
 
+### Connect a phone
+
+On a computer that is already connected, open **Settings**, **General**, **Your servers** and press **Pair mobile app** next to the server. In Vouy on the phone, tap **Scan the code**. `/admin` shows the same kind of code under **Connect link**, and so does `vouy-server link` in a terminal once `VOUY_HOST` is set. Each code works once, for one hour, and only an admin can make one.
+
 ## Admin Panel & 10-Seat Organization Policy
 
 Open **`/admin`** on your server (or the **Admin** view inside `vo.uy/beta` while connected to your server):

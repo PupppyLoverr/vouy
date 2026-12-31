@@ -276,10 +276,51 @@ fn link(config: &Config, gate: &Gate) -> Result<String, String> {
     Ok(format!("vouy://{host}/?code={code}&pin={}", gate::hash(&cert)))
 }
 
+fn new_code(server: &Server, who: &WsIdentity) -> Result<Value, String> {
+    let may = match who {
+        WsIdentity::GateKey(_) => true,
+        WsIdentity::OrgUser(u) => server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled && m.role == "admin"),
+    };
+    if !may {
+        return Err("Only an admin of this server can connect another device.".into());
+    }
+    Ok(json!({"code": server.gate.new_code()?}))
+}
+
+fn cells(link: &str) -> Option<(usize, Vec<bool>)> {
+    let code = qrcode::QrCode::with_error_correction_level(link, qrcode::EcLevel::L).ok()?;
+    Some((code.width(), code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect()))
+}
+
+fn outline(link: &str) -> Option<(usize, String)> {
+    let (wide, cells) = cells(link)?;
+    let path = cells.iter().enumerate().filter(|c| *c.1).map(|(i, _)| format!("M{} {}h1v1h-1z", i % wide + 2, i / wide + 2)).collect();
+    Some((wide + 4, path))
+}
+
+fn drawn(link: &str) -> Option<String> {
+    let (wide, cells) = cells(link)?;
+    let dark = |x: usize, y: usize| (2..wide + 2).contains(&x) && (2..wide + 2).contains(&y) && cells[(y - 2) * wide + x - 2];
+    let line = |y: usize| {
+        (0..wide + 4).map(|x| match (dark(x, y), dark(x, y + 1)) {
+            (true, true) => ' ',
+            (true, false) => '▄',
+            (false, true) => '▀',
+            (false, false) => '█',
+        }).collect::<String>()
+    };
+    Some((0..wide + 4).step_by(2).map(|y| format!("  \x1b[97;40m{}\x1b[0m\n", line(y))).collect())
+}
+
 fn show_link(config: &Config, gate: &Gate) -> Result<(), String> {
-    println!("\nConnect the Vouy app: Settings, General, Your servers. Paste this link. It works once, for one hour.\n\n  {}\n", link(config, gate)?);
+    let link = link(config, gate)?;
+    println!("\nConnect the Vouy app: Settings, General, Your servers. Paste this link. It works once, for one hour.\n\n  {link}\n");
     if config.host.is_none() {
         println!("Put your server's address in place of YOUR-SERVER, or set VOUY_HOST to it.\n");
+    } else if std::io::IsTerminal::is_terminal(&std::io::stdout())
+        && let Some(code) = drawn(&link)
+    {
+        println!("Or scan this code with Vouy on your phone:\n\n{code}");
     }
     Ok(())
 }
@@ -1075,7 +1116,10 @@ async fn handle_http(server: Arc<Server>, req: HttpRequest) -> HttpResponse {
                 return HttpResponse::from_api_err(e);
             }
             match link(&server.config, &server.gate) {
-                Ok(url) => HttpResponse::json(200, json!({"ok": true, "link": url})),
+                Ok(url) => {
+                    let (size, path) = outline(&url).unwrap_or_default();
+                    HttpResponse::json(200, json!({"ok": true, "link": url, "code": {"size": size, "path": path}}))
+                }
                 Err(e) => HttpResponse::json(500, json!({"ok": false, "error": e})),
             }
         }
@@ -1227,6 +1271,7 @@ async fn handle_ws<S: AsyncRead + AsyncWrite + Unpin>(
     let answer = match action {
         "folders" => Ok(folders(&server.config.work)),
         "new_folder" => new_folder(&server.config, word("name")).await,
+        "new_code" => new_code(&server, &identity),
         "hub" => return hub::serve_phone(server, &mut ws, identity).await,
         "engine" => {
             if matches!(identity, WsIdentity::OrgUser(_)) && !server.org.snapshot().features.allow_desktop_app {
@@ -1815,6 +1860,8 @@ mod tests {
         assert!(!state_body.contains("sk-ant-hidden-1234"));
 
         // 7. Built-in /admin HTML page serves cleanly.
+        let (st, made) = http_req(addr, "POST", "/api/admin/link", Some(&admin_token), Some(json!({}))).await;
+        assert!(st == 200 && made.contains("\"path\":\"M"));
         let (st, admin_html) = http_req(addr, "GET", "/admin", None, None).await;
         assert_eq!(st, 200);
         assert!(admin_html.contains("#0A0A0A"));
@@ -1848,7 +1895,37 @@ mod tests {
         let fresp: Value = serde_json::from_str(&fws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
         assert_eq!(fresp["ok"], json!(true));
 
+        for (who, may) in [(json!({"key": key}), true), (json!({"key": "wrong"}), false)] {
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            let (mut ws, _) = tokio_tungstenite::client_async(format!("ws://127.0.0.1:{}/", addr.port()), tcp).await.unwrap();
+            let mut ask = who.clone();
+            ask["do"] = json!("new_code");
+            ws.send(Message::text(ask.to_string())).await.unwrap();
+            let got: Value = serde_json::from_str(&ws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+            assert_eq!(got["ok"], json!(may));
+            if may {
+                let phone = server.gate.pair(got["code"].as_str().unwrap(), "Phone").unwrap();
+                assert!(server.gate.knows(&phone));
+            }
+        }
+        let member = |role: &str| {
+            let mut u = server.org.verify_session_token(&admin_token).unwrap();
+            u.role = role.into();
+            u.id = if role == "admin" { u.id } else { "someone-else".into() };
+            WsIdentity::OrgUser(u)
+        };
+        assert!(new_code(&server, &member("admin")).is_ok() && new_code(&server, &member("member")).is_err());
+
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_link_is_drawn_as_a_code_that_fits_a_terminal() {
+        let code = drawn(&format!("vouy://192.168.1.9:7332/?code={}&pin={}", "c".repeat(22), "p".repeat(43))).unwrap();
+        let rows: Vec<&str> = code.lines().map(|l| l.trim_start().trim_start_matches("\x1b[97;40m").trim_end_matches("\x1b[0m")).collect();
+        let wide = rows[0].chars().count();
+        assert!(wide < 60 && rows.len() == wide.div_ceil(2), "{wide} {}", rows.len());
+        assert!(rows.iter().all(|r| r.chars().count() == wide && r.starts_with("██")));
     }
 
     #[tokio::test]

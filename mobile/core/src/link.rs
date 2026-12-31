@@ -80,7 +80,10 @@ impl Address {
             None => (place, if pin.is_some() { 7332 } else { 443 }),
         };
         let host = host.trim_start_matches('[').trim_end_matches(']');
-        if host.is_empty() || host.contains(['@', ' ']) || host == "pair" {
+        if host == "pair" {
+            return Err("This code is from an older Vouy. Update Vouy on your computer, then open Settings, Your servers.".into());
+        }
+        if host.is_empty() || host.contains(['@', ' ']) {
             return Err(BAD.into());
         }
         if host == "YOUR-SERVER" {
@@ -204,6 +207,11 @@ mod tests {
         for bad in ["", "vouy://", "vouy://pair?code=1", "https://a.example/", "http://a.example/#token=t", "vouy://u@h/?code=1", "vouy://YOUR-SERVER:7332/?code=c&pin=p"] {
             assert!(Address::read(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_code_an_older_desktop_shows_is_explained() {
+        assert!(Address::read("vouy://pair?url=http://192.168.1.9:4096&token=t").unwrap_err().contains("older Vouy"));
     }
 
     #[test]
