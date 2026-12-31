@@ -429,6 +429,7 @@ impl Para {
         }
         let mut set = Set { runs: Vec::new(), chips: Vec::new(), w: width, h: rows.len().max(1) as f32 * self.line };
         let total = rows.len();
+        let rtl = leftward(&whole);
         for (n, row) in rows.iter().enumerate() {
             let mut steps: Vec<Step> = self.steps[row.steps.clone()].to_vec();
             let mut dots = false;
@@ -458,8 +459,11 @@ impl Para {
             }
             let wide: f32 = if dots { width } else { steps.iter().map(|s| s.x).sum() };
             let mut x = match self.align {
+                Align::Left if rtl => width,
                 Align::Left => 0.,
+                Align::Center if rtl => (width + wide) / 2.,
                 Align::Center => (width - wide) / 2.,
+                Align::Right if rtl => width,
                 Align::Right => width - wide,
             };
             let y = n as f32 * self.line + self.baseline();
@@ -477,6 +481,9 @@ impl Para {
                 if dots && j == steps.len() {
                     text.push('\u{2026}');
                 }
+                if rtl {
+                    x -= run;
+                }
                 let mut pad = 0.;
                 if let Some(back) = &p.back {
                     let (up, down) = ((p.ink.size * UP).round(), (p.ink.size * DOWN).round());
@@ -488,7 +495,9 @@ impl Para {
                 if !text.is_empty() {
                     set.runs.push(Run { x: x + pad, y, w: run, text, ink: piece as u16 });
                 }
-                x += run;
+                if !rtl {
+                    x += run;
+                }
                 i = j;
             }
             if dots && steps.is_empty() {
@@ -501,6 +510,10 @@ impl Para {
     pub fn inks(&self) -> Vec<Ink> {
         self.pieces.iter().map(|p| p.ink.clone()).collect()
     }
+}
+
+fn leftward(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}'))
 }
 
 pub fn baseline(size: f32, line: f32) -> f32 {
@@ -572,5 +585,23 @@ mod tests {
             let held: usize = s.shaped.values().map(|g| g.len()).sum();
             assert!(held <= GLYPHS + 60_000, "{held} widths kept");
         }
+    }
+
+    #[test]
+    fn right_to_left_words_start_at_the_right() {
+        let (p, mut s) = para("שלום עולם, מה שלומך היום?", Wrap::Plain, 3);
+        let set = p.place(350., &mut s);
+        let r = &set.runs[0];
+        assert!((r.x + r.w - 350.).abs() < 0.5, "{} {}", r.x, r.w);
+        let (p, mut s) = para("مرحبا 123 hello", Wrap::Plain, 3);
+        let r = &p.place(350., &mut s).runs[0];
+        assert!((r.x + r.w - 350.).abs() < 0.5);
+        let (p, mut s) = para("hello שלום", Wrap::Plain, 3);
+        assert_eq!(p.place(350., &mut s).runs[0].x, 0.);
+        let mut s = Shaper::default();
+        let p = s.para(vec![Piece { text: "שלום ".into(), ink: ink(17.), back: None }, Piece { text: "עולם".into(), ink: ink(17.), back: None }], 26., Align::Left, Wrap::Plain, 3);
+        let set = p.place(350., &mut s);
+        assert!(set.runs[0].x > set.runs[1].x, "{} {}", set.runs[0].x, set.runs[1].x);
+        assert!((set.runs[0].x + set.runs[0].w - 350.).abs() < 0.5);
     }
 }
