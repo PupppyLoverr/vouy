@@ -130,6 +130,7 @@ pub struct Book<'a> {
     done: HashMap<(usize, usize), Result<f64, &'static str>>,
     busy: Vec<(usize, usize)>,
     deep: usize,
+    cut: Option<(usize, usize)>,
 }
 
 enum Val {
@@ -139,7 +140,7 @@ enum Val {
 
 impl<'a> Book<'a> {
     pub fn new(text: &'a [Vec<String>]) -> Self {
-        Self { text, done: HashMap::new(), busy: Vec::new(), deep: 0 }
+        Self { text, done: HashMap::new(), busy: Vec::new(), deep: 0, cut: None }
     }
 
     fn raw(&self, r: usize, c: usize) -> &str {
@@ -156,18 +157,42 @@ impl<'a> Book<'a> {
                 return Err("#CYCLE");
             }
             if self.busy.len() >= 128 {
+                self.cut.get_or_insert((r, c));
                 return Err("#REF!");
             }
             self.busy.push((r, c));
             let v = self.formula(f);
             self.busy.pop();
-            self.done.insert((r, c), v);
+            if self.cut.is_none() {
+                self.done.insert((r, c), v);
+            }
             return v.map(Some);
         }
         Ok(number(&raw))
     }
 
+    fn settle(&mut self, r: usize, c: usize) {
+        let mut todo = vec![(r, c)];
+        while let Some(&(r, c)) = todo.last() {
+            self.cut = None;
+            let _ = self.value(r, c);
+            match self.cut.take() {
+                None => {
+                    todo.pop();
+                }
+                Some(x) if todo.contains(&x) => {
+                    self.done.insert(x, Err("#CYCLE"));
+                }
+                Some(x) if todo.len() >= 4096 => {
+                    self.done.insert(x, Err("#REF!"));
+                }
+                Some(x) => todo.push(x),
+            }
+        }
+    }
+
     pub fn shown(&mut self, r: usize, c: usize) -> String {
+        self.settle(r, c);
         let raw = self.raw(r, c).to_string();
         if raw.starts_with('=') {
             match self.value(r, c) {
@@ -368,7 +393,18 @@ mod tests {
         assert_eq!((s[0][0].as_str(), s[0][1].as_str()), ("#ERROR", "#ERROR"));
         let chain: Vec<Vec<String>> = (0..20_000).map(|r| vec![format!("=A{}", r + 2)]).collect();
         let s = std::thread::Builder::new().stack_size(512 << 10).spawn(move || work(&chain)).unwrap().join().unwrap();
-        assert_eq!(s[0][0], "#REF!");
+        assert_eq!(s[0][0], "0");
         assert_eq!(parse_cell(&"Z".repeat(40)), None);
+    }
+
+    #[test]
+    fn a_long_running_total_still_adds_up() {
+        let n = 3000;
+        let up: Vec<Vec<String>> = (0..n).map(|r| vec!["1".to_string(), if r + 1 == n { "=A1".to_string() } else { format!("=B{}+A{}", r + 2, r + 1) }]).collect();
+        let s = std::thread::Builder::new().stack_size(512 << 10).spawn(move || work(&up)).unwrap().join().unwrap();
+        assert_eq!(s[0][1], n.to_string());
+        let ring: Vec<Vec<String>> = (0..300).map(|r| vec![format!("=A{}", (r + 1) % 300 + 1)]).collect();
+        let s = work(&ring);
+        assert!(s.iter().all(|r| r[0].starts_with('#')), "{:?}", &s[..3]);
     }
 }
