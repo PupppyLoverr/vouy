@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::look;
-use crate::app::{Attached, Cmd, Cx, How, LIGHT, Screen, Theme, WebStep};
+use crate::app::{Attached, Cmd, Cx, DARK, How, LIGHT, Screen, Theme, WebStep};
 use crate::kit::{self, EDGE, Tab};
 use crate::ui::{Node, On, Said, Web, act, center, col, div, icon, input, row, scroll, text};
 
@@ -42,12 +42,13 @@ pub struct Browser {
     typing: Option<String>,
     console: Vec<Said2>,
     picking: bool,
+    night: bool,
     rev: u32,
     broke: Option<(String, i32)>,
 }
 
 pub enum Heard {
-    Page { url: String, title: String, loading: bool, back: bool, forward: bool },
+    Page { url: String, title: String, loading: bool, back: bool, forward: bool, night: bool },
     Broke { url: String, code: i32 },
     Console { level: String, text: String },
     Part { path: String, text: String },
@@ -58,7 +59,7 @@ pub fn heard(s: &Said) -> Heard {
     match s.web {
         Web::Page => {
             let n = s.n as u8;
-            Heard::Page { url: s.text.clone(), title: s.more.clone(), loading: s.on, back: n & 1 == 1, forward: n & 2 == 2 }
+            Heard::Page { url: s.text.clone(), title: s.more.clone(), loading: s.on, back: n & 1 == 1, forward: n & 2 == 2, night: n & 4 == 4 }
         }
         Web::Broke => Heard::Broke { url: s.text.clone(), code: s.n as i32 },
         Web::Console => Heard::Console { level: s.more.clone(), text: s.text.clone() },
@@ -105,7 +106,7 @@ fn demo_html() -> String {
         format!(
             "<!doctype html><html><head><meta name=viewport content=\"width=device-width\"><style>\
             html{{height:100%}}body{{margin:0;height:100%;display:flex;flex-direction:column;background:#f7f3ec;color:#1b1a18;font-family:Geist,-apple-system,system-ui,sans-serif;font-size:16px;line-height:24px;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden}}\
-            header{{display:flex;justify-content:space-between;align-items:center;padding:111px 24px 0}}header span{{font-weight:500}}\
+            header{{display:flex;justify-content:space-between;align-items:center;padding:8px 24px 0}}header span{{font-weight:500}}\
             header b{{font-size:18px;font-weight:600;letter-spacing:-.02em}}\
             main{{padding:32px 24px 0}}\
             h1{{margin:0;font-size:40px;line-height:43px;font-weight:600;letter-spacing:-.035em}}\
@@ -134,6 +135,7 @@ impl Browser {
             typing: None,
             console: Vec::new(),
             picking: false,
+            night: false,
             rev: 0,
             broke: None,
         }
@@ -162,14 +164,14 @@ impl Browser {
 
     fn page(&mut self, cx: &mut Cx, s: &Said) {
         match heard(s) {
-            Heard::Page { url, title, loading, back, forward } => {
+            Heard::Page { url, title, loading, back, forward, night } => {
                 if url != self.shown {
                     self.console.clear();
                 }
                 if loading {
                     self.broke = None;
                 }
-                (self.shown, self.title, self.loading, self.back, self.forward) = (url, title, loading, back, forward);
+                (self.shown, self.title, self.loading, self.back, self.forward, self.night) = (url, title, loading, back, forward, night);
             }
             Heard::Broke { url, code } => {
                 self.loading = false;
@@ -248,11 +250,15 @@ impl Browser {
 
 impl Screen for Browser {
     fn dark(&self, _: &crate::app::App) -> bool {
-        false
+        self.night && self.broke.is_none()
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
-        let lt = if cx.t.dark { LIGHT } else { cx.t };
+        let lt = match (self.night && self.broke.is_none(), cx.t.dark) {
+            (true, false) => DARK,
+            (false, true) => LIGHT,
+            _ => cx.t,
+        };
         let t = cx.t;
         let here = cx.here();
         let demo = cx.demo();
@@ -465,7 +471,8 @@ mod tests {
     #[test]
     fn page_events_are_told_apart() {
         let s = Said { text: "http://localhost:3000/".into(), more: "error".into(), on: false, n: 1., ..Default::default() };
-        assert!(matches!(heard(&s), Heard::Page { back: true, forward: false, .. }));
+        assert!(matches!(heard(&s), Heard::Page { back: true, forward: false, night: false, .. }));
+        assert!(matches!(heard(&Said { n: 6., ..s }), Heard::Page { back: false, forward: true, night: true, .. }));
         assert!(matches!(heard(&Said { web: Web::Page, ..Default::default() }), Heard::Page { .. }));
         let s = Said { text: "boom".into(), more: "error".into(), web: Web::Console, ..Default::default() };
         assert!(matches!(heard(&s), Heard::Console { .. }));

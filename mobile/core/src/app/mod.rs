@@ -764,9 +764,9 @@ impl App {
                 said.text = text;
                 On::Scan
             }
-            Did::Page { url, title, loading, back, forward } => {
+            Did::Page { url, title, loading, back, forward, night } => {
                 (said.text, said.more, said.on) = (url, title, loading);
-                said.n = f32::from(u8::from(back) + 2 * u8::from(forward));
+                said.n = f32::from(u8::from(back) + 2 * u8::from(forward) + 4 * u8::from(night));
                 On::Page
             }
             Did::Broke { url, code } => {

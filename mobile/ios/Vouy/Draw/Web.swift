@@ -24,6 +24,8 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var loaded = ""
     var ready = false
     var waiting = false
+    var night = false
+    var tint: NSKeyValueObservation?
 
     override var sort: Sort { .web }
     override var catches: Bool { true }
@@ -122,6 +124,14 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
             place = proxy
             let w = make(proxy: proxy, pass: pass, pin: sure)
             web = w
+            night = false
+            tint = w.observe(\.underPageBackgroundColor) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let now = self.web, self.shade(now) != self.night else { return }
+                    self.night = self.shade(now)
+                    self.page(now.isLoading)
+                }
+            }
             net = key
             loaded = ""
             slot(3, w)
@@ -133,7 +143,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
             w.scrollView.verticalScrollIndicatorInsets = insets
         }
         w.overrideUserInterfaceStyle = dark ? .dark : .light
-        w.underPageBackgroundColor = dark ? .black : .white
+        if padTop == 0 { w.underPageBackgroundColor = dark ? .black : .white }
         let want = "\(url)#\(rev)#\(html?.hashValue ?? 0)"
         guard want != loaded else { return }
         loaded = want
@@ -178,9 +188,26 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    func reach(_ w: WKWebView) {
+        guard w.scrollView.contentInset.top > 0, w.url?.isFileURL != true else { return }
+        w.isOpaque = true
+        w.underPageBackgroundColor = nil
+    }
+
+    func shade(_ w: WKWebView) -> Bool {
+        guard w.isOpaque, let color = w.underPageBackgroundColor else { return false }
+        var r: CGFloat = 1
+        var g: CGFloat = 1
+        var b: CGFloat = 1
+        var a: CGFloat = 1
+        guard color.resolvedColor(with: w.traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a), a > 0.5 else { return false }
+        return r * 0.3 + g * 0.6 + b * 0.1 < 0.45
+    }
+
     func page(_ loading: Bool) {
         guard let n = item, let w = web else { return }
-        surface?.did(n.id, .page(url: w.url?.absoluteString ?? "", title: w.title ?? "", loading: loading, back: w.canGoBack, forward: w.canGoForward))
+        if !loading { night = shade(w) }
+        surface?.did(n.id, .page(url: w.url?.absoluteString ?? "", title: w.title ?? "", loading: loading, back: w.canGoBack, forward: w.canGoForward, night: night))
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -188,6 +215,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        reach(webView)
         page(true)
     }
 

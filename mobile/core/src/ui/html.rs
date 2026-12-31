@@ -277,9 +277,10 @@ fn one(item: &Item, kids: &HashMap<u64, Vec<Arc<Item>>>, place: &Place, out: &mu
             let (x, y) = if *axis == super::out::Axis::Across { (at, 0.) } else { (0., at) };
             _ = write!(inner, "<div style=\"position:absolute;left:{}px;top:{}px;width:{cw}px;height:{ch}px\">", -x, -y);
         }
-        Kind::Web { html, .. } => {
+        Kind::Web { html, pad_top, pad_bottom, .. } => {
             if let Some(h) = html {
-                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(h).replacen("&lt;head>", "&lt;head><vouy-fonts>", 1));
+                let room = format!("&lt;head><vouy-fonts>&lt;style>html{{padding:{pad_top}px 0 {pad_bottom}px!important}}&lt;/style>");
+                _ = write!(inner, "<iframe srcdoc=\"{}\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\"></iframe>", esc(h).replacen("&lt;head>", &room, 1));
             }
         }
         Kind::Camera { .. } => css.push_str("background-color:#0b0b0c;"),
