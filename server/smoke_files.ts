@@ -92,5 +92,18 @@ need(!(await call("files.find", { q: "topsecret", path: name })).texts.length, "
 need(!JSON.stringify(await call("git.diff", { path: name, file: "notes.txt" })).includes("topsecret"), "a link out of the project is not shown in a diff");
 need((await call("files.read", { path: `${name}/notes.txt` })).error, "a link out of the project can't be opened");
 need((await call("files.rename", { path: `${name}/notes.txt`, name: "links.txt" })).path?.endsWith("links.txt"), "a link is renamed itself");
+const big = new Uint8Array(1_500_000).map((_, i) => (i * 7) % 251);
+const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+const one = await call("files.upload", { cwd: `${path}/src`, name: "photo.heic", size: big.length, at: 0, data: b64(big.subarray(0, 1 << 20)) });
+need(one.upload && one.got === 1 << 20 && one.done === false, `the first part of a picture arrives: ${JSON.stringify(one).slice(0, 200)}`);
+const two = await call("files.upload", { cwd: path, upload: one.upload, name: "photo.heic", size: big.length, at: one.got, data: b64(big.subarray(one.got)) });
+need(two.done && two.got === big.length && two.path.endsWith(`${name}/.vouy/uploads/photo.heic`), `the upload finishes in the hidden folder: ${two.path}`);
+need(Buffer.compare(Buffer.from(await Bun.file(two.path).arrayBuffer()), Buffer.from(big)) === 0, "the file on the server is the same");
+need((await call("files.upload", { cwd: path, upload: one.upload, name: "x", size: 3, at: 0, data: "eHl6" })).error?.includes("not there anymore"), "a finished upload can't be added to");
+need((await call("files.upload", { cwd: path, name: "film.mov", size: 70_000_000, at: 0, data: "" })).error === "This file is over 64 MB, too big to send from the phone.", "a file over 64 MB is refused plainly");
+need((await call("files.upload", { cwd: "/etc", name: "x", size: 1, at: 0, data: "eA==" })).error, "uploads outside the projects are refused");
+Bun.spawnSync(["git", "init", "-q"], { cwd: path });
+const status = new TextDecoder().decode(Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: path }).stdout);
+need(!status.includes(".vouy/uploads"), "git ignores the uploads folder");
 console.log("All good");
 process.exit(0);

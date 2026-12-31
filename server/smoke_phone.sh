@@ -50,7 +50,7 @@ f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(45)' "$r/data/
         tides) args+=("$home" "$VOUY_ENGINE" "$r/model.log") ;;
         accounts) args+=("$home" "$server" "$r/model.log" "$VOUY_PROVIDER_URL") ;;
         imports) args+=("$home" "$r/work") ;;
-        machine) args+=("$(invite)") ;;
+        machine) args+=("$(invite)" "$r/data") ;;
         hub) args+=("$server" remove smoke-hub) ;;
         knows)
           python3 smoke_oauth.py $((7700 + n)) > /dev/null 2>&1 & pids+=($!)

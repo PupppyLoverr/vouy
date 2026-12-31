@@ -53,6 +53,16 @@ if (!mac) {
   console.log("   simulators:", JSON.stringify(list.sims));
 }
 need((await a.call("sims.tap", { sim: "ios:--help", x: 0.5, y: 0.5 })).error === "That simulator is not known.", "a made-up id is refused");
+need((await a.call("sims.swipe", { sim: "ios:--help", x: 0.5, y: 0.8, x2: 0.5, y2: 0.2 })).error === "That simulator is not known.", "a swipe on a made-up id is refused");
+need((await a.call("sims.rotate", { sim: "android:emulator-5554", turn: "sideways" })).error === "Turn it up, left, right or down.", "only real turns are taken");
+if (!mac) {
+  need((await a.call("sims.rotate", { sim: "ios:6F1C0000-0000-0000-0000-000000000000", turn: "left" })).error?.includes("Mac"), "turning an iPhone simulator asks for a Mac");
+  need((await a.call("sims.swipe", { sim: "ios:6F1C0000-0000-0000-0000-000000000000", x: 0.5, y: 0.8, x2: 0.5, y2: 0.2 })).error, "a swipe on an iPhone simulator off a Mac says why not");
+}
+mkdirSync(`${work}/umbrella/ios`, { recursive: true });
+need((await a.call("sims.watch", { sim: "android:emulator-5554", seconds: 0, cwd: "/etc" })).error, "a simulator can only be tied to a project");
+need((await a.call("sims.watch", { sim: "android:emulator-5554", seconds: 0, cwd: `${work}/umbrella/ios` })).watching === 0, "a simulator is tied to the project it was opened from");
+need((await a.call("sims.list")).sims.every((s: any) => "project" in s && "cwd" in s), "every row says its project, or null");
 need((await a.call("sims.watch", { sim: "android:emulator-5554", seconds: 0 })).watching === 0, "watching can be stopped");
 need((await a.call("sims.open", { sim: "android:emulator-5554", url: "javascript:alert(1)" })).error, "only web addresses open");
 const phone = list.sims.find((s: any) => s.on);

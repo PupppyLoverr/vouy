@@ -22,6 +22,7 @@ const model = Bun.serve({
     const words = text(last);
     const all = r.messages.map(text).join("\n");
     const names = (r.tools ?? []).map((t: any) => t.function.name);
+    if (last.role === "tool" && words.includes("FAIL-AFTER")) return Response.json({ error: { message: "Bad request", type: "invalid_request_error" } }, { status: 400 });
     if (last.role === "user" && words.includes("FAIL-NOW")) return Response.json({ error: { message: "Cannot find module d3-scale", type: "invalid_request_error" } }, { status: 400 });
     const chunks: string[] = [];
     const ev = (delta: object, finish: string | null = null) => chunks.push(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", model: "fake-1", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
@@ -146,13 +147,26 @@ await nap(2500);
 const index = readFileSync(`${root}/data/home/.vouy/sessions/v2/index.jsonl`, "utf8");
 need(index.includes(`"op":"del"`) && index.includes(side.side), "a closed side chat leaves no task behind");
 
-await turn("FAIL-NOW please");
+await turn("RUN:echo Error: Cannot find module d3-scale FAIL-AFTER:END", (i) => i.choices.find((c: any) => c.kind === "allow_once").id);
 await nap(800);
 let needs = await a.call("sessions.needs");
 const failed = needs.items.find((i: any) => i.kind === "failed" && i.session === session);
 need(failed && failed.why, `a failed turn shows in the inbox with why ${JSON.stringify(failed)}`);
 row = (await a.call("list")).sessions.find((s: any) => s.session === session);
 need(row.why, "the list row says why it failed");
+need(failed.fix?.label === "Install it" && failed.fix.prompt.includes("d3-scale"), `a missing package offers to install it ${JSON.stringify(failed.fix)}`);
+const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: path });
+git("init", "-q"); git("add", "."); git("commit", "-qm", "first");
+writeFileSync(`${path}/todo.txt`, "// TODO: keep the place after login\n");
+let t0 = Date.now();
+const ideas = await a.call("sessions.ideas");
+const took = Date.now() - t0;
+const kinds = ideas.ideas.map((i: any) => i.kind);
+need(kinds.includes("failed") && kinds.includes("changes") && kinds.includes("todo") && ideas.ideas.length <= 4, `ideas come from what the server knows: ${JSON.stringify(ideas.ideas.map((i: any) => [i.title, i.sub]))}`);
+need(ideas.ideas.find((i: any) => i.kind === "todo").sub === "aurora, keep the place after login", "the TODO idea quotes the file");
+t0 = Date.now();
+await a.call("sessions.ideas");
+need(took < 1500 && Date.now() - t0 < 300, `ideas are fast (${took} ms, then ${Date.now() - t0} ms from the cache)`);
 await a.call("sessions.dismiss", { session });
 need(!(await a.call("sessions.needs")).items.some((i: any) => i.kind === "failed"), "a failure can be dismissed");
 

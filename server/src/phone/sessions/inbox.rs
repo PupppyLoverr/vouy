@@ -107,7 +107,8 @@ pub fn ended_line(owner: &str, session: &str, cwd: &str, title: Option<&str>, go
             None => "Finished".to_string(),
         }, None),
     };
-    json!({"owner": owner, "at": now(), "session": session, "title": title, "project": project(cwd), "cwd": cwd, "what": what, "text": text, "code": null, "seconds": turn.seconds, "files": turn.files, "why": why})
+    let hint = turn.hint.as_deref().filter(|_| what == "failed").and_then(missing).map(|m| m.unwrap_or_default());
+    json!({"owner": owner, "at": now(), "session": session, "title": title, "project": project(cwd), "cwd": cwd, "what": what, "text": text, "code": null, "seconds": turn.seconds, "files": turn.files, "why": why, "missing": hint})
 }
 
 pub fn page(all: &[Value], owner: &str, what: Option<&str>, before: Option<u64>) -> Value {
@@ -126,6 +127,7 @@ pub fn page(all: &[Value], owner: &str, what: Option<&str>, before: Option<u64>)
         if let Some(o) = i.as_object_mut() {
             o.remove("owner");
             o.remove("cwd");
+            o.remove("missing");
         }
     }
     json!({"items": items, "more": more})
@@ -152,7 +154,8 @@ pub fn missing(why: &str) -> Option<Option<String>> {
     }
     for mark in ["cannot find module", "cannot find package", "could not find package", "package not found", "module not found", "modulenotfounderror"] {
         if let Some(i) = low.find(mark) {
-            return Some(quoted(&why[i..]));
+            let next = why.get(i + mark.len()..).and_then(|r| r.split_whitespace().next()).map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '@'));
+            return Some(quoted(&why[i..]).or_else(|| next.filter(|w| !w.starts_with("no")).and_then(good_name)));
         }
     }
     if let Some(i) = low.find("command not found:") {
@@ -167,9 +170,10 @@ pub fn missing(why: &str) -> Option<Option<String>> {
     None
 }
 
-pub fn fix_for(why: Option<&str>) -> Value {
+pub fn fix_for(why: Option<&str>, seen: Option<&str>) -> Value {
     let Some(why) = why.map(str::trim).filter(|w| !w.is_empty()) else { return Value::Null };
-    match missing(why) {
+    let found = missing(why).or_else(|| seen.map(|s| Some(s.to_string()).filter(|s| !s.is_empty())));
+    match found {
         Some(Some(name)) => json!({"label": "Install it", "prompt": format!("It stopped because {name} is missing. Install {name} the way this project installs its packages, then try again.")}),
         Some(None) => json!({"label": "Install it", "prompt": format!("It stopped because something is missing: {why} Install what is missing the way this project installs its packages, then try again.")}),
         None => json!({"label": "Try again", "prompt": format!("It stopped with this problem: {why} Try again.")}),
@@ -188,7 +192,7 @@ pub fn failures(all: &[Value], owner: &str, dismissed: &Value, since: u64) -> Ve
             let at = l["at"].as_u64().unwrap_or(0);
             at >= since && dismissed[l["session"].as_str().unwrap_or_default()].as_u64().is_none_or(|d| d < at)
         })
-        .map(|l| json!({"kind": "failed", "run": null, "session": l["session"], "title": l["title"], "project": l["project"], "cwd": l["cwd"], "what": "It stopped with a problem", "why": l["why"], "fix": fix_for(l["why"].as_str()), "at": l["at"]}))
+        .map(|l| json!({"kind": "failed", "run": null, "session": l["session"], "title": l["title"], "project": l["project"], "cwd": l["cwd"], "what": "It stopped with a problem", "why": l["why"], "fix": fix_for(l["why"].as_str(), l["missing"].as_str()), "at": l["at"]}))
         .collect();
     out.sort_by_key(|v| std::cmp::Reverse(v["at"].as_u64().unwrap_or(0)));
     out
@@ -207,13 +211,19 @@ mod tests {
     fn missing_packages_get_installed_and_the_rest_tried_again() {
         assert_eq!(missing("ModuleNotFoundError: No module named 'pandas'"), Some(Some("pandas".into())));
         assert_eq!(missing("Error: Cannot find module \"@vitejs/plugin-react\""), Some(Some("@vitejs/plugin-react".into())));
+        assert_eq!(missing("Cannot find module d3-scale"), Some(Some("d3-scale".into())));
         assert_eq!(missing("sh: 1: pnpm: command not found"), Some(Some("pnpm".into())));
         assert_eq!(missing("zsh: command not found: cargo-nextest"), Some(Some("cargo-nextest".into())));
         assert_eq!(missing("The engine stopped."), None);
-        assert_eq!(fix_for(Some("No module named 'pandas'"))["label"], "Install it");
-        assert!(fix_for(Some("No module named 'pandas'"))["prompt"].as_str().unwrap().contains("pandas"));
-        assert_eq!(fix_for(Some("The provider said no."))["label"], "Try again");
-        assert!(fix_for(None).is_null() && fix_for(Some(" ")).is_null());
+        assert_eq!(fix_for(Some("No module named 'pandas'"), None)["label"], "Install it");
+        assert!(fix_for(Some("No module named 'pandas'"), None)["prompt"].as_str().unwrap().contains("pandas"));
+        assert_eq!(fix_for(Some("The provider said no."), None)["label"], "Try again");
+        assert!(fix_for(Some("Invalid request"), Some("d3-scale"))["prompt"].as_str().unwrap().contains("Install d3-scale"));
+        assert_eq!(fix_for(Some("Invalid request"), Some(""))["label"], "Install it");
+        assert!(fix_for(None, None).is_null() && fix_for(Some(" "), None).is_null());
+        let turn = store::Turn { hint: Some("Error: Cannot find module 'left-pad'".into()), why: Some("Invalid request".into()), ..Default::default() };
+        let line = ended_line("", "s", "/w/a", None, &Ok(json!({})), &turn);
+        assert_eq!(line["missing"], "left-pad");
     }
 
     #[test]

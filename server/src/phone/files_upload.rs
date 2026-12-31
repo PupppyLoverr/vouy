@@ -102,13 +102,13 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     }
     let dir = ready(&project)?;
     let me = super::super::studio::stamp(format!("o:{owner}").as_bytes());
-    let id = match ask["id"].as_str() {
+    let id = match ask["upload"].as_str() {
         Some(id) if good_id(id) => id.to_string(),
         Some(_) => return Err("That upload is not there anymore. Send the file again.".into()),
         None => new_id()?,
     };
     let part = dir.join(format!(".part-{me}-{id}"));
-    if ask["id"].is_string() && !part.is_file() {
+    if ask["upload"].is_string() && !part.is_file() {
         return Err("That upload is not there anymore. Send the file again.".into());
     }
     let data = base64::engine::general_purpose::STANDARD.decode(ask["data"].as_str().unwrap_or_default()).map_err(|_| "Part of the file came broken. Send it again.".to_string())?;
@@ -119,7 +119,7 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     let have = f.metadata().map(|m| m.len()).unwrap_or(0);
     let from = ask["at"].as_u64().unwrap_or(0);
     if from != have {
-        return Ok(json!({"id": id, "got": have, "size": size, "done": false, "path": null}));
+        return Ok(json!({"upload": id, "got": have, "size": size, "done": false, "path": null}));
     }
     if have + data.len() as u64 > size {
         let _ = std::fs::remove_file(&part);
@@ -128,7 +128,7 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     f.write_all(&data).map_err(|_| "The server could not save the file. Its disk may be full.".to_string())?;
     let got = have + data.len() as u64;
     if got < size {
-        return Ok(json!({"id": id, "got": got, "size": size, "done": false, "path": null}));
+        return Ok(json!({"upload": id, "got": got, "size": size, "done": false, "path": null}));
     }
     drop(f);
     let name = clean_name(ask["name"].as_str().unwrap_or_default());
@@ -136,7 +136,7 @@ pub fn answer(at: &Place, owner: &str, ask: &Value) -> Answer {
     std::fs::rename(&part, &to).map_err(|_| "The server could not save the file.".to_string())?;
     sweep(&dir, SystemTime::now());
     let shown = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
-    Ok(json!({"id": id, "got": got, "size": size, "done": true, "path": to.to_string_lossy(), "name": shown}))
+    Ok(json!({"upload": id, "got": got, "size": size, "done": true, "path": to.to_string_lossy(), "name": shown}))
 }
 
 #[cfg(test)]
@@ -156,11 +156,11 @@ mod tests {
         let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
         let first = put(&at, json!({"cwd": top.join("work/aurora/src").to_string_lossy(), "name": "../photo.jpg", "size": 6, "at": 0, "data": b64(b"abc")})).unwrap();
         assert_eq!((first["got"].as_u64(), first["done"].as_bool()), (Some(3), Some(false)));
-        let id = first["id"].as_str().unwrap().to_string();
-        let again = put(&at, json!({"cwd": "aurora", "id": id, "size": 6, "at": 0, "data": b64(b"abc")})).unwrap();
+        let id = first["upload"].as_str().unwrap().to_string();
+        let again = put(&at, json!({"cwd": "aurora", "upload": id, "size": 6, "at": 0, "data": b64(b"abc")})).unwrap();
         assert_eq!(again["got"], 3);
-        assert!(answer(&at, "u2", &json!({"cwd": "aurora", "id": id, "size": 6, "at": 3, "data": b64(b"def")})).is_err());
-        let done = put(&at, json!({"cwd": "aurora", "id": id, "name": "../photo.jpg", "size": 6, "at": 3, "data": b64(b"def")})).unwrap();
+        assert!(answer(&at, "u2", &json!({"cwd": "aurora", "upload": id, "size": 6, "at": 3, "data": b64(b"def")})).is_err());
+        let done = put(&at, json!({"cwd": "aurora", "upload": id, "name": "../photo.jpg", "size": 6, "at": 3, "data": b64(b"def")})).unwrap();
         assert_eq!(done["done"], true);
         assert_eq!(done["name"], "photo.jpg");
         let real = top.join("work/aurora").canonicalize().unwrap();
