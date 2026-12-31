@@ -23,6 +23,7 @@ import UIKit
         ears.phone = self
         notes.phone = self
         picker.phone = self
+        live.phone = self
     }
 
     func owns(_ cmd: Cmd) -> Bool {

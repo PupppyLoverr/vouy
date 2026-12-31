@@ -28,6 +28,25 @@ pub fn take_type_next() -> bool {
     TYPE_NEXT.swap(false, Ordering::Relaxed)
 }
 
+pub fn busiest(app: &mut App) -> serde_json::Value {
+    use serde_json::json;
+    if app.here().is_empty() {
+        return json!(null);
+    }
+    let got = app.get::<data::Crew>("crew.list", json!({}));
+    let Some(m) = got.data.as_ref().and_then(|c| c.mates.iter().find(|m| m.busy())) else { return json!(null) };
+    let id = look::key(&m.id);
+    let simple = app.style().crew == crate::app::CrewStyle::Simple;
+    let picture = match (simple, m.ready && kit::known_crew(id)) {
+        (true, _) => String::new(),
+        (_, true) => format!("asset:crew-{id}"),
+        _ => look::small_src(&m.fur, m.hats.head.as_ref()),
+    };
+    let tint = if simple { look::colour(m) } else { kit::crew_back(if m.ready { id } else { "" }, true) };
+    let line = m.doing.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "Working".into());
+    json!({"name": m.name, "picture": picture, "line": line, "tint": format!("{:06x}", tint.0 >> 8), "link": format!("vouy://crew/{id}")})
+}
+
 pub fn build(route: &Route) -> Option<Box<dyn Screen>> {
     Some(match route {
         Route::Crew => Box::new(list::CrewList::default()),
