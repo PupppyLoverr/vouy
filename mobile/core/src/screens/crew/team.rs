@@ -49,7 +49,8 @@ pub fn leg_mood(state: &str) -> Option<Mood> {
         "done" => Some(Mood::Done),
         "working" => Some(Mood::Work),
         "blocked" | "failed" => Some(Mood::Fail),
-        "stopped" | "unsure" => Some(Mood::Need),
+        "stopped" => Some(Mood::Idle),
+        "unsure" => Some(Mood::Need),
         _ => None,
     }
 }
@@ -469,5 +470,6 @@ mod tests {
         assert_eq!(l.len(), 3);
         assert_eq!(leg_mood("next"), None);
         assert!(matches!(leg_mood("done"), Some(Mood::Done)));
+        assert!(matches!(leg_mood("stopped"), Some(Mood::Idle)), "a teammate you stopped does not say it needs you");
     }
 }

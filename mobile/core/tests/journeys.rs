@@ -380,7 +380,10 @@ impl Person {
             .into_iter()
             .flat_map(|c| c.list())
             .filter(|i| i.acts & (act::TAP | act::HOLD) != 0 || matches!(i.kind, Kind::Toggle { .. } | Kind::Input { .. }))
-            .map(|i| i.label.clone())
+            .map(|i| match &i.kind {
+                Kind::Input { hint, .. } if i.label.is_empty() => format!("[{hint}]"),
+                _ => i.label.clone(),
+            })
             .filter(|l| !l.is_empty())
             .collect()
     }
@@ -881,4 +884,135 @@ fn j04_answer_from_needs_and_from_two_phones_at_once() {
 fn row_state(p: &Person, id: &str) -> Option<TaskState> {
     let session = p.app.task(id).and_then(|t| t.session_id()).unwrap_or_else(|| id.rsplit('/').next().unwrap_or_default().to_string());
     p.app.tasks().iter().find(|r| r.id.ends_with(&format!("/{session}"))).map(|r| r.state)
+}
+
+fn asked_model(rig: &Rig, words: &str) -> usize {
+    rig.model_log().lines().filter(|l| serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["last"]["role"] == "user" && v["last"]["content"].to_string().contains(words))).count()
+}
+
+fn offline(p: &Person) -> bool {
+    p.app.servers().iter().all(|s| s.line != Connection::Online)
+}
+
+#[test]
+fn j05_the_network_goes_away_in_the_middle_of_an_answer() {
+    let Some((_l, rig, phone, dir)) = begin("the network goes away") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("a slow answer");
+    let id = start_task(&mut p, "SLOW one, please");
+    let working = p.until(Duration::from_secs(10), |p| state(p, &id) == Some(TaskState::Working));
+    p.check(working, "the task works");
+    let first = asked_model(&rig, "SLOW one");
+    p.step("the network goes away");
+    rig.net.down();
+    let away = p.until(Duration::from_secs(20), |p| offline(p));
+    p.check(away, "the phone sees the network go");
+    p.step("write while offline");
+    p.typ("Tell Vouy more", "Written while away");
+    p.tap("Send");
+    p.see("Written while away", 2);
+    p.until(Duration::from_secs(6), |_| false);
+    p.step("the network comes back");
+    rig.net.back();
+    p.online(30);
+    let answered = p.until(Duration::from_secs(30), |p| p.words().matches("done: hello").count() >= 2 && state(p, &id) == Some(TaskState::Idle));
+    p.check(answered, "both answers are there");
+    p.check(asked_model(&rig, "SLOW one") == first, "the first message is not sent twice");
+    let n = asked_model(&rig, "Written while away");
+    p.check(n == 1, &format!("the message written offline goes once, not {n} times"));
+    p.check(p.words().matches("Written while away").count() == 1, "it shows once");
+    p.check(!p.words().contains("Not sent"), "nothing is left unsent");
+    p.done("the network goes away");
+}
+
+#[test]
+fn j06_the_server_restarts_in_the_middle() {
+    let Some((_l, mut rig, phone, dir)) = begin("the server restarts") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("a long answer");
+    let id = start_task(&mut p, "HOLD this one");
+    let working = p.until(Duration::from_secs(10), |p| state(p, &id) == Some(TaskState::Working));
+    p.check(working, "the task works");
+    p.step("the server goes down");
+    rig.kill_server();
+    let away = p.until(Duration::from_secs(20), |p| offline(p));
+    p.check(away, "the phone sees the server go");
+    p.typ("Tell Vouy more", "Half a thought");
+    p.step("the server comes back");
+    rig.start();
+    p.online(30);
+    let settled = p.until(Duration::from_secs(20), |p| state(p, &id).is_some_and(|s| s != TaskState::Working));
+    p.check(settled, "the cut turn does not spin forever");
+    p.see("HOLD this one", 5);
+    p.see("Half a thought", 2);
+    p.step("send again");
+    p.typ("Tell Vouy more", "Say hello now");
+    p.tap("Send");
+    let replied = p.until(Duration::from_secs(30), |p| p.words().contains("done: hello") && state(p, &id) == Some(TaskState::Idle));
+    p.check(replied, "the task works again after the restart");
+    p.home();
+    p.tap("Tasks");
+    let listed = p.until(Duration::from_secs(10), |p| p.labels().iter().filter(|l| l.ends_with(", aurora")).count() == 1);
+    p.check(listed, "the task is listed once after the restart");
+    p.done("the server restarts");
+}
+
+#[test]
+fn j07_the_crew() {
+    let Some((_l, rig, phone, dir)) = begin("the crew") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("talk to one teammate");
+    p.tap("Crew");
+    p.show("crew");
+    p.see("Scout", 10);
+    p.tap("Scout");
+    p.show("scout");
+    p.typ("Message Scout", "Hi Scout, any news?");
+    p.tap("Send");
+    p.see("Hi Scout, any news?", 10);
+    p.see("done:", 30);
+    p.show("scout answered");
+    p.swipe_away();
+    p.step("talk to the whole crew");
+    p.tap("Everyone");
+    p.typ("Message everyone", "Standup in five");
+    p.tap("Send");
+    p.see("Standup in five", 10);
+    p.until(Duration::from_secs(8), |_| false);
+    p.show("everyone");
+    p.swipe_away();
+    p.step("make a new teammate");
+    p.tap("New teammate");
+    p.typ("Name", "Pixel");
+    p.typ("Job", "Draws icons");
+    p.step("give it a look");
+    p.tap("Pink");
+    p.tap("Beret");
+    p.tap("Add to the crew");
+    let made = p.until(Duration::from_secs(10), |p| p.app.top_route() == Some(Route::Chat("pixel".into())));
+    p.check(made, "the new teammate opens");
+    let saved = fs::read_dir(rig.home().join(".vouy")).ok().into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().contains("crew"));
+    p.check(saved, "the teammate is kept on the server");
+    p.step("let it work");
+    p.tap("About Pixel");
+    p.show("about");
+    p.tap("Give a task");
+    p.typ("What should the crew do?", "HOLD, then draw a new app icon");
+    p.tap("Add Maker");
+    p.tap("Project, Choose");
+    p.tap("aurora");
+    p.tap("Start");
+    let opened = p.until(Duration::from_secs(10), |p| matches!(p.app.top_route(), Some(Route::Team(_))));
+    p.check(opened, "the crew task opens");
+    p.see("draw a new app icon", 5);
+    let busy = p.until(Duration::from_secs(10), |p| p.words().contains("Pixel") && !p.words().contains("Done."));
+    p.check(busy, "the crew is at work");
+    p.step("stop the crew");
+    p.tap("Stop");
+    p.see("You stopped it.", 10);
+    let calm = p.until(Duration::from_secs(5), |p| !p.labels().iter().any(|l| l.contains("Needs you")));
+    p.check(calm, "nobody says it needs you after you stopped the crew");
+    p.until(Duration::from_secs(3), |_| false);
+    p.check(p.words().contains("You stopped it."), "the crew stays stopped");
+    p.done("the crew");
 }

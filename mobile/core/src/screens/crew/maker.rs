@@ -135,7 +135,7 @@ fn field(t: &crate::app::Theme, label: &str, value: &str, hint: &str, f: fn(&mut
         .px(18.)
         .text_size(17.)
         .child(text(label.to_string()).w(64.).shrink0().color(t.muted))
-        .child(input(value.to_string(), hint.to_string()).flex1().font(17., 24.).typed(move |s: &mut Maker, _cx, w| f(s, w)))
+        .child(input(value.to_string(), hint.to_string()).say(label).flex1().font(17., 24.).typed(move |s: &mut Maker, _cx, w| f(s, w)))
 }
 
 impl Screen for Maker {
