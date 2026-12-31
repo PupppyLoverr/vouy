@@ -128,16 +128,11 @@ impl Screen for Plan {
                         let working = h.state == "working";
                         let busy = self.stopping.contains(&h.id);
                         let (id, run) = (h.id.clone(), run.clone());
-                        let right = if working {
-                            stop_pill(&t, &format!("Stop {}", h.name), busy).tap(move |s: &mut Plan, cx| {
-                                if !s.stopping.contains(&id) {
-                                    s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone());
-                                }
-                            })
-                        } else {
-                            kit::face(&t, Mood::Done, 28.)
-                        };
-                        let n = line(&t, "subagents", &h.name, &h.doing, right).say(format!("{}, {}", h.name, h.doing)).role(Role::Button);
+                        let face = kit::face(&t, if working { Mood::Work } else { Mood::Done }, 28.).when(busy, |n| n.opacity(0.4));
+                        let n = line(&t, "subagents", &h.name, &h.doing, face).say(format!("{}, {}", h.name, h.doing)).role(Role::Button);
+                        let n = n.when(working && !busy, |n| {
+                            n.swipe("Stop", "stop", t.bad, move |s: &mut Plan, cx| s.stop(cx, "sessions.helper_stop", json!({"run": run, "helper": id}), id.clone()))
+                        });
                         kids.push(n.tap(|s: &mut Plan, cx| s.show_helpers(cx)));
                     }
                 }
