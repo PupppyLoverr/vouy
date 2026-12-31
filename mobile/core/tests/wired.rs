@@ -133,3 +133,20 @@ fn sharing_a_board_from_its_menu_reaches_the_share_sheet() {
     }
     assert!(cmds.iter().any(|c| matches!(c, Cmd::Share { path: Some(_), .. })), "{cmds:?}");
 }
+
+#[test]
+fn a_page_that_does_not_open_says_so_and_can_be_tried_again() {
+    let mut app = start("XBrowser");
+    let surface = app.at_top().expect("a screen");
+    let page = |app: &App| app.top_canvas().and_then(|c| c.list().into_iter().find_map(|i| if let Kind::Web { rev, .. } = i.kind { Some((i.id, rev)) } else { None })).expect("the page");
+    let words = |app: &App| app.top_canvas().map(|c| c.words()).unwrap_or_default();
+    let (id, first) = page(&app);
+    app.event(Event::Did { surface, item: id, what: Did::Broke { url: "http://localhost:3000/".into(), code: -1004 } });
+    app.settle(Duration::from_millis(100));
+    assert!(words(&app).contains("localhost:3000 is not answering"), "{}", words(&app));
+    assert!(matches!(app.top_route(), Some(Route::Browser(_))), "{:?}", app.top_route());
+    press(&mut app, "Try again", Did::Tap);
+    app.settle(Duration::from_millis(100));
+    assert!(!words(&app).contains("is not answering"));
+    assert_eq!(page(&app).1, first + 1, "the page was not loaded again");
+}

@@ -7,7 +7,7 @@ use serde_json::json;
 use super::look;
 use crate::app::{Attached, Cmd, Cx, How, LIGHT, Screen, Theme, WebStep};
 use crate::kit::{self, EDGE, Tab};
-use crate::ui::{Node, On, Said, act, center, col, div, icon, input, row, scroll, text};
+use crate::ui::{Node, On, Said, Web, act, center, col, div, icon, input, row, scroll, text};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -43,29 +43,28 @@ pub struct Browser {
     console: Vec<Said2>,
     picking: bool,
     rev: u32,
+    broke: Option<(String, i32)>,
 }
 
 pub enum Heard {
     Page { url: String, title: String, loading: bool, back: bool, forward: bool },
+    Broke { url: String, code: i32 },
     Console { level: String, text: String },
     Part { path: String, text: String },
     Snapshot { path: String },
 }
 
-const LEVELS: [&str; 6] = ["log", "info", "warn", "warning", "error", "debug"];
-
 pub fn heard(s: &Said) -> Heard {
-    if s.more == "snapshot" {
-        return Heard::Snapshot { path: s.text.clone() };
+    match s.web {
+        Web::Page => {
+            let n = s.n as u8;
+            Heard::Page { url: s.text.clone(), title: s.more.clone(), loading: s.on, back: n & 1 == 1, forward: n & 2 == 2 }
+        }
+        Web::Broke => Heard::Broke { url: s.text.clone(), code: s.n as i32 },
+        Web::Console => Heard::Console { level: s.more.clone(), text: s.text.clone() },
+        Web::Part => Heard::Part { path: s.more.clone(), text: s.text.clone() },
+        Web::Snapshot => Heard::Snapshot { path: s.text.clone() },
     }
-    if LEVELS.contains(&s.more.as_str()) {
-        return Heard::Console { level: s.more.clone(), text: s.text.clone() };
-    }
-    if s.text.contains("://") || s.text.starts_with("about:") {
-        let n = s.n as u8;
-        return Heard::Page { url: s.text.clone(), title: s.more.clone(), loading: s.on, back: n & 1 == 1, forward: n & 2 == 2 };
-    }
-    Heard::Part { path: s.more.clone(), text: s.text.clone() }
 }
 
 pub fn full_url(typed: &str) -> String {
@@ -131,6 +130,7 @@ impl Browser {
             console: Vec::new(),
             picking: false,
             rev: 0,
+            broke: None,
         }
     }
 
@@ -144,6 +144,7 @@ impl Browser {
         }
         self.url = Some(full_url(typed));
         self.typing = None;
+        self.broke = None;
         self.console.clear();
         self.rev += 1;
         cx.blur();
@@ -155,7 +156,15 @@ impl Browser {
                 if url != self.shown {
                     self.console.clear();
                 }
+                if loading {
+                    self.broke = None;
+                }
                 (self.shown, self.title, self.loading, self.back, self.forward) = (url, title, loading, back, forward);
+            }
+            Heard::Broke { url, code } => {
+                self.loading = false;
+                self.picking = false;
+                self.broke = Some((url, code));
             }
             Heard::Console { level, text } => {
                 let level = if level == "warning" { "warn".into() } else { level };
@@ -300,7 +309,34 @@ impl Screen for Browser {
             .key("foot")
             .child(kit::wave(cx, "blue"))
             .child(div().abs().left(EDGE).right(EDGE).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
-        div().bg(lt.bg).child(page).child(top).child(foot)
+        let computer = cx.servers().iter().find(|s| s.id == here).map_or("your computer".to_string(), |s| s.name.clone());
+        let broke = self.broke.as_ref().map(|(url, code)| {
+            let words = why(url, *code, &computer);
+            col()
+                .inset(0.)
+                .key("broke")
+                .bg(lt.bg)
+                .pt(top_h + 40.)
+                .px(24.)
+                .child(text(words).font(16., 23.).color(lt.muted))
+                .child(row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").tap(|s: &mut Self, _| {
+                    s.broke = None;
+                    s.rev += 1;
+                })))
+        });
+        div().bg(lt.bg).child(page).kids(broke).child(top).child(foot)
+    }
+}
+
+pub fn why(url: &str, code: i32, server: &str) -> String {
+    let place = short_url(url);
+    let host = place.split('/').next().unwrap_or_default();
+    match code {
+        -1009 => "This phone is offline. The page opens again once you have a connection.".into(),
+        -1206..=-1200 => format!("The connection to {host} is not safe, so Vouy did not open it."),
+        -1003 if !is_local(url) => format!("There is no site at {host}. Check the address."),
+        _ if is_local(url) => format!("{host} is not answering. Start your app on {server}, then try again."),
+        _ => format!("{host} did not open. Check the address, or try again in a moment."),
     }
 }
 
@@ -415,13 +451,26 @@ mod tests {
 
     #[test]
     fn page_events_are_told_apart() {
-        let s = Said { text: "http://localhost:3000/".into(), more: "Aurora".into(), on: false, n: 1., ..Default::default() };
+        let s = Said { text: "http://localhost:3000/".into(), more: "error".into(), on: false, n: 1., ..Default::default() };
         assert!(matches!(heard(&s), Heard::Page { back: true, forward: false, .. }));
-        let s = Said { text: "boom".into(), more: "error".into(), ..Default::default() };
+        assert!(matches!(heard(&Said { web: Web::Page, ..Default::default() }), Heard::Page { .. }));
+        let s = Said { text: "boom".into(), more: "error".into(), web: Web::Console, ..Default::default() };
         assert!(matches!(heard(&s), Heard::Console { .. }));
-        let s = Said { text: "Start writing".into(), more: "main > a".into(), ..Default::default() };
+        let s = Said { text: "https://example.com".into(), more: "main > a".into(), web: Web::Part, ..Default::default() };
         assert!(matches!(heard(&s), Heard::Part { .. }));
-        let s = Said { text: "/tmp/a.png".into(), more: "snapshot".into(), ..Default::default() };
+        let s = Said { text: "/tmp/a.png".into(), web: Web::Snapshot, ..Default::default() };
         assert!(matches!(heard(&s), Heard::Snapshot { .. }));
+        let s = Said { n: -1004., web: Web::Broke, ..Default::default() };
+        assert!(matches!(heard(&s), Heard::Broke { code: -1004, .. }));
+    }
+
+    #[test]
+    fn a_page_that_does_not_open_says_why() {
+        assert_eq!(why("http://localhost:3000/a", -1004, "Office Mac mini"), "localhost:3000 is not answering. Start your app on Office Mac mini, then try again.");
+        assert_eq!(why("http://localhost:3000/", -1003, "Office Mac mini"), "localhost:3000 is not answering. Start your app on Office Mac mini, then try again.");
+        assert_eq!(why("https://exmaple.test/a", -1003, ""), "There is no site at exmaple.test. Check the address.");
+        assert!(why("https://example.com/", -1202, "").contains("not safe"));
+        assert!(why("https://example.com/", -1009, "").contains("offline"));
+        assert!(why("https://example.com/", 0, "").starts_with("example.com did not open."));
     }
 }

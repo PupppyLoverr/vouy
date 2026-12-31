@@ -60,6 +60,17 @@ pub struct Said {
     pub on: bool,
     pub n: f32,
     pub drag: Drag,
+    pub web: Web,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Web {
+    #[default]
+    Page,
+    Broke,
+    Console,
+    Part,
+    Snapshot,
 }
 
 pub type Act = Arc<dyn Fn(&mut dyn Any, &mut Cx, &Said) + Send + Sync>;

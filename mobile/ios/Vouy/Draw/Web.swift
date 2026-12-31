@@ -18,6 +18,7 @@ import WebKit
 final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var web: WKWebView?
     var net = ""
+    var fell = Date.distantPast
     var pin: String?
     var place: String?
     var loaded = ""
@@ -194,12 +195,32 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         page(false)
     }
 
+    func broke(_ error: Error) {
+        let e = error as NSError
+        guard e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return page(false) }
+        guard let n = item else { return }
+        let url = e.userInfo[NSURLErrorFailingURLStringErrorKey] as? String ?? web?.url?.absoluteString ?? ""
+        surface?.did(n.id, .broke(url: url, code: Int32(clamping: e.code)))
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let now = Date()
+        guard now.timeIntervalSince(fell) > 10 else {
+            if let n = item { surface?.did(n.id, .broke(url: webView.url?.absoluteString ?? "", code: 0)) }
+            return
+        }
+        fell = now
+        guard let k = item?.kind, case .web(_, let html, _, _, _, _, _, _, _) = k, html != nil else { return _ = webView.reload() }
+        loaded = ""
+        show(k, was: nil)
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        page(false)
+        broke(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        page(false)
+        broke(error)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {

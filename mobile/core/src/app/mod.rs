@@ -22,7 +22,7 @@ use crate::core::{Core, CoreListener, CoreResult, KeyVault, ServerView, Task, Ta
 use crate::ui::html::{Place, body};
 use crate::ui::layout::base_font;
 use crate::ui::text::{Shaper, set_ruler};
-use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said};
+use crate::ui::{Act, Canvas, Ease, Face, Node, On, Said, Web};
 
 pub use ask::Asked;
 pub use device::{Cmd, Did, Event, Host, How, Need, Picked, Room, Source, Tap, WebStep};
@@ -749,12 +749,20 @@ impl App {
                 said.n = f32::from(u8::from(back) + 2 * u8::from(forward));
                 On::Page
             }
-            Did::Console { level, text } | Did::Part { path: level, text } => {
-                (said.more, said.text) = (level, text);
+            Did::Broke { url, code } => {
+                (said.text, said.n, said.web) = (url, code as f32, Web::Broke);
+                On::Page
+            }
+            Did::Console { level, text } => {
+                (said.more, said.text, said.web) = (level, text, Web::Console);
+                On::Page
+            }
+            Did::Part { path, text } => {
+                (said.more, said.text, said.web) = (path, text, Web::Part);
                 On::Page
             }
             Did::Snapshot { path } => {
-                (said.more, said.text) = ("snapshot".into(), path);
+                (said.text, said.web) = (path, Web::Snapshot);
                 On::Page
             }
             Did::Link { url } => {

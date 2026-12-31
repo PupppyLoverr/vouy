@@ -103,6 +103,7 @@ pub enum Did {
     Pull,
     Scan { text: String },
     Page { url: String, title: String, loading: bool, back: bool, forward: bool },
+    Broke { url: String, code: i32 },
     Console { level: String, text: String },
     Snapshot { path: String },
     Part { path: String, text: String },
