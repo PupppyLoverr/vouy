@@ -2,8 +2,15 @@ import UIKit
 import UserNotifications
 
 @MainActor final class Notes: NSObject, UNUserNotificationCenterDelegate {
-    weak var phone: Phone?
+    static let shared = Notes()
     private let center = UNUserNotificationCenter.current()
+    private var held: [Event] = []
+    private var ready = false
+    weak var phone: Phone?
+
+    func listen() {
+        center.delegate = self
+    }
 
     func start() {
         center.delegate = self
@@ -15,6 +22,10 @@ import UserNotifications
             UNNotificationCategory(identifier: "ASK", actions: [deny, allow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "reply", actions: [reply], intentIdentifiers: [], options: []),
         ])
+        ready = true
+        let early = held
+        held = []
+        early.forEach { phone?.send($0) }
         guard !Phone.preview else { return }
         center.getNotificationSettings { @Sendable settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
@@ -42,6 +53,10 @@ import UserNotifications
         return String(data: data, encoding: .utf8)
     }
 
+    private func tell(_ event: Event) {
+        if ready, let phone { phone.send(event) } else { held.append(event) }
+    }
+
     func forget(_ id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
         center.removePendingNotificationRequests(withIdentifiers: [id])
@@ -64,6 +79,6 @@ import UserNotifications
         case UNNotificationDismissActionIdentifier: "dismiss"
         default: response.actionIdentifier
         }
-        await MainActor.run { phone?.send(.note(id: id, action: action, text: text)) }
+        await MainActor.run { tell(.note(id: id, action: action, text: text)) }
     }
 }

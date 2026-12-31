@@ -207,7 +207,7 @@ struct Steps: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            ForEach(0..<max(state.steps, 0), id: \.self) { n in
+            ForEach(0..<min(max(state.steps, 0), 12), id: \.self) { n in
                 Capsule().fill(Color.white.opacity(n < state.step ? 1 : 0.3))
                     .overlay(alignment: .leading) {
                         if n == state.step {
