@@ -196,8 +196,9 @@ pub struct Job {
     pub rx: broadcast::Receiver<Arc<str>>,
 }
 
-pub async fn start(at: &Live, cwd: &str, model: &str, title: &str, prompt: &str) -> Result<Job, String> {
+pub async fn start(at: &Live, cwd: &str, model: &str, title: &str, prompt: &str, from: &str) -> Result<Job, String> {
     let (run, session, options, rx) = at.hub.job(&at.server, &at.who, cwd, model, title, prompt).await?;
+    crate::phone::sessions::now::came(&at.server.config.data, &session, from);
     Ok(Job { run, session, options, rx })
 }
 

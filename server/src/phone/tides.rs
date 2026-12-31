@@ -558,7 +558,7 @@ pub async fn tick(server: Arc<Server>) {
 }
 
 async fn execute(server: Arc<Server>, owner: String, t: Value) {
-    let (session, result) = run::turn(&server, &t).await;
+    let (session, result) = run::turn(&server, &owner, &t).await;
     running(|r| r.remove(&(owner.clone(), text(&t, "id"))));
     let mut ask = json!({"id": t["id"], "session": session, "ok": result.is_ok(), "started": t["started"]});
     if let Err(e) = &result {

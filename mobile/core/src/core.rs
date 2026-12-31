@@ -396,6 +396,25 @@ impl Server {
     }
 }
 
+impl RowMore {
+    fn keep(&mut self, said: &Value, old: &RowMore) {
+        let new = |k: &str| said.get(k).is_some();
+        if !new("pinned") {
+            self.pinned = old.pinned;
+        }
+        if !new("archived") {
+            self.archived = old.archived;
+        }
+        if !new("files") {
+            (self.files, self.added, self.removed) = (old.files, old.added, old.removed);
+        }
+        if !new("from") {
+            self.from = old.from.clone();
+        }
+        self.started = self.started.or(old.started);
+    }
+}
+
 fn small(v: &Value) -> Option<u32> {
     v.as_u64().and_then(|n| n.try_into().ok())
 }
@@ -513,6 +532,9 @@ impl Inner {
             if let Some(mut row) = listed(&v["list"]) {
                 let mut shelf = lock(&server.shelf);
                 row.updated = Some(now());
+                if let Some(old) = shelf.rows.iter().find(|r| r.session == row.session) {
+                    row.more.keep(&v["list"], &old.more);
+                }
                 shelf.rows.retain(|r| r.session != row.session);
                 shelf.rows.insert(0, row);
             }
@@ -1330,5 +1352,18 @@ mod tests {
         assert_eq!(epoch("1970-01-02T00:00:01.000Z"), Some(86_401));
         assert_eq!(epoch("2026-12-31T05:04:44Z"), Some(1_798_693_484));
         assert_eq!(epoch("soon"), None);
+    }
+
+    #[test]
+    fn a_live_update_keeps_what_the_list_knew() {
+        let old = listed(&json!({"session": "s", "pinned": true, "files": 3, "added": 28, "removed": 3, "from": "tide", "started": 5})).unwrap().more;
+        let said = json!({"session": "s", "state": "working", "started": 9, "doing": "Editing card.rs"});
+        let mut row = listed(&said).unwrap();
+        row.more.keep(&said, &old);
+        assert_eq!(row.more, RowMore { pinned: true, files: Some(3), added: Some(28), removed: Some(3), from: Some("tide".into()), started: Some(9), doing: Some("Editing card.rs".into()), ..RowMore::default() });
+        let said = json!({"session": "s", "pinned": false, "files": null, "from": null});
+        let mut row = listed(&said).unwrap();
+        row.more.keep(&said, &old);
+        assert_eq!(row.more, RowMore { started: Some(5), ..RowMore::default() });
     }
 }

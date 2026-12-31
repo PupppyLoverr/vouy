@@ -95,6 +95,7 @@ const turn = async (words: string, answer?: (ask: any) => string) => {
 const doc = JSON.stringify({ path: "notes/decided.md", content: "# What we decided\n\nShip it\nToday\n" });
 await turn(`TOOL:write_file:${doc}:END`, (i) => { need(i.kind === "ask" && i.code === "notes/decided.md", "a file change waits with its path"); return i.choices.find((c: any) => c.kind === "allow_once").id; });
 need(existsSync(`${path}/notes/decided.md`), "the file was written");
+need(a.all.some((v: any) => v.list?.session === session && v.list.doing === "Editing decided.md" && v.list.started > 1e9), "the list says what the task is doing");
 let row = (await a.call("list")).sessions.find((s: any) => s.session === session);
 need(row.project === "aurora" && row.files === 1 && row.added === 4 && row.removed === 0 && row.pinned === false && row.archived === false && row.started > 1e9 && row.why === null, `the list row says what the last turn changed ${JSON.stringify(row)}`);
 await nap(800);
@@ -107,6 +108,7 @@ need(pages.docs.some((d: any) => d.title === "What we decided" && d.by === "Vouy
 
 const q = JSON.stringify({ questions: [{ question: "Keep the yearly toggle?", options: [{ label: "Keep it" }, { label: "Drop it" }] }] });
 const end = await turn(`TOOL:ask_user_question:${q}:END`, (i) => { need(i.kind === "question" && i.what === "Keep the yearly toggle?" && i.reply === true, "a question waits with its choices"); return "__text__:Keep it but smaller"; });
+need(a.all.some((v: any) => v.list?.session === session && v.list.question === true), "the list says a question waits");
 need(JSON.stringify(a.all).includes("Keep it but smaller"), "a typed answer reaches the task");
 await nap(800);
 need((await a.call("sessions.history", { what: "answered" })).items[0]?.code === "Keep it but smaller", "history keeps the answer");

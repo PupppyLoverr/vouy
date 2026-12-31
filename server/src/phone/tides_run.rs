@@ -6,12 +6,15 @@ use tokio::process::{ChildStdin, ChildStdout};
 use tokio::time::{Duration, Instant, timeout_at};
 
 use super::kit::{self, text};
+use crate::phone::sessions::now;
 use crate::Server;
 
 const LONGEST: Duration = Duration::from_secs(30 * 60);
 const STEPS: &str = "20";
 
-struct Rpc {
+struct Rpc<'a> {
+    server: &'a Server,
+    session: String,
     to: ChildStdin,
     from: tokio::io::Lines<BufReader<ChildStdout>>,
     next: u64,
@@ -19,7 +22,7 @@ struct Rpc {
     end: Instant,
 }
 
-impl Rpc {
+impl Rpc<'_> {
     async fn send(&mut self, v: Value) -> Result<(), String> {
         let mut line = v.to_string();
         line.push('\n');
@@ -45,6 +48,8 @@ impl Rpc {
                         Err(e) => reply["error"] = e,
                     }
                     self.send(reply).await?;
+                } else if m == "session/update" && !self.session.is_empty() {
+                    now::step(self.server, &self.session, &msg["params"]["update"]);
                 }
                 continue;
             }
@@ -72,7 +77,7 @@ impl Rpc {
     }
 }
 
-pub async fn turn(server: &Server, t: &Value) -> (String, Result<(), String>) {
+pub async fn turn(server: &Server, owner: &str, t: &Value) -> (String, Result<(), String>) {
     let cwd = text(t, "workspace");
     if !std::path::Path::new(&cwd).is_dir() {
         return (String::new(), Err(format!("The folder {cwd} isn't there any more.")));
@@ -94,7 +99,7 @@ pub async fn turn(server: &Server, t: &Value) -> (String, Result<(), String>) {
     let (Some(to), Some(out)) = (child.stdin.take(), child.stdout.take()) else {
         return (String::new(), Err("The engine didn't start.".into()));
     };
-    let mut rpc = Rpc { to, from: BufReader::new(out).lines(), next: 1, access: kit::access_of(&text(t, "access")).into(), end: Instant::now() + LONGEST };
+    let mut rpc = Rpc { server, session: String::new(), to, from: BufReader::new(out).lines(), next: 1, access: kit::access_of(&text(t, "access")).into(), end: Instant::now() + LONGEST };
     let mut session = String::new();
     let result = async {
         rpc.call("initialize", json!({
@@ -110,6 +115,8 @@ pub async fn turn(server: &Server, t: &Value) -> (String, Result<(), String>) {
             let _ = rpc.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": model})).await;
         }
         let _ = rpc.call("_vouy/session/rename", json!({"sessionId": session, "title": text(t, "name")})).await;
+        rpc.session = session.clone();
+        now::left(server, owner, &session, &cwd, &text(t, "name"), "tide");
         let got = rpc.call("session/prompt", json!({"sessionId": session, "prompt": [{"type": "text", "text": text(t, "prompt")}]})).await?;
         match got["stopReason"].as_str() {
             Some("refusal") => Err("The model refused this task.".to_string()),
@@ -118,6 +125,7 @@ pub async fn turn(server: &Server, t: &Value) -> (String, Result<(), String>) {
         }
     }
     .await;
+    now::back(server, &session, result.is_ok());
     if result.is_err() && !session.is_empty() {
         let _ = rpc.send(json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}})).await;
     }

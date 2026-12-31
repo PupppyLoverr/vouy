@@ -154,6 +154,8 @@ struct Inner {
     asks: HashMap<String, Ask>,
     prompts: HashSet<u64>,
     failed: bool,
+    began: Option<u64>,
+    doing: Option<String>,
     options: Value,
     commands: Value,
     cursor: Value,
@@ -182,7 +184,8 @@ impl Inner {
             let word = |k: &str| tool["rawInput"][k].as_str().map(|t| t.chars().take(200).collect::<String>());
             json!({"kind": tool["kind"], "title": tool["title"], "rawInput": {"command": word("command"), "path": word("path"), "url": word("url")}})
         });
-        json!({"session": self.session, "run": run, "cwd": self.cwd, "title": self.title, "state": self.state(), "ask": ask})
+        let question = self.asks.values().next().is_some_and(|a| crate::phone::sessions::is_question(&a.msg));
+        json!({"session": self.session, "run": run, "cwd": self.cwd, "title": self.title, "state": self.state(), "ask": ask, "question": question, "started": self.began, "doing": self.doing})
     }
 
     fn state(&self) -> &'static str {
@@ -228,7 +231,7 @@ impl Run {
         match (v["method"].as_str().unwrap_or_default(), id) {
             ("session/update", None) => {
                 let u = &v["params"]["update"];
-                let was = i.title.clone();
+                let was = (i.title.clone(), i.doing.clone());
                 match u["sessionUpdate"].as_str().unwrap_or_default() {
                     "session_info_update" => if let Some(t) = u["title"].as_str().filter(|t| !t.is_empty()) {
                         i.title = Some(t.to_string());
@@ -238,7 +241,10 @@ impl Run {
                     _ => {}
                 }
                 self.keep(&mut i, &v["params"]);
-                if i.title != was {
+                if let Some(words) = crate::phone::sessions::now::doing(u).filter(|_| !i.prompts.is_empty()) {
+                    i.doing = Some(words);
+                }
+                if (&i.title, &i.doing) != (&was.0, &was.1) {
                     self.row(&i);
                 }
             }
@@ -265,6 +271,7 @@ impl Run {
             crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &Err(words.clone()));
         }
         i.prompts.clear();
+        i.doing = None;
         self.say(json!({"run": self.id, "over": true, "error": words}));
         self.row(&i);
     }
@@ -298,6 +305,10 @@ impl Run {
         }}));
         i.prompts.insert(n);
         i.failed = false;
+        if !steer {
+            i.began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs());
+            i.doing = None;
+        }
         i.by = by;
         if i.title.is_none() {
             i.title = words.lines().next().map(|l| l.chars().take(60).collect());
@@ -344,6 +355,7 @@ impl Run {
             self.say(json!({"run": self.id, "ask": name, "open": false}));
         }
         i.failed = got.is_err();
+        i.doing = None;
         i.quiet_since = Instant::now();
         self.mark_end(&i);
         crate::phone::sessions::ended(&self.owner, &i.session, &i.cwd, i.title.as_deref(), &got);
@@ -549,6 +561,8 @@ impl Hub {
                 asks: HashMap::new(),
                 prompts: HashSet::new(),
                 failed: false,
+                began: None,
+                doing: None,
                 options: json!([]),
                 commands: json!([]),
                 cursor: Value::Null,

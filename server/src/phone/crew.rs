@@ -7,7 +7,7 @@ use tokio::time::Duration;
 use super::{Answer, Live, Place, unknown};
 
 #[path = "crew_kit.rs"]
-pub mod kit;
+pub(crate) mod kit;
 #[path = "crew_look.rs"]
 mod look;
 #[path = "crew_relay.rs"]
@@ -196,7 +196,7 @@ async fn answer_chat(at: Live, sent: Value) {
         let mut reply = json!({"with": with, "mate": mate, "reply_to": message});
         match kit::child(&at, "crew.prompt", &ask).await {
             Err(e) => reply["error"] = json!(e),
-            Ok(p) => match kit::start(&at, &cwd, p["model"].as_str().unwrap_or_default(), &format!("{} in the crew chat", text(&j, "name")), &text(&p, "prompt")).await {
+            Ok(p) => match kit::start(&at, &cwd, p["model"].as_str().unwrap_or_default(), &format!("{} in the crew chat", text(&j, "name")), &text(&p, "prompt"), "crew").await {
                 Err(e) => reply["error"] = json!(e),
                 Ok(mut job) => {
                     let run = job.run.clone();
@@ -271,7 +271,7 @@ async fn run_task(at: Live, id: String) {
             done["error"] = json!(m);
         } else {
             let access = kit::access_of(next["access"].as_str().unwrap_or("read"));
-            match kit::start(&at, &text(&next, "cwd"), next["model"].as_str().unwrap_or_default(), &text(&next, "title"), &text(&next, "prompt")).await {
+            match kit::start(&at, &text(&next, "cwd"), next["model"].as_str().unwrap_or_default(), &text(&next, "title"), &text(&next, "prompt"), "crew").await {
                 Err(e) => done["error"] = json!(e),
                 Ok(mut job) => {
                     busy(|b| {

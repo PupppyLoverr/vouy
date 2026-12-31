@@ -65,7 +65,7 @@ fn clone_live(at: &Live) -> Live {
 }
 
 async fn turn(at: &Live, key: &(String, String), cwd: &str, model: &str, title: &str, prompt: &str, access: &str, longest: Duration, on: impl FnMut(kit::Heard<'_>)) -> (kit::Outcome, Option<(String, Value)>) {
-    let mut job = match kit::start(at, cwd, model, title, prompt).await {
+    let mut job = match kit::start(at, cwd, model, title, prompt, "flock").await {
         Ok(j) => j,
         Err(e) => return (kit::Outcome { error: Some(e), ..Default::default() }, None),
     };

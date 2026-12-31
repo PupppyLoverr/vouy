@@ -9,9 +9,12 @@ use super::{Answer, Live, Place, unknown};
 use crate::{Server, WsIdentity};
 
 mod inbox;
+pub mod now;
 mod side;
 mod store;
 mod tasks;
+
+pub use inbox::is_question;
 
 const FAILED_FOR: u64 = 2 * 24 * 60 * 60;
 const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "fish", "env"];
@@ -90,6 +93,8 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
     let data = &server.config.data;
     let owners = inbox::state(data, "owners.json");
     let hidden = inbox::state(data, "side.json");
+    let from = inbox::state(data, "from.json");
+    now::put(owner, rows);
     let home = home(server);
     let marks = store::marks(&home);
     let (pinned, archived) = (store::marked(&marks, "pinned_threads"), store::marked(&marks, "archived_threads"));
@@ -103,7 +108,10 @@ pub fn dress(server: &Server, owner: &str, rows: &mut Vec<Value>) {
         r["project"] = json!(store::project(r["cwd"].as_str().unwrap_or_default()));
         r["pinned"] = json!(pinned.contains(&id));
         r["archived"] = json!(archived.contains(&id));
-        r["started"] = json!(t.started);
+        if r["started"].is_null() {
+            r["started"] = json!(t.started);
+        }
+        r["from"] = from[&id].clone();
         r["files"] = json!(t.files);
         r["added"] = json!(t.added);
         r["removed"] = json!(t.removed);
