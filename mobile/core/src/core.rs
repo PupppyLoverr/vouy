@@ -201,7 +201,7 @@ struct Shelf {
 
 enum Waits {
     Reply(oneshot::Sender<Result<Value, String>>),
-    Open(Arc<Task>, bool),
+    Open(Arc<Task>),
     Prompt(Arc<Task>, String),
 }
 
@@ -217,7 +217,7 @@ pub(crate) struct Server {
     gone: Mutex<bool>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Out {
     key: String,
     blocks: Value,
@@ -237,8 +237,10 @@ struct Data {
     fresh: Option<(Session, u64)>,
     #[serde(skip)]
     asks: BTreeMap<String, Value>,
-    #[serde(skip)]
+    #[serde(default)]
     outbox: Vec<Out>,
+    #[serde(default)]
+    failed: Vec<Out>,
     #[serde(skip)]
     picks: Vec<(String, String)>,
     #[serde(skip)]
@@ -520,7 +522,7 @@ impl Inner {
                 Some(Waits::Reply(tx)) => {
                     let _ = tx.send(answer);
                 }
-                Some(Waits::Open(task, new)) => task.opened(answer, new),
+                Some(Waits::Open(task)) => task.opened(answer),
                 Some(Waits::Prompt(task, key)) => task.prompted(&key, answer),
                 None => {}
             };
@@ -569,7 +571,7 @@ impl Inner {
             return t.clone();
         }
         let id = format!("{}/{session}", server.id());
-        let data = read::<Data>(&self.task_file(&server.id(), session)).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
+        let data = read::<Data>(&self.task_file(&server.id(), session)).map(Data::loaded).unwrap_or_else(|| Data::new(cwd, Some(session.into())));
         let task = Arc::new(Task { id: id.clone(), server: server.clone(), inner: Arc::downgrade(self), data: Mutex::new(data) });
         tasks.insert(id, task.clone());
         task
@@ -721,12 +723,46 @@ impl Data {
             fresh: None,
             asks: BTreeMap::new(),
             outbox: Vec::new(),
+            failed: Vec::new(),
             picks: Vec::new(),
             attached: false,
             opening: false,
             watched: 0,
             counts: HashMap::new(),
             note: None,
+        }
+    }
+
+    fn loaded(mut self) -> Self {
+        let stuck: Vec<String> = self.session.items.iter().filter_map(|i| match &i.kind {
+            Kind::User { key: Some(k), sending: Sending::Waiting, .. } if !self.outbox.iter().any(|o| o.key == *k) => Some(k.clone()),
+            _ => None,
+        }).collect();
+        stuck.iter().for_each(|k| self.session.mark(k, Sending::Failed));
+        self
+    }
+
+    fn fail(&mut self, out: Out, why: Option<String>) {
+        self.session.mark(&out.key, Sending::Failed);
+        if let Some((fresh, _)) = &mut self.fresh {
+            fresh.mark(&out.key, Sending::Failed);
+        }
+        self.failed.retain(|o| o.key != out.key);
+        self.failed.push(Out { tried: None, ..out });
+        if self.failed.len() > 20 {
+            self.failed.remove(0);
+        }
+        if why.is_some() {
+            self.note = why;
+        }
+    }
+
+    fn forget(&mut self, key: &str) {
+        self.outbox.retain(|o| o.key != key);
+        self.failed.retain(|o| o.key != key);
+        self.session.forget(key);
+        if let Some((fresh, _)) = &mut self.fresh {
+            fresh.forget(key);
         }
     }
 
@@ -767,22 +803,20 @@ impl Task {
                 None => json!({"op": "new", "cwd": d.cwd}),
             }
         };
-        let new = ask["op"] == "new";
-        if self.server.send(ask, Waits::Open(self.clone(), new)).is_err() {
+        if self.server.send(ask, Waits::Open(self.clone())).is_err() {
             lock(&self.data).opening = false;
         }
         self.tell();
     }
 
-    fn opened(self: &Arc<Self>, answer: Result<Value, String>, new: bool) {
+    fn opened(self: &Arc<Self>, answer: Result<Value, String>) {
         let mut d = lock(&self.data);
         d.opening = false;
         let v = match answer {
             Ok(v) => v,
             Err(e) => {
-                if new {
-                    let keys: Vec<String> = d.outbox.drain(..).map(|o| o.key).collect();
-                    keys.iter().for_each(|k| d.session.mark(k, Sending::Failed));
+                for out in std::mem::take(&mut d.outbox) {
+                    d.fail(out, None);
                 }
                 d.note = Some(e);
                 drop(d);
@@ -832,7 +866,7 @@ impl Task {
             let run = d.run.clone();
             let (go, lost): (Vec<Out>, Vec<Out>) = std::mem::take(&mut d.outbox).into_iter().partition(|o| o.tried.is_none() || o.tried == run);
             for o in lost {
-                d.now().mark(&o.key, Sending::Failed);
+                d.fail(o, None);
             }
             d.outbox = go;
             d.outbox.iter_mut().for_each(|o| o.tried = run.clone());
@@ -846,12 +880,12 @@ impl Task {
 
     fn prompted(&self, key: &str, answer: Result<Value, String>) {
         let mut d = lock(&self.data);
-        d.outbox.retain(|o| o.key != key);
+        let out = d.outbox.iter().position(|o| o.key == key).map(|at| d.outbox.remove(at));
         match answer {
             Ok(_) => d.now().mark(key, Sending::Sent),
             Err(e) => {
-                d.now().mark(key, Sending::Failed);
-                d.note = Some(e);
+                let out = out.unwrap_or_else(|| Out { key: key.into(), blocks: Value::Array(vec![]), tried: None });
+                d.fail(out, Some(e));
             }
         }
         drop(d);
@@ -1002,7 +1036,7 @@ impl Task {
             options: d.session.options.iter().map(view::option_view).collect(),
             commands: d.session.commands.iter().map(|c| CommandView { name: c.0.clone(), detail: c.1.clone() }).collect(),
             plan: view::plan(&d.session),
-            context: d.session.usage.filter(|u| u.1 > 0).map(|u| (u.0 * 100 / u.1).min(100) as u8),
+            context: d.session.usage.filter(|u| u.1 > 0).map(|u| (u128::from(u.0.min(u.1)) * 100 / u128::from(u.1)) as u8),
             added,
             removed,
             older: !d.cursor.is_null(),
@@ -1017,7 +1051,11 @@ impl Task {
     }
 
     pub fn send(self: Arc<Self>, text: String, pictures: Vec<Picture>) {
-        let blocks = blocks(&text, &pictures);
+        let n = pictures.len() as u32;
+        self.put(blocks(&text, &pictures), &text, n);
+    }
+
+    fn put(self: Arc<Self>, blocks: Value, text: &str, n: u32) {
         if blocks.as_array().is_none_or(Vec::is_empty) {
             return;
         }
@@ -1025,11 +1063,10 @@ impl Task {
         {
             let mut d = lock(&self.data);
             d.note = None;
-            let n = pictures.len() as u32;
             if let Some((fresh, _)) = &mut d.fresh {
-                fresh.queue(&text, n, &key);
+                fresh.queue(text, n, &key);
             }
-            d.session.queue(&text, n, &key);
+            d.session.queue(text, n, &key);
             d.outbox.push(Out { key, blocks, tried: None });
         }
         self.attach();
@@ -1038,24 +1075,27 @@ impl Task {
     }
 
     pub fn retry(self: Arc<Self>, key: String) {
-        let text = {
+        let again = {
             let mut d = lock(&self.data);
-            let text = d.session.items.iter().find_map(|i| match &i.kind {
-                Kind::User { key: Some(k), text, sending: Sending::Failed, .. } if *k == key => Some(text.clone()),
+            let shown = d.session.items.iter().find_map(|i| match &i.kind {
+                Kind::User { key: Some(k), text, pictures, sending: Sending::Failed } if *k == key => Some((text.clone(), *pictures)),
                 _ => None,
             });
-            d.session.forget(&key);
-            text
+            let kept = d.failed.iter().find(|o| o.key == key).map(|o| o.blocks.clone());
+            d.forget(&key);
+            shown.map(|(text, n)| match kept.filter(|b| b.as_array().is_some_and(|b| !b.is_empty())) {
+                Some(blocks) => (blocks, text, n),
+                None => (blocks(&text, &[]), text, 0),
+            })
         };
-        if let Some(text) = text {
-            self.send(text, vec![]);
+        if let Some((blocks, text, n)) = again {
+            self.put(blocks, &text, n);
         }
     }
 
     pub fn discard(&self, key: String) {
         let mut d = lock(&self.data);
-        d.outbox.retain(|o| o.key != key);
-        d.session.forget(&key);
+        d.forget(&key);
         drop(d);
         self.tell();
     }
@@ -1365,5 +1405,59 @@ mod tests {
         let mut row = listed(&said).unwrap();
         row.more.keep(&said, &old);
         assert_eq!(row.more, RowMore { started: Some(5), ..RowMore::default() });
+    }
+
+    fn lone(sid: Option<&str>) -> Arc<Task> {
+        let saved = Saved { id: "s".into(), url: String::new(), name: "Mac".into(), provider: None, agreed: true };
+        Arc::new(Task { id: "s/t".into(), server: Server::new(saved, Shelf::default()), inner: Weak::new(), data: Mutex::new(Data::new("/w", sid.map(str::to_string))) })
+    }
+
+    fn mine(task: &Task) -> Vec<(String, Sending)> {
+        lock(&task.data).session.items.iter().filter_map(|i| match &i.kind {
+            Kind::User { key: Some(k), sending, .. } => Some((k.clone(), *sending)),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn a_huge_context_count_still_reads() {
+        let task = lone(Some("a"));
+        lock(&task.data).session.usage = Some((1 << 60, 1 << 61));
+        assert_eq!(task.view(0).context, Some(50));
+    }
+
+    #[test]
+    fn a_failed_picture_is_sent_again_with_its_picture() {
+        let task = lone(None);
+        task.clone().send(String::new(), vec![Picture { mime: "image/png".into(), data: vec![1, 2, 3] }]);
+        task.opened(Err("No room".into()));
+        let all = mine(&task);
+        let [(key, Sending::Failed)] = &all[..] else { panic!("{all:?}") };
+        task.clone().retry(key.clone());
+        let d = lock(&task.data);
+        assert_eq!(d.outbox.len(), 1, "the picture was lost");
+        assert_eq!(d.outbox[0].blocks[0]["type"], "image");
+        assert!(matches!(&d.session.items[..], [i] if matches!(&i.kind, Kind::User { pictures: 1, sending: Sending::Waiting, .. })));
+    }
+
+    #[test]
+    fn a_task_that_will_not_open_lets_its_message_be_sent_again() {
+        let task = lone(Some("a"));
+        task.clone().send("hello".into(), vec![]);
+        task.opened(Err("This task is not there anymore.".into()));
+        assert!(matches!(&mine(&task)[..], [(_, Sending::Failed)]), "{:?}", mine(&task));
+    }
+
+    #[test]
+    fn a_message_waiting_when_the_app_closed_is_not_stuck() {
+        let task = lone(Some("a"));
+        task.clone().send("hello".into(), vec![]);
+        let saved = serde_json::to_string(&*lock(&task.data)).unwrap();
+        let back: Data = serde_json::from_str::<Data>(&saved).unwrap().loaded();
+        let waits = back.session.items.iter().any(|i| matches!(i.kind, Kind::User { sending: Sending::Waiting, .. }));
+        assert!(!waits || back.outbox.len() == 1);
+        let old = r#"{"cwd":"/w","sid":"a","run":null,"seq":0,"cursor":null,"state":"Idle","session":{"items":[{"id":1,"rev":2,"mid":null,"kind":{"User":{"text":"hi","pictures":0,"key":"k","sending":"Waiting"}}}],"rev":2,"next":2,"first":0,"title":null,"options":[],"commands":[],"usage":null,"recovery":null,"running":false}}"#;
+        let old: Data = serde_json::from_str::<Data>(old).unwrap().loaded();
+        assert!(matches!(&old.session.items[0].kind, Kind::User { sending: Sending::Failed, .. }));
     }
 }
