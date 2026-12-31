@@ -35,6 +35,7 @@ enum Mode {
     Old,
     Slow,
     Big,
+    Member,
 }
 
 static MODE: Mutex<Mode> = Mutex::new(Mode::Plain);
@@ -232,6 +233,14 @@ fn feed(op: &str, ask: &Value) -> Option<Fed> {
             };
             if op != "list" {
                 grow(&mut v, 0, &mut 0, n, n);
+            }
+            Some(Fed::Now(Ok(v)))
+        }
+        Mode::Member => {
+            let mut v = plain(op, ask)?.ok()?;
+            if op == "team.get" || op == "team.me" {
+                v["admin"] = json!(false);
+                v["role"] = json!("member");
             }
             Some(Fed::Now(Ok(v)))
         }
@@ -497,4 +506,30 @@ fn a_long_diff_in_a_sideways_scroll_makes_only_rows_near_the_screen() {
     let patch = canvas.draw(&tree, 390., 844., &base_font(hex(0xffffff)), 0, &mut shaper);
     assert!(patch.put.len() < 300, "{} items", patch.put.len());
     assert!(canvas.words().contains("line 3 ") && !canvas.words().contains("line 1500 "));
+}
+
+#[test]
+fn a_member_who_is_not_an_admin_is_told_why_things_are_missing() {
+    let _one = lock();
+    set(Mode::Member);
+    let mut app = start("member", 390., 844.);
+    let (_, said) = visit(&mut app, &Route::TeamAdmin);
+    shot(&app, "Member-team");
+    set(Mode::Plain);
+    assert!(said.contains("Only an admin can change the team"), "{said}");
+    assert!(!said.contains("Invite"), "{said}");
+}
+
+#[test]
+fn dates_read_as_words_today_yesterday_last_year_and_ahead() {
+    let app = start("dates", 390., 844.);
+    let now = app.now();
+    let day = 86_400;
+    assert_eq!(vouy_mobile::kit::day_name(&app, now), "Today");
+    assert_eq!(vouy_mobile::kit::day_name(&app, now - day), "Yesterday");
+    assert_eq!(vouy_mobile::kit::day_name(&app, now + day), "Tomorrow");
+    let last_year = vouy_mobile::kit::day_name(&app, now - 400 * day);
+    assert!(last_year.chars().last().is_some_and(|c| c.is_ascii_digit()), "{last_year}");
+    let ahead = vouy_mobile::kit::day_name(&app, now + 40 * day);
+    assert!(!ahead.contains('-') && ahead.split(' ').count() >= 2, "{ahead}");
 }

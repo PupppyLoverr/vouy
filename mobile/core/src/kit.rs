@@ -69,7 +69,7 @@ pub fn edge(cx: &App) -> f32 {
 }
 
 pub fn hi(words: impl Into<String>, size: f32) -> Node {
-    text(words.into()).font(size, (size * 1.06).round()).weight(600).track(-0.022 * size).balance().role(Role::Header)
+    text(words.into()).font(size, (size * 1.06).round()).weight(600).track(-0.022 * size).balance().lines(3).role(Role::Header)
 }
 
 pub fn title(words: impl Into<String>) -> Node {
@@ -720,6 +720,7 @@ pub fn day_name(cx: &App, at: i64) -> String {
     match days_ago(cx, at) {
         0 => "Today".into(),
         1 => "Yesterday".into(),
+        -1 => "Tomorrow".into(),
         2..7 => d.weekday().into(),
         _ if d.year == date(cx, cx.now()).year => format!("{} {}", d.date, d.month_name()),
         _ => format!("{} {} {}", d.date, d.month_name(), d.year),
@@ -799,7 +800,14 @@ pub fn retry(t: &Theme, why: &str, area: &'static str) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use super::ask_later;
+    use super::{ask_later, title};
+    use crate::ui::Inside;
+
+    #[test]
+    fn a_long_title_stops_after_three_lines() {
+        let n = title("x".repeat(300));
+        assert!(matches!(n.inside, Inside::Text { most: 3, .. }));
+    }
 
     #[test]
     fn a_search_typed_again_still_asks() {
