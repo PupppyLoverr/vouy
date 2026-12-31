@@ -193,7 +193,8 @@ impl Screen for Projects {
                 let note = div().pad(10., 24., 12., 24.).child(text(words).font(15., 21.).color(t.muted));
                 kids.push(note);
                 if again {
-                    kids.push(row().px(24.).pb(8.).child(kit::cap(&t, "Try again", false).say("Try again").does(|cx| cx.forget("files"))));
+                    let server = g.server.clone();
+                    kids.push(row().px(24.).pb(8.).child(kit::cap(&t, "Try again", false).say("Try again").does(move |cx| cx.forget_at(&server, "files"))));
                 }
                 continue;
             }

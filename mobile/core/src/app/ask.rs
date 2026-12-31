@@ -1,12 +1,15 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 const FRESH: i64 = 20;
 const MOST: usize = 300;
+pub const SLOW: Duration = Duration::from_secs(10);
+pub const SLOW_WORDS: &str = "Your server is slow to answer.";
 
 pub struct Asked<T> {
     pub data: Option<Arc<T>>,
@@ -28,6 +31,14 @@ struct Entry {
     at: i64,
     stale: bool,
     busy: bool,
+    since: Option<Instant>,
+    slow: bool,
+}
+
+impl Entry {
+    fn waits_long(&self) -> bool {
+        self.busy && self.raw.is_none() && self.error.is_none() && self.since.is_some_and(|s| s.elapsed() >= SLOW)
+    }
 }
 
 #[derive(Default)]
@@ -59,9 +70,13 @@ impl Answers {
         let e = self.all.entry(key.into()).or_insert_with(|| Entry { stale: true, ..Default::default() });
         let wants = !e.busy && (e.stale || (e.error.is_none() && now - e.at > FRESH));
         if wants {
-            e.busy = true;
+            (e.busy, e.since, e.slow) = (true, Some(Instant::now()), false);
         }
+        e.slow = e.waits_long();
         let mut error = e.error.clone();
+        if e.slow {
+            error = Some(SLOW_WORDS.into());
+        }
         let mut bad = None;
         let data = match e.typed.get(&TypeId::of::<T>()) {
             Some(d) => d.clone().downcast::<T>().ok(),
@@ -88,7 +103,7 @@ impl Answers {
 
     pub fn store(&mut self, key: &str, got: Result<Value, String>, now: i64) -> bool {
         let Some(e) = self.all.get_mut(key) else { return false };
-        (e.busy, e.stale, e.at) = (false, false, now);
+        (e.busy, e.stale, e.at, e.slow) = (false, false, now, false);
         match got {
             Ok(v) => {
                 let same = e.raw.as_ref() == Some(&v) && e.error.is_none();
@@ -123,8 +138,15 @@ impl Answers {
                 && parts.next().is_some_and(|op| op == area || op.split_once('.').is_some_and(|(a, _)| a == area));
             if hit {
                 e.stale = true;
+                if e.slow {
+                    (e.busy, e.slow) = (false, false);
+                }
             }
         }
+    }
+
+    pub fn waits_long(&self, key: &str) -> bool {
+        self.all.get(key).is_some_and(Entry::waits_long)
     }
 
     pub fn busy(&self) -> Vec<String> {
@@ -144,6 +166,12 @@ impl Answers {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn age(a: &mut Answers, key: &str) {
+        if let Some(e) = a.all.get_mut(key) {
+            e.since = Instant::now().checked_sub(SLOW);
+        }
+    }
 
     #[test]
     fn an_answer_for_a_removed_server_is_dropped() {
@@ -166,5 +194,41 @@ mod tests {
         let (got, wants) = a.read::<Value>(&key, 102);
         assert_eq!(got.data.as_deref(), Some(&json!({"cost": 3})));
         assert!(!wants);
+    }
+
+    #[test]
+    fn a_slow_answer_turns_into_words_and_can_be_asked_again() {
+        let mut a = Answers::default();
+        let key = "s files.list {}";
+        let (got, wants) = a.read::<Value>(key, 100);
+        assert!(wants && got.busy && got.error.is_none());
+        let (got, wants) = a.read::<Value>(key, 100);
+        assert!(!wants && got.error.is_none() && !a.waits_long(key));
+        age(&mut a, key);
+        assert!(a.waits_long(key));
+        let (got, wants) = a.read::<Value>(key, 100);
+        assert!(!wants && got.busy);
+        assert_eq!(got.error.as_deref(), Some(SLOW_WORDS));
+        a.forget("s", "files");
+        let (got, wants) = a.read::<Value>(key, 100);
+        assert!(wants && got.error.is_none());
+        a.store(key, Ok(json!({"a": 1})), 100);
+        age(&mut a, key);
+        let (got, _) = a.read::<Value>(key, 100);
+        assert!(got.error.is_none() && got.data.is_some());
+    }
+
+    #[test]
+    fn a_refresh_that_is_slow_keeps_the_old_answer_quietly() {
+        let mut a = Answers::default();
+        let key = "s files.list {}";
+        a.read::<Value>(key, 0);
+        a.store(key, Ok(json!({"a": 1})), 0);
+        a.forget("s", "files");
+        let (_, wants) = a.read::<Value>(key, 1);
+        assert!(wants);
+        age(&mut a, key);
+        let (got, _) = a.read::<Value>(key, 1);
+        assert!(got.error.is_none() && got.data.is_some());
     }
 }

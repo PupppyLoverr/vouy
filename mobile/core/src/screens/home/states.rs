@@ -8,11 +8,10 @@ use crate::ui::{Mood, Node, Role, center, col, div, row, text};
 
 use super::main::{away, chip, open_task};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Show {
     Empty,
     Early,
-    Lost(String),
     Away(i64),
 }
 
@@ -28,7 +27,7 @@ pub fn pretend(show: Show) {
 }
 
 fn show(cx: &mut Cx, rows: &[TaskRow]) -> Option<Show> {
-    if let Some(s) = PRETEND.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    if let Some(s) = *PRETEND.lock().unwrap_or_else(|e| e.into_inner()) {
         return Some(s);
     }
     let here = cx.here();
@@ -36,11 +35,11 @@ fn show(cx: &mut Cx, rows: &[TaskRow]) -> Option<Show> {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if server.line == Connection::Online {
         seen.insert(here, cx.now());
-        return rows.is_empty().then_some(match server.trouble {
-            Some(why) => Show::Lost(why),
-            None if server.listed => Show::Empty,
-            None => Show::Early,
-        });
+        return match rows.is_empty() && server.trouble.is_none() {
+            true if server.listed => Some(Show::Empty),
+            true => Some(Show::Early),
+            false => None,
+        };
     }
     if away(cx) {
         let last = rows.iter().filter_map(|r| r.updated).max().unwrap_or(0);
@@ -117,19 +116,10 @@ fn empty(cx: &mut Cx) -> Node {
     kit::page(cx, list, [bar(cx, false), kit::dock(cx, Tab::Tasks, "Start a task")])
 }
 
-fn lost(cx: &mut Cx, why: Option<&str>) -> Node {
+fn early(cx: &mut Cx) -> Node {
     let t = cx.t;
-    let body = match why {
-        None => kit::loading(&t),
-        Some(why) => kit::failed(&t, why).child(center().pt(2.).child(kit::cap(&t, "Try again", false).say("Try again").does(again))),
-    };
-    let list = kit::list(cx, "Tasks", 180., [body]);
+    let list = kit::list(cx, "Tasks", 180., [kit::loading(&t)]);
     kit::page(cx, list, [bar(cx, false), kit::dock(cx, Tab::Tasks, "Start a task")])
-}
-
-fn again(cx: &mut Cx) {
-    let core = cx.core.clone();
-    cx.app.spawn(async move { core.refresh().await }, |app, ()| app.dirty());
 }
 
 fn stood(cx: &mut Cx, since: i64, rows: Vec<TaskRow>) -> Node {
@@ -178,8 +168,7 @@ pub fn tasks_state(cx: &mut Cx) -> Option<Node> {
     let rows: Vec<TaskRow> = cx.tasks().into_iter().filter(|r| r.server == here && !r.more.archived).collect();
     match show(cx, &rows)? {
         Show::Empty => Some(empty(cx)),
-        Show::Early => Some(lost(cx, None)),
-        Show::Lost(why) => Some(lost(cx, Some(&why))),
+        Show::Early => Some(early(cx)),
         Show::Away(since) => Some(stood(cx, since, rows)),
     }
 }

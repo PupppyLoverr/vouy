@@ -22,7 +22,7 @@ pub fn waiting(n: usize) -> String {
     }
 }
 
-pub const LOST: &str = "Your tasks could not be loaded";
+pub const LOST: &str = "Could not read your tasks";
 
 pub fn working(n: usize) -> String {
     match n {

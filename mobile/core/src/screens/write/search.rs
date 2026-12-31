@@ -267,8 +267,8 @@ impl Search {
         if kids.is_empty() {
             let waiting = (got.busy && got.data.is_none()) || (files.busy && files.data.is_none());
             kids.push(match (waiting, missed.first()) {
+                (busy, Some(why)) if !busy || why == crate::app::SLOW_WORDS => super::place::oops(cx, why, "sessions"),
                 (true, _) => kit::loading(&t),
-                (_, Some(why)) => super::place::oops(cx, why, "sessions"),
                 _ => kit::empty(&t, Mood::Idle, "Nothing found", "Try other words."),
             });
         } else if let Some(why) = missed.first() {

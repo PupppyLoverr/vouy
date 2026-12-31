@@ -36,6 +36,8 @@ enum Mode {
     Slow,
     Big,
     Member,
+    Binary,
+    Hang,
 }
 
 static MODE: Mutex<Mode> = Mutex::new(Mode::Plain);
@@ -202,6 +204,7 @@ fn feed(op: &str, ask: &Value) -> Option<Fed> {
         Mode::Plain => None,
         Mode::Fail => Some(Fed::Now(Err(LONG_WHY.into()))),
         Mode::Old => Some(Fed::Now(Err("This server is older or newer than your app. Update both.".into()))),
+        Mode::Hang => Some(Fed::Never),
         Mode::Slow => Some(Fed::After(1500, Err("Your server is taking too long to answer.".into()))),
         Mode::Messy => {
             let mut v = match op {
@@ -236,6 +239,16 @@ fn feed(op: &str, ask: &Value) -> Option<Fed> {
             }
             Some(Fed::Now(Ok(v)))
         }
+        Mode::Binary => match op {
+            "git.changes" => {
+                let mut v = plain(op, ask)?.ok()?;
+                let png = json!({"file": "assets/logo.png", "name": "logo.png", "dir": "assets", "adds": 0, "dels": 0, "kind": "binary"});
+                v["files"].as_array_mut()?.insert(0, png);
+                Some(Fed::Now(Ok(v)))
+            }
+            "git.diff" if ask["file"].as_str().is_some_and(|f| f.ends_with(".png")) => Some(Fed::Now(Ok(big_diff(true)))),
+            _ => None,
+        },
         Mode::Member => {
             let mut v = plain(op, ask)?.ok()?;
             if op == "team.get" || op == "team.me" {
@@ -411,7 +424,7 @@ fn every_area_holds_messy_content() {
     assert!(slow.is_empty(), "too slow in debug: {slow:?}");
 }
 
-const LOCAL: [&str; 9] = ["home", "tasks", "search", "write", "voice", "settings", "servers", "undo", "memory"];
+const LOCAL: [&str; 8] = ["home", "search", "write", "voice", "settings", "servers", "undo", "memory"];
 
 fn check_state(m: Mode, wants: &str, wait: u64) {
     let _one = lock();
@@ -425,6 +438,9 @@ fn check_state(m: Mode, wants: &str, wait: u64) {
         shot(&app, &format!("{m:?}-{name}"));
         assert!(app.top_canvas().is_some_and(|c| !c.list().is_empty()), "{name} draws nothing when {m:?}");
         if !LOCAL.contains(&name) && !said.contains(wants) {
+            bare.push(name);
+        }
+        if name == "home" && m != Mode::Slow && !said.contains("Could not read your tasks") {
             bare.push(name);
         }
         app.faults();
@@ -443,7 +459,7 @@ fn a_task_list_that_does_not_load_says_why_and_can_be_asked_again() {
     let _one = lock();
     set(Mode::Fail);
     let mut app = start("lost", 390., 844.);
-    assert!(words(&app).contains("Your tasks could not be loaded"), "{}", words(&app));
+    assert!(words(&app).contains("Could not read your tasks"), "{}", words(&app));
     assert!(!words(&app).contains("Nothing needs you right now"));
     app.open(Route::Tasks);
     app.settle(Duration::from_millis(500));
@@ -570,4 +586,46 @@ fn dates_read_as_words_today_yesterday_last_year_and_ahead() {
     assert!(last_year.chars().last().is_some_and(|c| c.is_ascii_digit()), "{last_year}");
     let ahead = vouy_mobile::kit::day_name(&app, now + 40 * day);
     assert!(!ahead.contains('-') && ahead.split(' ').count() >= 2, "{ahead}");
+}
+
+#[test]
+fn a_binary_file_in_changes_says_it_is_not_text() {
+    let _one = lock();
+    set(Mode::Binary);
+    let mut app = start("binary", 390., 844.);
+    let (_, said) = visit(&mut app, &Route::Changes("/work/aurora".into()));
+    shot(&app, "Binary-changes");
+    let bad = app.faults();
+    set(Mode::Plain);
+    assert!(bad.is_empty(), "{bad:?}");
+    assert!(said.contains("logo.png") && said.contains("Not a text file") && said.contains("4 files"), "{said}");
+}
+
+#[test]
+fn a_server_that_never_answers_gets_words_after_ten_seconds() {
+    let _one = lock();
+    set(Mode::Hang);
+    let mut app = start("hang", 390., 844.);
+    for (_, route) in areas() {
+        visit(&mut app, &route);
+    }
+    let files = Route::Files("/work/aurora".into(), "src/ui".into());
+    let (_, before) = visit(&mut app, &files);
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(11_500) {
+        app.settle(Duration::from_millis(250));
+    }
+    let left_open = words(&app);
+    let mut stuck = Vec::new();
+    for (name, route) in areas() {
+        let (_, said) = visit(&mut app, &route);
+        shot(&app, &format!("Hang-{name}"));
+        if !LOCAL.contains(&name) && name != "tasks" && !said.contains("Try again") {
+            stuck.push(name);
+        }
+    }
+    set(Mode::Plain);
+    assert!(!before.contains("slow to answer"), "{before}");
+    assert!(left_open.contains("Your server is slow to answer.") && left_open.contains("Try again"), "{left_open}");
+    assert!(stuck.is_empty(), "these spin with no words when the server never answers: {stuck:?}");
 }

@@ -28,7 +28,7 @@ const LIST_PAGES: usize = 4;
 const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
 const OFFLINE: &str = "Not connected to your server.";
 const SLOW: &str = "Your server is taking too long to answer.";
-const LIST_PATIENCE: Duration = Duration::from_secs(30);
+const LIST_PATIENCE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
