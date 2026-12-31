@@ -58,6 +58,13 @@ pub fn last_said(rows: &[crate::view::Row], order: &[i64]) -> Option<String> {
     }))
 }
 
+pub fn last_pictures(rows: &[crate::view::Row], order: &[i64]) -> u32 {
+    order.iter().rev().find_map(|id| rows.iter().find(|r| r.id == *id).and_then(|r| match &r.kind {
+        RowKind::User { text, pictures, .. } if !text.trim().is_empty() => Some(*pictures),
+        _ => None,
+    })).unwrap_or(0)
+}
+
 fn need_task(cx: &mut Cx, key: &str) -> bool {
     if cx.task(key).is_none() {
         cx.sorry("Open a task first.");
@@ -74,6 +81,9 @@ pub fn retry(cx: &mut Cx, key: &str) {
     }
     if last_said(&v.changed, &v.order).is_none() {
         return cx.sorry("Send a message first, then try it with another model.");
+    }
+    if last_pictures(&v.changed, &v.order) > 0 {
+        return cx.sorry("That message had pictures. Send it again with them and pick the model first.");
     }
     cx.present(Model { key: key.to_string(), again: true }, How::Sheet);
 }
@@ -155,6 +165,17 @@ mod tests {
     fn a_reopened_task_shows_what_was_typed() {
         let raw = "<vouy-checkpoint>x</vouy-checkpoint>\n<vouy-command>Mode: /plan. First create a plan.</vouy-command>\n/plan a trip";
         assert_eq!(crate::session::visible(raw), "/plan a trip");
+    }
+
+    #[test]
+    fn retry_knows_the_last_message_and_its_pictures() {
+        use crate::view::Row;
+        let user = |id: i64, text: &str, pictures: u32| Row { id, kind: RowKind::User { text: text.into(), pictures, key: None, waiting: false, failed: false } };
+        let rows = vec![user(1, "first", 0), user(2, "with a picture", 1), user(3, "  ", 0)];
+        assert_eq!(last_said(&rows, &[1, 2, 3]).as_deref(), Some("with a picture"));
+        assert_eq!(last_pictures(&rows, &[1, 2, 3]), 1);
+        assert_eq!(last_pictures(&rows, &[2, 1]), 0);
+        assert_eq!(last_said(&rows, &[3]), None);
     }
 
     #[test]

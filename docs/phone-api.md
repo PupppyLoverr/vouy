@@ -1536,7 +1536,8 @@ screenshots) are not listed.
 - `kind`: `vouy` (the engine answers it, sent as typed), `shortcut` (the desktop's prompt shortcuts),
   `yours` (from `~/.vouy/commands.json`, only those that start with `/`), `app` (the phone does it
   itself: `flock` opens Flock, `usage` opens Usage, `permissions` opens How Vouy works, `retry` opens
-  the Model sheet and sends the last message again to the model picked, `find` opens Search limited to
+  the Model sheet, switches the task to the model picked and sends the last message again, or says
+  so and sends nothing when the task can't use that model or the message had pictures, `find` opens Search limited to
   this task) or `skill`.
 - `takes`: the words that may follow the name, or null. `needs`: true when those words are required.
   `task`: true when it only works in an open task.

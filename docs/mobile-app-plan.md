@@ -311,9 +311,9 @@ These are goals set by this plan, not measurements.
 
 ## 13. What is left
 
-Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`), these are not on the phone yet:
-
 The desktop's prompt shortcuts (`/plan`, `/goal`, `/fix`, `/test`, `/commit`, `/pr` and the rest), your own commands from `~/.vouy/commands.json`, `/retry` and `/find` are on the phone now. The Commands sheet keeps the six rows of the design first and lists the rest under them; the server puts the same words in front of the message as the desktop (`server/src/phone/commands.rs`), and the chat shows what was typed. See `knows.commands` in `docs/phone-api.md`.
+
+Compared with the desktop app (`app/src`, its commands in `app/src/commands.rs`), these are not on the phone yet:
 
 | Missing | Why it is not built here |
 | --- | --- |
