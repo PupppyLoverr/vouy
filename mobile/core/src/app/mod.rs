@@ -352,7 +352,7 @@ impl App {
         self.dirty();
     }
 
-    fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
+    pub fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
         let queue = self.queue.clone();
         self.waiting += 1;
         self.core.handle().spawn(async move {
@@ -362,6 +362,14 @@ impl App {
                 then(app, got);
             }));
         });
+    }
+
+    pub fn secret(&self, name: &str) -> Option<String> {
+        self.queue.host.key_get(name.into())
+    }
+
+    pub fn keep_secret(&self, name: &str, value: &str) -> bool {
+        self.queue.host.key_set(name.into(), value.into())
     }
 
     pub fn at_top(&self) -> Option<u32> {
@@ -529,8 +537,14 @@ impl App {
                 self.restyle();
                 match screen {
                     Some(name) => crate::screens::preview(&name, self),
-                    None if self.core.servers().is_empty() => self.open(Route::Welcome),
-                    None => self.open(Route::Home),
+                    None => {
+                        if self.core.servers().is_empty() {
+                            self.open(Route::Welcome);
+                        } else {
+                            self.open(Route::Home);
+                        }
+                        crate::screens::heard(&Event::Start { room, dark, still, tablet, zone, screen: None }, self);
+                    }
                 }
             }
             Event::Room { room } => {
@@ -555,9 +569,11 @@ impl App {
             Event::Woke => {}
             Event::Front => {
                 self.core.on_foreground();
+                crate::screens::heard(&Event::Front, self);
                 self.each(&Event::Front);
             }
             Event::Back => {
+                crate::screens::heard(&Event::Back, self);
                 self.each(&Event::Back);
                 self.core.on_background();
             }
@@ -834,6 +850,14 @@ impl Cx<'_> {
 
     pub fn blur(&mut self) {
         self.cmd(Cmd::Blur);
+    }
+
+    pub fn web(&mut self, step: WebStep) {
+        let surface = self.at;
+        let found = self.surfaces.get(&surface).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
+        if let Some(item) = found {
+            self.cmd(Cmd::Web { surface, item: item.id, step });
+        }
     }
 }
 
