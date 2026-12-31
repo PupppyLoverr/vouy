@@ -6,11 +6,13 @@ use taffy::prelude::*;
 use taffy::{TaffyTree, compute_leaf_layout};
 
 use super::node::{Act, Font, InputSpec, Inside, Later, Node, On, ScrollSpec, Stack};
-use super::out::{Axis, Color, Face, Ink, Item, Kind, Look, Role, Shape, SwipeView, act, white};
+use super::out::{Axis, Chip, Color, Face, Ink, Item, Kind, Look, Role, Run, Shape, SwipeView, act, white};
 use super::shape;
 use super::text::{Align, Para, Piece, Shaper, Wrap};
 
 const AHEAD: f32 = 900.;
+const TALL: f32 = 1200.;
+const BAND: f32 = 600.;
 const GUESS: f32 = 64.;
 
 #[derive(Default, Clone, Copy)]
@@ -87,7 +89,55 @@ struct Kept {
     items: Vec<Arc<Item>>,
     acts: Vec<(u64, Acts)>,
     says: Vec<String>,
+    bands: Vec<(usize, f32, f32)>,
+    whole: HashMap<u64, Arc<str>>,
     used: bool,
+}
+
+impl Kept {
+    fn pour(&self, view: View, y: f32, out: &mut Sheet) {
+        out.acts.extend(self.acts.iter().cloned());
+        out.says.extend(self.says.iter().cloned());
+        let Some((from, high, more)) = view.window.filter(|_| !self.bands.is_empty()) else {
+            out.whole.extend(self.whole.iter().map(|(id, words)| (*id, words.clone())));
+            return out.items.extend(self.items.iter().cloned());
+        };
+        let far = |top: f32, h: f32| y + top + h < from - more || y + top > from + high + more;
+        let mut bands = self.bands.iter().peekable();
+        for (n, item) in self.items.iter().enumerate() {
+            if let Some((_, top, h)) = bands.next_if(|b| b.0 == n)
+                && far(*top, *h)
+            {
+                continue;
+            }
+            let mut item = item.clone();
+            if let Some(words) = self.whole.get(&item.parent)
+                && let Kind::Text { copy, .. } = &mut Arc::make_mut(&mut item).kind
+            {
+                copy.push_str(words);
+            }
+            out.items.push(item);
+        }
+    }
+}
+
+fn banded(items: &[Arc<Item>]) -> Vec<(usize, f32, f32)> {
+    let mut tops: HashMap<u64, Option<f32>> = HashMap::new();
+    let (mut out, mut last, mut n) = (Vec::new(), 0, 0u32);
+    for (i, item) in items.iter().enumerate() {
+        let top = tops.get(&item.parent).copied().unwrap_or(Some(0.)).map(|t| t + item.y);
+        let down = matches!(item.kind, Kind::Scroll { axis, .. } if axis != Axis::Across);
+        tops.insert(item.id, top.filter(|_| !down));
+        n = if item.parent == last { n + 1 } else { 0 };
+        last = item.parent;
+        if matches!(item.kind, Kind::Text { .. })
+            && item.id == step(item.parent, (2u8, n))
+            && let Some(top) = top
+        {
+            out.push((i, top, item.h));
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -142,6 +192,7 @@ struct Sheet {
     items: Vec<Arc<Item>>,
     acts: Vec<(u64, Acts)>,
     says: Vec<String>,
+    whole: HashMap<u64, Arc<str>>,
 }
 
 #[derive(Clone, Copy)]
@@ -326,7 +377,7 @@ impl Pen<'_> {
         let high = tree.layout(plan.id).map_or(0., |l| l.size.height);
         let mut sheet = Sheet::default();
         self.lay(&tree, &plan, View { parent: path, x: 0., y: 0., window: None, roll: 0, down: 0. }, &mut sheet);
-        self.kept.insert(path, Kept { rev, wide, high, items: sheet.items, acts: sheet.acts, says: sheet.says, used: true });
+        self.kept.insert(path, Kept { rev, wide, high, bands: banded(&sheet.items), whole: sheet.whole, items: sheet.items, acts: sheet.acts, says: sheet.says, used: true });
         high
     }
 
@@ -390,7 +441,7 @@ impl Pen<'_> {
         let mut says = Vec::new();
         let kind = match &node.inside {
             Inside::Box => Kind::Box,
-            Inside::Text { picks, .. } => match tree.get_node_context(plan.id) {
+            Inside::Text { spans, copy, .. } => match tree.get_node_context(plan.id) {
                 Some(Leaf::Text(para)) => {
                     let mut set = para.place(wide, self.shaper);
                     for r in &mut set.runs {
@@ -399,11 +450,10 @@ impl Pen<'_> {
                     for c in &mut set.chips {
                         (c.x, c.y, c.w) = (neat(c.x + left), neat(c.y + top), neat(c.w));
                     }
-                    says.push(match &node.inside {
-                        Inside::Text { spans, .. } => spans.iter().map(|s| s.text.as_str()).collect::<String>(),
-                        _ => String::new(),
-                    });
-                    Kind::Text { runs: set.runs, chips: set.chips, inks: para.inks(), picks: *picks }
+                    let whole: String = spans.iter().map(|s| s.text.as_str()).collect();
+                    let copy = copy.clone().map(|c| if c.is_empty() { whole.clone() } else { c }).unwrap_or_default();
+                    says.push(whole);
+                    Kind::Text { runs: set.runs, chips: set.chips, inks: para.inks(), copy }
                 }
                 _ => Kind::Box,
             },
@@ -465,6 +515,13 @@ impl Pen<'_> {
                 .map(|s| SwipeView { label: s.label.clone(), color: s.color, shape: s.icon })
                 .collect(),
         };
+        if h > TALL
+            && let Kind::Text { .. } = &item.kind
+            && let Some(Leaf::Text(para)) = tree.get_node_context(plan.id)
+        {
+            out.says.append(&mut says);
+            return self.bands(plan, view, item, top, para.line, out);
+        }
         if !node.on.is_empty() {
             out.acts.push((plan.path, node.on.clone()));
         }
@@ -505,6 +562,44 @@ impl Pen<'_> {
         }
     }
 
+    fn bands(&mut self, plan: &Plan, view: View, item: Item, pad: f32, line: f32, out: &mut Sheet) {
+        let Kind::Text { runs, chips, inks, copy } = &item.kind else { return };
+        let bare = Item { look: None, on: false, swipes: Vec::new(), parent: item.id, x: 0., ..item.clone() };
+        let holder = Item { kind: Kind::Box, acts: 0, role: Role::default(), label: String::new(), value: String::new(), ..item.clone() };
+        out.items.push(Arc::new(holder));
+        let inner = View { parent: item.id, x: 0., y: 0., window: view.window.map(|(from, high, more)| (from - item.y, high, more)), down: view.down + item.y, ..view };
+        let lines = (BAND / line).floor().max(1.);
+        let of = |y: f32| ((y - pad) / line / lines).floor().max(0.) as u32;
+        let count = of(item.h - pad - 0.5) + 1;
+        let mut split = vec![(Vec::new(), Vec::new()); count as usize];
+        for r in runs {
+            split[of(r.y - line * 0.5).min(count - 1) as usize].0.push(r);
+        }
+        for c in chips {
+            split[of(c.y + c.h * 0.5).min(count - 1) as usize].1.push(c);
+        }
+        let kept = view.window.is_none() && !copy.is_empty();
+        if kept {
+            out.whole.insert(item.id, copy.as_str().into());
+        }
+        for n in 0..count {
+            let y = if n == 0 { 0. } else { neat(pad + n as f32 * lines * line) };
+            let end = if n + 1 == count { item.h } else { pad + (n + 1) as f32 * lines * line };
+            let id = step(item.id, (2u8, n));
+            if !self.near(id, inner, y, end - y) {
+                continue;
+            }
+            let (runs, chips) = std::mem::take(&mut split[n as usize]);
+            let runs = runs.into_iter().map(|r| Run { y: neat(r.y - y), ..r.clone() }).collect();
+            let chips = chips.into_iter().map(|c| Chip { y: neat(c.y - y), ..*c }).collect();
+            let kind = Kind::Text { runs, chips, inks: inks.clone(), copy: if kept { String::new() } else { copy.clone() } };
+            if !plan.node.on.is_empty() {
+                out.acts.push((id, plan.node.on.clone()));
+            }
+            out.items.push(Arc::new(Item { id, y, h: neat(end - y), kind, ..bare.clone() }));
+        }
+    }
+
     fn near(&mut self, path: u64, view: View, y: f32, h: f32) -> bool {
         let Some((from, high, more)) = view.window else { return true };
         if y + h >= from
@@ -538,9 +633,7 @@ impl Pen<'_> {
             on: false,
             swipes: Vec::new(),
         }));
-        out.items.extend(kept.items.iter().cloned());
-        out.acts.extend(kept.acts.iter().cloned());
-        out.says.extend(kept.says.iter().cloned());
+        kept.pour(view, y, out);
     }
 
     fn lay_later(&mut self, plan: &Plan, view: View, (x, y, w, h): (f32, f32, f32, f32), out: &mut Sheet) {
@@ -575,9 +668,7 @@ impl Pen<'_> {
             }
         }
         out.items.push(Arc::new(item));
-        out.items.extend(kept.items.iter().cloned());
-        out.acts.extend(kept.acts.iter().cloned());
-        out.says.extend(kept.says.iter().cloned());
+        kept.pour(view, y, out);
     }
 
     fn find_rows(&self, tree: &TaffyTree<Leaf>, kids: &[Plan], y: f32, out: &mut Vec<(u64, f32)>) {
@@ -681,7 +772,14 @@ impl Canvas {
         self.settle(sheet, nudges)
     }
 
-    fn settle(&mut self, sheet: Sheet, nudges: Vec<Nudge>) -> Patch {
+    fn settle(&mut self, mut sheet: Sheet, nudges: Vec<Nudge>) -> Patch {
+        for item in &mut sheet.items {
+            if let Some(words) = sheet.whole.get(&item.parent)
+                && let Kind::Text { copy, .. } = &mut Arc::make_mut(item).kind
+            {
+                copy.push_str(words);
+            }
+        }
         let order: Vec<u64> = sheet.items.iter().map(|i| i.id).collect();
         let mut patch = Patch { nudges, ..Default::default() };
         let mut next = Ids::with_capacity_and_hasher(sheet.items.len(), BuildHasherDefault::default());

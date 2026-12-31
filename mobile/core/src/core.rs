@@ -1262,6 +1262,11 @@ impl Task {
         self.server.id() != demo::ID && d.watched == 0 && !d.attached && !d.opening && d.outbox.is_empty() && d.fresh.is_none() && !d.session.running && d.sid.as_deref().is_some_and(|sid| self.id.ends_with(&format!("/{sid}")))
     }
 
+    #[cfg(test)]
+    pub fn watchers(&self) -> u32 {
+        lock(&self.data).watched
+    }
+
     pub fn watch(self: Arc<Self>) {
         lock(&self.data).watched += 1;
         self.attach();

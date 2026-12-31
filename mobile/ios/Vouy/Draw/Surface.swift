@@ -22,7 +22,8 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc func backdropTapped() {
-        surface?.dismissByUser()
+        guard let s = surface, !s.fresh else { return }
+        s.dismissByUser()
     }
 
     @objc func edgeMoved(_ g: UIScreenEdgePanGestureRecognizer) {
@@ -45,6 +46,8 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
     var dark = true
     var swipe = true
     var shown = false
+    var openedAt: CFTimeInterval = 0
+    var fresh: Bool { CACurrentMediaTime() - openedAt < 0.3 }
     var pending: Patch?
     var edge: UIScreenEdgePanGestureRecognizer?
     var backdrop: UITapGestureRecognizer?
@@ -174,7 +177,10 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
             let h = host(p)
             let now = h.subviews.compactMap { $0 as? ItemView }.filter { $0.item != nil }
             if now.count == kids.count && zip(now, kids).allSatisfy({ $0 === $1 }) { continue }
-            for k in kids where k.superview === h { h.bringSubviewToFront(k) }
+            for k in kids where k.superview === h {
+                h.bringSubviewToFront(k)
+                if let tray = k.tray, tray.superview === h { h.insertSubview(tray, belowSubview: k) }
+            }
         }
     }
 

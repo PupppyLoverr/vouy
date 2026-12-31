@@ -37,6 +37,7 @@ fn let_go(app: &mut App) {
 }
 
 pub fn started(app: &mut App) {
+    app.parts.set::<Guard>(|g| g.here = true);
     let g = app.parts.get::<Guard>().clone();
     app.cmd(Cmd::Hide { on: g.hide || g.face });
     if g.face {
@@ -46,13 +47,21 @@ pub fn started(app: &mut App) {
 
 pub fn back(app: &mut App) {
     let now = app.now();
-    app.parts.set::<Guard>(|g| g.away = now);
+    app.parts.set::<Guard>(|g| (g.away, g.here) = (now, false));
 }
 
 pub fn front(app: &mut App) {
-    let g = app.parts.get::<Guard>().clone();
-    if g.face && due(g.away, app.now(), g.after) {
+    let now = app.now();
+    let asks = app.parts.get::<Guard>().asks(now);
+    app.parts.set::<Guard>(|g| g.here = true);
+    if asks {
         lock(app);
+    }
+}
+
+impl Guard {
+    fn asks(&self, now: i64) -> bool {
+        !self.here && self.face && due(self.away, now, self.after)
     }
 }
 
@@ -328,6 +337,15 @@ mod tests {
         assert!(due(1000, 1300, 5));
         assert!(due(1000, 1000, 0));
         assert!(due(1000, 400, 60));
+    }
+
+    #[test]
+    fn the_lock_only_comes_back_after_the_app_was_left() {
+        let away = Guard { face: true, after: 0, away: 10, here: false, ..Guard::default() };
+        assert!(!serde_json::to_string(&away).unwrap_or_default().contains("here"));
+        assert!(away.asks(1000));
+        assert!(!Guard { here: true, ..away.clone() }.asks(1000));
+        assert!(!Guard { face: false, ..away }.asks(1000));
     }
 
     #[test]

@@ -31,6 +31,10 @@ pub fn progress() -> Option<u8> {
     (total > 0).then(|| (sent.saturating_mul(100) / total).min(99) as u8)
 }
 
+fn sendable(f: &Attached) -> bool {
+    matches!(f.mime.as_str(), "image/jpeg" | "image/png" | "image/gif" | "image/webp")
+}
+
 fn small_text(f: &Attached) -> bool {
     !f.picture() && f.size <= MOST_TEXT && std::fs::read(&f.path).is_ok_and(|b| std::str::from_utf8(&b).is_ok())
 }
@@ -139,7 +143,7 @@ fn read_one(f: &Attached, text: &mut String, pictures: &mut Vec<Picture>) -> Res
     if remote(f) {
         return Ok(());
     }
-    if f.picture() {
+    if sendable(f) {
         if f.size > MOST_PICTURE {
             return Err(format!("{} is over 8 MB, too big to send.", f.name));
         }
@@ -163,7 +167,7 @@ pub async fn prepare(d: Draft, up: Option<Up>) -> Result<Ready, String> {
             let big: Vec<Attached> = tokio::task::spawn_blocking(move || check.files.iter().filter(|f| needs_upload(f, all)).cloned().collect()).await.unwrap_or_default();
             let paths = upload(up, &big).await?;
             let mut rest = d.clone();
-            rest.files.retain(|f| !big.iter().any(|b| b.path == f.path) || (f.picture() && f.size <= MOST_PICTURE));
+            rest.files.retain(|f| !big.iter().any(|b| b.path == f.path) || (sendable(f) && f.size <= MOST_PICTURE));
             (paths, rest)
         }
         None => (Vec::new(), d),
@@ -277,6 +281,8 @@ mod tests {
         assert!(needs_upload(&file("a.rs", "text/plain"), true));
         assert!(needs_upload(&file("b.bin", "application/octet-stream"), false));
         assert!(needs_upload(&file("p.png", "image/png"), false));
+        assert!(needs_upload(&file("p.heic", "image/heic"), false) && !sendable(&file("p.heic", "image/heic")) && !sendable(&file("p.svg", "image/svg+xml")));
+        assert!(sendable(&file("p.webp", "image/webp")));
         assert!(!needs_upload(&Attached { mime: REMOTE.into(), ..file("c.rs", "") }, true));
         let mut t = "look".to_string();
         mention(&mut t, "/work/site/.vouy/uploads/p.png");

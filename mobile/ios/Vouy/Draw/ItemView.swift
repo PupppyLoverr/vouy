@@ -49,7 +49,7 @@ final class Clipper: UIView {
 final class Press: UIGestureRecognizer {
     var glow = true
     var lit: ((Bool) -> Void)?
-    var spot = CGPoint.zero
+    var spot: CGPoint?
     private var start = CGPoint.zero
     private var shown = false
 
@@ -91,6 +91,7 @@ final class Press: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        spot = nil
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(light), object: nil)
         if shown {
             shown = false
@@ -157,6 +158,10 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
             speak(n)
         }
         if was?.swipes != n.swipes, tray != nil { dropTray() }
+        if let tray, let superview {
+            if tray.superview !== superview { superview.insertSubview(tray, belowSubview: self) }
+            layTray()
+        }
     }
 
     func show(_ kind: Kind, was: Kind?) {}

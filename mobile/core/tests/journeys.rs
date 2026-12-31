@@ -120,6 +120,8 @@ struct Rig {
     server: Option<Child>,
     model: Option<Child>,
     net: Net,
+    relay: u16,
+    pushes: Arc<Mutex<Vec<String>>>,
 }
 
 impl Drop for Rig {
@@ -132,6 +134,37 @@ impl Drop for Rig {
             let _ = fs::remove_dir_all(&self.top);
         }
     }
+}
+
+fn catch_pushes() -> (u16, Arc<Mutex<Vec<String>>>) {
+    let door = TcpListener::bind("127.0.0.1:0").expect("a port for the relay");
+    let port = door.local_addr().map(|a| a.port()).unwrap_or(0);
+    let all = Arc::new(Mutex::new(Vec::new()));
+    let kept = all.clone();
+    std::thread::spawn(move || {
+        for mut s in door.incoming().flatten() {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+            let (mut got, mut buf) = (Vec::new(), [0u8; 8192]);
+            loop {
+                let text = String::from_utf8_lossy(&got).to_string();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let want = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
+                    if body.len() >= want {
+                        if let Ok(mut k) = kept.lock() {
+                            k.push(body.to_string());
+                        }
+                        break;
+                    }
+                }
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    (port, all)
 }
 
 fn stop(mut child: Child) {
@@ -221,7 +254,8 @@ impl Rig {
             .expect("the fake model starts");
         let port = free_port();
         let net = Net::new(port);
-        let mut rig = Rig { top, work, name: name.into(), server_bin, engine, port, model_port, server: None, model: Some(model), net };
+        let (relay, pushes) = catch_pushes();
+        let mut rig = Rig { top, work, name: name.into(), server_bin, engine, port, model_port, server: None, model: Some(model), net, relay, pushes };
         rig.start();
         Some(rig)
     }
@@ -268,7 +302,7 @@ impl Rig {
             .env("VOUY_PROVIDER_KEY", "test")
             .env("VOUY_MODEL", "fake-1")
             .env("VOUY_TELEGRAM_API", format!("http://127.0.0.1:{}", free_port()))
-            .env("VOUY_PUSH_RELAY", format!("http://127.0.0.1:{}", free_port()))
+            .env("VOUY_PUSH_RELAY", format!("http://127.0.0.1:{}", self.relay))
             .stdout(log)
             .stderr(err);
         if Command::new("id").arg("-u").output().is_ok_and(|o| o.stdout.starts_with(b"0\n")) {
@@ -1614,4 +1648,27 @@ fn j16_a_call_runs_a_task_and_says_the_answer() {
     p.check(ended, "the call ends");
     p.check(p.app.tasks().len() == 1, "the call left one task behind");
     p.done("a call");
+}
+
+#[test]
+fn j17_the_lock_screen_card_follows_a_task_that_is_not_open() {
+    let Some((_l, rig, phone, dir)) = begin("the lock screen card") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    p.step("turn on notifications");
+    p.send(Event::Token { token: "ab".repeat(32), sandbox: true });
+    p.step("start a long task and leave it");
+    let id = start_task(&mut p, "HOLD on, take your time");
+    let working = p.until(Duration::from_secs(10), |p| state(p, &id) == Some(TaskState::Working));
+    p.check(working, "the task works");
+    p.home();
+    p.until(Duration::from_secs(2), |_| false);
+    let listed = p.app.rows().iter().find(|r| r.state == TaskState::Working).map(|r| r.id.clone());
+    p.check(listed.is_some(), "home lists the task");
+    let card = "cd".repeat(40);
+    p.send(Event::LiveToken { task: listed.unwrap_or_default(), token: card.clone() });
+    p.until(Duration::from_secs(2), |_| false);
+    p.step("the task ends while nobody looks at it");
+    let sent = p.until(Duration::from_secs(70), |_| rig.pushes.lock().is_ok_and(|all| all.iter().any(|b| b.contains(&card) && b.contains("liveactivity") && b.contains("\"end\""))));
+    p.check(sent, "the server ends the card");
+    p.done("the lock screen card");
 }

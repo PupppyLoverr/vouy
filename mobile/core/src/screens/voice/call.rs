@@ -77,6 +77,9 @@ pub struct Call {
     asked: Option<String>,
     speaker: Option<String>,
     wait: bool,
+    aloud: String,
+    echo: String,
+    stale: bool,
 }
 
 impl Call {
@@ -108,20 +111,65 @@ impl Call {
             asked: None,
             speaker: None,
             wait: false,
+            aloud: String::new(),
+            echo: String::new(),
+            stale: false,
         };
         (call, vec![Out::Listen(true)])
     }
 
+    fn told(&mut self, out: Vec<Out>) -> Vec<Out> {
+        for o in &out {
+            match o {
+                Out::Speak(s) => {
+                    self.aloud.clone_from(s);
+                    self.echo.push_str(s);
+                    self.echo.push(' ');
+                }
+                Out::Hush => self.aloud.clear(),
+                Out::Listen(true) => {
+                    self.echo.clone_from(&self.aloud);
+                    self.echo.push(' ');
+                    self.stale = false;
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    pub fn again(&mut self) -> Vec<Out> {
+        self.told(vec![Out::Listen(true)])
+    }
+
+    pub fn listens(&self) -> bool {
+        !self.muted && self.phase != Phase::Ended
+    }
+
     pub fn heard(&mut self, text: &str, done: bool, ms: u64) -> Vec<Out> {
-        if self.muted || self.phase == Phase::Ended || text.trim().is_empty() {
+        let out = self.hear(text, done, ms);
+        self.told(out)
+    }
+
+    fn hear(&mut self, text: &str, done: bool, ms: u64) -> Vec<Out> {
+        if !self.listens() || text.trim().is_empty() {
             return vec![];
         }
+        let own = super::echo::own(text, &self.echo);
+        let own = own.as_str();
+        let asking = self.phase == Phase::Asking && !self.aloud.is_empty();
+        if own.is_empty() || (asking && yes_no(own) == Some(true)) {
+            self.stale = true;
+            return vec![];
+        }
+        let text = own;
         let mut out = vec![];
-        if self.phase == Phase::Asking && self.interrupt && self.heard.is_empty() {
+        if asking && self.interrupt && self.heard.is_empty() {
             out.push(Out::Hush);
         }
         if self.phase == Phase::Speaking {
             if !self.interrupt {
+                self.stale = true;
                 return out;
             }
             out.push(Out::Hush);
@@ -147,7 +195,12 @@ impl Call {
 
     pub fn tick(&mut self, ms: u64) -> Vec<Out> {
         let quiet = ms.saturating_sub(self.heard_at) >= QUIET;
-        if quiet && !self.heard.is_empty() && matches!(self.phase, Phase::Listening | Phase::Asking) { self.finish() } else { vec![] }
+        if quiet && !self.heard.is_empty() && matches!(self.phase, Phase::Listening | Phase::Asking) {
+            let out = self.finish();
+            self.told(out)
+        } else {
+            vec![]
+        }
     }
 
     pub fn waits(&self) -> bool {
@@ -157,12 +210,12 @@ impl Call {
     fn finish(&mut self) -> Vec<Out> {
         let words = std::mem::take(&mut self.heard);
         self.sure.clear();
-        if self.ask.is_some()
-            && let Some(yes) = yes_no(&words)
-        {
-            return self.choose(yes);
-        }
-        self.send(words)
+        let mut out = match yes_no(&words) {
+            Some(yes) if self.ask.is_some() => self.choose(yes),
+            _ => self.send(words),
+        };
+        out.push(Out::Listen(true));
+        out
     }
 
     pub fn typed(&mut self, text: &str) -> Vec<Out> {
@@ -171,6 +224,7 @@ impl Call {
             return vec![];
         }
         let mut out = vec![];
+        let again = !self.heard.is_empty() || (self.phase == Phase::Speaking && self.listens());
         if self.phase == Phase::Speaking {
             out.push(Out::Hush);
             self.queue.clear();
@@ -180,7 +234,10 @@ impl Call {
         self.heard.clear();
         self.sure.clear();
         out.extend(self.send(words));
-        out
+        if again {
+            out.push(Out::Listen(true));
+        }
+        self.told(out)
     }
 
     fn send(&mut self, words: String) -> Vec<Out> {
@@ -213,7 +270,8 @@ impl Call {
         let words = short(why);
         self.said.clone_from(&words);
         self.queue.push_back((words, None));
-        self.next()
+        let out = self.next();
+        self.told(out)
     }
 
     pub fn answer(&mut self, key: &str, who: Option<&str>, md: &str, done: bool) -> Vec<Out> {
@@ -249,7 +307,8 @@ impl Call {
             self.said = text;
             self.wait = false;
         }
-        self.next()
+        let out = self.next();
+        self.told(out)
     }
 
     fn next(&mut self) -> Vec<Out> {
@@ -267,15 +326,24 @@ impl Call {
     }
 
     pub fn spoke(&mut self) -> Vec<Out> {
-        if self.phase != Phase::Speaking {
-            return vec![];
+        self.aloud.clear();
+        let mut out = vec![];
+        if self.phase == Phase::Speaking {
+            if let Some((s, by)) = self.queue.pop_front() {
+                self.who = by;
+                if self.stale && self.listens() && self.heard.is_empty() && self.echo.split_whitespace().count() > 60 {
+                    out.push(Out::Listen(true));
+                }
+                out.push(Out::Speak(s));
+                return self.told(out);
+            }
+            self.phase = if self.busy || !self.done { Phase::Working } else { Phase::Listening };
         }
-        if let Some((s, by)) = self.queue.pop_front() {
-            self.who = by;
-            return vec![Out::Speak(s)];
+        if !self.listens() || !self.heard.is_empty() {
+            return out;
         }
-        self.phase = if self.busy || !self.done { Phase::Working } else { Phase::Listening };
-        vec![]
+        out.push(Out::Listen(true));
+        self.told(out)
     }
 
     pub fn work(&mut self, busy: bool, doing: Option<String>) {
@@ -292,6 +360,11 @@ impl Call {
     }
 
     pub fn asked(&mut self, ask: Option<Ask>) -> Vec<Out> {
+        let out = self.wants(ask);
+        self.told(out)
+    }
+
+    fn wants(&mut self, ask: Option<Ask>) -> Vec<Out> {
         match ask {
             Some(a) if self.asked.as_deref() != Some(a.id.as_str()) => {
                 let mut out = vec![];
@@ -324,7 +397,7 @@ impl Call {
         self.phase = Phase::Working;
         self.busy = true;
         let choice = if yes { ask.yes } else { ask.no };
-        vec![Out::Hush, Out::Answer { ask: ask.id, choice }]
+        self.told(vec![Out::Hush, Out::Answer { ask: ask.id, choice }])
     }
 
     pub fn mute(&mut self, on: bool) -> Vec<Out> {
@@ -334,7 +407,7 @@ impl Call {
         self.muted = on;
         self.heard.clear();
         self.sure.clear();
-        vec![Out::Listen(!on)]
+        self.told(vec![Out::Listen(!on)])
     }
 
     pub fn end(&mut self) -> Vec<Out> {
@@ -389,7 +462,7 @@ mod tests {
         assert!(c.tick(600).is_empty());
         assert!(c.heard("have a look at the cards page", false, 900).is_empty());
         assert!(c.tick(1500).is_empty());
-        assert_eq!(c.tick(2100), vec![Out::Send("have a look at the cards page".into())]);
+        assert_eq!(c.tick(2100), vec![Out::Send("have a look at the cards page".into()), Out::Listen(true)]);
         assert_eq!(c.phase, Phase::Thinking);
         assert_eq!(c.log, vec![Line::You("have a look at the cards page".into())]);
     }
@@ -412,7 +485,7 @@ mod tests {
         assert_eq!(c.phase, Phase::Speaking);
         assert!(c.answer("r1", None, "The third card is **shorter**. Want me to fix it?", true).is_empty());
         assert_eq!(c.spoke(), vec![Out::Speak("Want me to fix it?".into())]);
-        assert!(c.spoke().is_empty());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
         assert_eq!(c.phase, Phase::Listening);
         assert_eq!(c.said, "The third card is shorter. Want me to fix it?");
     }
@@ -438,7 +511,8 @@ mod tests {
         let out = c.asked(Some(ask()));
         assert_eq!(out, vec![Out::Speak("Can I push it to main? You can just say yes".into())]);
         assert_eq!(c.phase, Phase::Asking);
-        c.heard("yes go ahead", true, 10);
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
+        assert_eq!(c.heard("yes go ahead", true, 10), vec![Out::Hush, Out::Answer { ask: "a1".into(), choice: "allow_once".into() }, Out::Listen(true)]);
         assert_eq!(c.ask, None);
         assert_eq!(c.phase, Phase::Working);
         assert!(c.asked(Some(ask())).is_empty());
@@ -448,8 +522,49 @@ mod tests {
         assert_eq!(c.log.last(), Some(&Line::You("No".into())));
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.asked(Some(ask()));
-        assert_eq!(c.heard("yes", false, 10), vec![Out::Hush]);
-        assert!(c.heard("yes go", false, 20).is_empty());
+        assert_eq!(c.heard("no", false, 10), vec![Out::Hush]);
+        assert!(c.heard("no don't", false, 20).is_empty());
+    }
+
+    #[test]
+    fn its_own_question_never_answers_itself() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.asked(Some(ask()));
+        for (n, heard) in ["can", "can I push it to main", "can I push it to main you can just say yes", "you can just say yes", "yes", "yes do it"].iter().enumerate() {
+            assert!(c.heard(heard, false, n as u64 * 100).is_empty(), "{heard}");
+        }
+        assert!(c.heard("can I push it to main you can just say yes", true, 700).is_empty());
+        assert!(c.tick(9000).is_empty());
+        assert!(c.ask.is_some());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
+        assert!(c.heard("yes", false, 9100).is_empty());
+        assert_eq!(c.tick(10_300), vec![Out::Hush, Out::Answer { ask: "a1".into(), choice: "allow_once".into() }, Out::Listen(true)]);
+    }
+
+    #[test]
+    fn its_own_answer_is_not_a_message() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("what looks off");
+        c.answer("r1", None, "The third card is shorter. Want me to fix it?", true);
+        assert!(c.heard("the third card is", false, 100).is_empty());
+        assert_eq!(c.phase, Phase::Speaking);
+        assert_eq!(c.spoke(), vec![Out::Speak("Want me to fix it?".into())]);
+        assert!(c.heard("the third card is shorter want me to fix it", false, 900).is_empty());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
+        assert!(c.tick(5000).is_empty());
+        assert!(c.heard("fix it please", false, 6000).is_empty());
+        assert_eq!(c.tick(7200), vec![Out::Send("fix it please".into()), Out::Listen(true)]);
+    }
+
+    #[test]
+    fn every_message_starts_a_new_round() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        assert_eq!(c.heard("one", true, 0), vec![Out::Send("one".into()), Out::Listen(true)]);
+        assert!(c.heard("two", false, 100).is_empty());
+        assert_eq!(c.typed("three"), vec![Out::Send("three".into()), Out::Listen(true)]);
+        c.mute(true);
+        assert!(!c.listens());
+        assert_eq!(c.typed("four"), vec![Out::Send("four".into())]);
     }
 
     #[test]
@@ -457,9 +572,19 @@ mod tests {
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.typed("go");
         c.answer("r1", None, "One. Two. Three", false);
-        assert_eq!(c.typed("stop"), vec![Out::Hush, Out::Send("stop".into())]);
+        assert_eq!(c.typed("stop"), vec![Out::Hush, Out::Send("stop".into()), Out::Listen(true)]);
         assert_eq!(c.answer("r2", None, "Okay.", true), vec![Out::Speak("Okay.".into())]);
-        assert!(c.spoke().is_empty());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
+    }
+
+    #[test]
+    fn words_after_an_interrupted_answer_are_kept_whole() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("go");
+        c.answer("r1", None, "I changed the tests and the button is blue now.", true);
+        c.typed("stop, check the footer");
+        assert!(c.heard("the tests are failing", false, 100).is_empty());
+        assert_eq!(c.tick(1400), vec![Out::Send("the tests are failing".into()), Out::Listen(true)]);
     }
 
     #[test]
@@ -490,7 +615,7 @@ mod tests {
         assert_eq!(c.phase, Phase::Thinking);
         assert_eq!(c.fault("The model is busy. Try again in a minute."), vec![Out::Speak("That didn't work. The model is busy.".into())]);
         assert_eq!(c.phase, Phase::Speaking);
-        assert!(c.spoke().is_empty());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
         assert_eq!(c.phase, Phase::Listening);
         c.work(false, None);
         assert_eq!(c.phase, Phase::Listening);

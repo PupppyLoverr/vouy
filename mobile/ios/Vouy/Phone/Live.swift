@@ -10,8 +10,9 @@ import Foundation
             return endAll()
         }
         let content = ActivityContent(state: note.state, staleDate: nil)
-        let running = Activity<TaskActivity>.activities
-        for each in running where each.attributes.task != note.task { end(each) }
+        let all = Activity<TaskActivity>.activities
+        let running = all.filter { $0.activityState == .active || $0.activityState == .stale }
+        for each in all where each.attributes.task != note.task || (note.ended == 0 && !running.contains { $0.id == each.id }) { end(each) }
         if let found = running.first(where: { $0.attributes.task == note.task }) {
             nonisolated(unsafe) let same = found
             if note.ended > 0 {

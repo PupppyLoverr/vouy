@@ -2335,7 +2335,7 @@ Request: `{"device":"...","alerts":{...any of the fields above...}}`. Answer: th
 
 ### push.activity
 
-Request: `{"device":"...","run":"9c0e1a22b7d4f310","token":"<ActivityKit push token, hex>"}`. `"token":null` stops it. Answer: `{}`.
+Request: `{"device":"...","session":"a0eX","token":"<ActivityKit push token, hex>"}`. `"token":null` stops it. Answer: `{}`.
 
 ### push.forget
 

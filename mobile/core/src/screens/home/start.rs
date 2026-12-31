@@ -134,7 +134,7 @@ impl Screen for Scan {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = crate::app::DARK;
         let mid = cx.room.h / 2.;
-        let feed = camera(true, self.light).inset(0.).key("camera").act(
+        let feed = camera(true, true, self.light).inset(0.).key("camera").act(
             On::Scan,
             act(|s: &mut Scan, cx, said| {
                 let text = said.text.clone();

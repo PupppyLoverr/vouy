@@ -238,7 +238,7 @@ pub struct ScrollSpec {
 #[derive(Clone)]
 pub enum Inside {
     Box,
-    Text { spans: Vec<Span>, most: usize, picks: bool },
+    Text { spans: Vec<Span>, most: usize, copy: Option<String> },
     Leaf(Kind),
     Tinted(u32, Move),
     Drawn(Shape),
@@ -349,7 +349,7 @@ pub fn text(t: impl Into<Span>) -> Node {
 
 pub fn rich(spans: impl IntoIterator<Item = Span>) -> Node {
     let mut n = blank(Display::Block);
-    n.inside = Inside::Text { spans: spans.into_iter().collect(), most: usize::MAX, picks: false };
+    n.inside = Inside::Text { spans: spans.into_iter().collect(), most: usize::MAX, copy: None };
     n
 }
 
@@ -418,8 +418,8 @@ pub fn web(url: impl Into<String>) -> Node {
     leaf(Kind::Web { url: url.into(), html: None, proxy: None, pass: None, pad_top: 0., pad_bottom: 0., rev: 0, dark: true, pin: None })
 }
 
-pub fn camera(scan: bool, on: bool) -> Node {
-    leaf(Kind::Camera { scan, on })
+pub fn camera(scan: bool, on: bool, light: bool) -> Node {
+    leaf(Kind::Camera { scan, on, light })
 }
 
 pub fn model(path: impl Into<String>, spin: bool, dark: bool) -> Node {
@@ -756,8 +756,15 @@ impl Node {
     }
 
     pub fn can_pick(mut self) -> Self {
-        if let Inside::Text { picks, .. } = &mut self.inside {
-            *picks = true;
+        if let Inside::Text { copy, .. } = &mut self.inside {
+            *copy = Some(String::new());
+        }
+        self
+    }
+
+    pub fn copies(mut self, words: impl Into<String>) -> Self {
+        if let Inside::Text { copy, .. } = &mut self.inside {
+            *copy = Some(words.into());
         }
         self
     }

@@ -12,12 +12,15 @@ use crate::ui::{Keys, Mood, Node, Return, Role, Row, center, col, div, icon, inp
 
 pub struct Profile;
 
+const MOST: usize = 1_000_000;
+
 fn picked(cx: &mut Cx, path: &str) {
     let Ok(bytes) = std::fs::read(path) else {
         cx.sorry("That picture could not be read.");
         return;
     };
-    if bytes.len() > 1_000_000 {
+    let bytes = if bytes.len() > MOST { crate::screens::home::tint::smaller(&bytes, 384).unwrap_or(bytes) } else { bytes };
+    if bytes.len() > MOST {
         cx.sorry("Pick a picture under 1 MB.");
         return;
     }

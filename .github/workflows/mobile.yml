@@ -42,6 +42,10 @@ jobs:
   ios:
     runs-on: macos-26
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [touch, pictures]
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
@@ -64,12 +68,19 @@ jobs:
       - name: Core for the simulator
         run: scripts/ios/build-core.sh iphonesimulator
       - uses: actions/cache/save@v4
+        if: matrix.part == 'pictures'
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             mobile/core/target
           key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
+      - name: Sites on your computer
+        if: matrix.part == 'touch'
+        continue-on-error: true
+        run: |
+          swiftc -swift-version 5 -O scripts/ios/local-sites.swift -o local-sites -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker scripts/ios/local-sites.plist
+          python3 scripts/ios/local-sites.py ./local-sites
       - name: Pick a simulator
         id: sim
         run: |
@@ -87,6 +98,7 @@ jobs:
         if: always()
         run: scripts/ios/size.sh build/Build/Products/Release-iphonesimulator/Vouy.app > out-size.txt || true; cat out-size.txt
       - name: Tap and type
+        if: matrix.part == 'touch'
         run: |
           mkdir -p shots
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b > /dev/null
@@ -97,10 +109,12 @@ jobs:
           done
           TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -only-testing:Shots/Hands > hands.log 2>&1 && ran=0 || ran=$?
-          grep -E "error: |Test Case .*(passed|failed)|crash|\*\* " hands.log || tail -40 hands.log
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -only-testing:Shots/Hands -only-testing:Shots/Fingers \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 > hands.log 2>&1 && ran=0 || ran=$?
+          grep -E "error: |Test Case .*(passed|failed)|crash|not received|\*\* " hands.log || tail -40 hands.log
           exit "$ran"
       - name: Screenshots
+        if: matrix.part == 'pictures'
         run: |
           mkdir -p shots
           xcrun simctl status_bar "${{ steps.sim.outputs.udid }}" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
@@ -110,7 +124,7 @@ jobs:
           xcodebuild test-without-building \
             -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            -resultBundlePath shots.xcresult -skip-testing:Shots/Hands > test.log 2>&1 && ran=0 || ran=$?
+            -resultBundlePath shots.xcresult -skip-testing:Shots/Hands -skip-testing:Shots/Fingers > test.log 2>&1 && ran=0 || ran=$?
           grep -E "error: " test.log || true
           tail -40 test.log
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
@@ -137,6 +151,7 @@ jobs:
           if grep "font missing" start.log; then exit 1; fi
           exit "$ran"
       - name: iPad screenshots
+        if: matrix.part == 'pictures' && !cancelled()
         run: |
           pad="$(python3 scripts/ios/pick-sim.py ipad)"
           xcrun simctl shutdown "${{ steps.sim.outputs.udid }}" || true
@@ -151,7 +166,7 @@ jobs:
       - name: Print screenshots
         if: always()
         run: |
-          cat out-size.txt out-start.txt || true
+          cat out-size.txt out-start.txt 2> /dev/null || true
           mkdir -p small
           for f in shots/*.png; do
             [ -f "$f" ] || continue
@@ -167,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-shots
+          name: ios-${{ matrix.part }}
           path: |
             shots
             out-size.txt

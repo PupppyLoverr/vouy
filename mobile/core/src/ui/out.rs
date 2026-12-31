@@ -294,7 +294,7 @@ pub enum Kind {
         runs: Vec<Run>,
         chips: Vec<Chip>,
         inks: Vec<Ink>,
-        picks: bool,
+        copy: String,
     },
     Shape {
         shape: u32,
@@ -373,6 +373,7 @@ pub enum Kind {
     Camera {
         scan: bool,
         on: bool,
+        light: bool,
     },
     Model {
         path: String,

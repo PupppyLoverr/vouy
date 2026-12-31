@@ -4,7 +4,7 @@ mod more;
 mod side;
 mod start;
 mod states;
-mod tint;
+pub mod tint;
 mod words;
 #[cfg(test)]
 mod fuzz;

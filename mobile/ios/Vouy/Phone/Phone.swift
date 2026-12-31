@@ -1,3 +1,4 @@
+import AVFoundation
 import SafariServices
 import UIKit
 
@@ -30,7 +31,7 @@ import UIKit
 
     func owns(_ cmd: Cmd) -> Bool {
         switch cmd {
-        case .open, .close, .root, .bars, .draw, .scrollTo, .blur, .pulled, .web: false
+        case .open, .close, .root, .bars, .draw, .scrollTo, .blur, .still, .pulled, .web: false
         default: true
         }
     }
@@ -82,6 +83,14 @@ import UIKit
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
+        _ = center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { @Sendable note in
+            let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard kind == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            MainActor.assumeIsolated {
+                self.voice.resume()
+                self.ears.revive()
+            }
+        }
         Start.afterFirstFrame { [notes] in notes.start() }
     }
 

@@ -52,11 +52,15 @@ final class ModelItem: ItemView {
         let mine = ticket
         stage3.scene = nil
         Task { [weak self] in
-            guard let file = await ModelItem.local(p) else { return }
+            let file = await ModelItem.local(p)
             let made = await Task.detached(priority: .userInitiated) { () -> Hold<SCNScene?> in
-                Hold(value: ModelItem.read(file))
+                Hold(value: file.flatMap { ModelItem.read($0) })
             }.value
-            guard let self, self.ticket == mine, let scene = made.value else { return }
+            guard let self, self.ticket == mine else { return }
+            guard let scene = made.value else {
+                if let n = self.item { self.surface?.did(n.id, .broke(url: p, code: 0)) }
+                return
+            }
             self.stage3.scene = scene
             self.turn()
         }
@@ -101,6 +105,7 @@ final class ModelItem: ItemView {
             child.removeFromParentNode()
             holder.addChildNode(child)
         }
+        if holder.childNodes(passingTest: { n, _ in n.geometry != nil }).isEmpty { return nil }
         let (lo, hi) = holder.boundingBox
         let size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
         if size > 0 {

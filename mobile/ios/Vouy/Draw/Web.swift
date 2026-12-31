@@ -26,6 +26,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     var waiting = false
     var night = false
     var tint: NSKeyValueObservation?
+    var watch: [NSKeyValueObservation] = []
 
     override var sort: Sort { .web }
     override var catches: Bool { true }
@@ -35,7 +36,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     """#
 
     static let pick = #"""
-    (function(){if(window.__vouyPick)return;window.__vouyPick=1;var box=document.createElement('div');box.style.cssText='position:fixed;pointer-events:none;border:2px solid #7aa2ff;border-radius:4px;z-index:2147483647;left:0;top:0;width:0;height:0';document.documentElement.appendChild(box);function path(el){var p=[];while(el&&el.nodeType===1&&p.length<8){var s=el.tagName.toLowerCase();if(el.id){p.unshift(s+'#'+el.id);break}var i=1,sib=el;while((sib=sib.previousElementSibling))if(sib.tagName===el.tagName)i++;p.unshift(s+':nth-of-type('+i+')');el=el.parentElement}return p.join(' > ')}function pick(e){e.preventDefault();e.stopPropagation();var el=e.target,r=el.getBoundingClientRect();box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';window.webkit.messageHandlers.vouy.postMessage({kind:'part',path:path(el),text:(el.innerText||el.alt||el.value||'').slice(0,800)});document.removeEventListener('click',pick,true);setTimeout(function(){box.remove();window.__vouyPick=0},700)}document.addEventListener('click',pick,true)})();
+    (function(){if(window.__vouyPick){if(window.__vouyUnpick)window.__vouyUnpick();return}window.__vouyPick=1;var box=document.createElement('div');box.style.cssText='position:fixed;pointer-events:none;border:2px solid #7aa2ff;border-radius:4px;z-index:2147483647;left:0;top:0;width:0;height:0';document.documentElement.appendChild(box);function path(el){var p=[];while(el&&el.nodeType===1&&p.length<8){var s=el.tagName.toLowerCase();if(el.id){p.unshift(s+'#'+el.id);break}var i=1,sib=el;while((sib=sib.previousElementSibling))if(sib.tagName===el.tagName)i++;p.unshift(s+':nth-of-type('+i+')');el=el.parentElement}return p.join(' > ')}function off(){document.removeEventListener('click',pick,true);window.__vouyPick=0;window.__vouyUnpick=null}function pick(e){e.preventDefault();e.stopPropagation();var el=e.target,r=el.getBoundingClientRect();box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';window.webkit.messageHandlers.vouy.postMessage({kind:'part',path:path(el),text:(el.innerText||el.alt||el.value||'').slice(0,800)});off();setTimeout(function(){box.remove()},700)}window.__vouyUnpick=function(){off();box.remove()};document.addEventListener('click',pick,true)})();
     """#
 
     func make(proxy: String?, pass: String?, pin: String?) -> WKWebView {
@@ -47,7 +48,8 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         config.allowsInlineMediaPlayback = true
         if let proxy, !Phone.preview, let endpoint = WebItem.endpoint(proxy) {
             let store = WKWebsiteDataStore.nonPersistent()
-            let p = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: WebItem.tls(pin: pin))
+            var p = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: WebItem.tls(pin: pin))
+            p.matchDomains = ["localhost", "127.0.0.1", "::1"]
             if let pass, !pass.isEmpty { p.applyCredential(username: "vouy", password: pass) }
             store.proxyConfigurations = [p]
             config.websiteDataStore = store
@@ -132,6 +134,12 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
                     self.page(now.isLoading)
                 }
             }
+            watch = [
+                w.observe(\.url) { [weak self] v, _ in self?.moved(v) },
+                w.observe(\.title) { [weak self] v, _ in self?.moved(v) },
+                w.observe(\.canGoBack) { [weak self] v, _ in self?.moved(v) },
+                w.observe(\.canGoForward) { [weak self] v, _ in self?.moved(v) },
+            ]
             net = key
             loaded = ""
             slot(3, w)
@@ -150,9 +158,20 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         if let html {
             w.loadHTMLString(html, baseURL: URL(string: url))
         } else if let u = URL(string: url) {
+            if u.isFileURL {
+                w.loadFileURL(u, allowingReadAccessTo: u.deletingLastPathComponent())
+                return
+            }
             var again = false
             if case .web(_, _, _, _, _, _, let r, _, _) = was { again = r != rev }
             if w.url == nil || w.url?.absoluteString != u.absoluteString || again { w.load(URLRequest(url: u)) }
+        }
+    }
+
+    nonisolated func moved(_ w: WKWebView) {
+        Task { @MainActor in
+            guard self.web === w else { return }
+            self.page(w.isLoading)
         }
     }
 
@@ -254,12 +273,17 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url else { return .allow }
         let scheme = url.scheme?.lowercased() ?? ""
-        let web = ["http", "https", "about", "data", "blob"].contains(scheme)
+        let web = own(url) || ["http", "https", "about", "data", "blob"].contains(scheme)
         if !web || navigationAction.targetFrame == nil {
             if let n = item { surface?.did(n.id, .link(url: url.absoluteString)) }
             return .cancel
         }
         return .allow
+    }
+
+    func own(_ url: URL) -> Bool {
+        guard url.isFileURL, case .web(let shown, _, _, _, _, _, _, _, _)? = item?.kind, let mine = URL(string: shown) else { return false }
+        return mine.standardizedFileURL.path == url.standardizedFileURL.path
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -279,6 +303,7 @@ final class WebItem: ItemView, WKNavigationDelegate, WKUIDelegate {
         web?.configuration.userContentController.removeAllScriptMessageHandlers()
         web?.removeFromSuperview()
         web = nil
+        watch = []
         slots[3] = nil
         loaded = ""
         net = ""

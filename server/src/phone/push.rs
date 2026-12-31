@@ -226,8 +226,8 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             Ok(view(&v, &device))
         }
         "activity" => {
-            let run = ask["run"].as_str().unwrap_or_default().to_string();
-            if run.is_empty() || run.len() > 64 {
+            let session = ask["session"].as_str().unwrap_or_default().to_string();
+            if session.is_empty() || session.len() > 128 {
                 return Err("Which task is this for?".into());
             }
             let token = match ask["token"].as_str() {
@@ -245,8 +245,8 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                 }
                 let acts = d["activities"].as_object_mut().ok_or("bad store")?;
                 match token {
-                    Some(t) => acts.insert(run.clone(), json!(t)),
-                    None => acts.remove(&run),
+                    Some(t) => acts.insert(session.clone(), json!(t)),
+                    None => acts.remove(&session),
                 };
                 while acts.len() > 16 {
                     let first = acts.keys().next().cloned().unwrap_or_default();
@@ -482,11 +482,11 @@ fn note_for(server: &Server, row: &Value, kind: &'static str) -> Note {
 
 fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
     let Some(base) = relay() else { return };
-    let run = row["run"].as_str().unwrap_or_default().to_string();
+    let session = row["session"].as_str().unwrap_or_default().to_string();
     let v = load(server);
     let targets: Vec<(String, Value, String)> = v["devices"].as_object().into_iter().flatten()
         .filter(|(_, d)| d["owner"].as_str() == Some(owner) && merged(&d["alerts"])["progress"] == true && let_in(server, d))
-        .filter_map(|(id, d)| d["activities"][&run].as_str().map(|t| (id.clone(), d.clone(), t.to_string())))
+        .filter_map(|(id, d)| d["activities"][&session].as_str().map(|t| (id.clone(), d.clone(), t.to_string())))
         .collect();
     if targets.is_empty() {
         return;
@@ -507,7 +507,7 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
             if send(&server, &base, &id, &body).is_err() || end {
                 let _ = change(&server, |s| {
                     if let Some(a) = s["devices"][&id]["activities"].as_object_mut() {
-                        a.remove(&run);
+                        a.remove(&session);
                     }
                     Ok(())
                 });

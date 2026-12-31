@@ -5,6 +5,7 @@ import AVFoundation
     private var made: AVSpeechSynthesizer?
     private var calling = false
     private var player: AVAudioPlayer?
+    private var now: ObjectIdentifier?
 
     private var synth: AVSpeechSynthesizer {
         if let made { return made }
@@ -17,6 +18,7 @@ import AVFoundation
     private var speaking: Bool { made?.isSpeaking == true }
 
     func speak(_ text: String, voice name: String, rate: Float) {
+        now = nil
         if speaking { made?.stopSpeaking(at: .immediate) }
         let session = AVAudioSession.sharedInstance()
         if !calling, session.category != .playAndRecord { try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers]) }
@@ -31,10 +33,19 @@ import AVFoundation
         }
         let speed = (rate > 0 ? rate : AVSpeechUtteranceDefaultSpeechRate) * (part?.pace ?? 1)
         line.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, speed))
+        now = ObjectIdentifier(line)
         synth.speak(line)
     }
 
+    func resume() {
+        guard calling || made?.isPaused == true || player != nil else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if made?.isPaused == true { made?.continueSpeaking() }
+        if let player, !player.isPlaying { player.play() }
+    }
+
     func hush() {
+        now = nil
         made?.stopSpeaking(at: .immediate)
         player?.stop()
         player = nil
@@ -42,6 +53,7 @@ import AVFoundation
     }
 
     func play(_ path: String) {
+        now = nil
         if speaking { made?.stopSpeaking(at: .immediate) }
         player?.stop()
         let session = AVAudioSession.sharedInstance()
@@ -72,6 +84,7 @@ import AVFoundation
             try? session.setActive(true)
             try? session.overrideOutputAudioPort(speaker ? .speaker : .none)
         } else {
+            now = nil
             made?.stopSpeaking(at: .immediate)
             try? session.overrideOutputAudioPort(.none)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
@@ -80,7 +93,17 @@ import AVFoundation
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        ended(ObjectIdentifier(utterance))
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        ended(ObjectIdentifier(utterance))
+    }
+
+    nonisolated private func ended(_ line: ObjectIdentifier) {
         Task { @MainActor in
+            guard line == self.now else { return }
+            self.now = nil
             self.rest()
             self.phone?.send(.spoke)
         }

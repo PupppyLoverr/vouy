@@ -102,7 +102,7 @@ impl Commit {
         let push = all.remote;
         cx.post::<Self>("git.commit", ask, move |s, cx, got| match got {
             Ok(v) => {
-                s.editing = false;
+                (s.editing, s.fresh) = (false, false);
                 let n = v["files"].as_u64().unwrap_or(0);
                 if !push {
                     s.busy = false;
@@ -136,7 +136,7 @@ impl Commit {
             s.busy = false;
             match got {
                 Ok(v) => {
-                    s.editing = false;
+                    (s.editing, s.fresh) = (false, false);
                     let n = v["number"].as_u64().unwrap_or(0);
                     cx.toast(if v["existing"].as_bool() == Some(true) { format!("Pull request #{n} is up to date") } else { format!("Opened pull request #{n}") });
                     if let Some(url) = v["url"].as_str() {
@@ -161,7 +161,7 @@ impl Commit {
         let t = &cx.t;
         let shell = col().px(16.).pt(13.).pb(14.).round(14.).bg(look::well(t));
         if self.editing {
-            let title = input(self.title.clone(), "Title").font(17., 24.).weight(500).hint_color(t.muted).spec(|s| s.tint = Some(t.info)).key("title").focus_now(self.fresh).typed(|s: &mut Self, _, w| s.title = w.into()).focused(|s: &mut Self, _, on| s.fresh &= !on);
+            let title = input(self.title.clone(), "Title").font(17., 24.).weight(500).hint_color(t.muted).spec(|s| s.tint = Some(t.info)).key("title").focus_now(self.fresh).typed(|s: &mut Self, _, w| s.title = w.into());
             let body = input(self.body.clone(), "More about it")
                 .multi(6)
                 .font(15., 21.)
@@ -231,7 +231,7 @@ impl Screen for Commit {
             .child(text("Write it again"))
             .tap(|s: &mut Self, cx| {
                 if !s.writing {
-                    s.editing = false;
+                    (s.editing, s.fresh) = (false, false);
                     s.tries = 0;
                     s.write(cx);
                 }

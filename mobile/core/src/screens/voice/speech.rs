@@ -116,11 +116,13 @@ pub fn yes_no(words: &str) -> Option<bool> {
     let list: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     let has = |w: &[&str]| list.iter().any(|x| w.contains(x));
     let no = ["no", "nope", "nah", "don't", "dont", "stop", "cancel", "deny", "reject", "wait", "not"];
+    let asks = ["what", "why", "how", "which", "when", "where", "who", "if", "should", "does", "is", "can", "could", "would"];
     let yes = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "allow", "go", "fine", "please", "do"];
     if has(&no) {
         return Some(false);
     }
-    has(&yes).then_some(true)
+    let clear = list.first().is_some_and(|w| yes.contains(w)) || (list.len() <= 5 && !has(&asks));
+    (clear && has(&yes)).then_some(true)
 }
 
 #[cfg(test)]
@@ -153,5 +155,10 @@ mod tests {
         assert_eq!(yes_no("ok go ahead"), Some(true));
         assert_eq!(yes_no("no, don't push it"), Some(false));
         assert_eq!(yes_no("what does it change"), None);
+        assert_eq!(yes_no("what does it do"), None);
+        assert_eq!(yes_no("I think you can go and look at the cards first"), None);
+        assert_eq!(yes_no("that's fine"), Some(true));
+        assert_eq!(yes_no("um yes"), Some(true));
+        assert_eq!(yes_no("yes push it to main if the tests pass"), Some(true));
     }
 }

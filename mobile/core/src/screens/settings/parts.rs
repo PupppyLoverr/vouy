@@ -41,11 +41,13 @@ pub struct Guard {
     pub after: u32,
     pub hide: bool,
     pub away: i64,
+    #[serde(skip)]
+    pub here: bool,
 }
 
 impl Default for Guard {
     fn default() -> Self {
-        Self { face: false, after: 5, hide: false, away: 0 }
+        Self { face: false, after: 5, hide: false, away: 0, here: false }
     }
 }
 

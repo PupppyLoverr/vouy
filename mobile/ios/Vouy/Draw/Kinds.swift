@@ -56,6 +56,7 @@ final class TextCanvas: UIView {
 final class TextItem: ItemView, @preconcurrency UIEditMenuInteractionDelegate {
     let canvas = TextCanvas()
     var words = ""
+    var copied = ""
     var menu: UIEditMenuInteraction?
     var pick: UILongPressGestureRecognizer?
 
@@ -64,7 +65,9 @@ final class TextItem: ItemView, @preconcurrency UIEditMenuInteractionDelegate {
     override var catches: Bool { super.catches || pick?.isEnabled == true }
 
     override func show(_ kind: Kind, was: Kind?) {
-        guard case .text(let runs, let chips, let inks, let picks) = kind else { return }
+        guard case .text(let runs, let chips, let inks, let whole) = kind else { return }
+        copied = whole
+        let picks = !whole.isEmpty
         if slots[3] !== canvas { slot(3, canvas) }
         let p = TextCanvas.pad
         canvas.autoresizingMask = []
@@ -107,7 +110,7 @@ final class TextItem: ItemView, @preconcurrency UIEditMenuInteractionDelegate {
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
-        let text = words
+        let text = copied
         return UIMenu(children: [UIAction(title: "Copy") { _ in UIPasteboard.general.string = text }])
     }
 }
@@ -760,8 +763,9 @@ final class ToggleItem: ItemView {
     override func show(_ kind: Kind, was: Kind?) {
         guard case .toggle(let o, let color, let off) = kind else { return }
         colors = (color, off)
+        let moved = was != nil && on != o
         on = o
-        lay(animated: false)
+        lay(animated: moved)
     }
 
     func lay(animated: Bool) {
@@ -780,10 +784,11 @@ final class ToggleItem: ItemView {
 
     override func pressed() {
         guard let n = item else { return }
-        on.toggle()
+        let want = !on
+        surface?.did(n.id, .toggle(on: want))
+        if case .toggle(let now, _, _) = item?.kind { on = now }
         lay(animated: true)
         accessibilityValue = on ? "On" : "Off"
-        surface?.did(n.id, .toggle(on: on))
     }
 
     override func speak(_ n: Item) {
@@ -858,7 +863,7 @@ final class SpinnerItem: ItemView {
         arc.strokeColor = cgColor(color)
         arc.lineWidth = cg(width)
         CATransaction.commit()
-        if arc.animation(forKey: "spin") == nil {
+        if arc.animation(forKey: "spin") == nil || was == nil {
             let a = CABasicAnimation(keyPath: "transform.rotation.z")
             a.fromValue = 0
             a.toValue = Double.pi * 2

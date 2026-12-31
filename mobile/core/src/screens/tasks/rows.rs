@@ -92,7 +92,14 @@ fn diff_line(t: &Theme, l: &DiffLine) -> Node {
         .maybe(bg, |n, c| n.bg(c))
         .child(text(if l.number > 0 { l.number.to_string() } else { String::new() }).mono().font(12., 20.).color(t.faint).w(34.).text_right().shrink0())
         .child(text(mark).mono().font(13., 20.).color(ink).w(18.).text_center().shrink0())
-        .child(text(l.text.clone()).mono().font(13., 20.).color(t.text).nowrap())
+        .child(text(short(&l.text)).mono().font(13., 20.).color(t.text).nowrap())
+}
+
+fn short(words: &str) -> String {
+    match words.char_indices().nth(400) {
+        Some((at, _)) => format!("{}\u{2026}", &words[..at]),
+        None => words.to_string(),
+    }
 }
 
 pub fn diff(t: &Theme, f: &FileChange) -> Node {
@@ -107,13 +114,14 @@ pub fn diff(t: &Theme, f: &FileChange) -> Node {
 }
 
 fn output(t: &Theme, words: &str) -> Node {
-    let lines: Vec<&str> = words.lines().collect();
-    let shown = if lines.len() > 40 { lines[lines.len() - 40..].join("\n") } else { words.to_string() };
+    let whole = super::md::folded(words);
+    let lines: Vec<&str> = whole.lines().collect();
+    let shown = if lines.len() > 40 { lines[lines.len() - 40..].join("\n") } else { whole.clone() };
     col()
         .bg(if t.dark { t.code } else { t.fill })
         .round(12.)
         .clip()
-        .child(scroll().across().key(("out", words.len())).child(text(shown).mono().font(13., 20.).color(t.soft).nowrap().can_pick().p(12.)))
+        .child(scroll().across().key(("out", words.len())).child(text(shown).mono().font(13., 20.).color(t.soft).nowrap().copies(words).p(12.)))
 }
 
 fn step(t: &Theme, s: &StepView, look: &Look, live: bool) -> Node {

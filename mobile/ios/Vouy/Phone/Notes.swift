@@ -41,7 +41,7 @@ import UserNotifications
         content.body = body
         content.sound = .default
         if !thread.isEmpty { content.threadIdentifier = thread }
-        content.categoryIdentifier = actions ? "ask" : "reply"
+        if actions || !thread.isEmpty { content.categoryIdentifier = actions ? "ask" : "reply" }
         content.userInfo = ["id": id]
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
@@ -62,6 +62,10 @@ import UserNotifications
     func forget(_ id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
         center.removePendingNotificationRequests(withIdentifiers: [id])
+        center.getDeliveredNotifications { @Sendable shown in
+            let same = shown.map(\.request).filter { $0.content.threadIdentifier == id }.map(\.identifier)
+            if !same.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: same) }
+        }
         if answering[id] != nil { answered.insert(id) }
     }
 

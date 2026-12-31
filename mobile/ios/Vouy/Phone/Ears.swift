@@ -9,10 +9,38 @@ import UIKit
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
     private var round = 0
+    private var live = false
+    private var watching = false
+    private var said = ""
+    private var before = ""
     var on: Bool { request != nil }
 
     func start() {
+        before = ""
+        listen()
+    }
+
+    func revive() {
+        guard live, !engine.isRunning else { return }
+        before = said
+        listen()
+    }
+
+    private func watch() {
+        guard !watching else { return }
+        watching = true
+        _ = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { @Sendable _ in
+            MainActor.assumeIsolated { self.revive() }
+        }
+    }
+
+    private func joined(_ text: String) -> String {
+        before.isEmpty || text.isEmpty ? before + text : before + " " + text
+    }
+
+    private func listen() {
         stop()
+        said = before
         task?.cancel()
         round += 1
         let mine = round
@@ -56,12 +84,14 @@ import UIKit
             DispatchQueue.main.async { Loud.push(loud) }
         }
         Loud.begin()
+        watch()
         engine.prepare()
         do {
             try engine.start()
         } catch {
             return fail("The microphone could not start.")
         }
+        live = true
         let mine = round
         task = recognizer.recognitionTask(with: request) { @Sendable result, error in
             let text = result?.bestTranscription.formattedString
@@ -69,7 +99,10 @@ import UIKit
             let failed = error != nil
             Task { @MainActor in
                 guard mine == self.round else { return }
-                if let text { self.phone?.send(.heard(text: text, done: done)) }
+                if let text {
+                    self.said = self.joined(text)
+                    self.phone?.send(.heard(text: self.said, done: done))
+                }
                 if done || failed { self.end() }
                 if failed && text == nil { self.phone?.send(.heardError(reason: "Vouy could not hear that.")) }
             }
@@ -77,6 +110,7 @@ import UIKit
     }
 
     func stop() {
+        live = false
         guard request != nil else {
             round += 1
             return
@@ -87,6 +121,7 @@ import UIKit
     }
 
     private func end() {
+        live = false
         Loud.finish()
         if engine.isRunning {
             engine.stop()

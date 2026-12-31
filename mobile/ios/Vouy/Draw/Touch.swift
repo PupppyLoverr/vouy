@@ -132,7 +132,7 @@ extension ItemView {
     }
 
     func tapNow() {
-        guard let n = item, let s = surface else { return }
+        guard let n = item, let s = surface, !s.fresh else { return }
         if swipeX != 0 {
             closeTray()
             return

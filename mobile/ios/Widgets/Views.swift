@@ -155,6 +155,7 @@ struct TellView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AccessoryWidgetBackground().clipShape(Capsule()))
+            .widgetURL(Board.link("", or: "vouy://new"))
         }
     }
 }

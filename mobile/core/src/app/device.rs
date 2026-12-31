@@ -179,4 +179,5 @@ pub enum Cmd {
     Web { surface: u32, item: u64, step: WebStep },
     Theme { dark: Option<bool> },
     Awake { on: bool },
+    Still { on: bool },
 }

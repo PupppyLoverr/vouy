@@ -169,6 +169,10 @@ impl Browser {
         cx.blur();
     }
 
+    fn link(&mut self, cx: &mut Cx, url: &str) {
+        if is_local(url) { self.go(cx, url) } else { cx.cmd(Cmd::Visit { url: url.to_string() }) }
+    }
+
     fn page(&mut self, cx: &mut Cx, s: &Said) {
         match heard(s) {
             Heard::Page { url, title, loading, back, forward, night } => {
@@ -177,6 +181,7 @@ impl Browser {
                 }
                 if loading {
                     self.broke = None;
+                    self.picking = false;
                 }
                 (self.shown, self.title, self.loading, self.back, self.forward, self.night) = (url, title, loading, back, forward, night);
             }
@@ -192,6 +197,7 @@ impl Browser {
                     self.console.remove(0);
                 }
             }
+            Heard::Part { .. } if !self.picking => {}
             Heard::Part { path, text } => {
                 self.picking = false;
                 let page = short_url(&self.shown);
@@ -279,7 +285,7 @@ impl Screen for Browser {
                 if let crate::ui::Inside::Leaf(crate::ui::Kind::Web { rev, .. }) = &mut w.inside {
                     *rev = self.rev;
                 }
-                w.inset(0.).key("page").act(On::Page, act(|s: &mut Self, cx, said| s.page(cx, said)))
+                w.inset(0.).key("page").act(On::Page, act(|s: &mut Self, cx, said| s.page(cx, said))).act(On::Link, act(|s: &mut Self, cx, said| s.link(cx, &said.text)))
             }
             None => {
                 let sites = cx.get::<Sites>("sites.list", json!({}));
@@ -345,7 +351,11 @@ impl Screen for Browser {
                 .px(24. + kit::read_side(cx))
                 .child(text(words).font(16., 23.).color(lt.muted))
                 .child(row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").tap(|s: &mut Self, _| {
-                    s.broke = None;
+                    if let Some((url, _)) = s.broke.take()
+                        && web_address(&url)
+                    {
+                        s.url = Some(url);
+                    }
                     s.rev += 1;
                 })))
         });

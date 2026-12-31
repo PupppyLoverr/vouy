@@ -299,18 +299,21 @@ pub fn heard(event: &Event, app: &mut App) {
     }
     match event {
         Event::Heard { text, done } => {
-            with(app, |c| c.heard(text, *done, ms()));
+            let mut again = false;
+            with(app, |c| {
+                let out = c.heard(text, *done, ms());
+                again = *done && c.listens() && !out.contains(&Out::Listen(true));
+                out
+            });
             app.soon(QUIET + 40, |_| {});
+            if again {
+                listen_again(app);
+            }
         }
         Event::Spoke => with(app, Call::spoke),
         Event::HeardError { .. } => {
-            let muted = live().as_ref().is_none_or(|l| l.call.muted);
-            if !muted {
-                app.soon(600, |app| {
-                    if live().as_ref().is_some_and(|l| !l.call.muted && l.call.phase != Phase::Ended) {
-                        app.cmd(Cmd::Listen { on: true });
-                    }
-                });
+            if live().as_ref().is_some_and(|l| l.call.listens()) {
+                listen_again(app);
             }
         }
         Event::Allowed { need: Need::Microphone | Need::Speech, yes: false } => {
@@ -320,6 +323,14 @@ pub fn heard(event: &Event, app: &mut App) {
         }
         _ => {}
     }
+}
+
+fn listen_again(app: &mut App) {
+    app.soon(600, |app| {
+        if live().as_ref().is_some_and(|l| l.call.listens()) {
+            with(app, Call::again);
+        }
+    });
 }
 
 pub fn close_screen(app: &mut App) {
@@ -541,7 +552,7 @@ mod tests {
         c.typed("run the tests");
         let mut told = HashSet::new();
         assert_eq!(super::tell(&mut c, &mut told, faults.clone()), vec![Out::Speak("That didn't work. The model is busy.".into())]);
-        assert!(c.spoke().is_empty());
+        assert_eq!(c.spoke(), vec![Out::Listen(true)]);
         assert_eq!(c.phase, Phase::Listening);
         assert!(super::tell(&mut c, &mut told, faults).is_empty());
         let error = Row { id: 2, kind: RowKind::Error { text: "The engine stopped.".into() } };

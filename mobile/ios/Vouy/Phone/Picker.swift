@@ -56,6 +56,10 @@ import VisionKit
     }
 
     private func keep(copy source: URL) -> Picked? {
+        if let kind = UTType(filenameExtension: source.pathExtension), kind.conforms(to: .image), ![UTType.jpeg, .png, .gif, .webP].contains(where: { kind.conforms(to: $0) }),
+           let made = Picker.jpeg(source, to: unique(source.deletingPathExtension().lastPathComponent + ".jpg")) {
+            return picked(made)
+        }
         let url = unique(source.lastPathComponent)
         guard (try? FileManager.default.copyItem(at: source, to: url)) != nil else { return nil }
         return picked(url)
@@ -78,7 +82,10 @@ import VisionKit
         let board = UIPasteboard.general
         var out: [Picked] = []
         for (n, image) in (board.images ?? []).enumerated() {
-            if let data = image.pngData(), let file = keep(data, name: n == 0 ? "Pasted image.png" : "Pasted image \(n + 1).png") { out.append(file) }
+            let base = n == 0 ? "Pasted image" : "Pasted image \(n + 1)"
+            let clear = image.cgImage.map { ![.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false
+            let data = clear ? image.pngData() : Picker.flat(image)
+            if let data, let file = keep(data, name: base + (clear ? ".png" : ".jpg")) { out.append(file) }
         }
         for url in board.urls ?? [] where url.isFileURL {
             if let file = keep(copy: url) { out.append(file) }
@@ -117,7 +124,7 @@ import VisionKit
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "") : url.pathExtension
             let kind = UTType(filenameExtension: ext) ?? type
-            if kind.conforms(to: .image), !kind.conforms(to: .jpeg), !kind.conforms(to: .png), let made = Picker.jpeg(url, to: dir.appendingPathComponent("\(name).jpg")) {
+            if kind.conforms(to: .image), !kind.conforms(to: .png), !kind.conforms(to: .gif), let made = Picker.jpeg(url, to: dir.appendingPathComponent("\(name).jpg")) {
                 return then(made)
             }
             let target = dir.appendingPathComponent(ext.isEmpty ? name : "\(name).\(ext)")

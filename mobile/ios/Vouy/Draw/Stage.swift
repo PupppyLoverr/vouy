@@ -69,6 +69,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let local = view.convert(end, from: screen.coordinateSpace)
             if local.width >= view.bounds.width - 1 { h = max(0, view.bounds.maxY - local.minY) }
         }
+        stage?.elsewhere = h > 0 && (info[UIResponder.keyboardIsLocalUserInfoKey] as? NSNumber)?.boolValue == false
         stage?.keyboardMoved(h, duration, UIView.AnimationOptions(rawValue: curve << 16))
     }
 
@@ -115,6 +116,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     var lastRoom: Room?
     var keyboard: (TimeInterval, UIView.AnimationOptions) = (0.25, .curveEaseInOut)
     var keyboardH: CGFloat = 0
+    var elsewhere = false
     var keys: (CGFloat, TimeInterval, UIView.AnimationOptions)?
     var busy = false
     var waiting: [Event] = []
@@ -122,6 +124,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     var soonEvents: [String: Event] = [:]
     var woken = false
     var swiping: [Surface] = []
+    var leaving: [Surface] = []
     let shade = UIView()
 
     init(window: UIWindow, send: @escaping (Event) -> [Cmd]) {
@@ -268,8 +271,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
 
     func motionChanged() {
-        still = UIAccessibility.isReduceMotionEnabled
-        tell(.still(on: still))
+        tell(.still(on: UIAccessibility.isReduceMotionEnabled))
     }
 
     func styled() {
@@ -312,6 +314,16 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             scrollTo(id, item, at, ease)
         case .blur:
             window.endEditing(true)
+        case .still(let on):
+            guard on != still else { break }
+            still = on
+            for v in surfaces.values.flatMap(\.items.values) {
+                if let model = v as? ModelItem {
+                    model.turn()
+                } else if [.shape, .eyes, .image, .tile, .spinner].contains(v.sort), let kind = v.item?.kind {
+                    v.show(kind, was: nil)
+                }
+            }
         case .pulled(let id):
             surfaces[id]?.items.values.compactMap { $0 as? ScrollItem }.forEach { $0.donePulling() }
         case .web(let id, let item, let step):
@@ -402,7 +414,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     func updateHidden() {
         let shown = Set(visible(chain))
         for (id, s) in surfaces {
-            let hide = !shown.contains(id) && !swiping.contains(where: { $0 === s })
+            let hide = !shown.contains(id) && !swiping.contains(where: { $0 === s }) && !leaving.contains(where: { $0 === s })
             if s.view.isHidden != hide { s.view.isHidden = hide }
         }
     }
@@ -442,6 +454,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         s.dark = dark
         s.swipe = swipe
         s.shown = true
+        s.openedAt = CACurrentMediaTime()
         stack.append(id)
         deck.view.bringSubviewToFront(s.view)
         s.view.frame = deck.view.bounds
@@ -485,14 +498,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         case .sheet:
             for p in s.panels {
                 let f = p.convert(p.bounds, to: s.view)
-                p.lift = CGAffineTransform(translationX: 0, y: max(h - f.minY, f.height) + 24)
+                p.lift = CGAffineTransform(translationX: 0, y: p.lift.ty + max(h - f.minY, f.height) + 24)
                 p.place()
             }
             s.dim(0)
         case .side:
             for p in s.panels {
                 let f = p.convert(p.bounds, to: s.view)
-                p.lift = CGAffineTransform(translationX: -(f.maxX + 24), y: 0)
+                p.lift = CGAffineTransform(translationX: p.lift.tx - f.maxX - 24, y: 0)
                 p.place()
             }
             s.dim(0)
@@ -570,6 +583,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                 deck.view.insertSubview(shade, belowSubview: s.view)
             }
             s.view.isUserInteractionEnabled = false
+            leaving.append(s)
             let quick = s.how == .menu
             UIView.animate(withDuration: quick ? 0.2 : 0.34, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
                 self.away(s)
@@ -578,6 +592,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                     self.shade.alpha = 0
                 }
             } completion: { _ in
+                self.leaving.removeAll { $0 === s }
                 if s.how == .push, self.swiping.isEmpty { self.shade.removeFromSuperview() }
                 self.drop(s)
             }

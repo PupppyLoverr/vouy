@@ -31,6 +31,10 @@ extension Phone: ASWebAuthenticationPresentationContextProviding {
 
     func unlock(_ reason: String) {
         let context = LAContext()
+        var why: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &why) else {
+            return send(.unlocked(yes: why?.domain == LAError.errorDomain && why?.code == LAError.Code.passcodeNotSet.rawValue))
+        }
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.isEmpty ? "Open Vouy" : reason) { @Sendable yes, _ in
             Task { @MainActor in self.send(.unlocked(yes: yes)) }
         }

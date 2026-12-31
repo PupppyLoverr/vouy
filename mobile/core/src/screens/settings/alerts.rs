@@ -187,10 +187,10 @@ pub fn heard(event: &Event, app: &mut App) {
             app.dirty();
         }
         Event::LiveToken { task, token } => {
-            let Some((server, _)) = task.split_once('/') else { return };
-            let Some(run) = app.task(task).and_then(|t| t.run_id()) else { return };
+            let Some((server, rest)) = task.split_once('/') else { return };
+            let session = app.task(task).and_then(|t| t.session_id()).unwrap_or_else(|| rest.to_string());
             let device = device(app);
-            let work = app.core.call(server, json!({"op": "push.activity", "device": device, "run": run, "token": token}));
+            let work = app.core.call(server, json!({"op": "push.activity", "device": device, "session": session, "token": token}));
             app.spawn(work, |_, _| {});
         }
         Event::Allowed { need: Need::Notifications, yes } => {

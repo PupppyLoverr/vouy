@@ -12,6 +12,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
     var scanning = false
     var running = false
     var wanted = false
+    var light = false
     var last = ""
     var lastAt = Date.distantPast
 
@@ -19,7 +20,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
     override var catches: Bool { true }
 
     override func show(_ kind: Kind, was: Kind?) {
-        guard case .camera(let scan, let on) = kind else { return }
+        guard case .camera(let scan, let on, let light) = kind else { return }
         if slots[3] !== shot { slot(3, shot) }
         shot.isUserInteractionEnabled = false
         shot.backgroundColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
@@ -29,7 +30,17 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
         shot.clipsToBounds = layer.cornerRadius > 0
         scanning = scan
         wanted = on
+        self.light = light
         if on { start() } else { stop() }
+        shine()
+    }
+
+    func shine() {
+        guard running, let device = (session?.inputs.first as? AVCaptureDeviceInput)?.device, device.hasTorch, device.isTorchAvailable else { return }
+        let mode: AVCaptureDevice.TorchMode = light ? .on : .off
+        guard device.torchMode != mode, (try? device.lockForConfiguration()) != nil else { return }
+        device.torchMode = mode
+        device.unlockForConfiguration()
     }
 
     func start() {
@@ -40,7 +51,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
                 build()
             case .notDetermined:
                 if UserDefaults.standard.string(forKey: "screen") != nil { return }
-                AVCaptureDevice.requestAccess(for: .video) { ok in
+                AVCaptureDevice.requestAccess(for: .video) { @Sendable ok in
                     Task { @MainActor [weak self] in
                         guard ok, let self, self.wanted else { return }
                         self.build()
@@ -55,7 +66,10 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
         guard let s = session, !running else { return }
         running = true
         let held = Hold(value: s)
-        DispatchQueue.global(qos: .userInitiated).async { held.value.startRunning() }
+        DispatchQueue.global(qos: .userInitiated).async { @Sendable in
+            held.value.startRunning()
+            Task { @MainActor [weak self] in self?.shine() }
+        }
     }
 
     func build() {
@@ -102,6 +116,7 @@ final class CameraItem: ItemView, AVCaptureMetadataOutputObjectsDelegate {
     override func recycle() {
         super.recycle()
         wanted = false
+        light = false
         stop()
         shot.preview.session = nil
         session = nil

@@ -65,6 +65,24 @@ fn para(t: &Theme, pieces: &[Piece], size: f32, line: f32) -> Node {
     }
 }
 
+const WIDE: usize = 240;
+
+pub fn folded(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for (n, line) in words.split('\n').enumerate() {
+        if n > 0 {
+            out.push('\n');
+        }
+        for (i, c) in line.chars().enumerate() {
+            if i > 0 && i % WIDE == 0 {
+                out.push('\n');
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn code(t: &Theme, language: &str, body: &str) -> Node {
     let copy = body.to_string();
     let top = row()
@@ -88,7 +106,7 @@ fn code(t: &Theme, language: &str, body: &str) -> Node {
                     cx.toast("Copied");
                 }),
         );
-    let lines = text(body.to_string()).mono().font(14., 21.).color(t.text).nowrap().can_pick();
+    let lines = text(folded(body)).mono().font(14., 21.).color(t.text).nowrap().copies(body);
     col()
         .bg(if t.dark { t.code } else { t.fill })
         .round(14.)
@@ -195,6 +213,15 @@ mod tests {
         assert_eq!(tapped(&urls, "https://a.x", 2.), Some("https://a.x".to_string()));
         assert_eq!(tapped(&urls, "https://a.x", 1.), None);
         assert_eq!(tapped(&urls, "https://a.x", 0.), Some("https://a.x".to_string()));
+    }
+
+    #[test]
+    fn very_long_lines_are_folded_and_copied_whole() {
+        assert_eq!(folded("a\n\nb"), "a\n\nb");
+        let long = "é".repeat(WIDE * 2 + 5);
+        let got = folded(&format!("{long}\nend"));
+        assert_eq!(got.lines().map(|l| l.chars().count()).collect::<Vec<_>>(), vec![WIDE, WIDE, 5, 3]);
+        assert_eq!(folded(&"x".repeat(WIDE)).lines().count(), 1);
     }
 
     #[test]

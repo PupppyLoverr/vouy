@@ -46,7 +46,7 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         guard let on = aim, window != nil, item != nil, let editor else { return }
         aim = nil
         if on {
-            if !editor.isFirstResponder { editor.becomeFirstResponder() }
+            if surface?.stage?.elsewhere != true, !editor.isFirstResponder { editor.becomeFirstResponder() }
         } else if editor.isFirstResponder {
             editor.resignFirstResponder()
         }
@@ -73,14 +73,14 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             }
             let a = area ?? makeArea()
             a.frame = bounds
-            a.typingAttributes = attrs
+            if a.markedTextRange == nil { a.typingAttributes = attrs }
             a.tintColor = uiColor(tint)
             a.keyboardAppearance = dark ? .dark : .light
             configure(a, keys: keys, ret: r)
             if text != a.text && text != said.last && a.markedTextRange == nil {
                 a.attributedText = NSAttributedString(string: text, attributes: attrs)
                 said.removeAll()
-            } else if was == nil || !sameInk(was, ink) {
+            } else if a.markedTextRange == nil && (was == nil || !sameInk(was, ink)) {
                 let keep = a.selectedRange
                 a.attributedText = NSAttributedString(string: a.text, attributes: attrs)
                 a.selectedRange = keep
@@ -103,14 +103,16 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
             f.frame = CGRect(x: 0, y: max((min(bounds.height, lineHeight) - lineHeight) / 2, 0), width: bounds.width, height: max(lineHeight, min(bounds.height, lineHeight)))
             var plain = attrs
             plain[.paragraphStyle] = nil
-            f.defaultTextAttributes = plain
-            f.textAlignment = center ? .center : .natural
+            if f.markedTextRange == nil {
+                if was == nil || !sameInk(was, ink) { f.defaultTextAttributes = plain }
+                f.textAlignment = center ? .center : .natural
+            }
             f.tintColor = uiColor(tint)
             f.keyboardAppearance = dark ? .dark : .light
-            f.isSecureTextEntry = secure
+            if f.isSecureTextEntry != secure { f.isSecureTextEntry = secure }
             var hintAttrs = plain
             hintAttrs[.foregroundColor] = uiColor(hintColor)
-            f.attributedPlaceholder = NSAttributedString(string: hintText, attributes: hintAttrs)
+            if f.markedTextRange == nil { f.attributedPlaceholder = NSAttributedString(string: hintText, attributes: hintAttrs) }
             configure(f, keys: keys, ret: r)
             if text != (f.text ?? "") && text != said.last && f.markedTextRange == nil {
                 f.text = text
@@ -119,9 +121,9 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
         }
         let named = item?.label ?? ""
         editor?.accessibilityLabel = named.isEmpty ? (hintText.isEmpty ? nil : hintText) : named
-        if focus && !typing {
+        if focus && !asked {
+            if !typing { steer(true) }
             typing = true
-            steer(true)
         } else if !focus && asked {
             typing = false
             steer(false)
@@ -243,8 +245,25 @@ final class InputItem: ItemView, UITextFieldDelegate, UITextViewDelegate {
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        let key = ret
         if let n = item { surface?.did(n.id, .submit) }
+        guard textField.isFirstResponder, key == .done || key == .next else { return false }
+        if key == .next, let next = below() {
+            next.becomeFirstResponder()
+        } else {
+            textField.resignFirstResponder()
+        }
         return false
+    }
+
+    func below() -> UIView? {
+        guard let surface else { return nil }
+        let mine = convert(bounds, to: surface.view).minY + 1
+        return surface.items.values
+            .compactMap { $0 as? InputItem }
+            .map { ($0.editor, $0.convert($0.bounds, to: surface.view).minY) }
+            .filter { $0.1 > mine }
+            .min { $0.1 < $1.1 }?.0
     }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {

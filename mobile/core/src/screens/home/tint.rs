@@ -8,14 +8,18 @@ use zune_jpeg::zune_core::options::{DecoderOptions, JpegScale};
 
 const MOST: usize = 20_000;
 
-fn jpeg(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).jpeg_set_scale(JpegScale::Eighth);
+type Picture = (Vec<[u8; 3]>, usize);
+
+fn jpeg(bytes: &[u8], scale: Option<JpegScale>) -> Option<Picture> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+    let options = scale.map_or(options, |s| options.jpeg_set_scale(s));
     let mut d = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     let raw = d.decode().ok()?;
-    Some(raw.as_chunks::<3>().0.to_vec())
+    let picture = (raw.as_chunks::<3>().0.to_vec(), d.dimensions()?.0);
+    Some(upright(picture, d.exif().and_then(|e| turn(e)).unwrap_or(1)))
 }
 
-fn png(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
+fn png(bytes: &[u8]) -> Option<Picture> {
     let mut d = png::Decoder::new(Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().ok()?;
@@ -29,11 +33,72 @@ fn png(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return None,
     };
-    Some(buf.chunks_exact(n).map(|p| if n < 3 { [p[0]; 3] } else { [p[0], p[1], p[2]] }).collect())
+    Some((buf.chunks_exact(n).map(|p| if n < 3 { [p[0]; 3] } else { [p[0], p[1], p[2]] }).collect(), info.width as usize))
+}
+
+fn read(bytes: &[u8], scale: Option<JpegScale>) -> Option<Picture> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { png(bytes) } else { jpeg(bytes, scale) }
 }
 
 pub fn pixels(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { png(bytes) } else { jpeg(bytes) }
+    read(bytes, Some(JpegScale::Eighth)).map(|p| p.0)
+}
+
+fn turn(exif: &[u8]) -> Option<u16> {
+    let big = exif.starts_with(b"MM");
+    let two = |at: usize| exif.get(at..at + 2).map(|b| if big { u16::from_be_bytes([b[0], b[1]]) } else { u16::from_le_bytes([b[0], b[1]]) });
+    let first = exif.get(4..8).map(|b| if big { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) })? as usize;
+    let count = usize::from(two(first)?);
+    (0..count).map(|n| first + 2 + n * 12).find(|at| two(*at) == Some(0x0112)).and_then(|at| two(at + 8))
+}
+
+fn upright((px, wide): Picture, turn: u16) -> Picture {
+    let high = px.len().checked_div(wide).unwrap_or(0);
+    if !(2..=8).contains(&turn) || high == 0 {
+        return (px, wide);
+    }
+    let (w, h) = if turn > 4 { (high, wide) } else { (wide, high) };
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let (a, b) = match turn {
+                2 => (wide - 1 - x, y),
+                3 => (wide - 1 - x, high - 1 - y),
+                4 => (x, high - 1 - y),
+                5 => (y, x),
+                6 => (y, high - 1 - x),
+                7 => (wide - 1 - y, high - 1 - x),
+                _ => (wide - 1 - y, x),
+            };
+            out.push(px[b * wide + a]);
+        }
+    }
+    (out, w)
+}
+
+pub fn smaller(bytes: &[u8], most: usize) -> Option<Vec<u8>> {
+    let (px, wide) = read(bytes, None)?;
+    let high = px.len().checked_div(wide)?;
+    let k = wide.max(high).div_ceil(most.max(1)).max(1);
+    let (w, h) = (wide / k, high / k);
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0usize; 3];
+            for row in y * k..(y + 1) * k {
+                for p in &px[row * wide + x * k..row * wide + (x + 1) * k] {
+                    (sum[0], sum[1], sum[2]) = (sum[0] + usize::from(p[0]), sum[1] + usize::from(p[1]), sum[2] + usize::from(p[2]));
+                }
+            }
+            out.extend(sum.map(|s| (s / (k * k)) as u8));
+        }
+    }
+    let mut file = Vec::new();
+    let mut e = png::Encoder::new(&mut file, u32::try_from(w).ok()?, u32::try_from(h).ok()?);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().ok()?.write_image_data(&out).ok()?;
+    Some(file)
 }
 
 fn hsl(p: [u8; 3]) -> (f32, f32, f32) {
@@ -141,7 +206,35 @@ mod tests {
         }
         assert_eq!(pixels(&out), Some(vec![[200, 40, 40]; 2]));
         assert!(pixels(b"nope").is_none());
-        let jpg = pixels(include_bytes!("../code/sim.jpg")).unwrap_or_default();
+        let small = smaller(include_bytes!("../code/sim.jpg"), 128).unwrap_or_default();
+        let (px, wide) = png(&small).unwrap_or_default();
+        assert!(wide > 40 && wide <= 128 && px.len() / wide <= 128 && px.len() % wide == 0, "{wide} {}", px.len());
+        assert!(smaller(b"nope", 128).is_none());
+        let plain = include_bytes!("../code/sim.jpg");
+        let turned = |order: &[u8], way: u8| {
+            let little = order == b"II";
+            let mut tiff = order.to_vec();
+            for (n, wide) in [(42u32, 2), (8, 4), (1, 2), (0x0112, 2), (3, 2), (1, 4), (u32::from(way), 2), (0, 2), (0, 4)] {
+                if little { tiff.extend(&n.to_le_bytes()[..wide]) } else { tiff.extend(&n.to_be_bytes()[4 - wide..]) }
+            }
+            let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+            out.extend(u16::try_from(tiff.len() + 8).unwrap_or(0).to_be_bytes());
+            out.extend(b"Exif\0\0");
+            out.extend(tiff);
+            out.extend(&plain[2..]);
+            jpeg(&out, None).unwrap_or_default()
+        };
+        let (flat, across) = jpeg(plain, None).unwrap_or_default();
+        let down = flat.len() / across;
+        for order in [b"II", b"MM"] {
+            assert_eq!(turned(order, 1), (flat.clone(), across));
+            let (px, w) = turned(order, 6);
+            assert_eq!((w, px.len() / w, px[w - 1], px[0]), (down, across, flat[0], flat[(down - 1) * across]));
+            let (px, w) = turned(order, 8);
+            assert_eq!((w, px[(across - 1) * w]), (down, flat[0]));
+            assert_eq!(turned(order, 3).0.last(), flat.first());
+        }
+        let jpg = pixels(plain).unwrap_or_default();
         assert!(jpg.len() > 100);
         assert!(colour(&jpg).is_some());
     }

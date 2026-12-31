@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Do, act, args};
 use crate::app::{Asked, Cx, Screen, Theme};
-use crate::ui::{Color, Drag, Node, Paint, Phase, Shape, Stroke, div, drawing, hex, model, white};
+use crate::ui::{Color, Drag, Node, On, Paint, Phase, Shape, Stroke, Web, div, drawing, hex, model, white};
 
 type V3 = [f32; 3];
 
@@ -565,11 +565,12 @@ pub struct Model {
     marks: Marks,
     count: usize,
     drawn: Option<Drawn>,
+    failed: bool,
 }
 
 impl Model {
     pub fn new(path: &str) -> Self {
-        Self { path: path.into(), cam: Cam::default(), from: Cam::default(), turn: 0, part: None, saved: None, seen: None, marks: Marks::default(), count: 0, drawn: None }
+        Self { path: path.into(), cam: Cam::default(), from: Cam::default(), turn: 0, part: None, saved: None, seen: None, marks: Marks::default(), count: 0, drawn: None, failed: false }
     }
 
     fn strokes(&mut self, t: &Theme, f: &Arc<ModelFile>, m: &Mesh3, w: f32, h: f32) -> Arc<Vec<Stroke>> {
@@ -670,43 +671,53 @@ impl Screen for Model {
         };
         let mut stage = div().inset(0.).key("stage").child(back.key("back"));
         let mut count = 0;
+        let mut turns = false;
         if let Some(m) = f.mesh.as_ref().filter(|m| drawable(m, FULL)) {
             let s = self.strokes(&t, &f, m, w, stage_h);
             let (grid, shadow) = floor(&Mesh { p: &m.positions, i: &m.indices }, &self.marks.foot, &self.cam, (w, stage_h, top), t.dark);
             count = self.count;
+            turns = true;
             stage = stage
                 .child(div().inset(0.).fade(180., &[(0.1, 0.), (0.24, 1.), (0.7, 1.), (0.82, 0.)]).key("floor").child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: grid }).inset(0.).key("grid")))
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h, strokes: shadow }).inset(0.).key("shadow"))
                 .child(drawing(Shape { id: 0, x: 0., y: 0., w, h: stage_h, strokes: (*s).clone() }).abs().left(0.).top(top).wh(w, stage_h).key("mesh"));
-        } else if let Some(p) = phone_draws(&f.format).then(|| self.native(cx, &f)).flatten() {
-            stage = stage.child(model(p, false, t.dark).abs().left(0.).top(top).wh(w, stage_h).key("native"));
+        } else if let Some(p) = (phone_draws(&f.format) && !self.failed).then(|| self.native(cx, &f)).flatten() {
+            stage = stage.child(model(p, false, t.dark).abs().left(0.).top(top).wh(w, stage_h).key("native").act(On::Page, crate::ui::act(|s: &mut Model, _, said| s.failed |= said.web == Web::Broke)));
         } else {
-            let words = f.note.clone().unwrap_or_else(|| "This kind of 3D file can't be drawn on the phone. Export it to open it in another app.".into());
+            let words = f.note.clone().filter(|_| !self.failed).unwrap_or_else(|| if self.failed { "The phone couldn't read this 3D file. Export it to open it in another app." } else { "This kind of 3D file can't be drawn on the phone. Export it to open it in another app." }.into());
             stage = stage.child(crate::kit::empty(&t, crate::ui::Mood::Idle, "Can't show this model", &words).abs().left(0.).right(0.).top(top + 120.));
         }
-        stage = stage.drag(|s: &mut Model, cx, d| s.drag(cx, d)).pinch(|s: &mut Model, cx, d| s.pinch(cx, d));
+        if turns {
+            stage = stage.drag(|s: &mut Model, cx, d| s.drag(cx, d)).pinch(|s: &mut Model, cx, d| s.pinch(cx, d));
+        }
         let fade = div().abs().left(0.).right(0.).top(h - 244.).bottom(0.).gradient(180., &[(0., t.bg.alpha(0.)), (116. / 244., t.bg), (1., t.bg)]).key("fade");
         let path = self.path.clone();
-        let tools = super::tools(&t, [
-            super::tool(&t, "cube", "Turn", false).tap(|s: &mut Model, cx| s.turn(cx)),
-            super::tool(&t, "expand", "Fit", false).tap(|s: &mut Model, cx| s.fit(cx)),
-            super::tool(&t, "eye", "See inside", self.cam.inside).tap(|s: &mut Model, cx| {
-                s.cam.inside = !s.cam.inside;
-                cx.dirty();
-            }),
-            super::tool(&t, "download", "Export", false).does({
-                let ex = super::export(&path, None);
-                move |cx| ex(cx)
-            }),
-        ]);
-        let mut menu: Vec<(&'static str, String, Do)> = vec![(
-            "sun",
-            "Move the light".into(),
-            act(|cx| _ = cx.under::<Model>(|s, cx| {
-                s.cam.light += 1;
-                cx.dirty();
-            })),
-        )];
+        let own = turns.then(|| {
+            [
+                super::tool(&t, "cube", "Turn", false).tap(|s: &mut Model, cx| s.turn(cx)),
+                super::tool(&t, "expand", "Fit", false).tap(|s: &mut Model, cx| s.fit(cx)),
+                super::tool(&t, "eye", "See inside", self.cam.inside).tap(|s: &mut Model, cx| {
+                    s.cam.inside = !s.cam.inside;
+                    cx.dirty();
+                }),
+            ]
+        });
+        let export = super::tool(&t, "download", "Export", false).does({
+            let ex = super::export(&path, None);
+            move |cx| ex(cx)
+        });
+        let tools = super::tools(&t, own.into_iter().flatten().chain([export]));
+        let mut menu: Vec<(&'static str, String, Do)> = Vec::new();
+        if turns {
+            menu.push((
+                "sun",
+                "Move the light".into(),
+                act(|cx| _ = cx.under::<Model>(|s, cx| {
+                    s.cam.light += 1;
+                    cx.dirty();
+                })),
+            ));
+        }
         if (2..=40).contains(&count) {
             for i in 0..count {
                 let name = f.parts.get(i).map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("part {}", i + 1));
@@ -734,11 +745,61 @@ impl Screen for Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{Did, Event, How};
+
+    struct Quiet;
+
+    impl crate::app::Host for Quiet {
+        fn wake(&self) {}
+
+        fn measure(&self, text: String, _: bool, size: f32) -> f32 {
+            text.chars().count() as f32 * size * 0.6
+        }
+
+        fn key_get(&self, _: String) -> Option<String> {
+            None
+        }
+
+        fn key_set(&self, _: String, _: String) -> bool {
+            true
+        }
+
+        fn key_remove(&self, _: String) {}
+    }
 
     #[test]
     fn the_phone_draws_glb_but_not_gltf() {
         assert!(phone_draws("glb") && phone_draws("usdz") && phone_draws("stl"));
         assert!(!phone_draws("gltf"));
+    }
+
+    #[test]
+    fn a_model_the_phone_turns_itself_has_no_dead_buttons() {
+        let dir = std::env::temp_dir().join(format!("vouy-model-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let mut app = crate::app::App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        let room = crate::app::Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XHome".into()) });
+        app.present(Model::new("/work/shop/bracket.stl"), How::Push);
+        let id = app.at_top().unwrap();
+        app.settle(std::time::Duration::from_millis(100));
+        assert!(app.top_canvas().is_some_and(|c| c.find("See inside").is_some()));
+        app.guess("studio.read", &args("/work/shop/bracket.stl"), |v| {
+            v["file"] = serde_json::json!(base64::engine::general_purpose::STANDARD.encode(b"solid"));
+            v["mesh"] = Value::Null;
+        });
+        app.settle(std::time::Duration::from_millis(100));
+        let seen = |app: &crate::app::App| {
+            let c = app.top_canvas().expect("a page");
+            let native = c.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Model { .. })).map(|i| i.id);
+            (native, c.find("Turn").is_some() || c.find("See inside").is_some(), c.find("Export").is_some(), c.words().contains("Can't show this model"))
+        };
+        let (native, own, export, failed) = seen(&app);
+        assert!(native.is_some() && !own && export && !failed, "{:?}", seen(&app));
+        app.event(Event::Did { surface: id, item: native.unwrap_or(0), what: Did::Broke { url: "chair.glb".into(), code: 0 } });
+        app.settle(std::time::Duration::from_millis(100));
+        assert_eq!(seen(&app), (None, false, true, true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

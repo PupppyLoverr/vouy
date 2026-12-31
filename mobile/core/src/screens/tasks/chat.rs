@@ -411,7 +411,7 @@ impl Chat {
             .child(icon("arrow-down", 21.))
             .tap(|s: &mut Chat, cx| {
                 s.away = false;
-                cx.scroll_to(crate::ui::hash("chat"), f32::MAX, true);
+                cx.scroll_to_end();
             })
     }
 

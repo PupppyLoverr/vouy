@@ -1,6 +1,7 @@
 mod ask;
 mod device;
 mod draft;
+mod hear;
 mod panes;
 mod part;
 mod route;
@@ -157,6 +158,7 @@ pub struct App {
     zone: i32,
     turns: Vec<ZoneTurn>,
     resting: Option<u32>,
+    hearing: hear::Hearing,
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
     pub cache: PathBuf,
@@ -176,6 +178,12 @@ pub struct App {
     cmds: Vec<Cmd>,
     waiting: usize,
     pub outside: crate::screens::outside::Outside,
+    later: Vec<(u32, Late)>,
+}
+
+enum Late {
+    End,
+    Web(WebStep),
 }
 
 pub struct Cx<'a> {
@@ -224,6 +232,8 @@ impl App {
             zone: 0,
             turns: Vec::new(),
             resting: None,
+            hearing: hear::Hearing::default(),
+            later: Vec::new(),
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
             cache: cache.into(),
@@ -276,7 +286,10 @@ impl App {
 
     fn restyle(&mut self) {
         let style = self.style();
-        self.still = self.phone_still || style.less_motion;
+        let was = std::mem::replace(&mut self.still, self.phone_still || style.less_motion);
+        if was != self.still {
+            self.cmd(Cmd::Still { on: self.still });
+        }
         self.t = theme::theme(&style, self.system_dark);
         self.epoch += 1;
         self.dirty();
@@ -291,6 +304,9 @@ impl App {
             && !crate::safe::may_visit(url)
         {
             return self.sorry("Vouy opens only web and mail links.");
+        }
+        if matches!(cmd, Cmd::Listen { on: true }) {
+            self.hearing = hear::Hearing::default();
         }
         self.cmds.push(cmd);
     }
@@ -536,13 +552,15 @@ impl App {
     fn rewide(&mut self) {
         let ids: Vec<u32> = self.surfaces.iter().filter(|(_, s)| matches!(s.route, Some(Route::Tasks | Route::Task(_)))).map(|(id, _)| *id).collect();
         for id in ids {
-            let Some(route) = self.surfaces.get(&id).and_then(|s| s.route.clone()) else { continue };
-            let screen = self.build(&route);
+            let Some((route, server)) = self.surfaces.get(&id).and_then(|s| Some((s.route.clone()?, s.server.clone()))) else { continue };
+            self.with(id, |s, cx| s.close(cx));
+            let screen = self.on_server(server, |app| app.build(&route));
             if let Some(s) = self.surfaces.get_mut(&id) {
                 s.screen = screen;
                 s.last = None;
                 s.dirty = true;
             }
+            self.with(id, |s, cx| s.open(cx));
         }
     }
 
@@ -616,7 +634,9 @@ impl App {
             self.roots.push(id);
             id
         });
-        self.stack = vec![id];
+        let surfaces = &self.surfaces;
+        self.stack.retain(|s| *s != id && surfaces.get(s).is_some_and(|x| x.how != How::Root));
+        self.stack.insert(0, id);
         self.draw(id);
         self.rest_keys(id, false);
         let dark = self.surfaces.get(&id).is_none_or(|s| s.screen.dark(self));
@@ -720,6 +740,18 @@ impl App {
             }
             old.into_iter().for_each(|id| self.draw(id));
         }
+        for (surface, what) in std::mem::take(&mut self.later) {
+            let items = self.surfaces.get(&surface).map(|s| s.canvas.list()).unwrap_or_default();
+            let found = items.iter().find(|i| match what {
+                Late::End => matches!(i.kind, crate::ui::Kind::Scroll { end: true, .. }),
+                Late::Web(_) => matches!(i.kind, crate::ui::Kind::Web { .. }),
+            });
+            let Some(item) = found.map(|i| i.id) else { continue };
+            self.cmd(match what {
+                Late::End => Cmd::ScrollTo { surface, item, at: f32::MAX, ease: true },
+                Late::Web(step) => Cmd::Web { surface, item, step },
+            });
+        }
         std::mem::take(&mut self.cmds)
     }
 
@@ -808,6 +840,10 @@ impl App {
             Event::Url { url } => crate::screens::url(&url, self),
             Event::Note { id, action, text } => crate::screens::note(&id, &action, &text, self),
             event @ (Event::Heard { .. } | Event::HeardError { .. } | Event::Spoke) => {
+                let event = match event {
+                    Event::Heard { text, done } => Event::Heard { text: self.hearing.take(&text), done },
+                    event => event,
+                };
                 crate::screens::heard(&event, self);
                 if let Some(id) = self.at_top() {
                     self.with(id, |s, cx| s.event(cx, &event));
@@ -1164,9 +1200,9 @@ impl Cx<'_> {
             .is_some()
     }
 
-    pub fn scroll_to(&mut self, key: u64, at: f32, ease: bool) {
-        let surface = self.at;
-        self.cmd(Cmd::ScrollTo { surface, item: key, at, ease });
+    pub fn scroll_to_end(&mut self) {
+        let at = self.at;
+        self.later.push((at, Late::End));
     }
 
     pub fn blur(&mut self) {
@@ -1179,11 +1215,8 @@ impl Cx<'_> {
     }
 
     pub fn web(&mut self, step: WebStep) {
-        let surface = self.at;
-        let found = self.surfaces.get(&surface).and_then(|s| s.canvas.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Web { .. })));
-        if let Some(item) = found {
-            self.cmd(Cmd::Web { surface, item: item.id, step });
-        }
+        let at = self.at;
+        self.later.push((at, Late::Web(step)));
     }
 }
 
@@ -1297,6 +1330,258 @@ mod tests {
                 assert_eq!(asking_for_the_cursor(&app), [app.at_top().unwrap()], "{from:?} takes the cursor back after {over:?}");
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_not_agreed_to_is_asked_about_when_the_app_opens() {
+        let dir = std::env::temp_dir().join(format!("vouy-agree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let saved = serde_json::json!([{"id": "far", "url": "vouy://127.0.0.1:1/?pin=p", "name": "Mac", "provider": "claude", "agreed": false}]);
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        for (button, first) in [("Agree and connect", Route::Home), ("Cancel", Route::Welcome)] {
+            std::fs::write(dir.join("servers.json"), saved.to_string()).expect("a saved server");
+            let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+            let cmds = app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+            let top = app.at_top().unwrap();
+            assert_eq!(app.depth(), 2, "the question sits over Home");
+            assert!(app.surfaces.get(&top).is_some_and(|s| matches!(s.route, Some(Route::Confirm(_)))));
+            assert!(cmds.iter().any(|c| matches!(c, Cmd::Open { surface, .. } if *surface == top)));
+            let item = app.surfaces[&top].canvas.find(button).unwrap_or_else(|| panic!("no {button:?}"));
+            let cmds = app.event(Event::Did { surface: top, item, what: Did::Tap });
+            assert!(cmds.iter().any(|c| matches!(c, Cmd::Close { surface } if *surface == top)), "{button:?} closes the question");
+            assert_eq!(app.depth(), 1);
+            assert_eq!(app.surfaces[&app.at_top().unwrap()].route, Some(first));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turning_an_ipad_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("vouy-turn-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let tall = Room { w: 834., h: 1194., top: 24., bottom: 20., ..Default::default() };
+        let long = Room { w: 1194., h: 834., ..tall };
+        let wait = std::time::Duration::from_millis(300);
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        app.event(Event::Start { room: tall, dark: true, still: true, tablet: true, zone: 0, screen: Some("XHome".into()) });
+        app.settle(wait);
+        let id = format!("{}/button", crate::demo::ID);
+        app.open(Route::Task(id.clone()));
+        app.settle(wait);
+        let task = app.task(&id).expect("a sample task");
+        assert_eq!(task.watchers(), 1);
+        for _ in 0..3 {
+            app.event(Event::Room { room: long });
+            app.settle(wait);
+            assert_eq!(task.watchers(), 1, "turned on its side");
+            app.event(Event::Room { room: tall });
+            app.settle(wait);
+            assert_eq!(task.watchers(), 1, "turned back");
+        }
+        app.close_from(app.at_top().unwrap());
+        app.settle(wait);
+        assert_eq!(task.watchers(), 0);
+        let read = app.tasks().into_iter().map(|r| r.id).find(|id| {
+            app.open(Route::Task(id.clone()));
+            app.settle(wait);
+            let read = app.press("Read out loud");
+            if !read {
+                app.close_from(app.at_top().unwrap());
+            }
+            read
+        });
+        assert!(read.is_some(), "an answer can be read out loud");
+        app.settle(wait);
+        let cmds = app.event(Event::Room { room: long });
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Hush)), "the voice stops when its page is built again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_scan_page_looks_from_the_start() {
+        let dir = std::env::temp_dir().join(format!("vouy-scan-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
+        app.open(Route::Scan);
+        let look = |app: &App| {
+            app.top_canvas()
+                .and_then(|c| {
+                    c.list().into_iter().find_map(|i| match i.kind {
+                        crate::ui::Kind::Camera { scan, on, light } => Some((scan, on, light)),
+                        _ => None,
+                    })
+                })
+                .expect("a camera")
+        };
+        assert_eq!(look(&app), (true, true, false));
+        assert!(app.press("Light on"));
+        assert_eq!(look(&app), (true, true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct Long {
+        rows: bool,
+    }
+
+    fn many_lines() -> String {
+        (0..900).map(|n| format!("line {n} of a long file")).collect::<Vec<_>>().join("\n")
+    }
+
+    impl Screen for Long {
+        fn view(&mut self, _: &mut Cx) -> Node {
+            let make = || crate::ui::text(many_lines()).mono().font(14., 21.).nowrap().can_pick();
+            let list = crate::ui::scroll().inset(0.).key("list");
+            let list = if self.rows { list.child(crate::ui::later("one", 1, make)) } else { list.child(make()) };
+            div().inset(0.).child(list)
+        }
+    }
+
+    #[test]
+    fn long_text_is_drawn_in_short_parts_near_the_screen() {
+        let dir = std::env::temp_dir().join(format!("vouy-long-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        for rows in [false, true] {
+            let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+            app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XHome".into()) });
+            app.present(Long { rows }, How::Push);
+            let id = app.at_top().unwrap();
+            app.settle(std::time::Duration::from_millis(100));
+            let texts = |app: &App| -> Vec<(f32, f32, usize, usize, bool)> {
+                let whole = many_lines();
+                app.top_canvas()
+                    .map(|c| c.list())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|i| match &i.kind {
+                        crate::ui::Kind::Text { runs, copy, .. } => {
+                            let n = |r: Option<&crate::ui::Run>| r.and_then(|r| r.text.split(' ').nth(1)).and_then(|n| n.parse().ok()).unwrap_or(9999);
+                            Some((i.y, i.h, n(runs.first()), n(runs.last()), *copy == whole))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            for (roll, line) in [(0., 0), (9000., 428), (18_900. - 844., 859)] {
+                let list = app.top_canvas().and_then(|c| c.list().into_iter().find(|i| matches!(i.kind, crate::ui::Kind::Scroll { .. }))).expect("a list");
+                app.event(Event::Did { surface: id, item: list.id, what: Did::Roll { at: roll, hand: true } });
+                app.event(Event::Peek { surface: id });
+                let all = texts(&app);
+                assert!((2..=6).contains(&all.len()), "{} parts at {roll}", all.len());
+                assert!(all.iter().all(|p| p.1 <= 620. && p.4), "every part is short and copies the whole text");
+                assert!(all.windows(2).all(|w| (w[0].0 + w[0].1 - w[1].0).abs() < 0.6 && w[0].3 + 1 == w[1].2), "no line is lost between parts");
+                assert!(all.iter().any(|p| p.2 <= line && line <= p.3), "line {line} is there at {roll}");
+                assert!(all.iter().all(|p| (p.0 / 21. - p.2 as f32).abs() < 0.1), "lines keep their place");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct Ending;
+
+    impl Screen for Ending {
+        fn view(&mut self, _: &mut Cx) -> Node {
+            let list = crate::ui::scroll().inset(0.).key("chat").starts_at_end().child(div().h(4000.));
+            div().inset(0.).child(list).child(div().size(44.).say("Jump to the end").does(|cx| cx.scroll_to_end()))
+        }
+    }
+
+    #[test]
+    fn jumping_to_the_end_names_the_list_on_the_screen() {
+        let dir = std::env::temp_dir().join(format!("vouy-jump-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XHome".into()) });
+        app.present(Ending, How::Push);
+        let id = app.at_top().unwrap();
+        app.settle(std::time::Duration::from_millis(100));
+        let items = app.top_canvas().map(|c| c.list()).unwrap_or_default();
+        let list = items.iter().find(|i| matches!(i.kind, crate::ui::Kind::Scroll { .. })).expect("a list").id;
+        let button = items.iter().find(|i| i.label == "Jump to the end").expect("a button").id;
+        let said = app.event(Event::Did { surface: id, item: button, what: Did::Tap });
+        assert!(said.iter().any(|c| matches!(c, Cmd::ScrollTo { surface, item, .. } if *surface == id && *item == list)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn less_motion_reaches_the_phone() {
+        let dir = std::env::temp_dir().join(format!("vouy-still-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        let told = |cmds: &[Cmd]| cmds.iter().find_map(|c| if let Cmd::Still { on } = c { Some(*on) } else { None });
+        assert_eq!(told(&app.event(Event::Start { room, dark: true, still: false, tablet: false, zone: 0, screen: Some("XHome".into()) })), None);
+        assert_eq!(told(&app.event(Event::Still { on: true })), Some(true));
+        assert_eq!(told(&app.event(Event::Still { on: true })), None);
+        assert_eq!(told(&app.event(Event::Still { on: false })), Some(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_web_page_only_picks_when_asked_and_keeps_its_own_links() {
+        let dir = std::env::temp_dir().join(format!("vouy-web-{}", std::process::id()));
+        let at = dir.display().to_string();
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
+        let wait = std::time::Duration::from_millis(100);
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some("XHome".into()) });
+        app.open(Route::Browser(Some("https://example.com/".into())));
+        app.settle(wait);
+        let web = |app: &App| {
+            app.top_canvas()
+                .and_then(|c| {
+                    c.list().into_iter().find_map(|i| match &i.kind {
+                        crate::ui::Kind::Web { url, .. } => Some((i.id, url.clone())),
+                        _ => None,
+                    })
+                })
+                .expect("a page")
+        };
+        let surface = app.at_top().unwrap();
+        let part = || Did::Part { path: "main > a".into(), text: "Buy now".into() };
+        let page = |loading| Did::Page { url: "https://example.com/".into(), title: "Shop".into(), loading, back: false, forward: false, night: false };
+        let say = |app: &mut App, what: Did| {
+            let item = web(app).0;
+            let said = app.event(Event::Did { surface, item, what });
+            app.settle(wait);
+            said
+        };
+        say(&mut app, page(false));
+        say(&mut app, part());
+        assert_eq!(app.at_top(), Some(surface), "a page can't open a new task by itself");
+        let steps = |app: &mut App, words: &str| {
+            assert!(app.press(words), "no {words}");
+            app.settle(wait).into_iter().filter_map(|c| if let Cmd::Web { surface: s, step, .. } = c { (s == surface).then_some(step) } else { None }).collect::<Vec<_>>()
+        };
+        for (words, step) in [("Back", WebStep::Back), ("Forward", WebStep::Forward), ("Reload", WebStep::Reload), ("Screenshot to a task", WebStep::Snapshot)] {
+            say(&mut app, Did::Page { url: "https://example.com/".into(), title: "Shop".into(), loading: false, back: true, forward: true, night: false });
+            assert!(app.press("More"));
+            app.settle(wait);
+            assert_eq!(steps(&mut app, words), [step], "{words}");
+        }
+        assert_eq!(steps(&mut app, "Point at something"), [WebStep::Pick]);
+        say(&mut app, page(true));
+        say(&mut app, part());
+        assert_eq!(app.at_top(), Some(surface), "a new page starts without picking");
+        let said = say(&mut app, Did::Link { url: "https://other.example/".into() });
+        assert!(said.iter().any(|c| matches!(c, Cmd::Visit { url } if url == "https://other.example/")));
+        assert_eq!(web(&app).1, "https://example.com/");
+        let said = say(&mut app, Did::Link { url: "http://localhost:3000/docs".into() });
+        assert!(!said.iter().any(|c| matches!(c, Cmd::Visit { .. })));
+        assert_eq!(web(&app).1, "http://localhost:3000/docs");
+        say(&mut app, Did::Broke { url: "http://localhost:3000/docs/two".into(), code: -1004 });
+        assert!(app.press("Try again"));
+        app.settle(wait);
+        assert_eq!(web(&app).1, "http://localhost:3000/docs/two");
+        assert!(app.press("Point at something"));
+        say(&mut app, part());
+        assert_ne!(app.at_top(), Some(surface), "a picked part opens a new task");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
