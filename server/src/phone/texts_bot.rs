@@ -1,8 +1,13 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::sync::mpsc;
 
 use super::accounts_store::now;
 use super::texts::{self, call, commands, files, live_code, senders};
@@ -12,6 +17,9 @@ use crate::{Server, WsIdentity};
 const SYSTEM: &str = "You are Vouy, texting the user on Telegram. Talk like a sharp, friendly teammate: direct, warm and short. You work in the project folder on the user's server.";
 const LIMIT: usize = 4000;
 const STALE: u64 = 120;
+const QUEUE: usize = 8;
+const TRIES: u32 = 5;
+const BUSY: &str = "This bot is already running in another Vouy app. Stop it there first.";
 
 fn owner_live(server: &Arc<Server>) -> Live {
     Live { server: server.clone(), hub: server.hub.clone(), who: WsIdentity::GateKey(String::new()) }
@@ -61,20 +69,83 @@ async fn say(token: &str, chat: i64, text: &str) {
     }
 }
 
+struct Job {
+    token: String,
+    from: i64,
+    folder: PathBuf,
+    prompt: String,
+    model: Option<String>,
+    c: Value,
+}
+
+struct Bot {
+    server: Arc<Server>,
+    jobs: mpsc::Sender<Job>,
+    waiting: Arc<AtomicUsize>,
+    model: Option<String>,
+    tries: HashMap<i64, u32>,
+}
+
+fn waiting_words(ahead: usize) -> String {
+    if ahead == 1 { "Got it. I'll start once the task before it is done.".into() } else { format!("Got it. I'll start once the {ahead} tasks before it are done.") }
+}
+
+fn lock_for(home: &Path, token: &str) -> Result<std::fs::File, String> {
+    let id: String = Sha256::digest(token.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let dir = home.join(".vouy");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(format!("telegram-{id}.lock"))).map_err(|e| e.to_string())?;
+    f.try_lock().map_err(|_| BUSY.to_string())?;
+    Ok(f)
+}
+
+async fn worker(server: Arc<Server>, mut queue: mpsc::Receiver<Job>, waiting: Arc<AtomicUsize>) {
+    while let Some(j) = queue.recv().await {
+        let _ = api(&j.token, "sendChatAction", json!({"chat_id": j.from, "action": "typing"}), 10).await;
+        let reply = task(&server, &j.c, &j.folder, &j.prompt, j.model.as_deref()).await;
+        waiting.fetch_sub(1, Ordering::Relaxed);
+        say(&j.token, j.from, &reply).await;
+    }
+}
+
+async fn note_error(server: &Arc<Server>, last: &mut Option<String>, e: Option<String>) {
+    if *last == e {
+        return;
+    }
+    let _ = helper(&owner_live(server), "texts.bot_error", &json!({"error": e})).await;
+    owner_live(server).tell_all("texts");
+    *last = e;
+}
+
 pub async fn run(server: Arc<Server>) {
-    let home = server.config.data.join("home");
+    let home = server.config.home();
+    let (jobs, queue) = mpsc::channel(QUEUE);
+    let waiting = Arc::new(AtomicUsize::new(0));
+    tokio::spawn(worker(server.clone(), queue, waiting.clone()));
+    let mut bot = Bot { server: server.clone(), jobs, waiting, model: None, tries: HashMap::new() };
     let mut offset = 0i64;
     let mut last_error: Option<String> = None;
-    let mut model: Option<String> = None;
-    let mut announced = String::new();
+    let mut held: Option<(String, std::fs::File)> = None;
     loop {
         let c = texts::load(&home);
         let token = c["token"].as_str().unwrap_or_default().to_string();
         if c["enabled"] != true || texts::clean_token(&token).is_err() {
+            held = None;
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
-        if announced != token {
+        if held.as_ref().is_none_or(|(t, _)| *t != token) {
+            held = None;
+            match lock_for(&home, &token) {
+                Ok(f) => held = Some((token.clone(), f)),
+                Err(e) => {
+                    note_error(&server, &mut last_error, Some(e)).await;
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    continue;
+                }
+            }
+            offset = 0;
+            bot.tries.clear();
             let _ = api(&token, "setMyCommands", json!({"commands": [
                 {"command": "projects", "description": "List your projects"},
                 {"command": "use", "description": "Switch project"},
@@ -83,22 +154,15 @@ pub async fn run(server: Arc<Server>) {
                 {"command": "status", "description": "What I'm on"},
                 {"command": "help", "description": "Quick tips"},
             ]}), 15).await;
-            announced = token.clone();
         }
         let got = api(&token, "getUpdates", json!({"timeout": 20, "limit": 10, "offset": offset, "allowed_updates": ["message"]}), 30).await;
         let updates = match got {
             Ok(v) => {
-                if last_error.take().is_some() {
-                    let _ = helper(&owner_live(&server), "texts.bot_error", &json!({"error": null})).await;
-                }
+                note_error(&server, &mut last_error, None).await;
                 v
             }
             Err(e) => {
-                if last_error.as_deref() != Some(e.as_str()) {
-                    let _ = helper(&owner_live(&server), "texts.bot_error", &json!({"error": e})).await;
-                    owner_live(&server).tell_all("texts");
-                    last_error = Some(e);
-                }
+                note_error(&server, &mut last_error, Some(e)).await;
                 tokio::time::sleep(Duration::from_secs(10)).await;
                 continue;
             }
@@ -107,15 +171,15 @@ pub async fn run(server: Arc<Server>) {
             offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
             let c = texts::load(&home);
             let Some((from, text)) = incoming(&u["message"], &senders(&c), now()) else { continue };
-            let reply = handle(&server, &c, &token, from, &text, &u["message"], &mut model).await;
-            if let Some(r) = reply {
+            if let Some(r) = handle(&mut bot, &c, &token, from, &text, &u["message"]).await {
                 say(&token, from, &r).await;
             }
         }
     }
 }
 
-async fn handle(server: &Arc<Server>, c: &Value, token: &str, from: i64, text: &str, m: &Value, model: &mut Option<String>) -> Option<String> {
+async fn handle(bot: &mut Bot, c: &Value, token: &str, from: i64, text: &str, m: &Value) -> Option<String> {
+    let server = &bot.server.clone();
     let allowed = senders(c).contains(&from);
     let work = &server.config.work;
     let list = texts::projects(work);
@@ -123,7 +187,12 @@ async fn handle(server: &Arc<Server>, c: &Value, token: &str, from: i64, text: &
     let (word, rest) = text.split_once(char::is_whitespace).map_or((text, ""), |(a, b)| (a, b.trim()));
     let word = word.split('@').next().unwrap_or(word);
     if word == "/start" && !rest.is_empty() && !allowed {
+        let tries = bot.tries.entry(from).or_default();
+        if *tries >= TRIES {
+            return None;
+        }
         if live_code(c).as_deref() != Some(rest) {
+            *tries += 1;
             return None;
         }
         let name = m["from"]["first_name"].as_str().unwrap_or_default();
@@ -134,6 +203,7 @@ async fn handle(server: &Arc<Server>, c: &Value, token: &str, from: i64, text: &
     if !allowed {
         return None;
     }
+    let model = &mut bot.model;
     let any_model = c["all_models"].as_bool().unwrap_or(true);
     let reply = match word {
         "/help" | "/start" => "Text me a task like you'd text a teammate.\n\nPick a project with @name, like \"@site fix the footer\".\n\n/projects  Your projects\n/use NAME  Switch project\n/models    Models\n/model ID  Switch model\n/status    What I'm on".into(),
@@ -172,8 +242,16 @@ async fn handle(server: &Arc<Server>, c: &Value, token: &str, from: i64, text: &
                 }
             }
             let Some(folder) = folder else { return Some("There are no projects on this server yet.".into()) };
-            let _ = api(token, "sendChatAction", json!({"chat_id": from, "action": "typing"}), 10).await;
-            task(server, c, &work.join(&folder), &prompt, model.as_deref()).await
+            let job = Job { token: token.to_string(), from, folder: work.join(&folder), prompt, model: model.clone(), c: c.clone() };
+            let ahead = bot.waiting.load(Ordering::Relaxed);
+            if bot.jobs.try_send(job).is_err() {
+                return Some("I have too many tasks waiting. Send this again when I reply.".into());
+            }
+            bot.waiting.fetch_add(1, Ordering::Relaxed);
+            if ahead == 0 {
+                return None;
+            }
+            waiting_words(ahead)
         }
     };
     Some(reply)
@@ -230,6 +308,17 @@ mod tests {
         m.as_object_mut().unwrap().remove("forward_origin");
         m["chat"]["type"] = json!("group");
         assert!(incoming(&m, &[45], 100).is_none());
+    }
+
+    #[test]
+    fn one_poller_per_bot() {
+        let home = std::env::temp_dir().join(format!("vouy-bot-lock-{}", std::process::id()));
+        let first = lock_for(&home, "1:abc").unwrap();
+        assert_eq!(lock_for(&home, "1:abc").unwrap_err(), BUSY);
+        assert!(lock_for(&home, "2:def").is_ok());
+        drop(first);
+        assert!(lock_for(&home, "1:abc").is_ok());
+        assert_eq!(waiting_words(2), "Got it. I'll start once the 2 tasks before it are done.");
     }
 
     #[test]

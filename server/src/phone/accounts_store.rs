@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 const PREFIX: &str = "enc:v1:";
 const SETTINGS_LIMIT: usize = 64 * 1024;
+const BACKUPS: usize = 30;
 
 pub fn vouy(home: &Path) -> PathBuf {
     home.join(".vouy")
@@ -65,9 +66,31 @@ pub fn save_settings(home: &Path, s: &Value) -> Result<(), String> {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         if std::fs::create_dir_all(&backups).is_ok() {
             let _ = std::fs::copy(&path, backups.join(format!("settings.{stamp}.json")));
+            prune(&backups);
         }
     }
     save_json(&path, s, false)
+}
+
+fn prune(backups: &Path) {
+    let Ok(rd) = std::fs::read_dir(backups) else { return };
+    let mut old: Vec<(u128, PathBuf)> = rd.flatten().filter_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let stamp = name.strip_prefix("settings.")?.strip_suffix(".json")?.parse().ok()?;
+        Some((stamp, e.path()))
+    }).collect();
+    old.sort();
+    let extra = old.len().saturating_sub(BACKUPS);
+    for (_, p) in old.into_iter().take(extra) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+pub fn lock(home: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(vouy(home)).map_err(|e| e.to_string())?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(vouy(home).join("phone-accounts.lock")).map_err(|e| e.to_string())?;
+    f.lock().map_err(|e| e.to_string())?;
+    Ok(f)
 }
 
 pub fn obj<'a>(v: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
@@ -80,13 +103,16 @@ pub fn obj<'a>(v: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
     v[key].as_object_mut().expect("just made an object")
 }
 
+fn saved_master(path: &Path) -> Option<Result<[u8; 32], String>> {
+    let text = std::fs::read_to_string(path).ok().filter(|t| !t.trim().is_empty())?;
+    let bad = || "The saved keys can't be opened on this server.".to_string();
+    Some(URL_SAFE_NO_PAD.decode(text.trim()).map_err(|_| bad()).and_then(|raw| raw.try_into().map_err(|_| bad())))
+}
+
 fn master(home: &Path) -> Result<[u8; 32], String> {
     let path = vouy(home).join("vault").join("master.key");
-    if let Ok(text) = std::fs::read_to_string(&path)
-        && !text.trim().is_empty()
-    {
-        let raw = URL_SAFE_NO_PAD.decode(text.trim()).map_err(|_| "The saved keys can't be opened on this server.".to_string())?;
-        return raw.try_into().map_err(|_| "The saved keys can't be opened on this server.".to_string());
+    if let Some(m) = saved_master(&path) {
+        return m;
     }
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| e.to_string())?;
@@ -98,7 +124,14 @@ fn master(home: &Path) -> Result<[u8; 32], String> {
     opts.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
+    let mut f = match opts.open(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            return saved_master(&path).unwrap_or_else(|| Err("The saved keys can't be opened on this server.".into()));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     f.write_all(format!("{}\n", URL_SAFE_NO_PAD.encode(key)).as_bytes()).map_err(|e| e.to_string())?;
     Ok(key)
 }
@@ -254,6 +287,21 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(vouy(&home).join("keys.json")).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn old_backups_are_pruned() {
+        let home = temp("prune");
+        std::fs::create_dir_all(vouy(&home).join("backups")).unwrap();
+        for i in 0..40 {
+            std::fs::write(vouy(&home).join("backups").join(format!("settings.{}.json", 1000 + i)), "{}").unwrap();
+        }
+        std::fs::write(vouy(&home).join("backups").join("notes.txt"), "keep").unwrap();
+        std::fs::write(vouy(&home).join("settings.json"), "{}").unwrap();
+        save_settings(&home, &json!({"providers": {}})).unwrap();
+        let left: Vec<String> = std::fs::read_dir(vouy(&home).join("backups")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left.len(), BACKUPS + 1);
+        assert!(left.iter().any(|n| n == "notes.txt") && !left.iter().any(|n| n == "settings.1000.json"));
     }
 
     #[test]

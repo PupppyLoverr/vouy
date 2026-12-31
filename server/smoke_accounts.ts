@@ -70,5 +70,7 @@ need(!(await p.call("accounts.remove", { account: "gemini" })).error, "an accoun
 need(!file("keys.json").includes("gemini"), "its key is gone");
 need((await p.call("accounts.fallback", { mode: "stop" })).fallback_label === "Stop and tell me", "what happens on failure can be chosen");
 need((await p.call("accounts.remove", { account: "custom" })).error, "a key the server set can't be removed from a phone");
+need((await p.call("accounts.save_signin", { account: "openrouter", key: "sk-or-planted" })).error && !file("keys.json").includes("planted"), "inner helper ops can't be called from a phone");
+need((await p.call("accounts.own_probe", { account: "office-models", url: "http://127.0.0.1:9/v1", kind: "openai", key: "" })).error === "This is a new address, so type the key again.", "a saved key is not sent to a new address");
 console.log("All good");
 process.exit(0);

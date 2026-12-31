@@ -13,6 +13,8 @@ const COLORS: [&str; 8] = ["#2F5293", "#7E3F63", "#3F6B4A", "#7D5A2A", "#0F7F73"
 const PICTURE: usize = 1 << 20;
 const ADMIN: &str = "Only an admin can change the team.";
 
+static PROFILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl Live {
     pub fn admin(&self) -> bool {
         match &self.who {
@@ -36,6 +38,17 @@ impl Live {
             self.hub.tell(&who, news.clone());
         }
     }
+}
+
+pub fn turned_off(at: &Live, area: &str) -> Option<String> {
+    let f = at.server.org.snapshot().features;
+    let (on, name) = match area {
+        "crew" => (f.allow_crew, "Crew"),
+        "flock" => (f.allow_flock, "Flock"),
+        "tides" => (f.allow_tides, "Tides"),
+        _ => return None,
+    };
+    (!on && matches!(at.who, WsIdentity::OrgUser(_)) && !at.admin()).then(|| format!("Your admin turned off {name} for members."))
 }
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
@@ -207,6 +220,7 @@ fn me(at: &Live) -> Answer {
 }
 
 fn me_set(at: &Live, ask: &Value) -> Answer {
+    let one = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = profiles(&at.server);
     let k = key(&at.who);
     if !all[&k].is_object() {
@@ -233,6 +247,9 @@ fn me_set(at: &Live, ask: &Value) -> Answer {
     match &ask["picture"] {
         Value::String(data) => {
             let raw = data.split_once(";base64,").map(|(_, b)| b).ok_or("Send the picture as a JPEG or PNG.")?;
+            if raw.len() > PICTURE / 3 * 4 + 16 {
+                return Err("That picture is over 1 MB. Pick a smaller one.".into());
+            }
             let bytes = STANDARD.decode(raw.trim()).map_err(|_| "Send the picture as a JPEG or PNG.".to_string())?;
             let image = bytes.starts_with(&[0xff, 0xd8, 0xff]) || bytes.starts_with(&[0x89, b'P', b'N', b'G']);
             if !image {
@@ -250,6 +267,7 @@ fn me_set(at: &Live, ask: &Value) -> Answer {
         _ => {}
     }
     save_profiles(&at.server, &all)?;
+    drop(one);
     at.tell("team");
     me(at)
 }

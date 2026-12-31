@@ -25,6 +25,7 @@ Settings (environment):
   RELAY_LISTEN    address to listen on (default 127.0.0.1:8740)
   RELAY_PER_TOKEN messages a minute for one phone (default 30)
   RELAY_PER_ADDR  messages a minute from one address (default 600)
+  RELAY_PROXIED   set to 1 when an HTTPS proxy in front adds X-Forwarded-For
   APNS_HOST, APNS_SANDBOX_HOST  Apple's addresses, for tests
 
 Put it behind HTTPS and set VOUY_PUSH_RELAY to its address on each Vouy server.";
@@ -40,6 +41,7 @@ pub struct Relay {
     pub per_token: Mutex<Limit>,
     pub per_addr: Mutex<Limit>,
     pub open: AtomicUsize,
+    pub proxied: bool,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -66,6 +68,7 @@ fn setup() -> Result<(Relay, String), String> {
         per_token: Mutex::new(Limit::new(number("RELAY_PER_TOKEN", 30), Duration::from_secs(60))),
         per_addr: Mutex::new(Limit::new(number("RELAY_PER_ADDR", 600), Duration::from_secs(60))),
         open: AtomicUsize::new(0),
+        proxied: env("RELAY_PROXIED").is_some_and(|v| v == "1"),
     };
     Ok((relay, env("RELAY_LISTEN").unwrap_or_else(|| "127.0.0.1:8740".into())))
 }
@@ -128,7 +131,7 @@ fn reply(s: &mut TcpStream, status: u16, body: &Value) -> std::io::Result<()> {
 }
 
 fn read_request(s: &mut TcpStream) -> Result<(String, String, Vec<u8>, Vec<String>), u16> {
-    let mut r = BufReader::new(s.try_clone().map_err(|_| 400u16)?);
+    let mut r = BufReader::new(s.try_clone().map_err(|_| 400u16)?.take((MAX_HEAD + MAX_BODY + 2) as u64));
     let mut head = Vec::new();
     let mut line = String::new();
     loop {
@@ -156,12 +159,20 @@ fn read_request(s: &mut TcpStream) -> Result<(String, String, Vec<u8>, Vec<Strin
     Ok((method, path, body, head))
 }
 
+pub fn sender(peer: IpAddr, head: &[String], proxied: bool) -> String {
+    let forwarded = head.iter().filter_map(|h| h.split_once(':')).filter(|(k, _)| k.trim().eq_ignore_ascii_case("x-forwarded-for")).last();
+    match forwarded.and_then(|(_, v)| v.rsplit(',').next()).map(str::trim).and_then(|v| v.parse::<IpAddr>().ok()) {
+        Some(ip) if proxied => ip.to_string(),
+        _ => peer.to_string(),
+    }
+}
+
 fn handle(relay: &Relay, s: &mut TcpStream) {
-    let addr = s.peer_addr().map(|a| a.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
+    let peer = s.peer_addr().map(|a| a.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
     let (status, body) = match read_request(s) {
         Err(code) => (code, json!({"ok": false, "error": "bad request"})),
         Ok((m, p, _, _)) if m == "GET" && p == "/health" => (200, json!({"ok": true})),
-        Ok((m, p, body, _)) if m == "POST" && p == "/push" => forward(relay, &addr.to_string(), &body),
+        Ok((m, p, body, head)) if m == "POST" && p == "/push" => forward(relay, &sender(peer, &head, relay.proxied), &body),
         Ok(_) => (404, json!({"ok": false, "error": "not found"})),
     };
     let _ = reply(s, status, &body);
@@ -239,6 +250,7 @@ mod tests {
             per_token: Mutex::new(Limit::new(per_token, Duration::from_secs(60))),
             per_addr: Mutex::new(Limit::new(100, Duration::from_secs(60))),
             open: AtomicUsize::new(0),
+            proxied: false,
         }
     }
 
@@ -286,6 +298,28 @@ mod tests {
         let p = push();
         assert_eq!(forward(&r, "1.2.3.4", p.to_string().as_bytes()).0, 502);
         assert_eq!(forward(&r, "1.2.3.4", p.to_string().as_bytes()).0, 429);
+    }
+
+    #[test]
+    fn the_sender_comes_from_the_proxy_only_when_trusted() {
+        let peer: IpAddr = "10.0.0.2".parse().unwrap();
+        let head = vec!["POST /push HTTP/1.1".to_string(), "X-Forwarded-For: 6.6.6.6, 1.2.3.4".to_string()];
+        assert_eq!(sender(peer, &head, false), "10.0.0.2");
+        assert_eq!(sender(peer, &head, true), "1.2.3.4");
+        assert_eq!(sender(peer, &["X-Forwarded-For: nonsense".to_string()], true), "10.0.0.2");
+    }
+
+    #[test]
+    fn a_huge_header_line_is_cut_off() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let r = Arc::new(relay("http://127.0.0.1:9", 100));
+        std::thread::spawn(move || serve(l, r));
+        let mut s = TcpStream::connect(addr).unwrap();
+        let _ = s.write_all(format!("GET /{} HTTP/1.1\r\n", "a".repeat(200_000)).as_bytes());
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        assert!(out.starts_with("HTTP/1.1 4"), "{out}");
     }
 
     #[test]

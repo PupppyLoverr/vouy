@@ -67,6 +67,9 @@ pub fn unknown() -> String {
 
 pub async fn live(at: &Live, op: &str, ask: &Value) -> Answer {
     let Some((area, verb)) = op.split_once('.') else { return Err(unknown()) };
+    if let Some(off) = team::turned_off(at, area) {
+        return Err(off);
+    }
     match area {
         "flock" => flock::live(at, verb, ask).await,
         "machine" => machine::live(at, verb, ask).await,

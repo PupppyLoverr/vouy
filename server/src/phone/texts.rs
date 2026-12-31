@@ -96,7 +96,15 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
     }
 }
 
+fn guard(home: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(vouy(home)).map_err(|e| e.to_string())?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(vouy(home).join("telegram-phone.lock")).map_err(|e| e.to_string())?;
+    f.lock().map_err(|e| e.to_string())?;
+    Ok(f)
+}
+
 fn edit(home: &Path, f: impl FnOnce(&mut Value) -> Answer) -> Answer {
+    let _one = guard(home)?;
     let mut c = load(home);
     let out = f(&mut c)?;
     std::fs::create_dir_all(vouy(home)).map_err(|e| e.to_string())?;
@@ -199,12 +207,14 @@ pub fn call(token: &str, method: &str, body: &Value, seconds: u32) -> Result<Val
 }
 
 fn telegram_on(home: &Path, given: Option<&str>) -> Answer {
-    let mut c = load(home);
+    let c = load(home);
     let token = match given.filter(|t| !t.trim().is_empty()) {
         Some(t) => clean_token(t)?,
         None => c["token"].as_str().map(str::to_string).filter(|t| t.contains(':')).ok_or("Paste the bot token first.")?,
     };
     let me = call(&token, "getMe", &json!({}), 15).map_err(|e| if e.starts_with("Telegram turned down") { "Telegram turned down this token. Copy it again from @BotFather.".to_string() } else { e })?;
+    let _one = guard(home)?;
+    let mut c = load(home);
     let bot = me["username"].as_str().unwrap_or_default().to_string();
     if c["token"].as_str() != Some(token.as_str()) {
         c["senders"] = json!([]);

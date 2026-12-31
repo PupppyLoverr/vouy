@@ -10,12 +10,30 @@ const LIVE_APS: [&str; 5] = ["timestamp", "event", "content-state", "dismissal-d
 
 fn sealed(v: &Value) -> bool {
     let Some(o) = v.as_object() else { return false };
-    o.keys().all(|k| SEALED.contains(&k.as_str()) || k == "v")
+    o.get("v").is_none_or(|n| n.as_u64().is_some_and(|n| n < 100))
+        && o.keys().all(|k| SEALED.contains(&k.as_str()) || k == "v")
         && SEALED.iter().all(|k| o.get(*k).and_then(Value::as_str).is_some_and(|s| s.len() <= 3500 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))))
 }
 
 fn short(v: &Value) -> bool {
     v.as_str().is_some_and(|s| s.chars().count() <= 60)
+}
+
+fn word(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
+}
+
+fn number(v: &Value) -> bool {
+    v.as_u64().is_some()
+}
+
+fn plain_aps(aps: &serde_json::Map<String, Value>) -> bool {
+    aps.iter().all(|(k, v)| match k.as_str() {
+        "alert" | "content-state" => true,
+        "sound" | "category" | "interruption-level" | "thread-id" => word(v),
+        "event" => matches!(v.as_str(), Some("update" | "end")),
+        _ => number(v),
+    })
 }
 
 pub fn push(v: &Value, topics: &[String]) -> Result<(), &'static str> {
@@ -42,7 +60,7 @@ pub fn push(v: &Value, topics: &[String]) -> Result<(), &'static str> {
             if let Some(o) = inner.as_object_mut() {
                 o.remove("aps");
             }
-            if !outer_ok || !sealed(&inner) || !aps.keys().all(|k| ALERT_APS.contains(&k.as_str())) {
+            if !outer_ok || !sealed(&inner) || !aps.keys().all(|k| ALERT_APS.contains(&k.as_str())) || !plain_aps(aps) {
                 return Err("only sealed text may pass");
             }
             let alert = &aps["alert"];
@@ -53,7 +71,7 @@ pub fn push(v: &Value, topics: &[String]) -> Result<(), &'static str> {
         }
         Some("liveactivity") => {
             let outer_ok = p.as_object().is_some_and(|o| o.len() == 1);
-            if !outer_ok || !aps.keys().all(|k| LIVE_APS.contains(&k.as_str())) || !aps.get("content-state").is_some_and(sealed) {
+            if !outer_ok || !aps.keys().all(|k| LIVE_APS.contains(&k.as_str())) || !plain_aps(aps) || !aps.get("content-state").is_some_and(sealed) {
                 return Err("only sealed text may pass");
             }
         }
@@ -123,6 +141,18 @@ mod tests {
         let mut leaky = live.clone();
         leaky["payload"]["aps"]["content-state"]["title"] = json!("secret");
         assert!(push(&leaky, &topics).is_err());
+        let mut in_v = alert();
+        in_v["payload"]["v"] = json!("Run git push origin main");
+        assert!(push(&in_v, &topics).is_err());
+        let mut in_sound = alert();
+        in_sound["payload"]["aps"]["sound"] = json!("Run git push origin main now please");
+        assert!(push(&in_sound, &topics).is_err());
+        let mut in_event = live.clone();
+        in_event["payload"]["aps"]["event"] = json!("deploy aurora");
+        assert!(push(&in_event, &topics).is_err());
+        let mut in_stamp = live;
+        in_stamp["payload"]["aps"]["timestamp"] = json!("Thursday");
+        assert!(push(&in_stamp, &topics).is_err());
     }
 
     #[test]

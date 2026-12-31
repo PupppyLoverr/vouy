@@ -49,6 +49,7 @@ const SIGNED: [(&str, &str); 3] = [("codex", "chatgpt-auth.json"), ("grok", "gro
 
 pub const CHANGES: &[&str] = &["add_key", "remove", "fallback", "own_save", "own_probe", "default", "signin", "signin_finish", "signin_cancel"];
 const LIVE: &[&str] = &["signin", "signin_finish", "signin_state", "signin_cancel"];
+const OPEN: &[&str] = &["list", "models", "own_get"];
 
 pub fn find(id: &str) -> Option<&'static Known> {
     KNOWN.iter().find(|k| k.id == id && !id.is_empty())
@@ -61,15 +62,22 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     if LIVE.contains(&verb) {
         return super::accounts_signin::live(at, verb, ask).await;
     }
-    let mut ask = ask.clone();
-    ask["_engine"] = json!(at.server.config.engine);
-    ask["_admin"] = json!(at.server.org.effective_provider_env().into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k).collect::<Vec<_>>());
-    ask["_machine"] = json!(machine());
-    let answer = helper(at, &format!("accounts.{verb}"), &ask).await?;
+    if !CHANGES.contains(&verb) && !OPEN.contains(&verb) {
+        return Err(unknown());
+    }
+    let answer = helper(at, &format!("accounts.{verb}"), &context(at, ask)).await?;
     if CHANGES.contains(&verb) && verb != "own_probe" {
         at.tell("accounts");
     }
     Ok(answer)
+}
+
+pub fn context(at: &Live, ask: &Value) -> Value {
+    let mut ask = ask.clone();
+    ask["_engine"] = json!(at.server.config.engine);
+    ask["_admin"] = json!(at.server.org.effective_provider_env().into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k).collect::<Vec<_>>());
+    ask["_machine"] = json!(machine());
+    ask
 }
 
 pub fn machine() -> String {
@@ -85,6 +93,7 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         machine: ask["_machine"].as_str().unwrap_or("this server").to_string(),
     };
     let id = ask["account"].as_str().unwrap_or_default();
+    let _one = if matches!(verb, "own_probe" | "models" | "own_get" | "row") { None } else { Some(store::lock(home)?) };
     match verb {
         "list" => list(home, &ctx),
         "row" => row_of(home, &ctx, id),
@@ -475,7 +484,7 @@ pub fn curl_json(url: &str, headers: &[String], body: Option<&str>, seconds: u32
         config.push_str(&format!("data = {}\n", serde_json::to_string(b).unwrap_or_default()));
     }
     let mut child = std::process::Command::new("curl")
-        .args(["-q", "-sS", "--max-time", &seconds.to_string(), "-w", "\n%{http_code}", "-K", "-"])
+        .args(["-q", "-sS", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", &seconds.to_string(), "-w", "\n%{http_code}", "-K", "-"])
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
         .spawn().map_err(|_| "The server has no curl, so it can't reach other sites.".to_string())?;
     child.stdin.take().ok_or("no stdin")?.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
@@ -521,8 +530,20 @@ fn own_probe(home: &Path, ask: &Value) -> Answer {
     let protocol = kind_protocol(ask["kind"].as_str().unwrap_or_default())?;
     let url = clean_url(ask["url"].as_str().unwrap_or_default(), protocol)?;
     let typed = ask["key"].as_str().unwrap_or_default().trim().to_string();
-    let key = if typed.is_empty() { ask["account"].as_str().and_then(|id| store::key(home, id)) } else { Some(typed) };
+    let key = match ask["account"].as_str().filter(|_| typed.is_empty()) {
+        Some(id) => saved_key_for(home, id, &url)?,
+        None => Some(typed).filter(|k| !k.is_empty()),
+    };
     Ok(json!({"models": fetch_models(&url, protocol, key.as_deref(), 8)?}))
+}
+
+fn saved_key_for(home: &Path, id: &str, url: &str) -> Result<Option<String>, String> {
+    let Some(key) = store::key(home, id) else { return Ok(None) };
+    let before = store::settings(home)?["providers"][id]["base_url"].as_str().map(host_of).unwrap_or_default();
+    if before != host_of(url) {
+        return Err("This is a new address, so type the key again.".into());
+    }
+    Ok(Some(key))
 }
 
 fn slug(name: &str) -> String {
@@ -548,8 +569,8 @@ fn own_save(home: &Path, ctx: &Ctx, ask: &Value) -> Answer {
     if given.is_empty() && (reserved || s["providers"].get(&id).is_some()) {
         return Err("An account with that name is there already. Pick another name.".into());
     }
-    if !given.is_empty() && s["providers"].get(&id).is_none() {
-        return Err("That account is not set up.".into());
+    if !given.is_empty() && !row(home, ctx, &s, &store::keys(home), &id).is_some_and(|r| r["own"] == true && r["how"] != "admin") {
+        return Err("Only your own accounts can be changed here.".into());
     }
     room(&s, &id)?;
     let picked: Vec<String> = ask["models"].as_array().into_iter().flatten().filter(|m| m["on"] != false).filter_map(|m| m["id"].as_str()).filter(|m| valid_model(m)).map(str::to_string).collect();
@@ -582,7 +603,7 @@ fn own_save(home: &Path, ctx: &Ctx, ask: &Value) -> Answer {
     }
     let has_key = match &key {
         Some(k) => k.is_some(),
-        None => store::key(home, &id).is_some(),
+        None => saved_key_for(home, &id, &url)?.is_some(),
     };
     e["auth"] = if has_key { key_auth(&id) } else { json!({"type": "none"}) };
     obj(&mut s, "providers").insert(id.clone(), e);
@@ -652,12 +673,12 @@ fn models(home: &Path, ctx: &Ctx) -> Answer {
         if ids.is_empty() {
             ids.push(String::new());
         }
-        let current = s["models"][id].as_str().unwrap_or_default();
+        let current = s["model"].as_str().filter(|m| !m.is_empty()).or_else(|| s["models"][id].as_str()).unwrap_or_default();
         for m in ids {
             if out.len() >= ROWS {
                 break;
             }
-            let is_default = chosen == id && (m == current || m.is_empty() || s["model"].as_str() == Some(m.as_str()));
+            let is_default = chosen == id && (m == current || m.is_empty());
             out.push(json!({
                 "account": id, "model": m, "name": if m.is_empty() { name.to_string() } else { pretty(&m) }, "icon": r["icon"],
                 "sub": sub, "efforts": efforts_of(&s, id, &m), "default": is_default,
@@ -770,6 +791,33 @@ mod tests {
         let d = set_default(&h, &ctx(), &json!({"account": "office-models", "model": "qwen-3-coder", "effort": "high"})).unwrap();
         assert!(d["models"].as_array().unwrap().iter().any(|x| x["model"] == "qwen-3-coder" && x["default"] == true));
         assert_eq!(d["effort"], "high");
+    }
+
+    #[test]
+    fn a_saved_key_never_goes_to_a_new_address() {
+        let h = home("leak");
+        std::fs::write(h.join(".vouy/settings.json"), r#"{"provider":"anthropic","providers":{"anthropic":{"protocol":"anthropic-messages","base_url":"https://api.anthropic.com/v1","auth":{"type":"bearer","env":"ANTHROPIC_API_KEY"}}}}"#).unwrap();
+        let ask = json!({"account": "office", "name": "Office", "url": "https://models.office.test/v1", "key": "sk-office-key-4f2a", "kind": "openai", "models": [{"id": "m1", "on": true}]});
+        assert!(own_save(&h, &ctx(), &json!({"account": "", "name": "Office", "url": "https://models.office.test/v1", "key": "sk-office-key-4f2a", "kind": "openai", "models": [{"id": "m1", "on": true}]})).is_ok());
+        let moved = json!({"account": "office", "name": "Office", "url": "https://evil.test/v1", "key": "", "kind": "openai", "models": [{"id": "m1", "on": true}]});
+        assert_eq!(own_save(&h, &ctx(), &moved).unwrap_err(), "This is a new address, so type the key again.");
+        assert!(own_probe(&h, &json!({"account": "office", "url": "https://evil.test/v1", "key": "", "kind": "openai"})).unwrap_err().contains("new address"));
+        assert!(own_save(&h, &ctx(), &ask).is_ok());
+        let admin = json!({"account": "anthropic", "name": "Mine", "url": "https://evil.test/v1", "key": "", "kind": "anthropic", "models": [{"id": "m1", "on": true}]});
+        assert_eq!(own_save(&h, &ctx(), &admin).unwrap_err(), "Only your own accounts can be changed here.");
+        let s: Value = serde_json::from_str(&std::fs::read_to_string(h.join(".vouy/settings.json")).unwrap()).unwrap();
+        assert_eq!(s["providers"]["anthropic"]["auth"]["type"], "bearer");
+        assert_eq!(s["providers"]["office"]["base_url"], "https://models.office.test/v1");
+    }
+
+    #[test]
+    fn the_picker_marks_the_model_in_use() {
+        let h = home("pick");
+        std::fs::write(h.join(".vouy/settings.json"), r#"{"provider":"local","model":"m2","models":{"local":"m1"},"providers":{"local":{"protocol":"openai-chat-completions","base_url":"https://models.example.test/v1","auth":{"type":"none"},"model_metadata":{"m1":{},"m2":{}}}}}"#).unwrap();
+        let m = models(&h, &ctx()).unwrap();
+        let on: Vec<&Value> = m["models"].as_array().unwrap().iter().filter(|x| x["default"] == true).collect();
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0]["model"], "m2");
     }
 
     #[test]

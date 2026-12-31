@@ -295,7 +295,7 @@ fn payload(d: &Value, note: &Note, hush: bool) -> Result<Value, String> {
     if !sound.is_null() {
         aps["sound"] = sound;
     }
-    if kind == "ask" && note.task["ask"].is_string() && note.task["cut"] != true {
+    if kind == "ask" && a["hide"] != true && note.task["ask"].is_string() && note.task["cut"] != true {
         aps["category"] = json!("ASK");
     }
     if hush {
@@ -336,16 +336,18 @@ struct Limits {
 }
 
 impl Limits {
-    fn allow(&mut self, run: &str) -> bool {
+    fn allow(&mut self, run: &str, kind: &str) -> bool {
         let t = Instant::now();
         while self.recent.front().is_some_and(|f| t.duration_since(*f) > Duration::from_secs(60)) {
             self.recent.pop_front();
         }
-        if self.recent.len() >= PER_MINUTE || self.runs.get(run).is_some_and(|l| t.duration_since(*l) < PER_RUN) {
+        let key = format!("{run}:{kind}");
+        let ask = kind == "ask";
+        if self.recent.len() >= PER_MINUTE || (!ask && self.runs.get(&key).is_some_and(|l| t.duration_since(*l) < PER_RUN)) {
             return false;
         }
         self.runs.retain(|_, l| t.duration_since(*l) < Duration::from_secs(600));
-        self.runs.insert(run.to_string(), t);
+        self.runs.insert(key, t);
         self.recent.push_back(t);
         true
     }
@@ -353,14 +355,14 @@ impl Limits {
 
 static LIMITS: Mutex<Option<Limits>> = Mutex::new(None);
 
-fn allow(run: &str) -> bool {
+fn allow(run: &str, kind: &str) -> bool {
     let mut l = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
-    l.get_or_insert_with(|| Limits { runs: HashMap::new(), recent: VecDeque::new() }).allow(run)
+    l.get_or_insert_with(|| Limits { runs: HashMap::new(), recent: VecDeque::new() }).allow(run, kind)
 }
 
 pub fn deliver(server: &Arc<Server>, owner: &str, run: &str, note: Note) {
     let Some(base) = relay() else { return };
-    if !allow(run) {
+    if !allow(run, note.kind) {
         return;
     }
     let server = server.clone();
@@ -544,7 +546,10 @@ mod tests {
         let note = Note { kind: "ask", title: "Release 0.4.2 needs you".into(), body: "Run git push origin main?".into(), task: json!({"ask": "1", "cut": false}) };
         let p = payload(&d, &note, false).unwrap();
         assert_eq!(p["aps"]["alert"]["body"], "Vouy needs you");
+        assert!(p["aps"]["category"].is_null());
         assert!(!p.to_string().contains("git push"));
+        let shown = json!({"key": d["key"], "alerts": {}});
+        assert_eq!(payload(&shown, &note, false).unwrap()["aps"]["category"], "ASK");
         let plain: Value = serde_json::from_slice(&super::super::push_seal::open(phone, &public, &p).unwrap()).unwrap();
         assert_eq!(plain["title"], "Vouy needs you");
         assert!(plain["ask"].is_null());
@@ -553,8 +558,14 @@ mod tests {
     #[test]
     fn limits_hold_back_floods() {
         let mut l = Limits { runs: HashMap::new(), recent: VecDeque::new() };
-        assert!(l.allow("a"));
-        assert!(!l.allow("a"));
-        assert!(l.allow("b"));
+        assert!(l.allow("a", "done"));
+        assert!(!l.allow("a", "done"));
+        assert!(l.allow("b", "done"));
+        assert!(l.allow("a", "ask") && l.allow("a", "ask"));
+        assert!(l.allow("a", "failed"));
+        for _ in 0..PER_MINUTE {
+            l.allow("c", "ask");
+        }
+        assert!(!l.allow("d", "ask"));
     }
 }

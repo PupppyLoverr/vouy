@@ -178,7 +178,7 @@ async fn finish(at: &Live, flow: &str, address: &str) -> Answer {
             if !status.success() {
                 return Err("The sign-in did not finish. Start again.".into());
             }
-            let found = helper(at, "accounts.list", &json!({"_machine": super::accounts::machine()})).await?;
+            let found = helper(at, "accounts.list", &super::accounts::context(at, &json!({}))).await?;
             at.tell("accounts");
             let account = found["accounts"].as_array().into_iter().flatten().find(|a| a["id"] == id.as_str()).cloned();
             Ok(json!({"account": account}))
@@ -191,7 +191,7 @@ async fn finish(at: &Live, flow: &str, address: &str) -> Answer {
             let body = json!({"code": code, "code_verifier": verifier, "code_challenge_method": "S256"}).to_string();
             let got = tokio::task::spawn_blocking(move || curl_json("https://openrouter.ai/api/v1/auth/keys", &["Content-Type: application/json".into()], Some(&body), 30)).await.map_err(|e| e.to_string())??;
             let key = got.1["key"].as_str().filter(|k| !k.is_empty()).ok_or("OpenRouter did not give a key. Start again.")?.to_string();
-            let saved = helper(at, "accounts.save_signin", &json!({"account": "openrouter", "key": key, "_machine": super::accounts::machine()})).await?;
+            let saved = helper(at, "accounts.save_signin", &super::accounts::context(at, &json!({"account": "openrouter", "key": key}))).await?;
             at.tell("accounts");
             Ok(saved)
         }
@@ -236,10 +236,14 @@ async fn device(at: &Live) -> Answer {
     let every = v["interval"].as_u64().unwrap_or(5).max(2);
     let (flow, state) = keep(at, Kind::Device);
     let live = Live { server: at.server.clone(), hub: at.hub.clone(), who: at.who.clone() };
+    let mine = flow.clone();
     tokio::spawn(async move {
-        let end = poll(&code, every).await.and_then(|k| k);
+        let end = poll(&code, every, &mine).await.and_then(|k| k);
+        if !alive(&mine) {
+            return;
+        }
         let done = match end {
-            Ok(key) => helper(&live, "accounts.save_signin", &json!({"account": "copilot", "key": key, "_machine": super::accounts::machine()})).await.map(|v| v["account"].clone()),
+            Ok(key) => helper(&live, "accounts.save_signin", &super::accounts::context(&live, &json!({"account": "copilot", "key": key}))).await.map(|v| v["account"].clone()),
             Err(e) => Err(e),
         };
         *state.lock().unwrap_or_else(|e| e.into_inner()) = match done {
@@ -251,12 +255,19 @@ async fn device(at: &Live) -> Answer {
     Ok(json!({"flow": flow, "url": url, "code": user, "wait": "auto", "say": "Type this code on the page. This finishes by itself."}))
 }
 
-async fn poll(code: &str, every: u64) -> Result<Result<String, String>, String> {
+fn alive(flow: &str) -> bool {
+    flows().iter().any(|f| f.id == flow && f.born.elapsed() < LIFE)
+}
+
+async fn poll(code: &str, every: u64, flow: &str) -> Result<Result<String, String>, String> {
     let body = format!("client_id={COPILOT_ID}&device_code={code}&grant_type=urn:ietf:params:oauth:grant-type:device_code");
     let mut wait = every;
     let start = Instant::now();
     while start.elapsed() < LIFE {
         tokio::time::sleep(Duration::from_secs(wait)).await;
+        if !alive(flow) {
+            return Ok(Err("The sign-in was stopped.".into()));
+        }
         let b = body.clone();
         let v = tokio::task::spawn_blocking(move || github("https://github.com/login/oauth/access_token", &b)).await.map_err(|e| e.to_string())??;
         if let Some(t) = v["access_token"].as_str() {
