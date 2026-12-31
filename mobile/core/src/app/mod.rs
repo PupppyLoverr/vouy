@@ -716,6 +716,7 @@ impl Cx<'_> {
     }
 
     pub fn ease(&mut self, ease: Ease) {
+        let ease = if self.app.still || self.app.parts.get::<Style>().less_motion { Ease::None } else { ease };
         self.app.surfaces.values_mut().for_each(|s| s.ease = ease);
         self.app.dirty();
     }

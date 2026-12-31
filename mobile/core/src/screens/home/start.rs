@@ -4,8 +4,6 @@ use crate::ui::{Node, On, Role, act, camera, center, col, div, hex, input, row, 
 
 use super::words;
 
-pub const SAMPLE: &str = "vouy://office.local:7332/?code=look-around&pin=look-around";
-
 fn big_wave(cx: &Cx, zoom: f32) -> Node {
     let (a, b) = if cx.t.dark { (0.8, 0.42) } else { (0.5, 0.28) };
     let w = cx.room.w;
@@ -19,6 +17,10 @@ fn big_wave(cx: &Cx, zoom: f32) -> Node {
             .opacity(o)
     };
     div().inset(0.).clip().child(strip("a", 390. / 31., a)).child(strip("b", -390. / 47., b))
+}
+
+fn side(cx: &Cx) -> f32 {
+    ((cx.room.w - 480.) / 2.).max(20.)
 }
 
 fn wide(n: Node) -> Node {
@@ -37,11 +39,9 @@ pub struct Welcome;
 impl Screen for Welcome {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
+        let lift = ((cx.room.h - 568.) / 276. * 85.).clamp(16., 85.);
         let words = div()
-            .abs()
-            .left(24.)
-            .right(24.)
-            .top(cx.room.top + 85.)
+            .px(4.)
             .child(kit::mark(64.).color(t.text))
             .child(
                 col()
@@ -61,15 +61,12 @@ impl Screen for Welcome {
             );
         let around = center().h(44.).child(text("Look around first").text_size(16.).color(t.soft).py(5.).px(14.).bg(t.bg).round(14.)).role(Role::Button).does(demo);
         let buttons = col()
-            .abs()
-            .left(20.)
-            .right(20.)
-            .bottom(cx.room.bottom)
             .gap(10.)
             .child(wide(kit::bt(&t, "Scan the code", Look::Main).go(Route::Scan)))
             .child(wide(kit::bt(&t, "Paste a link", Look::Fill).bg(if t.dark { hex(0x242426) } else { t.fill2 }).does(|cx| cx.present(Paste::default(), How::Sheet))))
             .child(around);
-        div().bg(t.bg).child(big_wave(cx, 1.75)).child(words).child(buttons)
+        let body = col().min_h(cx.room.h).px(side(cx)).pt(cx.room.top + lift).pb(cx.room.bottom).child(words).child(space().min_h(24.)).child(buttons);
+        div().bg(t.bg).child(big_wave(cx, 1.75)).child(crate::ui::scroll().inset(0.).key("welcome").child(body))
     }
 
     fn swipes(&self) -> bool {
@@ -237,12 +234,12 @@ impl Screen for Paste {
 }
 
 #[derive(Clone)]
-struct Found {
-    id: Option<String>,
-    name: String,
-    place: String,
-    provider: Option<String>,
-    pinned: bool,
+pub struct Found {
+    pub id: String,
+    pub name: String,
+    pub place: String,
+    pub provider: Option<String>,
+    pub pinned: bool,
 }
 
 enum Step {
@@ -262,15 +259,14 @@ impl Confirm {
         Self { what: what.into(), step: Step::Wait, pinned: true }
     }
 
+    pub fn shown(found: Found) -> Self {
+        Self { what: found.id.clone(), pinned: found.pinned, step: Step::Ready(found) }
+    }
+
     fn start(&mut self, cx: &mut Cx) {
-        if self.what == SAMPLE {
-            let found = Found { id: None, name: "Office Mac mini".into(), place: "office.local:7332".into(), provider: Some("claude".into()), pinned: true };
-            self.step = Step::Ready(found);
-            return;
-        }
         if let Some(s) = cx.servers().into_iter().find(|s| s.id == self.what) {
             let pinned = !s.place.ends_with(":443");
-            self.step = Step::Ready(Found { id: Some(s.id), name: s.name, place: s.place, provider: s.provider, pinned });
+            self.step = Step::Ready(Found { id: s.id, name: s.name, place: s.place, provider: s.provider, pinned });
             return;
         }
         let link = self.what.clone();
@@ -287,25 +283,21 @@ impl Confirm {
             Ok(v) if v.agreed => {
                 finish(cx, &v.id);
             }
-            Ok(v) => s.step = Step::Ready(Found { id: Some(v.id), name: v.name, place: v.place, provider: v.provider, pinned: s.pinned }),
+            Ok(v) => s.step = Step::Ready(Found { id: v.id, name: v.name, place: v.place, provider: v.provider, pinned: s.pinned }),
             Err(why) => s.step = Step::Failed(why.to_string()),
         });
     }
 
     fn agree(&mut self, cx: &mut Cx) {
-        match &self.step {
-            Step::Ready(Found { id: Some(id), .. }) => {
-                let id = id.clone();
-                cx.core.agree(id.clone());
-                finish(cx, &id);
-            }
-            Step::Ready(Found { id: None, .. }) => demo(cx),
-            _ => {}
+        if let Step::Ready(f) = &self.step {
+            let id = f.id.clone();
+            cx.core.agree(id.clone());
+            finish(cx, &id);
         }
     }
 
     fn cancel(&mut self, cx: &mut Cx) {
-        if let Step::Ready(Found { id: Some(id), .. }) = &self.step
+        if let Step::Ready(Found { id, .. }) = &self.step
             && cx.servers().iter().any(|s| s.id == *id && !s.agreed)
         {
             cx.core.remove_server(id.clone());
@@ -337,14 +329,16 @@ fn fact(t: &crate::app::Theme, label: &str, value: &str, last: bool) -> Node {
 
 impl Screen for Confirm {
     fn open(&mut self, cx: &mut Cx) {
-        self.start(cx);
+        if matches!(self.step, Step::Wait) {
+            self.start(cx);
+        }
     }
 
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
         let back = kit::circ(&t, "back", "Back").tap(|s: &mut Confirm, cx| s.cancel(cx));
         let top = row().abs().left(16.).right(16.).top(cx.room.top).gap(10.).child(back).child(space());
-        let body = col().px(24.).pt(cx.room.top + 69.).pb(cx.room.bottom + 140.);
+        let body = col().px(side(cx) + 4.).pt(cx.room.top + 69.).pb(cx.room.bottom + 140.);
         let (body, main) = match &self.step {
             Step::Wait => {
                 let place = cx.core.read_link(self.what.clone()).map(|v| v.place).unwrap_or_default();
@@ -386,7 +380,7 @@ impl Screen for Confirm {
             }
         };
         let cancel = kit::bt(&t, "Cancel", Look::Fill).tap(|s: &mut Confirm, cx| s.cancel(cx));
-        let buttons = col().abs().left(20.).right(20.).bottom(cx.room.bottom).gap(10.).kids(main.map(wide)).child(wide(cancel));
+        let buttons = col().abs().left(0.).right(0.).bottom(0.).px(side(cx)).pt(12.).pb(cx.room.bottom).bg(t.bg).gap(10.).kids(main.map(wide)).child(wide(cancel));
         div().bg(t.bg).child(crate::ui::scroll().inset(0.).key("body").child(body)).child(top).child(buttons)
     }
 }
