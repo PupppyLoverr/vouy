@@ -395,6 +395,12 @@ mod tests {
             assert!(app.contains(words), "{words}");
         }
         assert!(app.contains(&format!("const NOTE_OPEN: &str = {};", literal(NOTE_OPEN))) && app.contains(&format!("const NOTE_CLOSE: &str = {};", literal(NOTE_CLOSE))));
+        let ours = include_str!("commands.rs");
+        let body = |src: &str, head: &str| src.split_once(head).and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(b, _)| b.to_string()).unwrap_or_default();
+        for head in ["fn parse_own(v: &Value) -> Vec<Own> {", "pub fn split(text: &str) -> Option<(char, &str, &str)> {"] {
+            let mine = body(ours, head);
+            assert!(!mine.is_empty() && mine == body(&app, head), "{head} reads commands differently on the desktop");
+        }
         assert!(app.contains("let fill = |s: &str| if s.contains(\"{args}\") { s.replace(\"{args}\", args) } else if args.is_empty() { s.to_string() } else { format!(\"{s} {args}\") };"));
     }
 }
