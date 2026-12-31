@@ -414,4 +414,35 @@ mod tests {
         assert!(store::tasks(&home).iter().all(|t| t.id != "a1"));
         let _ = std::fs::remove_dir_all(&home);
     }
+    #[test]
+    fn wipe_leaves_other_people_alone() {
+        let home = std::env::temp_dir().join(format!("vouy-wipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        for id in ["a1", "b2"] {
+            std::fs::create_dir_all(store::root(&home).join(id)).unwrap();
+        }
+        let put = |id: &str| store::index_line(&json!({"op": "put", "id": id, "role": "root", "workspace": work, "title": id, "updated": 1u64}));
+        std::fs::write(store::root(&home).join("index.jsonl"), put("a1") + &put("b2")).unwrap();
+        let people = home.join(".vouy/people");
+        for p in ["ada", "bea"] {
+            std::fs::create_dir_all(people.join(p)).unwrap();
+            std::fs::write(people.join(p).join("crew.json"), p).unwrap();
+        }
+        let at = Place { home: home.clone(), work };
+        assert!(people.join("ada/crew.json").exists(), "set up");
+        for odd in ["", "@@@", "!!"] {
+            let got = answer(&at, "wipe", &json!({"sessions": [], "people": odd})).unwrap();
+            assert_eq!(got["tasks"], 0);
+            assert!(people.join("ada/crew.json").exists() && people.join("bea/crew.json").exists(), "{odd:?} reached others");
+        }
+        let got = answer(&at, "wipe", &json!({"sessions": ["a1"], "people": "ada"})).unwrap();
+        assert_eq!(got["tasks"], 1);
+        assert!(!people.join("ada").exists() && people.join("bea/crew.json").exists());
+        let index = std::fs::read_to_string(store::root(&home).join("index.jsonl")).unwrap();
+        assert!(!index.contains("\"a1\"") && index.contains("\"b2\""));
+        assert!(store::root(&home).join("b2").is_dir());
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
