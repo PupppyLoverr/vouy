@@ -12,6 +12,7 @@ const ASK: [(&str, &str, &str); 3] = [
 const EFFORT: [(&str, &str); 6] = [("auto", "Auto"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max")];
 const HELPERS: [u64; 5] = [4, 8, 16, 32, 50];
 const SHORTEN: [u64; 3] = [45, 65, 80];
+const KEEP_GOING: &str = "Persistent mode is ON: work autonomously end-to-end without stopping for routine check-ins, diagnose and fix build or test failures yourself, and only stop when the task is verified complete or truly blocked on user input.";
 const PICTURE: [(&str, &str); 3] = [("openai/gpt-image-1", "GPT Image"), ("openai/dall-e-3", "DALL-E 3"), ("openrouter/black-forest-labs/flux.2-pro", "Flux 2 Pro")];
 
 pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
@@ -31,6 +32,20 @@ pub fn answer(at: &Place, verb: &str, ask: &Value) -> Answer {
         "get" => get(at),
         "set" => set(at, ask["key"].as_str().unwrap_or_default(), &ask["value"]).and_then(|()| get(at)),
         _ => Err(unknown()),
+    }
+}
+
+pub fn hello(server: &crate::Server, who: &crate::WsIdentity) -> String {
+    let at = Place { home: server.config.home(), work: server.config.work.clone() };
+    with_keep_going(&at, super::team::words(server, who))
+}
+
+fn with_keep_going(at: &Place, words: String) -> String {
+    let on = vouy(at).join("vouy.db").exists() && db(at).ok().and_then(|c| pref(&c, "persistent_mode")).and_then(|v| v.as_bool()).unwrap_or(false);
+    match (on, words.is_empty()) {
+        (false, _) => words,
+        (true, true) => KEEP_GOING.into(),
+        (true, false) => format!("{words} {KEEP_GOING}"),
     }
 }
 
@@ -141,5 +156,18 @@ mod tests {
         assert!(answer(&at, "set", &json!({"key": "ask_before", "value": "yolo"})).is_err());
         assert!(answer(&at, "set", &json!({"key": "theme", "value": "x"})).is_err());
         assert_eq!(pref(&db(&at).unwrap(), "max_concurrent_agents"), Some(json!(4)));
+    }
+
+    #[test]
+    fn keep_going_reaches_the_engine_of_the_next_task() {
+        let at = place("keep");
+        assert_eq!(with_keep_going(&at, String::new()), "");
+        assert!(!vouy(&at).join("vouy.db").exists());
+        answer(&at, "set", &json!({"key": "keep_going", "value": true})).unwrap();
+        assert_eq!(with_keep_going(&at, String::new()), KEEP_GOING);
+        assert_eq!(with_keep_going(&at, "The person you work with is Sam.".into()), format!("The person you work with is Sam. {KEEP_GOING}"));
+        answer(&at, "set", &json!({"key": "keep_going", "value": false})).unwrap();
+        assert_eq!(with_keep_going(&at, "Hi.".into()), "Hi.");
+        assert!(include_str!("../../../app/src/engine.rs").contains(KEEP_GOING));
     }
 }

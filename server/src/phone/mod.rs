@@ -176,7 +176,7 @@ impl Live {
 
 pub use accounts_signin::copilot_token;
 pub use accounts_store::print_key as provider_key;
-pub use team::words;
+pub use prefs::hello;
 
 pub fn background(server: &Arc<Server>) {
     tokio::spawn(texts_bot::run(server.clone()));

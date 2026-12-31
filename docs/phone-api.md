@@ -1787,6 +1787,12 @@ Screen: XRuntime. Read and set in the files the engine and the desktop app use:
 (`max_concurrent_agents`, `persistent_mode`, `agent_team`, `computer_use`,
 `image_model`, `audio_model`). Unknown keys in both stay as they are.
 
+Who reads what: the engine reads its three on every task, from the phone too. The
+server adds the keep-going words to every task it starts from a phone while
+`persistent_mode` is on. `max_concurrent_agents`, `agent_team`, `computer_use`,
+`image_model` and `audio_model` are read only by the desktop app on that computer:
+they change what the desktop app does there, not tasks started from the phone.
+
 Organizations: every member can read; only an admin can set
 (`{"error": "Only an admin can change this."}`).
 
