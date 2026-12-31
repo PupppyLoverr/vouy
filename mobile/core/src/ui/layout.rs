@@ -93,6 +93,7 @@ struct Kept {
 #[derive(Default)]
 struct Rolled {
     at: f32,
+    drawn: f32,
     ch: f32,
     h: f32,
     moved: bool,
@@ -475,6 +476,7 @@ impl Pen<'_> {
         let mut inner = View { parent: plan.path, x: 0., y: 0., ..view };
         if scrolls {
             let roll = self.rolls.entry(plan.path).or_default();
+            roll.drawn = roll.at;
             inner.window = Some((roll.at, h, AHEAD));
             inner.roll = plan.path;
             inner.down = 0.;
@@ -742,12 +744,16 @@ impl Canvas {
     pub fn rolled(&mut self, id: u64, at: f32, by_hand: bool) -> bool {
         let Some(roll) = self.rolls.get_mut(&id) else { return false };
         let far = (roll.at - at).abs() > AHEAD / 3.;
+        let was = roll.moved;
         if by_hand || far {
             roll.moved = at < roll.ch - roll.h - 24.;
         }
         roll.at = at;
-        roll.anchor = None;
-        true
+        let again = (at - roll.drawn).abs() > AHEAD / 3. || roll.moved != was;
+        if again {
+            roll.anchor = None;
+        }
+        again
     }
 
     pub fn at_end(&self, id: u64) -> bool {

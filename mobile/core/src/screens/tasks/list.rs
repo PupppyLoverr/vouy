@@ -7,7 +7,7 @@ use super::server_of;
 use crate::app::{Cx, How, Route, Screen};
 use crate::core::{TaskRow, TaskState};
 use crate::kit::{self, Tab};
-use crate::ui::{Mood, Node, On, Role, act, center, col, icon, row, text};
+use crate::ui::{Mood, Node, On, Role, Row, act, center, col, icon, one, row, stack, text};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Show {
@@ -115,37 +115,47 @@ fn set(cx: &mut Cx, ids: Vec<String>, op: &'static str, on: bool, done: &'static
     }
 }
 
-impl Tasks {
-    fn row(&self, cx: &Cx, r: TaskRow, main: bool, last: bool) -> Node {
-        let t = &cx.t;
-        if let Some(picked) = &self.picked {
-            let on = picked.contains(&r.id);
-            let mark = icon(if on { "check-circle" } else { "circle" }, 24.).color(if on { t.acc } else { t.faint }).shrink0();
-            let id = r.id.clone();
-            return kit::task_row(t, mood(r.state), &r.title, &sub(&r), Some(mark), last)
-                .key(&r.id)
-                .role(Role::Button)
-                .picked(on)
-                .say(r.title.clone())
-                .tap(move |s: &mut Tasks, _| s.flip(&id));
-        }
-        let right = match r.state {
-            TaskState::Waiting => Some(kit::cap(t, if r.more.question { "Answer" } else { "Review" }, main)),
-            TaskState::Working => r.more.started.map(|s| kit::tm(t, kit::clock(cx.now() - s))),
-            TaskState::Failed => Some(kit::tag(t, r.more.why.as_deref().unwrap_or("Failed"), Some(t.bad))),
-            TaskState::Idle => r.more.added.map(|a| kit::pm(t, a, r.more.removed.unwrap_or(0))),
-        };
-        let (pinned, archived) = (r.more.pinned, r.more.archived);
-        let (a, b) = (r.id.clone(), r.id.clone());
-        kit::task_row(t, mood(r.state), &r.title, &sub(&r), right, last)
+fn rev(r: &TaskRow, now: i64, picked: Option<bool>, main: bool, last: bool, dark: bool) -> u64 {
+    let clock = (r.state == TaskState::Working).then(|| r.more.started.map(|s| now - s)).flatten();
+    crate::ui::hash((&r.id, &r.title, &r.project, r.state as u8, &r.detail, format!("{:?}", r.more), clock, picked, main, last, dark))
+}
+
+fn line(t: &crate::app::Theme, now: i64, picked: Option<bool>, r: &TaskRow, main: bool, last: bool) -> Node {
+    if let Some(on) = picked {
+        let mark = icon(if on { "check-circle" } else { "circle" }, 24.).color(if on { t.acc } else { t.faint }).shrink0();
+        let id = r.id.clone();
+        return kit::task_row(t, mood(r.state), &r.title, &sub(r), Some(mark), last)
             .key(&r.id)
-            .swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
-                set(cx, vec![a.clone()], "sessions.pin", !pinned, if pinned { "Unpinned" } else { "Pinned" });
-            })
-            .swipe(if archived { "Restore" } else { "Archive" }, if archived { "archive-restore" } else { "archive" }, t.wait, move |_: &mut Tasks, cx| {
-                set(cx, vec![b.clone()], "sessions.archive", !archived, if archived { "Restored" } else { "Archived" });
-            })
-            .go(Route::Task(r.id))
+            .role(Role::Button)
+            .picked(on)
+            .say(r.title.clone())
+            .tap(move |s: &mut Tasks, _| s.flip(&id));
+    }
+    let right = match r.state {
+        TaskState::Waiting => Some(kit::cap(t, if r.more.question { "Answer" } else { "Review" }, main)),
+        TaskState::Working => r.more.started.map(|s| kit::tm(t, kit::clock(now - s))),
+        TaskState::Failed => Some(kit::tag(t, r.more.why.as_deref().unwrap_or("Failed"), Some(t.bad))),
+        TaskState::Idle => r.more.added.map(|a| kit::pm(t, a, r.more.removed.unwrap_or(0))),
+    };
+    let (pinned, archived) = (r.more.pinned, r.more.archived);
+    let (a, b) = (r.id.clone(), r.id.clone());
+    kit::task_row(t, mood(r.state), &r.title, &sub(r), right, last)
+        .key(&r.id)
+        .swipe(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, t.info, move |_: &mut Tasks, cx| {
+            set(cx, vec![a.clone()], "sessions.pin", !pinned, if pinned { "Unpinned" } else { "Pinned" });
+        })
+        .swipe(if archived { "Restore" } else { "Archive" }, if archived { "archive-restore" } else { "archive" }, t.wait, move |_: &mut Tasks, cx| {
+            set(cx, vec![b.clone()], "sessions.archive", !archived, if archived { "Restored" } else { "Archived" });
+        })
+        .go(Route::Task(r.id.clone()))
+}
+
+impl Tasks {
+    fn row(&self, cx: &Cx, r: TaskRow, main: bool, last: bool) -> Row {
+        let (t, now) = (cx.t, cx.now());
+        let picked = self.picked.as_ref().map(|p| p.contains(&r.id));
+        let rev = rev(&r, now, picked, main, last, t.dark);
+        one(r.id.clone(), rev, move || line(&t, now, picked, &r, main, last))
     }
 
     fn flip(&mut self, id: &str) {
@@ -226,7 +236,7 @@ impl Screen for Tasks {
             rest.into_iter().partition(|r| r.more.pinned)
         };
         if !pinned.is_empty() {
-            kids.push(kit::gh(&t, "Pinned", None));
+            kids.push(one("pinned", 0, move || kit::gh(&t, "Pinned", None)));
             let n = pinned.len();
             kids.extend(pinned.into_iter().enumerate().map(|(i, r)| self.row(cx, r, false, i + 1 == n)));
         }
@@ -236,7 +246,8 @@ impl Screen for Tasks {
         for (i, r) in rest.into_iter().enumerate() {
             if days[i] != day {
                 day = days[i];
-                kids.push(kit::gh(&t, kit::day_name(cx, r.updated.unwrap_or(0)), None));
+                let name = kit::day_name(cx, r.updated.unwrap_or(0));
+                kids.push(one(format!("day-{day}"), crate::ui::hash(&name), move || kit::gh(&t, name.clone(), None)));
             }
             kids.push(self.row(cx, r, false, days.get(i + 1) != Some(&day)));
         }
@@ -246,10 +257,10 @@ impl Screen for Tasks {
                 Show::All => ("No tasks yet", "Tell Vouy what to do and it starts a task."),
                 _ => ("Nothing here", "No task matches what you chose to show."),
             };
-            kids.push(kit::empty(&t, Mood::Idle, title, words));
+            kids.push(one("empty", crate::ui::hash(title), move || kit::empty(&t, Mood::Idle, title, words)));
         }
         let heading = if show == Show::All { "Tasks" } else { show.name() };
-        let list = kit::list(cx, heading, 180., [col().kids(kids)]).act(
+        let list = kit::list(cx, heading, 180., [stack(0., kids)]).act(
             On::Pull,
             act(|_: &mut Tasks, cx, _| {
                 let core = cx.core.clone();
