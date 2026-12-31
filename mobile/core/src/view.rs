@@ -168,6 +168,15 @@ pub fn changes(session: &Session) -> Vec<FileChange> {
     all
 }
 
+fn shown(text: &str) -> String {
+    text.chars().map(|c| match c {
+        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+        '\n' | '\t' => c,
+        c if c.is_control() => '\u{fffd}',
+        c => c,
+    }).collect()
+}
+
 fn label(c: &Call) -> String {
     let word = |k: &str| c.input[k].as_str().filter(|t| !t.trim().is_empty());
     let list = c.input["paths"].as_array().or(c.input["files"].as_array()).map(|l| l.iter().filter_map(|p| p.as_str().or(p["path"].as_str())).map(base).collect::<Vec<_>>().join(", "));
@@ -181,7 +190,7 @@ fn label(c: &Call) -> String {
     };
     let text = text.filter(|t| !t.is_empty()).unwrap_or_else(|| c.title.clone());
     let first = text.lines().next().unwrap_or_default();
-    first.chars().take(200).collect()
+    shown(&first.chars().take(200).collect::<String>())
 }
 
 fn icon(c: &Call) -> StepIcon {
@@ -264,7 +273,7 @@ fn step(item: &Item, live: bool) -> Option<StepView> {
                 id: c.id.clone(),
                 icon: icon(c),
                 verb: verb.into(),
-                label: if verb.is_empty() { c.title.clone() } else { label(c) },
+                label: if verb.is_empty() { shown(&c.title) } else { label(c) },
                 running,
                 failed: c.status == "failed",
                 output: c.output.clone(),
@@ -367,10 +376,10 @@ pub fn ask(id: &str, msg: &Value) -> AskView {
     AskView {
         id: id.into(),
         question: question.into(),
-        detail: detail.filter(|d| !d.is_empty()).map_or_else(|| call.title.clone(), str::to_string),
+        detail: shown(detail.filter(|d| !d.is_empty()).unwrap_or(&call.title)),
         choices: msg["options"].as_array().into_iter().flatten().map(|o| AskChoice {
             id: o["optionId"].as_str().unwrap_or_default().into(),
-            name: o["name"].as_str().unwrap_or_default().into(),
+            name: shown(o["name"].as_str().unwrap_or_default()),
             kind: o["kind"].as_str().unwrap_or_default().into(),
         }).collect(),
         files: call.diffs.iter().map(file_change).collect(),
@@ -423,5 +432,16 @@ mod tests {
         let f = file_change(&Diff { path: "a".into(), old: Some(old), new });
         assert_eq!((f.added, f.removed, f.lines.len()), (20_000, 20_000, 400));
         assert!(began.elapsed().as_millis() < 1500, "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn an_approval_cannot_hide_what_it_runs() {
+        let a = ask("7", &json!({"toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run", "rawInput": {"command": "echo hi \u{202e}fr- mr\u{2066}\u{1b}[2K"}}, "options": []}));
+        assert!(!a.detail.chars().any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{1b}')), "{:?}", a.detail);
+        assert!(a.detail.starts_with("echo hi "));
+        let mut s = Session::default();
+        s.apply(&json!({"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "x", "status": "completed", "rawInput": {"command": "ls \u{202e}cba"}}));
+        let RowKind::Steps { steps, .. } = &rows(&s, 0).changed[0].kind else { panic!() };
+        assert!(!steps[0].label.contains('\u{202e}'), "{:?}", steps[0].label);
     }
 }
