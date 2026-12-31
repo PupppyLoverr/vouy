@@ -13,7 +13,7 @@ pub fn well(t: &Theme) -> Color {
 pub fn pill(t: &Theme, hint: &str, f: impl Fn(&mut Cx) + Send + Sync + 'static) -> Node {
     let plus = center().wh(44., 46.).say("Add").child(icon("plus", 25.)).go(Route::Attach("new".into()));
     let words = text(hint).font(17., 24.).color(t.soft).text_center().one_line().flex1().does(f);
-    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).go(Route::Voice(None));
+    let mic = center().wh(44., 46.).say("Dictate").color(t.text).child(icon("mic", 23.)).does(crate::screens::write::dictate_new);
     kit::tinted(row().h(48.).px(4.), t, kit::pill_tint(t), 10., 24.).child(plus).child(words).child(mic)
 }
 

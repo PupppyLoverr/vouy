@@ -33,6 +33,11 @@ pub fn demo(op: &str, ask: &Value) -> Answer {
     fake::mine(op, ask)
 }
 
+pub fn dictate_new(cx: &mut crate::app::Cx) {
+    cx.open(Route::Write);
+    listen::start(cx, new::KEY);
+}
+
 pub fn listening(key: &str) -> bool {
     listen::state(key).is_some()
 }
