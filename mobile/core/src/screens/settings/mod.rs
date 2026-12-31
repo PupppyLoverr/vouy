@@ -82,7 +82,8 @@ pub fn locks(app: &mut App) -> bool {
     app.parts.get::<parts::Guard>().face
 }
 
-pub fn hold(then: impl FnOnce(&mut App) + Send + 'static) -> bool {
+pub fn hold(app: &mut App, then: impl FnOnce(&mut App) + Send + 'static) -> bool {
+    guard::front(app);
     guard::hold(then)
 }
 

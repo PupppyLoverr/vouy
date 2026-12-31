@@ -45,7 +45,7 @@ pub fn wide(route: &Route, app: &mut App) -> Option<Box<dyn Screen>> {
 
 pub fn url(url: &str, app: &mut App) {
     let later = url.to_string();
-    if settings::hold(move |app| home::url(&later, app)) {
+    if settings::hold(app, move |app| home::url(&later, app)) {
         return;
     }
     home::url(url, app);
@@ -53,7 +53,7 @@ pub fn url(url: &str, app: &mut App) {
 
 pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
     let (i, a, t) = (id.to_string(), action.to_string(), text.to_string());
-    if !matches!(action, "allow" | "deny" | "dismiss" | "reply") && settings::hold(move |app| settings::note(&i, &a, &t, app)) {
+    if !matches!(action, "allow" | "deny" | "dismiss" | "reply") && settings::hold(app, move |app| settings::note(&i, &a, &t, app)) {
         return;
     }
     settings::note(id, action, text, app);

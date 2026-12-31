@@ -387,7 +387,7 @@ pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
             let sealed = read_note(id).get("box").is_some();
             let (Some(run), Some(ask), true) = (data["run"].as_str(), data["ask"].as_str(), sealed) else {
                 let (s, d, t) = (server.clone(), data.clone(), task.clone());
-                if !super::guard::hold(move |app| open_task(app, &s, &d, t)) {
+                if !super::hold(app, move |app| open_task(app, &s, &d, t)) {
                     open_task(app, &server, &data, task);
                 }
                 return;

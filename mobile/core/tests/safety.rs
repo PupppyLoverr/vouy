@@ -219,3 +219,22 @@ fn pairing_again_drops_what_the_older_pairing_left() {
     assert_eq!(ids, vec!["new".to_string()]);
     assert!(!app.drafts.contains_key("old/s1"), "the older pairing's draft stayed");
 }
+
+#[test]
+fn a_link_that_wakes_the_app_meets_the_lock_first() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("wake", r#"{"guard":{"face":true,"after":0}}"#);
+    app.core.start_demo();
+    app.event(Event::Unlocked { yes: true });
+    app.settle(Duration::from_millis(100));
+    assert!(!words(&app).contains("Vouy is locked"));
+    app.event(Event::Back);
+    app.settle(Duration::from_millis(50));
+    app.event(Event::Url { url: "vouy://task/demo/release".into() });
+    app.settle(Duration::from_millis(100));
+    assert!(words(&app).contains("Vouy is locked"), "the link came before the lock: {}", words(&app));
+    app.event(Event::Front);
+    app.event(Event::Unlocked { yes: true });
+    app.settle(Duration::from_millis(100));
+    assert!(matches!(app.top_route(), Some(Route::Task(_))), "{:?}", app.top_route());
+}
