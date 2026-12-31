@@ -142,7 +142,7 @@ extension ItemView {
             return
         }
         guard n.acts & Acts.tap != 0 else { return }
-        if n.role == .link, case .text = n.kind, let p = press?.spot {
+        if n.role == .link || n.role == .header, case .text = n.kind, let p = press?.spot {
             s.did(n.id, .tapAt(x: Float(p.x), y: Float(p.y)))
         } else {
             s.did(n.id, .tap)

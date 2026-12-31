@@ -119,9 +119,11 @@ impl Screen for Scan {
         cx.cmd(Cmd::Ask { need: Need::Camera });
     }
 
-    fn event(&mut self, _cx: &mut Cx, event: &Event) {
-        if let Event::Allowed { need: Need::Camera, yes } = event {
-            self.denied = !yes;
+    fn event(&mut self, cx: &mut Cx, event: &Event) {
+        match event {
+            Event::Allowed { need: Need::Camera, yes } => self.denied = !yes,
+            Event::Front if self.denied => cx.cmd(Cmd::Ask { need: Need::Camera }),
+            _ => {}
         }
     }
 
@@ -170,7 +172,8 @@ impl Screen for Scan {
                 cx.back();
                 cx.present(Paste::default(), How::Sheet);
             });
-        let bottom = div().abs().left(20.).right(20.).bottom(cx.room.bottom).child(paste);
+        let allow = kit::bt(&t, "Open Settings", kit::Look::Main).grow(0.).does(|cx| cx.cmd(Cmd::Settings));
+        let bottom = col().abs().left(20.).right(20.).bottom(cx.room.bottom).gap(10.).when(self.denied, |n| n.child(allow)).child(paste);
         div().bg(hex(0x0b0b0c)).color(t.text).child(feed).child(shade).when(!self.denied, |n| n.child(frame)).child(head).child(top).child(bottom)
     }
 }

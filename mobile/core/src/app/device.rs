@@ -152,6 +152,7 @@ pub enum Cmd {
     Copy { text: String },
     Share { text: Option<String>, url: Option<String>, path: Option<String> },
     Visit { url: String },
+    Settings,
     SignIn { url: String, scheme: String },
     Pick { source: Source, many: bool },
     Ask { need: Need },

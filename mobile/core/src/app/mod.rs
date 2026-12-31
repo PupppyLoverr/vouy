@@ -808,7 +808,8 @@ impl App {
         let on = self.surfaces.get(&id).is_some_and(|s| s.canvas.act(item, On::Tap).is_some());
         self.did(id, item, if on { Did::Tap } else { Did::Toggle { on: true } });
         self.dirty();
-        self.flush();
+        let cmds = self.flush();
+        self.cmds.extend(cmds);
         true
     }
 
@@ -818,7 +819,8 @@ impl App {
         let Some(item) = found else { return false };
         self.did(id, item.id, what);
         self.dirty();
-        self.flush();
+        let cmds = self.flush();
+        self.cmds.extend(cmds);
         true
     }
 

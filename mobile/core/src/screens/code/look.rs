@@ -207,7 +207,7 @@ pub struct Sure {
 }
 
 impl Sure {
-    pub fn ask(cx: &mut Cx, head: &str, words: &str, yes: &str, bad: bool, then: impl Fn(&mut Cx) + Send + Sync + 'static) {
+    pub fn ask(cx: &mut crate::app::App, head: &str, words: &str, yes: &str, bad: bool, then: impl Fn(&mut Cx) + Send + Sync + 'static) {
         cx.present(Self { head: head.into(), words: words.into(), yes: yes.into(), bad, then: Arc::new(then) }, How::Sheet);
     }
 }

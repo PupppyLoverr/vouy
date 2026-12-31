@@ -166,6 +166,10 @@ pub fn heard(event: &Event, app: &mut App) {
         Event::Front => {
             let changed = app.parts.get::<Push>().tz != app.zone() / 60;
             register(app, changed);
+            let push = app.parts.get::<Push>();
+            if push.asked && push.token.is_none() {
+                app.cmd(Cmd::Ask { need: Need::Notifications });
+            }
         }
         Event::Token { token, sandbox } => {
             let (token, sandbox) = (token.clone(), *sandbox);
@@ -184,10 +188,7 @@ pub fn heard(event: &Event, app: &mut App) {
             app.spawn(work, |_, _| {});
         }
         Event::Allowed { need: Need::Notifications, yes } => {
-            app.parts.set::<Push>(|p| p.asked = true);
-            if !yes {
-                app.sorry("Turn on notifications for Vouy in the Settings app.");
-            }
+            app.parts.set::<Push>(|p| p.asked = !yes);
             app.dirty();
         }
         _ => {}
@@ -217,7 +218,8 @@ impl Screen for Alerts {
         let mut kids = Vec::new();
         if !allowed {
             let asked = cx.parts.get::<Push>().asked;
-            kids.push(kit::grp(&t, [nav(&t, "Allow notifications", "").does(|cx| cx.cmd(Cmd::Ask { need: Need::Notifications }))]));
+            let (name, cmd) = if asked { ("Open Settings", Cmd::Settings) } else { ("Allow notifications", Cmd::Ask { need: Need::Notifications }) };
+            kids.push(kit::grp(&t, [nav(&t, name, "").does(move |cx| cx.cmd(cmd.clone()))]));
             let words = if asked {
                 "Notifications are off for Vouy. Turn them on in the Settings app."
             } else {

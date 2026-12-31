@@ -169,6 +169,14 @@ pub fn quiet(cx: &Cx, busy: bool, error: Option<String>, area: &'static str) -> 
     }
 }
 
+pub fn refused(app: &mut App, head: &str, words: &str) {
+    super::code::look::Sure::ask(app, head, words, "Open Settings", false, |cx| cx.cmd(crate::app::Cmd::Settings));
+}
+
+pub fn no_mic(app: &mut App) {
+    refused(app, "Vouy can't hear you", "The microphone or speech recognition is off for Vouy. Turn both on in the Settings app, then come back.");
+}
+
 pub fn pill(t: &Theme, words: &str) -> Node {
     kit::glass(row().h(44.).px(17.).shrink0().text_size(16.).weight(500).color(t.text).role(Role::Button), t, 22.).child(text(words.to_string()))
 }

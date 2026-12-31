@@ -16,7 +16,7 @@ import UserNotifications
         center.delegate = self
         let allow = UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: "deny", title: "Don't allow", options: [])
-        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Answer", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Answer")
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Answer", options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Answer")
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "ask", actions: [deny, allow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "ASK", actions: [deny, allow], intentIdentifiers: [], options: []),

@@ -44,6 +44,7 @@ import UIKit
         case .copy(let text): UIPasteboard.general.string = text
         case .share(let text, let url, let path): share(text: text, url: url, path: path)
         case .visit(let url): visit(url)
+        case .settings: if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
         case .signIn(let url, let scheme): signIn(url, scheme: scheme)
         case .pick(let source, let many): picker.pick(source, many: many)
         case .ask(let need): ask(need)

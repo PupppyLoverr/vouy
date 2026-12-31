@@ -22,6 +22,7 @@ use crate::view::{self, AskView, FileChange, OptionView, PlanStep, Row};
 const PING: Duration = Duration::from_secs(15);
 const SILENT: Duration = Duration::from_secs(50);
 const PATIENCE: Duration = Duration::from_secs(190);
+const BUSY: &str = "Too many requests at once.";
 const CACHED: usize = 100;
 const LIST_PAGES: usize = 4;
 const RETRY: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15_000];
@@ -797,6 +798,16 @@ impl Data {
     }
 }
 
+async fn patient<F: Future<Output = Result<Value, String>>>(mut ask: impl FnMut() -> F) -> Result<Value, String> {
+    for wait in [250, 500, 1000, 2000, 4000] {
+        match ask().await {
+            Err(why) if why.starts_with(BUSY) => tokio::time::sleep(Duration::from_millis(wait)).await,
+            got => return got,
+        }
+    }
+    ask().await
+}
+
 impl Task {
     fn tell(&self) {
         if let Some(inner) = self.inner.upgrade() {
@@ -1216,7 +1227,7 @@ impl Core {
         let server = self.inner.server(server);
         async move {
             match server {
-                Some(s) => timeout(PATIENCE, s.call(ask)).await.unwrap_or_else(|_| Err("Your server is taking too long to answer.".into())),
+                Some(s) => timeout(PATIENCE, patient(|| s.call(ask.clone()))).await.unwrap_or_else(|_| Err("Your server is taking too long to answer.".into())),
                 None => Err("That server was removed.".into()),
             }
         }
@@ -1489,6 +1500,24 @@ mod tests {
             true
         }
         fn remove(&self, _: String) {}
+    }
+
+    #[test]
+    fn a_busy_server_is_asked_again_and_other_refusals_are_not() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let (mut busy, mut no) = (0, 0);
+        let got = rt.block_on(patient(|| {
+            busy += 1;
+            let n = busy;
+            async move { if n < 4 { Err(format!("{BUSY} Wait a moment and try again.")) } else { Ok(json!(n)) } }
+        }));
+        assert_eq!(got, Ok(json!(4)));
+        let got = rt.block_on(patient(|| {
+            no += 1;
+            async { Err("That task is gone.".into()) }
+        }));
+        assert_eq!((got, no), (Err("That task is gone.".into()), 1));
+        assert!(include_str!("../../../server/src/hub.rs").contains(BUSY));
     }
 
     #[test]

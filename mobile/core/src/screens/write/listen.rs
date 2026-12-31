@@ -101,7 +101,7 @@ pub fn heard(event: &Event, app: &mut App) {
         Event::Allowed { need: Need::Microphone | Need::Speech, yes: false } => {
             *e = None;
             drop(e);
-            app.sorry("Vouy needs the microphone and speech to hear you. Turn them on in Settings.");
+            crate::screens::settings::no_mic(app);
         }
         _ => return,
     }

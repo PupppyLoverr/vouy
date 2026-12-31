@@ -16,12 +16,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        #if DEBUG
-        Self.core?.send(.token(token: token, sandbox: true))
-        #else
-        Self.core?.send(.token(token: token, sandbox: false))
-        #endif
+        Self.core?.send(.token(token: token, sandbox: Self.trial))
     }
+
+    static let trial: Bool = {
+        guard let at = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let raw = try? Data(contentsOf: at),
+              let text = String(data: raw, encoding: .isoLatin1) else { return false }
+        return text.range(of: "<key>aps-environment</key>\\s*<string>development</string>", options: .regularExpression) != nil
+    }()
 }
 
 final class Scene: UIResponder, UIWindowSceneDelegate {
