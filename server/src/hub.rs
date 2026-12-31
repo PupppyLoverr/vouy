@@ -766,7 +766,11 @@ struct Phone {
     out: mpsc::Sender<Message>,
     fast: mpsc::UnboundedSender<Message>,
     watching: Mutex<HashMap<String, AbortHandle>>,
+    slots: Arc<tokio::sync::Semaphore>,
+    doing: Mutex<tokio::task::JoinSet<()>>,
 }
+
+const AT_ONCE: usize = 24;
 
 impl Phone {
     fn say(&self, id: &Value, answer: Result<Value, String>) {
@@ -835,8 +839,16 @@ impl Phone {
             }
             "folders" => Ok(folders(&self.server.config.work)),
             _ => {
+                let Ok(slot) = self.slots.clone().try_acquire_owned() else {
+                    return self.say(&id, Err("Too many requests at once. Wait a moment and try again.".into()));
+                };
                 let phone = self.clone();
-                tokio::spawn(async move { phone.slow(id, ask).await });
+                let mut doing = lock(&self.doing);
+                while doing.try_join_next().is_some() {}
+                doing.spawn(async move {
+                    let _slot = slot;
+                    phone.slow(id, ask).await;
+                });
                 return;
             }
         };
@@ -917,7 +929,7 @@ pub async fn serve_phone<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Server>,
         WsIdentity::GateKey(k) => server.gate.device_name(k).unwrap_or_default(),
         WsIdentity::OrgUser(u) => u.email.clone(),
     };
-    let phone = Arc::new(Phone { hub: server.hub.clone(), server: server.clone(), who, name, out, fast, watching: Mutex::default() });
+    let phone = Arc::new(Phone { hub: server.hub.clone(), server: server.clone(), who, name, out, fast, watching: Mutex::default(), slots: Arc::new(tokio::sync::Semaphore::new(AT_ONCE)), doing: Mutex::default() });
     let mine = owner(&phone.who);
     let mut news = server.hub.news.subscribe();
     let mut org_rx = server.org_tx.subscribe();
@@ -968,6 +980,11 @@ pub async fn serve_phone<S: AsyncRead + AsyncWrite + Unpin>(server: Arc<Server>,
     }
     for (_, task) in lock(&phone.watching).drain() {
         task.abort();
+    }
+    if cut {
+        lock(&phone.doing).abort_all();
+    } else {
+        lock(&phone.doing).detach_all();
     }
     let _ = timeout(Duration::from_secs(2), async {
         if cut {

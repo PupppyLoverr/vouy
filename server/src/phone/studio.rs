@@ -284,6 +284,9 @@ fn edit(at: &Place, ask: &Value) -> Answer {
         Kind::Design => return Err("Ask Vouy in the task to change this page.".into()),
         Kind::Model => return Err("Ask Vouy in the task to change this model.".into()),
     };
+    if next.len() as u64 > most {
+        return Err(format!("That would make the file too big to open on the phone ({} MB at most).", most >> 20));
+    }
     if next != text {
         write_atomic(&path, next.as_bytes(), Some(&stamp(&bytes)))?;
     }
@@ -453,5 +456,21 @@ mod tests {
         let after = edit(&at, &json!({"path": path, "stamp": now["stamp"], "line": 1, "done": true})).unwrap();
         assert_eq!(std::fs::read_to_string(work.join("p/n.md")).unwrap(), "- [ ] one\n- [x] two\n");
         assert_eq!(after["blocks"][1]["done"], true);
+    }
+
+    #[test]
+    fn an_edit_never_makes_a_file_too_big_to_open() {
+        let d = temp("grow");
+        let work = d.join("work");
+        std::fs::create_dir_all(work.join("p")).unwrap();
+        std::fs::write(work.join("p/s.csv"), "a,b\n").unwrap();
+        let at = Place { home: d.join("home"), work: work.clone() };
+        let path = work.join("p/s.csv").to_string_lossy().to_string();
+        let first = read(&at, &json!({"path": path})).unwrap();
+        let big = "x".repeat(30 << 10);
+        let cells: Vec<Value> = (0..300).map(|r| json!({"row": r, "col": 0, "text": big})).collect();
+        assert!(edit(&at, &json!({"path": path, "stamp": first["stamp"], "cells": cells})).unwrap_err().contains("too big"));
+        assert_eq!(std::fs::read_to_string(work.join("p/s.csv")).unwrap(), "a,b\n");
+        assert!(read(&at, &json!({"path": path})).is_ok());
     }
 }

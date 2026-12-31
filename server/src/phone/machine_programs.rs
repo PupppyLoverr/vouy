@@ -241,16 +241,24 @@ fn wait_gone(tree: &[Proc], most: Duration) -> Vec<Proc> {
     }
 }
 
+fn signal(how: &str, tree: &[Proc]) {
+    if tree.is_empty() {
+        return;
+    }
+    let ids: Vec<String> = tree.iter().map(|p| p.pid.to_string()).collect();
+    let _ = Command::new("kill").arg(how).arg("--").args(&ids).stdin(Stdio::null()).stderr(Stdio::null()).status();
+}
+
 pub fn end(all: &[Proc], pid: u32, grace: Duration) -> bool {
     let mut tree = procs::below(all, pid);
     tree.extend(all.iter().find(|p| p.pid == pid).cloned());
-    procs::stop(all, pid);
+    let tree = left(&tree);
+    signal("-TERM", &tree);
     let still = wait_gone(&tree, grace);
     if still.is_empty() {
         return true;
     }
-    let ids: Vec<String> = still.iter().map(|p| p.pid.to_string()).collect();
-    let _ = Command::new("kill").arg("-KILL").arg("--").args(&ids).stdin(Stdio::null()).stderr(Stdio::null()).status();
+    signal("-KILL", &left(&still));
     wait_gone(&still, Duration::from_secs(2)).iter().all(|p| p.pid != pid)
 }
 
@@ -440,6 +448,21 @@ mod tests {
         assert!(end(&all, pid, Duration::from_millis(400)));
         assert!(reaper.join().is_ok());
         assert!(left(&all.iter().filter(|p| kids.contains(&p.pid)).cloned().collect::<Vec<_>>()).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reused_process_id_is_left_alone() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        std::thread::sleep(Duration::from_millis(200));
+        let now = procs::all().into_iter().find(|p| p.pid == pid).unwrap();
+        let old = Proc { since: now.since.saturating_sub(600), ..now };
+        assert!(end(&[old], pid, Duration::from_millis(300)));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(child.try_wait().unwrap().is_none());
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

@@ -137,6 +137,26 @@ pub fn forget(server: &Server, device: &str, me: &str) -> Result<bool, String> {
     Ok(gone)
 }
 
+fn gate_of(who: &crate::WsIdentity) -> Value {
+    match who {
+        crate::WsIdentity::GateKey(k) => json!(crate::gate::hash(k.as_bytes())),
+        crate::WsIdentity::OrgUser(_) => Value::Null,
+    }
+}
+
+fn still_let_in(d: &Value, key_known: impl Fn(&str) -> bool, member: impl Fn(&str) -> bool) -> bool {
+    match (d["gate"].as_str(), d["owner"].as_str().unwrap_or_default()) {
+        (Some(h), _) => key_known(h),
+        (None, "") => true,
+        (None, o) => member(o),
+    }
+}
+
+fn let_in(server: &Server, d: &Value) -> bool {
+    let members = server.org.snapshot().members;
+    still_let_in(d, |h| server.gate.knows_hash(h), |o| members.iter().any(|m| m.id == o && m.enabled))
+}
+
 fn mine(v: &Value, device: &str, me: &str) -> Result<(), String> {
     match v["devices"][device]["owner"].as_str() {
         Some(o) if o != me => Err("This phone belongs to someone else on this server.".into()),
@@ -172,7 +192,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                     return Err("This server has too many phones for notifications.".into());
                 }
                 devices.insert(device.clone(), json!({
-                    "owner": me, "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "name": name, "server": here,
+                    "owner": me, "gate": gate_of(&at.who), "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "name": name, "server": here,
                     "alerts": merged(&old["alerts"]), "activities": old["activities"].as_object().cloned().unwrap_or_default(), "at": now(),
                 }));
                 Ok(())
@@ -185,7 +205,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                 let old = v["devices"][&device]["alerts"].clone();
                 let alerts = clean_alerts(&ask["alerts"], &old)?;
                 if !v["devices"][&device].is_object() {
-                    v["devices"][&device] = json!({"owner": me});
+                    v["devices"][&device] = json!({"owner": me, "gate": gate_of(&at.who)});
                 }
                 v["devices"][&device]["alerts"] = alerts;
                 Ok(())
@@ -383,7 +403,7 @@ pub fn deliver(server: &Arc<Server>, owner: &str, run: &str, note: Note) {
     tokio::task::spawn_blocking(move || {
         let v = load(&server);
         for (id, d) in v["devices"].as_object().into_iter().flatten() {
-            if d["owner"].as_str() != Some(owner.as_str()) || !d["token"].is_string() || !wanted(d, &note) {
+            if d["owner"].as_str() != Some(owner.as_str()) || !d["token"].is_string() || !wanted(d, &note) || !let_in(&server, d) {
                 continue;
             }
             let hush = quiet(d, now());
@@ -450,7 +470,7 @@ fn activity(server: &Arc<Server>, owner: &str, row: &Value, state: &str) {
     let run = row["run"].as_str().unwrap_or_default().to_string();
     let v = load(server);
     let targets: Vec<(String, Value, String)> = v["devices"].as_object().into_iter().flatten()
-        .filter(|(_, d)| d["owner"].as_str() == Some(owner) && merged(&d["alerts"])["progress"] == true)
+        .filter(|(_, d)| d["owner"].as_str() == Some(owner) && merged(&d["alerts"])["progress"] == true && let_in(server, d))
         .filter_map(|(id, d)| d["activities"][&run].as_str().map(|t| (id.clone(), d.clone(), t.to_string())))
         .collect();
     if targets.is_empty() {
@@ -602,6 +622,18 @@ mod tests {
         assert!(!step_due(&mut told, "s", "", t));
         assert_eq!(phone_label("a1-b"), json!("a1-b"));
         assert!(phone_label("a b").is_null() && phone_label("").is_null());
+    }
+
+    #[test]
+    fn a_phone_cut_off_gets_nothing() {
+        let known = |h: &str| h == "kept";
+        let member = |o: &str| o == "sam";
+        assert!(still_let_in(&json!({"owner": "", "gate": "kept"}), known, member));
+        assert!(!still_let_in(&json!({"owner": "", "gate": "removed"}), known, member));
+        assert!(still_let_in(&json!({"owner": "sam"}), known, member));
+        assert!(!still_let_in(&json!({"owner": "lee"}), known, member));
+        assert!(still_let_in(&json!({"owner": ""}), known, member));
+        assert_eq!(gate_of(&crate::WsIdentity::GateKey("k".into())), json!(crate::gate::hash(b"k")));
     }
 
     #[test]

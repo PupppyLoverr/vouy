@@ -108,6 +108,11 @@ need((await a.call("option", { run, config: "provider", value: "no-such-provider
 need(!(await a.call("rename", { run, title: "Smoke task" })).error, "a task can be renamed");
 need((await a.call("list")).sessions.find((s: any) => s.session === session)?.title === "Smoke task", "the list shows the new name");
 
+const burst = await Promise.all(Array.from({ length: 300 }, () => a.call("files.projects")));
+const held = burst.filter((r: any) => String(r.error).startsWith("Too many requests at once"));
+need(held.length > 0 && held.length < 300, `a flood of requests is held back (${held.length} of 300)`);
+need(!(await a.call("files.projects")).error, "requests work again after a flood");
+
 if (remove.length) {
   need(Bun.spawnSync(remove).exitCode === 0, "the device is removed");
   for (let i = 0; i < 220 && !a.gone(); i++) await nap(100);
