@@ -341,6 +341,10 @@ impl App {
         self.core.tasks()
     }
 
+    pub fn rows(&self) -> Arc<[TaskRow]> {
+        self.core.rows()
+    }
+
     pub fn task(&self, id: &str) -> Option<Arc<Task>> {
         self.core.open_task(id.into()).ok()
     }

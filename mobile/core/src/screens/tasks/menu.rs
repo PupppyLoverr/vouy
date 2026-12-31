@@ -78,7 +78,7 @@ impl TaskMenu {
 impl Screen for TaskMenu {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = cx.t;
-        let row_of = cx.tasks().into_iter().find(|r| r.id == self.id);
+        let row_of = cx.rows().iter().find(|r| r.id == self.id).cloned();
         let pinned = row_of.as_ref().is_some_and(|r| r.more.pinned);
         let cwd = cx.task(&self.id).map(|task| task.cwd()).or_else(|| row_of.map(|r| r.cwd)).unwrap_or_default();
         let id = self.id.clone();

@@ -281,7 +281,7 @@ pub struct Core {
     inner: Arc<Inner>,
     _rt: tokio::runtime::Runtime,
     told: Arc<Told>,
-    rows: Mutex<(u64, Vec<TaskRow>)>,
+    rows: Mutex<(u64, Arc<[TaskRow]>)>,
 }
 
 struct Told {
@@ -1261,7 +1261,7 @@ impl Core {
             lock(&inner.servers).push(server.clone());
             inner.start(server);
         }
-        Ok(Arc::new(Self { inner, _rt: rt, told, rows: Mutex::default() }))
+        Ok(Arc::new(Self { inner, _rt: rt, told, rows: Mutex::new((0, Arc::from([]))) }))
     }
 
     pub fn handle(&self) -> tokio::runtime::Handle {
@@ -1383,10 +1383,14 @@ impl Core {
     }
 
     pub fn tasks(&self) -> Vec<TaskRow> {
+        self.rows().to_vec()
+    }
+
+    pub fn rows(&self) -> Arc<[TaskRow]> {
         let rev = self.told.rev.load(Ordering::Acquire);
         let mut kept = lock(&self.rows);
         if kept.0 != rev {
-            *kept = (rev, self.all_tasks());
+            *kept = (rev, self.all_tasks().into());
         }
         kept.1.clone()
     }
