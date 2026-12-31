@@ -1,0 +1,4 @@
+Core/
+build/
+*.xcresult
+xcuserdata/

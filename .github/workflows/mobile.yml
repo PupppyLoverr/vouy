@@ -1,0 +1,110 @@
+name: mobile
+
+on:
+  push:
+    branches: [main, claude/ecstatic-hopper-e5qyba]
+    paths:
+      - "mobile/**"
+      - "scripts/ios/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: core-linux-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: core-linux-
+      - name: Test
+        working-directory: mobile/core
+        run: cargo test --lib --locked
+      - name: Clippy
+        working-directory: mobile/core
+        run: cargo clippy --lib --tests --locked -- -D warnings
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: core-ios-
+      - name: Core for the simulator
+        run: scripts/ios/build-core.sh iphonesimulator
+      - name: Pick a simulator
+        id: sim
+        run: |
+          udid="$(python3 scripts/ios/pick-sim.py)"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+      - name: Build
+        run: |
+          xcodebuild build-for-testing \
+            -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:|failed|Error" build.log | head -80; tail -30 build.log; exit 1; }
+          grep -E "warning:" build.log | grep -v "/Core/vouy_core.swift" | sort -u | head -40 || true
+      - name: Size
+        if: always()
+        run: scripts/ios/size.sh build/Build/Products/Release-iphonesimulator/Vouy.app > out-size.txt || true; cat out-size.txt
+      - name: Screenshots
+        run: |
+          mkdir -p shots
+          start="$(date +"%Y-%m-%d %H:%M:%S")"
+          xcodebuild test-without-building \
+            -project mobile/ios/Vouy.xcodeproj -scheme Vouy -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            -resultBundlePath shots.xcresult \
+            TEST_RUNNER_SCREENS="$(tr ' ' ',' < scripts/ios/screens.txt | sed 's/,$//')" \
+            TEST_RUNNER_SHOTS="$PWD/shots" | tail -40 || true
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --start "$start" --style compact \
+            --predicate 'subsystem == "uy.vo.mobile"' > start.log || true
+          grep -o "first frame [0-9]* ms" start.log > out-start.txt || echo "no first frame line" > out-start.txt
+          cat out-start.txt
+          if [ -z "$(ls shots)" ]; then xcrun xcresulttool export attachments --path shots.xcresult --output-path shots || true; fi
+          ls shots | head -200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-shots
+          path: |
+            shots
+            out-size.txt
+            out-start.txt
+            start.log
+            build.log
+          if-no-files-found: warn
+          retention-days: 7

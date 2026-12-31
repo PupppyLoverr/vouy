@@ -522,8 +522,7 @@ mod tests {
     use serde_json::json;
 
     fn play(list: &[Value]) -> Session {
-        let mut s = Session::default();
-        s.running = true;
+        let mut s = Session { running: true, ..Default::default() };
         list.iter().for_each(|u| s.apply(u));
         s
     }

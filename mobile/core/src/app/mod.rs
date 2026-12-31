@@ -296,6 +296,12 @@ impl App {
         self.dirty();
     }
 
+    pub fn remove_server(&mut self, id: &str) {
+        self.core.remove_server(id.into());
+        self.answers.drop_server(id);
+        self.dirty();
+    }
+
     pub fn tasks(&self) -> Vec<TaskRow> {
         self.core.tasks()
     }
@@ -355,7 +361,7 @@ impl App {
         });
     }
 
-    fn at_top(&self) -> Option<u32> {
+    pub fn at_top(&self) -> Option<u32> {
         self.stack.last().copied()
     }
 
@@ -674,6 +680,10 @@ impl App {
             .filter_map(|id| self.surfaces.get(id))
             .map(|s| body(&s.canvas.list(), &Place { assets, offset: &|item| s.canvas.offset(item) }))
             .collect()
+    }
+
+    pub fn depth(&self) -> usize {
+        self.stack.len()
     }
 
     pub fn top_canvas(&self) -> Option<&Canvas> {
