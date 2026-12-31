@@ -32,7 +32,10 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
     if CHANGES.contains(&verb) && !at.admin() {
         return Err("Only an admin can change this.".into());
     }
-    let answer = helper(at, &format!("texts.{verb}"), ask).await?;
+    let mut answer = helper(at, &format!("texts.{verb}"), ask).await?;
+    if !at.admin() {
+        for_member(&mut answer);
+    }
     if CHANGES.contains(&verb) {
         at.tell_all("texts");
     }
@@ -188,6 +191,12 @@ fn get(home: &Path, work: &Path) -> Value {
     })
 }
 
+fn for_member(v: &mut Value) {
+    for b in v["bridges"].as_array_mut().into_iter().flatten() {
+        b["code"] = Value::Null;
+    }
+}
+
 pub fn clean_token(t: &str) -> Result<String, String> {
     let t = t.trim();
     let ok = t.len() < 200 && t.contains(':') && t.bytes().all(|c| c.is_ascii_alphanumeric() || b":-_".contains(&c));
@@ -282,6 +291,10 @@ mod tests {
         std::fs::write(file(&p.home), r#"{"token":"1:abc","owner":"","models":"","allow_all":false,"all_models":true,"enabled":true,"extra":7}"#).unwrap();
         let code = answer(&p, "pair", &json!({})).unwrap()["code"].as_str().unwrap().to_string();
         assert_eq!(code.len(), 6);
+        let mut seen = get(&p.home, &p.work);
+        assert_eq!(seen["bridges"][0]["code"], json!(code));
+        for_member(&mut seen);
+        assert!(seen["bridges"][0]["code"].is_null() && !seen.to_string().contains(&code));
         assert!(answer(&p, "paired", &json!({"id": 45, "name": "Noor", "code": "000000x"})).is_err());
         answer(&p, "paired", &json!({"id": 45, "name": "Noor", "code": code})).unwrap();
         assert!(answer(&p, "paired", &json!({"id": 46, "code": code})).is_err());
