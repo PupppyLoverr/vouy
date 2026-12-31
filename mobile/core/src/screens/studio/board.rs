@@ -181,7 +181,7 @@ pub fn strokes(t: &Theme, items: &[Value], v: &View, skip: Option<&str>) -> Vec<
         if skip.is_some_and(|s| i["id"] == s) {
             continue;
         }
-        let ink = super::color(i["hex"].as_str().unwrap_or(""), t.text);
+        let ink = ink(t.dark, super::color(i["hex"].as_str().unwrap_or(""), t.text));
         match i["kind"].as_str() {
             Some("arrow") => out.push(line(&arrow(v, (num(&i["from"][0]), num(&i["from"][1])), (num(&i["to"][0]), num(&i["to"][1]))), ink, w)),
             Some("pen") => out.push(line(&smooth(v, &pts(&i["points"])), ink, w)),
@@ -208,7 +208,17 @@ pub fn strokes(t: &Theme, items: &[Value], v: &View, skip: Option<&str>) -> Vec<
     out
 }
 
-pub fn notes(items: &[Value], v: &View, small: bool) -> Vec<Node> {
+pub fn ink(dark: bool, c: Color) -> Color {
+    let (r, g, b) = c.parts();
+    let light = (0.3 * f32::from(r) + 0.59 * f32::from(g) + 0.11 * f32::from(b)) / 255.;
+    if dark || light < 0.6 {
+        return c;
+    }
+    let grey = r.abs_diff(g) < 24 && g.abs_diff(b) < 24;
+    c.mix(hex(0x1b1a16), if grey { 0.8 } else { 0.35 })
+}
+
+pub fn notes(items: &[Value], v: &View, small: bool, dark: bool) -> Vec<Node> {
     let mut out = Vec::new();
     for i in items {
         let kind = i["kind"].as_str().unwrap_or("");
@@ -217,13 +227,13 @@ pub fn notes(items: &[Value], v: &View, small: bool) -> Vec<Node> {
         }
         let (x, y, w, h) = bounds(i);
         let a = v.at(x, y);
-        let ink = super::color(i["hex"].as_str().unwrap_or(""), hex(0xffd84d));
+        let fill = super::color(i["hex"].as_str().unwrap_or(""), hex(0xffd84d));
         let words = i["text"].as_str().unwrap_or("").to_string();
         let z = v.z;
         let n = if kind == "note" {
-            div().abs().left(a.x as f32).top(a.y as f32).wh(w * z, h * z).bg(ink).round(12. * z).pad(24. * z, 26. * z, 24. * z, 26. * z).color(hex(0x1b1a16)).clip()
+            div().abs().left(a.x as f32).top(a.y as f32).wh(w * z, h * z).bg(fill).round(12. * z).pad(24. * z, 26. * z, 24. * z, 26. * z).color(hex(0x1b1a16)).clip()
         } else {
-            div().abs().left(a.x as f32).top(a.y as f32).w(w * z).color(ink)
+            div().abs().left(a.x as f32).top(a.y as f32).w(w * z).color(ink(dark, fill))
         };
         let n = if small { n } else { n.child(text(words).font(32. * z, 42. * z).weight(500).track(-0.01 * 32. * z)) };
         out.push(n.key(("note", i["id"].as_str().unwrap_or(""))));
@@ -272,7 +282,7 @@ pub fn preview(t: &Theme, p: &Value, w: f32, h: f32) -> Node {
     let z = ((w - 40.) / bw).min(2. * (h - 24.) / bh);
     let v = View { z, x: 12. - bx * z, y: 12. - by * z };
     let shape = Shape { id: 0, x: 0., y: 0., w, h, strokes: strokes(t, &items, &v, None) };
-    div().inset(0.).child(dots(w, h, 11., 0., 0., hex(0x34343a))).child(drawing(shape).inset(0.)).kids(notes(&items, &v, z < 0.25))
+    div().inset(0.).child(dots(w, h, 11., 0., 0., if t.dark { hex(0x34343a) } else { hex(0xd4d4da) })).child(drawing(shape).inset(0.)).kids(notes(&items, &v, z < 0.25, t.dark))
 }
 
 fn dots(w: f32, h: f32, step: f32, ox: f32, oy: f32, color: Color) -> Node {
@@ -576,7 +586,7 @@ impl Screen for Board {
             .key("canvas")
             .child(dots(w, h, 44. * v.z, v.x, v.y, ink_dots))
             .child(drawing(shape).inset(0.).key("ink"))
-            .kids(notes(&items, &v, false))
+            .kids(notes(&items, &v, false, t.dark))
             .drag(|s: &mut Board, cx, d| s.canvas_drag(cx, d))
             .pinch(|s: &mut Board, cx, d| s.pinch(cx, d));
         if self.tool == Tool::Select {
@@ -626,7 +636,7 @@ impl Screen for Board {
                                 .h(bh * z - 48. * z)
                                 .font(32. * z, 42. * z)
                                 .weight(500)
-                                .color(if i["kind"] == "note" { hex(0x1b1a16) } else { super::color(i["hex"].as_str().unwrap_or(""), t.text) })
+                                .color(if i["kind"] == "note" { hex(0x1b1a16) } else { ink(t.dark, super::color(i["hex"].as_str().unwrap_or(""), t.text)) })
                                 .focus_now(true)
                                 .key("write")
                                 .typed(|s: &mut Board, _, w| s.writing = Some(w.to_string())),

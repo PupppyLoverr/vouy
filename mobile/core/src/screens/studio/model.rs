@@ -37,9 +37,21 @@ fn cube(p: &mut Vec<f32>, i: &mut Vec<u32>, a: V3, b: V3) {
 }
 
 pub fn bracket() -> (Vec<f32>, Vec<u32>) {
-    let (mut p, mut i) = (Vec::new(), Vec::new());
-    cube(&mut p, &mut i, [0., 0., 0.], [80., 12., 30.]);
-    cube(&mut p, &mut i, [0., 12., 0.], [12., 120., 30.]);
+    let (mut p, mut i) = (Vec::new(), Vec::<u32>::new());
+    let ring = [(0., 0.), (80., 0.), (80., 12.), (12., 12.), (12., 120.), (0., 120.)];
+    for z in [0., 30.] {
+        for (x, y) in ring {
+            p.extend([x, y, z]);
+        }
+    }
+    for t in [[0, 1, 2], [0, 2, 3], [0, 3, 5], [3, 4, 5]] {
+        i.extend([t[0], t[2], t[1]]);
+        i.extend([t[0] + 6, t[1] + 6, t[2] + 6]);
+    }
+    for a in 0..6u32 {
+        let b = (a + 1) % 6;
+        i.extend([a, b, b + 6, a, b + 6, a + 6]);
+    }
     let at = (p.len() / 3) as u32;
     for z in [11., 19.] {
         p.extend([12., 12., z, 64., 12., z, 12., 72., z]);
@@ -145,15 +157,35 @@ pub fn render(t: &Theme, m: &Mesh, cam: &Cam, w: f32, h: f32, pick: Option<(usiz
         if facing <= 0. && !cam.inside {
             continue;
         }
-        let mut xy = [0.; 6];
-        let mut depth = 0.;
-        for (j, v) in [a, b, c].iter().enumerate() {
-            let d = sub(*v, mid);
-            xy[j * 2] = w / 2. + dot(d, r) * scale;
-            xy[j * 2 + 1] = h / 2. - dot(d, u) * scale;
-            depth += dot(d, f);
+        let fine = if m.i.len() / 3 <= 500 { radius / 24. } else { f32::MAX };
+        let mut todo = vec![(a, b, c)];
+        while let Some((a, b, c)) = todo.pop() {
+            let sides = [dot(sub(b, a), sub(b, a)), dot(sub(c, b), sub(c, b)), dot(sub(a, c), sub(a, c))];
+            let most = sides.iter().copied().fold(0., f32::max);
+            if most.sqrt() > fine && tris.len() + todo.len() < 40_000 {
+                let half = |p: V3, q: V3| [(p[0] + q[0]) / 2., (p[1] + q[1]) / 2., (p[2] + q[2]) / 2.];
+                if most == sides[0] {
+                    let mm = half(a, b);
+                    todo.extend([(a, mm, c), (mm, b, c)]);
+                } else if most == sides[1] {
+                    let mm = half(b, c);
+                    todo.extend([(a, b, mm), (a, mm, c)]);
+                } else {
+                    let mm = half(c, a);
+                    todo.extend([(a, b, mm), (mm, b, c)]);
+                }
+                continue;
+            }
+            let mut xy = [0.; 6];
+            let mut depth = 0.;
+            for (j, v) in [a, b, c].iter().enumerate() {
+                let d = sub(*v, mid);
+                xy[j * 2] = w / 2. + dot(d, r) * scale;
+                xy[j * 2 + 1] = h / 2. - dot(d, u) * scale;
+                depth += dot(d, f);
+            }
+            tris.push((depth, xy, dot(nrm, light), k));
         }
-        tris.push((depth, xy, dot(nrm, light), k));
     }
     tris.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     tris.iter()
@@ -310,13 +342,11 @@ impl Model {
     }
 }
 
-const PARTS: usize = 3;
 
 fn part_range(i: usize, total: usize) -> (usize, usize) {
     match (i, total) {
-        (0, 32) => (0, 12),
-        (1, 32) => (12, 24),
-        (2, 32) => (24, 32),
+        (0, 28) => (0, 20),
+        (1, 28) => (20, 28),
         _ => (0, total),
     }
 }
@@ -340,7 +370,7 @@ impl Screen for Model {
         let tris = f.mesh.as_ref().map_or(0, |m| m.indices.len() / 3);
         let mut can_part = false;
         if let Some(m) = f.mesh.as_ref().filter(|m| m.indices.len() / 3 <= 20_000 && !m.positions.is_empty()) {
-            can_part = tris == 32;
+            can_part = tris == 28;
             let grid = grid_lines(w, h, &self.cam, if t.dark { white(0.085) } else { hex(0).alpha(0.08) });
             let shadow = div().abs().left(0.).top(0.).wh(w, h).glow(w / 2. + 40., top + stage_h * 0.8, 150., 50., &[(0., hex(0).alpha(0.45)), (1., hex(0).alpha(0.))]).key("shadow");
             let pick = self.part.filter(|_| can_part).map(|i| part_range(i, tris));
@@ -379,7 +409,7 @@ impl Screen for Model {
             })),
         )];
         if can_part {
-            for (i, name) in ["Base", "Upright", "Gusset"].iter().enumerate().take(PARTS) {
+            for (i, name) in ["Bracket", "Gusset"].iter().enumerate() {
                 menu.push(("layers", format!("Show the {}", name.to_lowercase()), act(move |cx| _ = cx.under::<Model>(move |s, cx| {
                     s.part = if s.part == Some(i) { None } else { Some(i) };
                     cx.dirty();
@@ -406,11 +436,11 @@ mod tests {
     #[test]
     fn bracket_faces_out() {
         let (p, i) = bracket();
-        assert_eq!(i.len() / 3, 32);
+        assert_eq!(i.len() / 3, 28);
         let t = crate::app::DARK;
         let cam = Cam::default();
         let s = render(&t, &Mesh { p: &p, i: &i }, &cam, 300., 300., None);
-        assert!(!s.is_empty() && s.len() < 32);
+        assert!(!s.is_empty());
         let (f, _, _) = cam.basis();
         assert!(f[1] > 0. && f[0] > 0. && f[2] > 0.);
         let top = [0., 1., 0.];
@@ -437,7 +467,7 @@ mod tests {
     fn stl_size_and_words() {
         let (p, i) = bracket();
         let out = stl("Shelf bracket", &p, &i);
-        assert_eq!(out.len(), 84 + 50 * 32);
+        assert_eq!(out.len(), 84 + 50 * 28);
         assert_eq!(sizes(&[80., 120., 30.]), "120 × 80 × 30 mm");
     }
 }
