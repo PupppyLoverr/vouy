@@ -32,7 +32,7 @@ pub struct Ask {
     pub no: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Line {
     You(String),
     Did(String),
@@ -112,6 +112,9 @@ impl Call {
             return vec![];
         }
         let mut out = vec![];
+        if self.phase == Phase::Asking && self.interrupt && self.heard.is_empty() {
+            out.push(Out::Hush);
+        }
         if self.phase == Phase::Speaking {
             if !self.interrupt {
                 return out;
@@ -167,8 +170,10 @@ impl Call {
             out.push(Out::Hush);
             self.queue.clear();
             self.skip = self.key.clone();
+            self.done = true;
         }
         self.heard.clear();
+        self.sure.clear();
         out.extend(self.send(words));
         out
     }
@@ -281,7 +286,7 @@ impl Call {
 
     pub fn choose(&mut self, yes: bool) -> Vec<Out> {
         let Some(ask) = self.ask.take() else { return vec![] };
-        self.log.push(Line::You(if yes { ask.yes.clone() } else { ask.no.clone() }));
+        self.log.push(Line::You(if yes { "Yes" } else { "No" }.into()));
         self.phase = Phase::Working;
         self.busy = true;
         let choice = if yes { ask.yes } else { ask.no };
@@ -391,6 +396,21 @@ mod tests {
         let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
         c.asked(Some(ask()));
         assert_eq!(c.choose(false), vec![Out::Hush, Out::Answer { ask: "a1".into(), choice: "reject_once".into() }]);
+        assert_eq!(c.log.last(), Some(&Line::You("No".into())));
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.asked(Some(ask()));
+        assert_eq!(c.heard("yes", false, 10), vec![Out::Hush]);
+        assert!(c.heard("yes go", false, 20).is_empty());
+    }
+
+    #[test]
+    fn typing_over_an_answer_drops_the_rest_of_it() {
+        let (mut c, _) = Call::new(To::Vouy(Some("t".into())), 0);
+        c.typed("go");
+        c.answer("r1", None, "One. Two. Three", false);
+        assert_eq!(c.typed("stop"), vec![Out::Hush, Out::Send("stop".into())]);
+        assert_eq!(c.answer("r2", None, "Okay.", true), vec![Out::Speak("Okay.".into())]);
+        assert!(c.spoke().is_empty());
     }
 
     #[test]

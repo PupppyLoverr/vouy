@@ -8,8 +8,15 @@ use crate::app::{Cmd, Cx, Event, How, Screen, Theme};
 use crate::kit::{self, Look};
 use crate::ui::{Drag, Node, Phase, Role, center, col, div, icon, input, row, text, white};
 
-pub const REPEATS: [(&str, &str, i64); 5] =
-    [("daily", "Every day", 0), ("weekdays", "Weekdays", 0), ("every", "Every hour", 3600), ("every", "Every 2 hours", 7200), ("every", "Every 6 hours", 21_600)];
+pub const REPEATS: [(&str, &str, i64); 6] = [
+    ("daily", "Every day", 0),
+    ("weekdays", "Weekdays", 0),
+    ("days", "Some days", 0),
+    ("every", "Every hour", 3600),
+    ("every", "Every 2 hours", 7200),
+    ("every", "Every 6 hours", 21_600),
+];
+const DAYS: [(&str, &str); 7] = [("M", "Monday"), ("T", "Tuesday"), ("W", "Wednesday"), ("T", "Thursday"), ("F", "Friday"), ("S", "Saturday"), ("S", "Sunday")];
 pub const ACCESS: [(&str, &str); 3] = [("read", "Only read"), ("edit", "Can edit files"), ("full", "Can do anything")];
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -94,17 +101,32 @@ impl Sheet {
     }
 
     pub fn set(&mut self, field: Field, value: &str) {
-        self.touched = true;
         match field {
             Field::Repeat => {
                 if let Some((r, _, e)) = REPEATS.iter().find(|(_, name, _)| *name == value) {
+                    self.touched = true;
+                    if self.repeat != *r {
+                        self.days = if *r == "days" { vec![1, 3, 5] } else { Vec::new() };
+                    }
                     self.repeat = (*r).into();
                     self.every = *e;
-                    self.days.clear();
                 }
             }
             Field::Project => self.project = (value != "Home folder").then(|| value.to_string()),
-            Field::Access => self.access = ACCESS.iter().find(|(_, n)| *n == value).map_or("read", |a| a.0).into(),
+            Field::Access => {
+                self.touched = true;
+                self.access = ACCESS.iter().find(|(_, n)| *n == value).map_or("read", |a| a.0).into();
+            }
+        }
+    }
+
+    fn day(&mut self, d: u8) {
+        self.touched = true;
+        if self.days.contains(&d) {
+            self.days.retain(|x| *x != d);
+        } else {
+            self.days.push(d);
+            self.days.sort_unstable();
         }
     }
 
@@ -113,8 +135,8 @@ impl Sheet {
             "daily" => "Every day".into(),
             "weekdays" => "Weekdays".into(),
             "every" => every_words(self.every),
-            _ if !self.when.is_empty() => self.when.split(" at ").next().unwrap_or_default().to_string(),
-            _ => "Some days".into(),
+            _ if self.days.is_empty() => "Some days".into(),
+            _ => self.days.iter().filter_map(|d| DAYS.get(usize::from(*d).wrapping_sub(1))).map(|d| &d.1[..3]).collect::<Vec<_>>().join(", "),
         }
     }
 
@@ -177,10 +199,31 @@ impl Sheet {
         });
     }
 
+    fn run(&mut self, cx: &mut Cx) {
+        let Some(id) = self.id.clone() else { return };
+        if self.running {
+            return cx.sorry("This Tide is running now.");
+        }
+        self.running = true;
+        cx.post("tides.run", json!({"tide": id}), |s: &mut Sheet, cx, got| match got {
+            Ok(_) => {
+                cx.toast("Started");
+                cx.back();
+            }
+            Err(why) => {
+                s.running = false;
+                cx.sorry(why);
+            }
+        });
+    }
+
     fn listen(&mut self, cx: &mut Cx) {
         if self.listening.is_some() {
             self.listening = None;
             cx.cmd(Cmd::Listen { on: false });
+            return;
+        }
+        if super::live::on() {
             return;
         }
         self.listening = Some(self.prompt.clone());
@@ -251,7 +294,7 @@ fn wheel(t: &Theme, hour: i64, minute: i64) -> Node {
     div()
         .h(132.)
         .mx(18.)
-        .child(div().abs().left(0.).right(0.).top(44.).h(44.).round(22.).bg(white(0.10)))
+        .child(div().abs().left(0.).right(0.).top(44.).h(44.).round(22.).bg(super::tides::glow(t)))
         .child(
             row()
                 .abs()
@@ -261,6 +304,23 @@ fn wheel(t: &Theme, hour: i64, minute: i64) -> Node {
                 .child(col_of(false, minute, 60, 10, |m| format!("{m:02}"))),
         )
         .say(format!("Time {hour}:{minute:02}"))
+}
+
+fn days_row(t: &Theme, on: &[u8]) -> Node {
+    let dots = DAYS.iter().zip(1u8..).map(|(&(short, name), d)| {
+        let picked = on.contains(&d);
+        center()
+            .size(40.)
+            .round(20.)
+            .role(Role::Button)
+            .say(name)
+            .picked(picked)
+            .bg(if picked { t.text } else { super::tides::glow(t) })
+            .color(if picked { t.bg } else { t.text })
+            .child(text(short).font(15., 20.).weight(500).track(0.))
+            .tap(move |s: &mut Sheet, _| s.day(d))
+    });
+    row().between().px(18.).pb(10.).kids(dots)
 }
 
 impl Screen for Sheet {
@@ -304,6 +364,16 @@ impl Screen for Sheet {
             self.fill(x);
         }
         let head = if self.id.is_some() { "Edit Tide" } else { "New Tide" };
+        if self.id.is_some() && !self.loaded {
+            let got = cx.get::<List>("tides.list", json!({}));
+            let body = match (got.data.is_some(), got.error) {
+                (true, _) => kit::empty(&t, crate::ui::Mood::Idle, "This Tide is gone", "It was deleted, maybe from the desktop app."),
+                (false, Some(why)) => kit::failed(&t, &why),
+                (false, None) => kit::loading(&t),
+            };
+            let close = row().px(18.).pt(14.).child(kit::bt(&t, "Close", Look::Fill).does(|cx| cx.back()));
+            return kit::sheet(cx, head, None, [body, close]);
+        }
         let hint = "Check the open pull requests every weekday at 9";
         let mut field = input(self.prompt.clone(), hint).multi(4).font(17., 25.).typed(|s: &mut Sheet, _, v| s.prompt = v.into());
         if self.id.is_none() && self.prompt.is_empty() && self.listening.is_none() {
@@ -329,18 +399,21 @@ impl Screen for Sheet {
             .pad(13., if on { 40. } else { 16. }, 13., 16.)
             .min_h(76.)
             .round(14.)
-            .bg(crate::ui::black(0.34))
+            .bg(super::tides::well(&t))
             .child(words)
             .when(on, |n| n.child(mic));
         let mut kids = vec![boxed];
         if self.repeat != "every" {
             kids.push(wheel(&t, self.hour, self.minute));
         }
+        if self.repeat == "days" {
+            kids.push(days_row(&t, &self.days));
+        }
         let open = |field: Field, title: &'static str, items: Vec<String>, on: String| {
             move |cx: &mut Cx| cx.present(Choose { field, title, items: items.clone(), on: on.clone() }, How::Sheet)
         };
         let repeats: Vec<String> = REPEATS.iter().map(|r| r.1.to_string()).collect();
-        kids.push(field_row(&t, "retry", "Repeat", kit::val(&t, self.repeat_name())).role(Role::Button).does(open(Field::Repeat, "Repeat", repeats, self.repeat_name())));
+        kids.push(field_row(&t, "retry", "Repeat", kit::val(&t, self.repeat_name())).role(Role::Button).does(open(Field::Repeat, "Repeat", repeats, if self.repeat == "days" { "Some days".into() } else { self.repeat_name() })));
         let mut folders = vec!["Home folder".to_string()];
         if let Some(p) = cx.get::<Projects>("files.projects", json!({})).data {
             folders.extend(p.projects.iter().map(|f| f.name.clone()));
@@ -365,12 +438,7 @@ impl Screen for Sheet {
                 (_, Some(at)) => format!("Next {} at {}", soon_day(cx, at), kit::date(cx, at).clock()),
                 _ => "Paused".into(),
             };
-            let run_id = id.clone();
-            kids.push(field_row(&t, "play", "Run now", text(next)).role(Role::Button).does(move |cx| {
-                cx.save("tides.run", json!({"tide": run_id}));
-                cx.toast("Started");
-                cx.back();
-            }));
+            kids.push(field_row(&t, "play", "Run now", text(next)).role(Role::Button).tap(|s: &mut Sheet, cx| s.run(cx)));
             kids.push(
                 field_row(&t, "trash", "Delete", div())
                     .color(t.bad)
@@ -476,5 +544,14 @@ mod tests {
         assert_eq!((s.repeat.as_str(), s.every), ("every", 7200));
         s.set(Field::Project, "Home folder");
         assert_eq!(s.project, None);
+        let mut s = Sheet::new(None);
+        s.set(Field::Project, "site");
+        assert!(!s.touched);
+        s.set(Field::Repeat, "Some days");
+        assert_eq!((s.repeat.as_str(), s.days.clone()), ("days", vec![1, 3, 5]));
+        s.day(3);
+        s.day(7);
+        assert_eq!(s.days, vec![1, 5, 7]);
+        assert_eq!(s.repeat_name(), "Mon, Fri, Sun");
     }
 }

@@ -5,7 +5,7 @@ use super::say::Say;
 use super::tides::{label, pill};
 use crate::app::{Cx, How, Route, Screen, Theme};
 use crate::kit::{self, Look, Tab};
-use crate::ui::{Mood, Node, Role, col, div, row, text};
+use crate::ui::{Mood, Node, Role, col, div, one, row, stack, text};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -217,19 +217,28 @@ impl FlockScreen {
             kids.push(label(&t, "Board").mt(7.).h(34.));
             let now = cx.now();
             let m = f.board.len();
+            let mut posts = Vec::new();
             for (i, b) in f.board.iter().enumerate() {
                 let who = if b.model_name.is_empty() { b.name.clone() } else { b.model_name.clone() };
                 let sub = format!("{who}, {}", minutes_ago(now, b.at));
-                let row_ = super::tides::row_line(&t, &b.text, &sub, None, i + 1 == m).key(("post", b.seq));
-                let part = f.parts.iter().find(|p| p.id == b.from).and_then(|p| p.session.clone());
-                kids.push(match part {
-                    Some(s) => {
-                        let to = open_session(cx, &s);
-                        row_.role(Role::Button).go(to)
+                let to = f.parts.iter().find(|p| p.id == b.from).and_then(|p| p.session.clone()).map(|s| open_session(cx, &s));
+                let words = b.text.clone();
+                let last = i + 1 == m;
+                let rev = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (&words, &sub, last, to.is_some()).hash(&mut h);
+                    h.finish()
+                };
+                posts.push(one(("post", b.seq), rev, move || {
+                    let r = super::tides::row_line(&t, &words, &sub, None, last);
+                    match &to {
+                        Some(route) => r.role(Role::Button).go(route.clone()),
+                        None => r,
                     }
-                    None => row_,
-                });
+                }));
             }
+            kids.push(stack(0., posts));
         }
         kids
     }
@@ -269,7 +278,8 @@ pub fn say_to(cx: &mut Cx, words: String) {
 
 pub fn start(cx: &mut Cx, goal: String, project: Option<String>) {
     let mut args = json!({"goal": goal, "models": []});
-    if let Some(p) = project {
+    let here = cx.parts.get::<crate::app::Here>().cwd.as_deref().map(|c| crate::view::base(c).to_string());
+    if let Some(p) = project.or(here) {
         args["project"] = json!(p);
     }
     let found = cx.under::<FlockScreen>(|_, cx| {
@@ -316,6 +326,9 @@ impl Screen for FlockScreen {
         if let Some(f) = live.as_ref().filter(|f| running(&f.status)) {
             let id = f.id.clone();
             parts.push(kit::part("stop", "Stop").does(move |cx| cx.present(Stop { id: id.clone() }, How::Sheet)));
+        } else if let Some(f) = live.as_ref().filter(|f| matches!(f.status.as_str(), "merged" | "stopped" | "failed")) {
+            let id = f.id.clone();
+            parts.push(kit::part("trash", "Delete").does(move |cx| cx.present(Delete { id: id.clone() }, How::Sheet)));
         }
         let right = kit::clus(&t, parts);
         let hint = if live.as_ref().is_some_and(|f| running(&f.status)) { "Tell the Flock something" } else { "Give the Flock a goal" };
@@ -401,6 +414,34 @@ impl Screen for Stop {
                 cx.back();
             }));
         kit::sheet(cx, "Stop this Flock?", None, [note, pair])
+    }
+}
+
+pub struct Delete {
+    pub id: String,
+}
+
+impl Screen for Delete {
+    fn view(&mut self, cx: &mut Cx) -> Node {
+        let t = cx.t;
+        let note = text("Its copies of the project and its board are removed. What was merged stays.").font(16., 23.).color(t.muted).pad(0., 18., 16., 18.);
+        let id = self.id.clone();
+        let pair = row()
+            .gap(8.)
+            .px(18.)
+            .child(kit::bt(&t, "Cancel", Look::Fill).grow(0.).basis(140.).does(|cx| cx.back()))
+            .child(kit::bt(&t, "Delete", Look::Bad).does(move |cx| {
+                let key = id.clone();
+                cx.guess("flock.list", &json!({}), |v| {
+                    if let Some(a) = v["flocks"].as_array_mut() {
+                        a.retain(|x| x["id"] != key.as_str());
+                    }
+                });
+                cx.save("flock.delete", json!({"flock": id}));
+                cx.back();
+                cx.under::<FlockScreen>(|s, _| s.id = None);
+            }));
+        kit::sheet(cx, "Delete this Flock?", None, [note, pair])
     }
 }
 

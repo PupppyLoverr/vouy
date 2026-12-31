@@ -4,7 +4,7 @@ use super::live::{self, end, on, same, start, target, with};
 use crate::app::{App, Cx, DARK, How, Route, Screen, Theme};
 use crate::kit;
 use crate::ui::{
-    Color, Mood, Move, Node, Role, center, col, div, eyes, hex, icon, picture, rich, row, shape, span, spinner, text, tile,
+    Color, Mood, Move, Node, Role, center, col, div, eyes, hex, icon, one, picture, rich, row, shape, span, spinner, stack, text, tile,
 };
 
 const RED: Color = hex(0xe5433a);
@@ -175,12 +175,15 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
     } else {
         36.
     };
-    let mut c = col().abs().left(36.).right(36.).top(top + cx.room.top - 47.).items_center().text_center().child(face(cx, call));
+    let short = (cx.room.h - 844.).min(0.);
+    let tight = ask && cx.room.h < 760.;
+    let lift = if tight { 0.35 * top } else { 0. };
+    let mut c = col().abs().left(36.).right(36.).top(top + cx.room.top - 47. + short * 0.5 - lift).items_center().text_center().when(!tight, |n| n.child(face(cx, call)));
     let mut words = col().mt(gap).items_center();
     if everyone && let Some(who) = &call.who {
         let id = who.to_lowercase();
         let tone = if id == "tester" { hex(0xb6cf45) } else { kit::crew_color(&id) };
-        words = words.child(text(who.clone()).font(16., 22.).track(0.).color(tone).mb(6.));
+        words = words.child(text(who.clone()).font(16., 22.).weight(500).track(0.).color(tone).mb(6.));
     }
     let sub: Option<Node> = if call.muted {
         words = words.child(big("You're muted"));
@@ -224,7 +227,7 @@ fn middle(cx: &mut App, t: &Theme, call: &Call) -> Node {
         let who = speaker(call).unwrap_or_default();
         let others: Vec<&str> = ["scout", "maker", "critic", "tester", "writer", "keeper"].into_iter().filter(|m| *m != who).take(5).collect();
         let heads: Vec<Node> = others.into_iter().map(|m| kit::head(cx, m, 42., false).opacity(0.5)).collect();
-        all = all.child(row().abs().left(0.).right(0.).top(540. + cx.room.top - 47.).middle().gap(16.).kids(heads));
+        all = all.child(row().abs().left(0.).right(0.).top(540. + cx.room.top - 47. + short * 0.8).middle().gap(16.).kids(heads));
     }
     all
 }
@@ -233,20 +236,42 @@ fn big_rich(spans: Vec<crate::ui::Span>) -> Node {
     rich(spans).font(21., 30.).weight(500).track(-0.294).balance().text_center()
 }
 
+fn said(w: &str) -> Node {
+    let line = |l: &str| text(l.to_string()).font(17., 26.).balance();
+    if !w.contains('\n') {
+        return line(w).can_pick();
+    }
+    col().can_pick().kids(w.lines().map(line))
+}
+
+fn rev(line: &Line) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    line.hash(&mut h);
+    h.finish()
+}
+
 fn words(t: &Theme, call: &Call, room: f32) -> Node {
-    let mut kids = Vec::new();
-    for l in &call.log {
-        kids.push(match l {
-            Line::You(w) => kit::bubble(t, w.clone()).pl(88.),
-            Line::Did(w) => kit::summary(t, w.clone(), false),
-            Line::Said(w) if w.is_empty() => continue,
-            Line::Said(w) => text(w.clone()).font(17., 26.).pr(60.).can_pick(),
-        });
-    }
-    if kids.is_empty() {
-        kids.push(text("What you say and hear shows here.").font(17., 26.).color(t.muted));
-    }
-    let list = col().gap(18.).kids(kids);
+    let t = *t;
+    let rows: Vec<_> = call
+        .log
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !matches!(l, Line::Said(w) if w.is_empty()))
+        .map(|(i, l)| {
+            let l = l.clone();
+            let gap = if i == 0 { 0. } else { 18. };
+            one(i, rev(&l), move || {
+                let n = match &l {
+                    Line::You(w) => kit::bubble(&t, w.clone()).pl(88.),
+                    Line::Did(w) => kit::summary(&t, w.clone(), false),
+                    Line::Said(w) => said(w),
+                };
+                div().pt(gap).child(n)
+            })
+        })
+        .collect();
+    let list = if rows.is_empty() { text("What you say and hear shows here.").font(17., 26.).color(t.muted) } else { stack(0., rows) };
     col()
         .abs()
         .left(20.)

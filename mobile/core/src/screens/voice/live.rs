@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -35,8 +37,16 @@ pub struct Live {
     pub name: String,
     armed: bool,
     from: usize,
-    done: Vec<i64>,
+    old: Option<HashSet<String>>,
+    done: HashSet<String>,
+    seen: u64,
     task: Option<Arc<Task>>,
+}
+
+impl Live {
+    fn new(call: Call, name: String, task: Option<Arc<Task>>) -> Self {
+        Self { call, name, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, task }
+    }
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
@@ -94,7 +104,7 @@ pub fn start(app: &mut App, to: To) {
         To::Mate(id) => (mate_name(id), None),
         To::Everyone => ("Everyone".into(), None),
     };
-    *live() = Some(Live { call, name, armed: false, from: 0, done: Vec::new(), task });
+    *live() = Some(Live::new(call, name, task));
     app.cmd(Cmd::Call { on: true, speaker: set.speaker });
     app.cmd(Cmd::Awake { on: true });
     run(app, out);
@@ -145,8 +155,10 @@ pub fn run(app: &mut App, out: Vec<Out>) {
             Out::Answer { ask, choice } => {
                 let task = live().as_ref().and_then(|l| l.task.clone());
                 if let Some(t) = task {
-                    app.core.handle().spawn(async move {
-                        let _ = t.answer(ask, choice).await;
+                    app.spawn(t.answer(ask, choice), |app, got| {
+                        if let Err(why) = got {
+                            app.sorry(why.to_string());
+                        }
                     });
                 }
             }
@@ -203,12 +215,12 @@ fn arm(app: &mut App) -> Option<Arc<Task>> {
 }
 
 fn crew_send(app: &mut App, with: &str, text: String) {
-    let n = app.get::<Chat>("crew.chat", json!({"with": with})).data.map_or(0, |c| c.messages.len());
+    let old = app.get::<Chat>("crew.chat", json!({"with": with})).data.map(|c| c.messages.iter().map(|m| m.id.clone()).collect());
     if let Some(l) = live().as_mut()
         && !l.armed
     {
         l.armed = true;
-        l.from = n;
+        l.old = old;
     }
     Cx { app, at: 0 }.save("crew.send", json!({"to": with, "text": text}));
 }
@@ -275,12 +287,34 @@ pub fn close_screen(app: &mut App) {
     }
 }
 
+static WAITING: AtomicBool = AtomicBool::new(false);
+
+fn due() -> bool {
+    let now = ms();
+    let mut g = live();
+    let Some(l) = g.as_mut() else { return false };
+    if now.saturating_sub(l.seen) < 150 {
+        return false;
+    }
+    l.seen = now;
+    true
+}
+
 pub fn tick(app: &mut App) {
     if !on() {
         return;
     }
     let to = live().as_ref().map(|l| l.call.to.clone());
+    let watching = !matches!(to, Some(To::Vouy(None)) | None);
+    let look = watching && due();
+    if watching && !look && !WAITING.swap(true, Ordering::AcqRel) {
+        app.soon(160, |app| {
+            WAITING.store(false, Ordering::Release);
+            app.dirty();
+        });
+    }
     let out = match to {
+        _ if !look => vec![],
         Some(To::Vouy(Some(_))) => watch_task(),
         Some(To::Mate(id)) => watch_crew(app, &id),
         Some(To::Everyone) => watch_crew(app, "everyone"),
@@ -329,13 +363,14 @@ fn watch_task() -> Vec<Out> {
         let n = rows.len();
         for (i, r) in rows.iter().enumerate().skip(last_user) {
             let RowKind::Answer { text, .. } = &r.kind else { continue };
-            if l.done.contains(&r.id) {
+            let key = r.id.to_string();
+            if l.done.contains(&key) {
                 continue;
             }
             let finished = i + 1 < n || !busy;
-            out.extend(l.call.answer(&r.id.to_string(), None, text, finished));
+            out.extend(l.call.answer(&key, None, text, finished));
             if finished {
-                l.done.push(r.id);
+                l.done.insert(key);
             }
         }
     }
@@ -368,17 +403,19 @@ fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
     let doing = chat.answering.first().and_then(|b| b.doing.clone());
     let mut out = Vec::new();
     if l.armed {
-        let from = l.from.min(chat.messages.len());
+        let old = l.old.get_or_insert_with(|| {
+            let mine = chat.messages.iter().rposition(|m| m.from == "you").unwrap_or(chat.messages.len());
+            chat.messages[..mine].iter().map(|m| m.id.clone()).collect()
+        });
+        let fresh: Vec<&Message> = chat.messages.iter().filter(|m| !old.contains(&m.id)).collect();
         let mut lines = Vec::new();
-        for (i, m) in chat.messages.iter().enumerate().skip(from) {
+        for m in fresh {
             if m.from == "you" {
                 lines.push(Line::You(m.text.clone()));
                 continue;
             }
             lines.push(Line::Said(super::speech::plain(&m.text)));
-            let key = i as i64;
-            if !l.done.contains(&key) {
-                l.done.push(key);
+            if l.done.insert(m.id.clone()) {
                 out.extend(l.call.answer(&m.id, Some(&m.name), &m.text, true));
             }
         }
@@ -389,5 +426,5 @@ fn watch_crew(app: &mut App, with: &str) -> Vec<Out> {
 }
 
 pub fn pretend(call: Call, name: &str) {
-    *live() = Some(Live { call, name: name.into(), armed: false, from: 0, done: Vec::new(), task: None });
+    *live() = Some(Live::new(call, name.into(), None));
 }

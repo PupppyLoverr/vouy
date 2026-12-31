@@ -352,7 +352,7 @@ impl App {
         self.dirty();
     }
 
-    fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
+    pub(crate) fn spawn<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Self, T) + Send + 'static) {
         let queue = self.queue.clone();
         self.waiting += 1;
         self.core.handle().spawn(async move {

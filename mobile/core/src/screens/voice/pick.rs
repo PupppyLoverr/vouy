@@ -16,7 +16,7 @@ impl Screen for Pick {
     fn view(&mut self, cx: &mut Cx) -> Node {
         let t = DARK;
         let set = cx.parts.get::<Voice>().clone();
-        let done = center().h(40.).px(16.).round(20.).bg(white(0.14)).role(Role::Button).child(text("Done").font(16., 21.).weight(600)).does(|cx| cx.back());
+        let done = center().h(40.).px(16.).round(20.).bg(white(0.14)).role(Role::Button).child(text("Done").font(16., 24.).weight(600)).does(|cx| cx.back());
         let head = row().pad(14., 18., 8., 18.).child(text("Voice").font(20., 27.).weight(600).track(-0.3).flex1().role(Role::Header)).child(done);
         let mut kids = vec![head];
         for (name, about) in VOICES {
@@ -29,7 +29,7 @@ impl Screen for Pick {
                     .text_size(17.)
                     .role(Role::Button)
                     .picked(on)
-                    .child(text(name).weight(500).w(84.).shrink0())
+                    .child(text(name).weight(500).track(0.).w(84.).shrink0())
                     .child(text(about).text_size(16.).track(0.).color(t.muted).one_line().flex1())
                     .when(on, |n| n.child(icon("check", 21.).color(t.info).mr(-3.)))
                     .does(move |cx| {
