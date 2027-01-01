@@ -46,9 +46,20 @@ fn tapped(urls: &[Option<String>], first: &str, n: f32) -> Option<String> {
     urls.get(n as usize - 1).cloned().flatten()
 }
 
+fn named(pieces: &[Piece], url: &str) -> String {
+    let words: String = pieces.iter().filter(|p| p.link.as_deref() == Some(url)).map(|p| p.text.trim()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    format!("Open {}", if words.is_empty() { url } else { &words })
+}
+
 fn para(t: &Theme, pieces: &[Piece], size: f32, line: f32) -> Node {
-    let n = rich(spans(t, pieces)).font(size, line).can_pick();
-    match links(pieces).first() {
+    let mut n = rich(spans(t, pieces)).font(size, line).can_pick();
+    let all = links(pieces);
+    if all.len() > 1 {
+        for url in all.iter().take(20).cloned() {
+            n = n.also(named(pieces, &url), Arc::new(move |_, cx, _| cx.cmd(Cmd::Visit { url: url.clone() })));
+        }
+    }
+    match all.first() {
         Some(first) => {
             let first = first.clone();
             let urls: Vec<Option<String>> = pieces.iter().filter(|p| !p.text.is_empty()).map(|p| p.link.clone()).collect();
@@ -204,6 +215,19 @@ mod tests {
         let b = blocks("See [a](https://a.x) and [again](https://a.x) or [b](https://b.x)");
         let Block::Text { spans: pieces, .. } = &b[0] else { panic!() };
         assert_eq!(links(pieces), vec!["https://a.x".to_string(), "https://b.x".to_string()]);
+    }
+
+    #[test]
+    fn every_link_can_be_opened_without_touching_it() {
+        let t = crate::app::DARK;
+        let b = blocks("See [the docs](https://a.x) and [the issue](https://b.x)");
+        let Block::Text { spans: pieces, .. } = &b[0] else { panic!() };
+        let n = para(&t, pieces, 17., 24.);
+        assert_eq!(n.more, ["Open the docs", "Open the issue"]);
+        assert_eq!(n.on.iter().filter(|(on, _)| matches!(on, On::More(_))).count(), 2);
+        let b = blocks("See [the docs](https://a.x)");
+        let Block::Text { spans: pieces, .. } = &b[0] else { panic!() };
+        assert!(para(&t, pieces, 17., 24.).more.is_empty(), "one link opens with a plain tap");
     }
 
     #[test]

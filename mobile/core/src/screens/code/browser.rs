@@ -98,6 +98,32 @@ pub fn is_local(url: &str) -> bool {
     ["localhost", "127.0.0.1", "[::1]"].iter().any(|h| host == *h || host.starts_with(&format!("{h}:")) || host.starts_with(&format!("{h}/")))
 }
 
+pub fn port_of(url: &str) -> Option<u16> {
+    let place = short_url(url);
+    let place = place.split(['/', '?', '#']).next().unwrap_or_default().to_string();
+    match place.rsplit_once(':').filter(|(h, _)| !h.contains(':') || h.ends_with(']')) {
+        Some((_, p)) => p.parse().ok(),
+        None => Some(if url.starts_with("https") { 443 } else { 80 }),
+    }
+}
+
+fn open_doors(cx: &mut Cx, server: &str, url: &str, shown: &str) -> Option<String> {
+    if cx.behind || server == crate::demo::ID || ![url, shown].iter().any(|u| is_local(u)) {
+        return None;
+    }
+    let sites = cx.get::<Sites>("sites.list", json!({}));
+    for s in sites.data.iter().flat_map(|d| &d.sites) {
+        let _ = cx.core.door(server, s.port);
+    }
+    if is_local(shown)
+        && let Some(port) = port_of(shown)
+    {
+        let _ = cx.core.door(server, port);
+    }
+    let port = port_of(url).filter(|_| is_local(url))?;
+    cx.core.door(server, port).err()
+}
+
 pub fn short_url(url: &str) -> String {
     let w = url.split_once("://").map_or(url, |(_, r)| r);
     w.trim_end_matches('/').to_string()
@@ -262,6 +288,10 @@ impl Browser {
 }
 
 impl Screen for Browser {
+    fn close(&mut self, cx: &mut Cx) {
+        cx.core.shut_doors();
+    }
+
     fn dark(&self, _: &crate::app::App) -> bool {
         self.night && self.broke.is_none()
     }
@@ -277,11 +307,15 @@ impl Screen for Browser {
         let demo = cx.demo();
         let url = self.first(cx);
         let top_h = cx.room.top + 56.;
+        let shut = url.as_ref().and_then(|u| open_doors(cx, &here, u, &self.shown));
         let page = match &url {
+            Some(_) if shut.is_some() => {
+                let again = row().mt(16.).child(kit::cap(&lt, "Try again", false).say("Try again").does(|cx| cx.dirty()));
+                col().inset(0.).bg(lt.bg).pt(top_h + 40.).px(24. + kit::read_side(cx)).child(text(shut.unwrap_or_default()).font(16., 23.).color(lt.muted)).child(again)
+            }
             Some(u) => {
                 let html = (demo && u.contains("localhost:3000")).then(demo_html);
-                let proxy = if is_local(u) { cx.core.proxy(&here) } else { None };
-                let mut w = look::web_page(u, html, proxy, top_h, 150., false);
+                let mut w = look::web_page(u, html, top_h, 150., false);
                 if let crate::ui::Inside::Leaf(crate::ui::Kind::Web { rev, .. }) = &mut w.inside {
                     *rev = self.rev;
                 }

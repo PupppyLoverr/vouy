@@ -6,7 +6,7 @@ use super::look::{self, face};
 use super::say::{self, Bar, Say, Talks};
 use crate::app::{Cx, How, Route, Screen};
 use crate::kit::{self, Look};
-use crate::ui::{Mood, Node, Phase, Role, center, col, div, icon, input, row, scroll, text};
+use crate::ui::{Mood, Node, Phase, Role, act, center, col, div, icon, input, row, scroll, text};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
@@ -318,6 +318,8 @@ impl Screen for NewTeam {
                 .middle()
                 .say(format!("Move {}", m.name))
                 .child(icon("grip", 20.).color(t.faint))
+                .when(i > 0, |g| g.also("Move up", act(move |s: &mut NewTeam, _, _| moved(&mut s.plan.people, i, -1))))
+                .when(i + 1 < n, |g| g.also("Move down", act(move |s: &mut NewTeam, _, _| moved(&mut s.plan.people, i, 1))))
                 .drag(move |s: &mut NewTeam, _cx, d| match d.phase {
                     Phase::Start | Phase::Move => {
                         s.held = Some(i);

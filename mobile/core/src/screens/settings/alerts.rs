@@ -146,7 +146,7 @@ fn register(app: &mut App, all: bool) {
         });
     }
     let ask = json!({"op": "push.register", "device": id, "token": token, "key": key, "env": if p.sandbox { "sandbox" } else { "production" },
-        "topic": TOPIC, "tz": tz, "name": app.device.clone()});
+        "topic": TOPIC, "tz": tz, "turns": app.coming_turns(), "name": app.device.clone()});
     for s in app.servers().into_iter().filter(|s| !s.demo && s.agreed && (all || !p.said.contains(&s.id))) {
         let mut ask = ask.clone();
         ask["server"] = json!(s.id);

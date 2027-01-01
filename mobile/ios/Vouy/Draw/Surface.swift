@@ -46,6 +46,7 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
     var dark = true
     var swipe = true
     var shown = false
+    weak var asker: UIView?
     var openedAt: CFTimeInterval = 0
     var fresh: Bool { CACurrentMediaTime() - openedAt < 0.3 }
     var pending: Patch?

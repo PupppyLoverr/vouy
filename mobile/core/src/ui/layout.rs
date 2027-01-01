@@ -53,6 +53,10 @@ impl Hasher for Mix {
     }
 }
 
+fn unsaid(label: &str, says: &[String]) -> String {
+    says.iter().map(|s| s.trim()).filter(|s| !s.is_empty() && !label.contains(s)).collect::<Vec<_>>().join(", ")
+}
+
 type Ids<T> = HashMap<u64, T, BuildHasherDefault<Mix>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Enum)]
@@ -514,6 +518,7 @@ impl Pen<'_> {
                 .iter()
                 .map(|s| SwipeView { label: s.label.clone(), color: s.color, shape: s.icon })
                 .collect(),
+            more: node.more.clone(),
         };
         if h > TALL
             && let Kind::Text { .. } = &item.kind
@@ -550,6 +555,14 @@ impl Pen<'_> {
         says.append(&mut below.says);
         out.items.append(&mut below.items);
         out.acts.append(&mut below.acts);
+        if labelled && acts & act::TAP != 0 && node.value.is_empty() {
+            let value = unsaid(&node.label, &says);
+            if !value.is_empty() {
+                let mut full = (*out.items[place]).clone();
+                full.value = value;
+                out.items[place] = Arc::new(full);
+            }
+        }
         if speaks && !says.is_empty() {
             let mut full = (*out.items[place]).clone();
             full.label = says.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
@@ -565,7 +578,8 @@ impl Pen<'_> {
     fn bands(&mut self, plan: &Plan, view: View, item: Item, pad: f32, line: f32, out: &mut Sheet) {
         let Kind::Text { runs, chips, inks, copy } = &item.kind else { return };
         let bare = Item { look: None, on: false, swipes: Vec::new(), parent: item.id, x: 0., ..item.clone() };
-        let holder = Item { kind: Kind::Box, acts: 0, role: Role::default(), label: String::new(), value: String::new(), ..item.clone() };
+        let named = !item.label.is_empty() && item.acts & (act::TAP | act::HOLD) == 0;
+        let holder = Item { kind: Kind::Box, acts: 0, role: if named { item.role } else { Role::default() }, label: if named { item.label.clone() } else { String::new() }, value: String::new(), more: Vec::new(), ..item.clone() };
         out.items.push(Arc::new(holder));
         let inner = View { parent: item.id, x: 0., y: 0., window: view.window.map(|(from, high, more)| (from - item.y, high, more)), down: view.down + item.y, ..view };
         let lines = (BAND / line).floor().max(1.);
@@ -632,6 +646,7 @@ impl Pen<'_> {
             value: String::new(),
             on: false,
             swipes: Vec::new(),
+            more: Vec::new(),
         }));
         kept.pour(view, y, out);
     }
@@ -660,11 +675,14 @@ impl Pen<'_> {
             value: node.value.clone(),
             on: node.picked,
             swipes: Vec::new(),
+            more: node.more.clone(),
         };
         if !node.on.is_empty() {
             out.acts.push((plan.path, node.on.clone()));
             if item.label.is_empty() {
                 item.label = kept.says.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+            } else if item.value.is_empty() {
+                item.value = unsaid(&item.label, &kept.says);
             }
         }
         out.items.push(Arc::new(item));
@@ -895,3 +913,13 @@ impl Canvas {
 
 pub const FACES: usize = Face::MonoMedium as usize + 1;
 pub type Plain = Look;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_labelled_row_still_says_what_it_shows() {
+        let says = ["Aurora".to_string(), " 3 tasks ".into(), String::new(), "2 min ago".into()];
+        assert_eq!(super::unsaid("Open Aurora", &says), "3 tasks, 2 min ago");
+        assert_eq!(super::unsaid("Open Aurora", &says[..1]), "");
+    }
+}

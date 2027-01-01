@@ -80,7 +80,7 @@ fn a_live_server_keeps_every_message() {
     assert_eq!(sent.iter().filter(|m| m.0.contains("second")).count(), 1, "{sent:?}");
     assert!(v.state != TaskState::Working);
 
-    core.on_background();
+    core.on_background(false);
     task.clone().send("SLOW third".into(), vec![]);
     std::thread::sleep(Duration::from_secs(8));
     core.on_foreground();
@@ -92,7 +92,7 @@ fn a_live_server_keeps_every_message() {
     assert_eq!(row.state, TaskState::Idle);
 
     task.clone().unwatch();
-    core.on_background();
+    core.on_background(false);
     let key = vault.get(server.id.clone()).unwrap();
     let mut files = vec![dir.clone()];
     while let Some(f) = files.pop() {

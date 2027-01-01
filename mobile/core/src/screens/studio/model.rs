@@ -595,7 +595,7 @@ impl Model {
     }
 
     fn data(cx: &mut Cx, path: &str) -> Asked<ModelFile> {
-        cx.get("studio.read", args(path))
+        cx.get_once("studio.read", args(path))
     }
 
     fn drag(&mut self, cx: &mut Cx, d: Drag) {

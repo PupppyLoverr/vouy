@@ -2,7 +2,7 @@ mod call;
 mod echo;
 mod fake;
 mod flock;
-mod live;
+pub mod live;
 mod look;
 mod pick;
 mod say;

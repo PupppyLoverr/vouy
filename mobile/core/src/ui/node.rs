@@ -22,6 +22,7 @@ pub enum On {
     Focus,
     Toggle,
     Swipe(u8),
+    More(u8),
     Top,
     End,
     Pull,
@@ -291,6 +292,7 @@ pub struct Node {
     pub value: String,
     pub picked: bool,
     pub swipes: Vec<Swipe>,
+    pub more: Vec<String>,
     pub shift: (f32, f32),
 }
 
@@ -309,6 +311,7 @@ fn blank(display: Display) -> Node {
         value: String::new(),
         picked: false,
         swipes: Vec::new(),
+        more: Vec::new(),
         shift: (0., 0.),
     }
 }
@@ -415,7 +418,7 @@ pub fn spinner(size: f32, color: Color, width: f32) -> Node {
 }
 
 pub fn web(url: impl Into<String>) -> Node {
-    leaf(Kind::Web { url: url.into(), html: None, proxy: None, pass: None, pad_top: 0., pad_bottom: 0., rev: 0, dark: true, pin: None })
+    leaf(Kind::Web { url: url.into(), html: None, pad_top: 0., pad_bottom: 0., rev: 0, dark: true })
 }
 
 pub fn camera(scan: bool, on: bool, light: bool) -> Node {
@@ -1024,6 +1027,12 @@ impl Node {
         let n = self.swipes.len() as u8;
         self.swipes.push(Swipe { label: label.into(), color, icon: shape::icon(icon) });
         self.act(On::Swipe(n), act(move |s: &mut S, cx, _| f(s, cx)))
+    }
+
+    pub fn also(mut self, label: impl Into<String>, f: Act) -> Self {
+        let n = self.more.len() as u8;
+        self.more.push(label.into());
+        self.act(On::More(n), f)
     }
 
     pub fn child(mut self, kid: impl Into<Node>) -> Self {

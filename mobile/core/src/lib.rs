@@ -1,6 +1,7 @@
 pub mod app;
 pub mod core;
 pub mod demo;
+mod door;
 pub mod kit;
 mod link;
 mod safe;

@@ -2,10 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_rustls::client::TlsStream;
@@ -135,7 +136,7 @@ impl ServerCertVerifier for Pinned {
 }
 
 #[allow(deprecated)]
-fn tls(pin: Option<&str>) -> Result<tokio_rustls::TlsConnector, String> {
+pub fn tls(pin: Option<&str>) -> Result<tokio_rustls::TlsConnector, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| e.to_string())?;
     let config = match pin {
@@ -181,6 +182,26 @@ pub async fn open(to: &Address, ask: Value) -> Result<(Line, Value), Refused> {
         }
     };
     timeout(WAIT, work).await.unwrap_or_else(|_| Err(gone()))
+}
+
+pub async fn tunnel(tls: &tokio_rustls::TlsConnector, to: &Address, key: &str, port: u16) -> Option<TlsStream<TcpStream>> {
+    let work = async {
+        let tcp = TcpStream::connect((to.host.as_str(), to.port)).await.ok()?;
+        let _ = tcp.set_nodelay(true);
+        let mut far = tls.connect(ServerName::try_from(to.host.clone()).ok()?, tcp).await.ok()?;
+        let who = STANDARD.encode(format!("vouy:{key}"));
+        far.write_all(format!("CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\nProxy-Authorization: Basic {who}\r\n\r\n").as_bytes()).await.ok()?;
+        far.flush().await.ok()?;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            if head.len() > 8192 {
+                return None;
+            }
+            head.push(far.read_u8().await.ok()?);
+        }
+        head.starts_with(b"HTTP/1.1 200").then_some(far)
+    };
+    timeout(WAIT, work).await.ok().flatten()
 }
 
 pub async fn pair(to: &Address, name: &str) -> Result<String, Refused> {

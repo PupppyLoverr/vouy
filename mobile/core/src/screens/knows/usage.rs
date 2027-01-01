@@ -94,7 +94,7 @@ fn chart(cx: &Cx, s: &Spent) -> Node {
         .map(|(i, d)| {
             let top = i == s.top && d.tokens > 0;
             let h = ((d.tokens as f64 / max) * 100.).round() as f32;
-            let date = kit::date(cx, d.day);
+            let date = kit::date(cx, d.day + kit::DAY / 2);
             let name = if n <= 7 {
                 date.weekday()[..3].to_string()
             } else if i == 0 || i + 1 == n || (n <= 31 && (n - 1 - i).is_multiple_of(7)) {

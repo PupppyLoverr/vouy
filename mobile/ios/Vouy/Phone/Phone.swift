@@ -42,6 +42,7 @@ import UIKit
         switch cmd {
         case .haptic(let tap): haptic(tap)
         case .toast(let text, let bad): toast(text, bad: bad)
+        case .announce(let text): UIAccessibility.post(notification: .announcement, argument: text)
         case .copy(let text): UIPasteboard.general.string = text
         case .share(let text, let url, let path): share(text: text, url: url, path: path)
         case .visit(let url): visit(url)
@@ -123,6 +124,7 @@ import UIKit
     @objc private func back() {
         away = true
         send(.back)
+        send(.woke)
     }
 
     static func turns() -> [ZoneTurn] {

@@ -197,7 +197,7 @@ impl Screen for File {
                     }
                     size = p.size;
                     match &self.shown {
-                        Some((_, path)) if p.mime == "application/pdf" => look::web_page(&format!("file://{path}"), None, None, top_pad, 120., t.dark).inset(0.),
+                        Some((_, path)) if p.mime == "application/pdf" => look::web_page(&format!("file://{path}"), None, top_pad, 120., t.dark).inset(0.),
                         Some((_, path)) => scroll()
                             .inset(0.)
                             .scrolls(|s| {

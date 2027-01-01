@@ -1,7 +1,7 @@
 mod ask;
 mod device;
 mod draft;
-mod hear;
+pub(crate) mod hear;
 mod panes;
 mod part;
 mod route;
@@ -157,8 +157,10 @@ pub struct App {
     on: Option<String>,
     zone: i32,
     turns: Vec<ZoneTurn>,
+    pub behind: bool,
     resting: Option<u32>,
     hearing: hear::Hearing,
+    told: Option<(String, std::time::Instant)>,
     pub parts: Parts,
     pub drafts: HashMap<String, Draft>,
     pub cache: PathBuf,
@@ -231,8 +233,10 @@ impl App {
             on: None,
             zone: 0,
             turns: Vec::new(),
+            behind: false,
             resting: None,
             hearing: hear::Hearing::default(),
+            told: None,
             later: Vec::new(),
             parts: Parts::open(PathBuf::from(dir).join("app.json")),
             drafts: HashMap::new(),
@@ -344,6 +348,21 @@ impl App {
         }
         let past = self.turns.iter().rev().find(|t| t.at <= at).map(|t| t.after);
         past.or_else(|| self.turns.first().map(|t| t.before)).unwrap_or(self.zone).into()
+    }
+
+    pub fn coming_turns(&self) -> Vec<(i64, i64)> {
+        let now = self.now();
+        self.turns.iter().filter(|t| t.at > now).map(|t| (t.at, i64::from(t.after) / 60)).collect()
+    }
+
+    pub fn announce(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        let at = std::time::Instant::now();
+        if self.told.as_ref().is_some_and(|(was, when)| *was == text && at - *when < Duration::from_secs(5)) {
+            return;
+        }
+        self.told = Some((text.clone(), at));
+        self.cmd(Cmd::Announce { text });
     }
 
     pub fn demo(&self) -> bool {
@@ -460,6 +479,22 @@ impl App {
         }
         let key = ask::name(server, op, &args);
         let (asked, wants) = self.answers.read(&key, now());
+        self.fetch(server, op, args, key, wants);
+        asked
+    }
+
+    pub fn get_once<T: DeserializeOwned + Send + Sync + 'static>(&mut self, op: &str, args: Value) -> Asked<T> {
+        let server = self.here();
+        if server.is_empty() {
+            return self.get_at(&server, op, args);
+        }
+        let key = ask::name(&server, op, &args);
+        let (asked, wants) = self.answers.read_once(&key, now());
+        self.fetch(&server, op, args, key, wants);
+        asked
+    }
+
+    fn fetch(&mut self, server: &str, op: &str, args: Value, key: String, wants: bool) {
         if wants {
             let (queue, wait, late) = (self.queue.clone(), key.clone(), ask::SLOW + Duration::from_millis(500));
             self.core.handle().spawn(async move {
@@ -472,13 +507,14 @@ impl App {
             });
             let work = self.core.call(server, with_op(args, op));
             self.spawn(work, move |app, got| {
+                let why = got.as_ref().err().filter(|_| app.answers.empty(&key)).cloned();
                 let changed = app.answers.store(&key, got, now());
                 if changed {
                     app.dirty();
+                    why.into_iter().for_each(|w| app.announce(w));
                 }
             });
         }
-        asked
     }
 
     pub fn guess(&mut self, op: &str, args: &Value, change: impl FnOnce(&mut Value)) {
@@ -652,7 +688,10 @@ impl App {
     fn drop_one(&mut self, id: u32) {
         self.stack.retain(|s| *s != id);
         match self.surfaces.remove(&id) {
-            Some(mut s) => self.on_server(s.server.take(), |app| s.screen.close(&mut Cx { app, at: id })),
+            Some(mut s) => self.on_server(s.server.take(), |app| {
+                s.screen.close(&mut Cx { app, at: id });
+                crate::screens::write::left(app, id);
+            }),
             None => _ = self.gone.insert(id),
         }
         self.dirty();
@@ -819,6 +858,7 @@ impl App {
             }
             Event::Woke => crate::screens::outside::woke(self),
             Event::Front => {
+                self.behind = false;
                 self.core.on_foreground();
                 crate::screens::heard(&Event::Front, self);
                 crate::screens::outside::front(self, true);
@@ -828,7 +868,12 @@ impl App {
                 crate::screens::heard(&Event::Back, self);
                 crate::screens::outside::front(self, false);
                 self.each(&Event::Back);
-                self.core.on_background();
+                self.behind = true;
+                let call = crate::screens::calling();
+                self.core.on_background(call);
+                if call {
+                    crate::screens::unseen(self);
+                }
             }
             Event::Did { surface, item, what } => self.did(surface, item, what),
             Event::Peek { surface } => {
@@ -883,6 +928,7 @@ impl App {
             }
             Did::Hold => On::Hold,
             Did::Swipe { n } => On::Swipe(n),
+            Did::More { n } => On::More(n),
             Did::Drag { drag } => {
                 said.drag = drag;
                 On::Drag

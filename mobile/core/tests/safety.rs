@@ -177,7 +177,7 @@ impl Host for Holder {
 }
 
 #[test]
-fn the_server_key_goes_only_to_the_pinned_server_over_tls() {
+fn a_page_never_gets_the_server_key() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("vouy-safety-{}-proxy", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -188,26 +188,19 @@ fn the_server_key_goes_only_to_the_pinned_server_over_tls() {
     let room = Room { w: 390., h: 844., top: 47., bottom: 34., ..Default::default() };
     app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: None });
     assert_eq!(app.servers().len(), 1);
-    app.open(Route::Browser(Some("http://localhost:3000/".into())));
+    app.open(Route::Browser(Some("http://localhost:39417/".into())));
     let mut cmds = app.settle(Duration::from_millis(200));
     cmds.extend(app.settle(Duration::from_millis(100)));
-    let webs: Vec<_> = app
-        .top_canvas()
-        .map(|c| c.list().into_iter().filter_map(|i| if let vouy_mobile::ui::Kind::Web { url, html, proxy, pass, pin, .. } = &i.kind { Some((format!("{url} {html:?}"), proxy.clone(), pass.clone(), pin.clone())) } else { None }).collect())
-        .unwrap_or_default();
-    assert!(!webs.is_empty(), "no page");
-    for (page, proxy, pass, pin) in &webs {
-        assert!(!page.contains(KEY), "{page}");
-        assert_eq!((proxy.as_deref(), pass.as_deref(), pin.as_deref()), (Some("127.0.0.1:9"), Some(KEY), Some("abc")));
-    }
-    for cmd in &cmds {
-        let said = format!("{cmd:?}");
-        assert!(said.matches(KEY).count() <= said.matches("pin: Some(\"abc\")").count(), "{said}");
+    let pages: Vec<String> = app.top_canvas().map(|c| c.list().into_iter().filter(|i| matches!(i.kind, vouy_mobile::ui::Kind::Web { .. })).map(|i| format!("{i:?}")).collect()).unwrap_or_default();
+    assert!(!pages.is_empty(), "no page");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", 39_417)).is_ok(), "no door");
+    for said in pages.iter().cloned().chain(cmds.iter().map(|c| format!("{c:?}"))) {
+        assert!(!said.contains(KEY), "{said}");
     }
     let host = include_str!("../../ios/Vouy/Draw/Web.swift");
-    assert_eq!(host.matches("ProxyConfiguration(").count(), 1);
-    assert!(host.contains("ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: WebItem.tls(pin: pin))"));
-    assert!(host.contains("sec_protocol_options_set_verify_block"));
+    assert!(!host.contains("ProxyConfiguration"));
+    app.event(Event::Back);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", 39_417)).is_err(), "a door stayed open");
 }
 
 #[test]
@@ -274,4 +267,26 @@ fn the_mic_in_a_search_stops_when_the_screen_closes() {
     assert!(app.press("Back"), "{}", words(&app));
     let cmds = app.settle(Duration::from_millis(100));
     assert!(listen(&cmds, false), "the mic kept listening after Memory closed");
+}
+
+#[test]
+fn dictation_ends_when_the_app_leaves_and_when_the_page_closes() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = start("dictate-ends", "{}");
+    app.core.start_demo();
+    app.open(Route::Home);
+    app.settle(Duration::from_millis(200));
+    let listen = |cmds: &[Cmd], on: bool| cmds.iter().any(|c| matches!(c, Cmd::Listen { on: o } if *o == on));
+    for (words, leave) in [("fix the footer", true), ("then the header", false)] {
+        assert!(app.press("Dictate"));
+        assert!(listen(&app.settle(Duration::from_millis(200)), true));
+        app.event(Event::Heard { text: words.into(), done: false });
+        let surface = app.at_top().expect("a screen");
+        let mut cmds = app.event(if leave { Event::Back } else { Event::Gone { surface } });
+        cmds.extend(app.settle(Duration::from_millis(100)));
+        assert!(listen(&cmds, false), "{cmds:?}");
+        assert!(app.draft("new").text.contains(words), "{:?}", app.draft("new").text);
+        app.event(Event::Front);
+        app.settle(Duration::from_millis(100));
+    }
 }

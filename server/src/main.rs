@@ -260,8 +260,8 @@ impl Config {
     }
 }
 
-fn link(config: &Config, gate: &Gate) -> Result<String, String> {
-    let code = gate.new_code()?;
+fn link(config: &Config, gate: &Gate, member: &str) -> Result<String, String> {
+    let code = gate.code_for(member)?;
     let host = config.host.clone().unwrap_or_else(|| "YOUR-SERVER".into());
     if config.proxied {
         return Ok(format!("vouy://{host}/?code={code}"));
@@ -277,14 +277,12 @@ fn link(config: &Config, gate: &Gate) -> Result<String, String> {
 }
 
 fn new_code(server: &Server, who: &WsIdentity) -> Result<Value, String> {
-    let may = match who {
-        WsIdentity::GateKey(_) => true,
-        WsIdentity::OrgUser(u) => server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled && m.role == "admin"),
+    let member = match who {
+        WsIdentity::GateKey(_) => "",
+        WsIdentity::OrgUser(u) if server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled && m.role == "admin") => u.id.as_str(),
+        WsIdentity::OrgUser(_) => return Err("Only an admin of this server can connect another device.".into()),
     };
-    if !may {
-        return Err("Only an admin of this server can connect another device.".into());
-    }
-    Ok(json!({"code": server.gate.new_code()?}))
+    Ok(json!({"code": server.gate.code_for(member)?}))
 }
 
 fn cells(link: &str) -> Option<(usize, Vec<bool>)> {
@@ -313,7 +311,7 @@ fn drawn(link: &str) -> Option<String> {
 }
 
 fn show_link(config: &Config, gate: &Gate) -> Result<(), String> {
-    let link = link(config, gate)?;
+    let link = link(config, gate, "")?;
     println!("\nConnect the Vouy app: Settings, General, Your servers. Paste this link. It works once, for one hour.\n\n  {link}\n");
     if config.host.is_none() {
         println!("Put your server's address in place of YOUR-SERVER, or set VOUY_HOST to it.\n");
@@ -874,7 +872,7 @@ async fn handle_http(server: Arc<Server>, req: HttpRequest) -> HttpResponse {
             match server.org.apply_setup(sub, false) {
                 Ok((token, broadcast)) => {
                     let _ = server.org_tx.send(broadcast.clone());
-                    let connect_link = link(&server.config, &server.gate).unwrap_or_default();
+                    let connect_link = link(&server.config, &server.gate, "").unwrap_or_default();
                     let snap = server.org.snapshot();
                     let admin_base = if snap.public_url.is_empty() { origin.clone() } else { snap.public_url.clone() };
                     let cookie = session_cookie_header(&server.config, &req.headers, &token, org::SESSION_TTL_SECS);
@@ -988,8 +986,14 @@ async fn handle_http(server: Arc<Server>, req: HttpRequest) -> HttpResponse {
                 return HttpResponse::json(401, json!({"ok": false, "error": "Not authenticated."}));
             };
             let snap = server.org.snapshot();
-            if token.starts_with("vs1.") {
-                match server.org.verify_session_token(&token) {
+            let member = server.gate.knows(&token) && !matches!(server.gate.device_member(&token), Ok(None));
+            if token.starts_with("vs1.") || member {
+                let user = if member {
+                    server.gate.device_member(&token).map_err(|e| ApiError::new(401, e)).and_then(|id| server.org.member_by_id(&id.unwrap_or_default()))
+                } else {
+                    server.org.verify_session_token(&token)
+                };
+                match user {
                     Ok(user) => HttpResponse::json(
                         200,
                         json!({
@@ -1112,10 +1116,11 @@ async fn handle_http(server: Arc<Server>, req: HttpRequest) -> HttpResponse {
             }
         }
         ("POST", "/api/admin/link") => {
-            if let Err(e) = require_admin(&server, &req) {
-                return HttpResponse::from_api_err(e);
-            }
-            match link(&server.config, &server.gate) {
+            let admin = match require_admin(&server, &req) {
+                Ok(u) => u,
+                Err(e) => return HttpResponse::from_api_err(e),
+            };
+            match link(&server.config, &server.gate, &admin.id) {
                 Ok(url) => {
                     let (size, path) = outline(&url).unwrap_or_default();
                     HttpResponse::json(200, json!({"ok": true, "link": url, "code": {"size": size, "path": path}}))
@@ -1148,8 +1153,7 @@ impl WsIdentity {
                 if broadcast.revoked_emails.iter().any(|e| e.eq_ignore_ascii_case(&u.email)) {
                     return true;
                 }
-                let snap = server.org.snapshot();
-                !snap.members.iter().any(|m| m.id == u.id && m.enabled)
+                !self.still_valid(server)
             }
         }
     }
@@ -1157,12 +1161,7 @@ impl WsIdentity {
     fn still_valid(&self, server: &Server) -> bool {
         match self {
             Self::GateKey(k) => server.gate.knows(k),
-            Self::OrgUser(u) => server
-                .org
-                .snapshot()
-                .members
-                .iter()
-                .any(|m| m.id == u.id && m.enabled),
+            Self::OrgUser(u) => u.gate.as_ref().is_none_or(|k| server.gate.knows(k)) && server.org.snapshot().members.iter().any(|m| m.id == u.id && m.enabled),
         }
     }
 }
@@ -1176,7 +1175,10 @@ fn authenticate_ws_credential(server: &Server, cred: &str) -> Result<WsIdentity,
         let user = server.org.verify_session_token(cred).map_err(|e| e.message)?;
         Ok(WsIdentity::OrgUser(user))
     } else if server.gate.knows(cred) {
-        Ok(WsIdentity::GateKey(cred.to_string()))
+        match server.gate.device_member(cred)? {
+            Some(id) => server.org.member_by_id(&id).map(|u| WsIdentity::OrgUser(AuthenticatedUser { gate: Some(cred.to_string()), ..u })).map_err(|e| e.message),
+            None => Ok(WsIdentity::GateKey(cred.to_string())),
+        }
     } else {
         Err("This server doesn't know your app. Connect again with a new link or sign in with Google.".into())
     }
@@ -1864,6 +1866,10 @@ mod tests {
         // 7. Built-in /admin HTML page serves cleanly.
         let (st, made) = http_req(addr, "POST", "/api/admin/link", Some(&admin_token), Some(json!({}))).await;
         assert!(st == 200 && made.contains("\"path\":\"M"));
+        let made: Value = serde_json::from_str(&made).unwrap();
+        let code = made["link"].as_str().and_then(|l| l.split("code=").nth(1)).and_then(|c| c.split('&').next()).unwrap().to_string();
+        let phone = server.gate.pair(&code, "Phone from the admin page").unwrap();
+        assert!(matches!(authenticate_ws_credential(&server, &phone), Ok(WsIdentity::OrgUser(u)) if u.role == "admin"), "the admin page pairs a phone as the admin, never as the owner");
         let (st, admin_html) = http_req(addr, "GET", "/admin", None, None).await;
         assert_eq!(st, 200);
         assert!(admin_html.contains("#0A0A0A"));
@@ -1916,7 +1922,28 @@ mod tests {
             u.id = if role == "admin" { u.id } else { "someone-else".into() };
             WsIdentity::OrgUser(u)
         };
-        assert!(new_code(&server, &member("admin")).is_ok() && new_code(&server, &member("member")).is_err());
+        assert!(new_code(&server, &member("member")).is_err());
+
+        let boss = server.org.verify_session_token(&admin_token).unwrap();
+        let code = new_code(&server, &member("admin")).unwrap()["code"].as_str().unwrap().to_string();
+        let phone = server.gate.pair(&code, "Admin's phone").unwrap();
+        let signed_in = authenticate_ws_credential(&server, &phone).unwrap();
+        assert!(matches!(&signed_in, WsIdentity::OrgUser(u) if u.id == boss.id), "a member's code never opens the owner's side");
+        let owner = server.gate.pair(&server.gate.new_code().unwrap(), "Owner's phone").unwrap();
+        assert!(matches!(authenticate_ws_credential(&server, &owner), Ok(WsIdentity::GateKey(_))));
+
+        let spare = server.org.snapshot().members.iter().find(|m| m.role != "admin").unwrap().id.clone();
+        server.org.delete_member(&spare).unwrap();
+        let (added, _) = server.org.add_member("second@example.com", Some("Second"), Some("admin")).unwrap();
+        let second = server.gate.pair(&server.gate.code_for(&added.id).unwrap(), "Second phone").unwrap();
+        let who = authenticate_ws_credential(&server, &second).unwrap();
+        assert!(who.still_valid(&server));
+        let lost = server.gate.pair(&server.gate.code_for(&added.id).unwrap(), "Lost phone").unwrap();
+        let gone = authenticate_ws_credential(&server, &lost).unwrap();
+        assert!(gone.still_valid(&server) && server.gate.leave(&lost));
+        assert!(!gone.still_valid(&server) && who.still_valid(&server), "taking one phone off the list closes only that phone");
+        server.org.delete_member(&added.id).unwrap();
+        assert!(!who.still_valid(&server) && authenticate_ws_credential(&server, &second).is_err(), "a removed member's phone is shut out");
 
         let _ = std::fs::remove_dir_all(dir);
     }

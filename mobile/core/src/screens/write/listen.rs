@@ -4,6 +4,7 @@ use crate::app::{App, Cmd, Cx, Event, Need};
 
 #[derive(Clone, Default)]
 struct Ear {
+    at: u32,
     key: String,
     base: String,
     last: String,
@@ -49,7 +50,7 @@ pub fn state(key: &str) -> Option<(String, String)> {
 
 pub fn start(cx: &mut Cx, key: &str) {
     let base = cx.draft(key).text.clone();
-    *ear() = Some(Ear { key: key.into(), base, ..Default::default() });
+    *ear() = Some(Ear { at: cx.at, key: key.into(), base, ..Default::default() });
     cx.blur();
     cx.tap(crate::app::Tap::Light);
     cx.cmd(Cmd::Listen { on: true });
@@ -79,7 +80,7 @@ pub fn reset() {
 }
 
 pub fn pretend(key: &str, heard: &str, sure: usize) {
-    *ear() = Some(Ear { key: key.into(), base: String::new(), last: heard.into(), sure, done: false });
+    *ear() = Some(Ear { at: 0, key: key.into(), base: String::new(), last: heard.into(), sure, done: false });
 }
 
 pub fn listening() -> bool {
@@ -99,6 +100,12 @@ pub fn heard(event: &Event, app: &mut App) {
             ear.last = text.clone();
             ear.done = *done;
         }
+        Event::Back => {
+            let gone = e.take();
+            drop(e);
+            keep(app, gone);
+            app.cmd(Cmd::Listen { on: false });
+        }
         Event::HeardError { reason } => {
             let why = reason.clone();
             let gone = e.take();
@@ -115,6 +122,18 @@ pub fn heard(event: &Event, app: &mut App) {
         _ => return,
     }
     app.dirty();
+}
+
+pub fn left(app: &mut App, at: u32) {
+    let gone = {
+        let mut e = ear();
+        if e.as_ref().is_none_or(|e| e.at != at) {
+            return;
+        }
+        e.take()
+    };
+    keep(app, gone);
+    app.cmd(Cmd::Listen { on: false });
 }
 
 fn keep(app: &mut App, gone: Option<Ear>) {

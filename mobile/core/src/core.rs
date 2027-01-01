@@ -95,6 +95,8 @@ pub struct ServerView {
     pub trouble: Option<String>,
 }
 
+pub type Stamp = (u64, usize, TaskState, Vec<String>, Option<String>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TaskState {
     Idle,
@@ -295,6 +297,7 @@ struct Inner {
     away: Mutex<bool>,
     rt: tokio::runtime::Handle,
     calls: Mutex<Vec<String>>,
+    doors: Mutex<crate::door::Doors>,
 }
 
 pub struct Core {
@@ -1287,6 +1290,11 @@ impl Task {
         let _ = self.server.send(json!({"op": "leave", "run": run}), Waits::Reply(tx));
     }
 
+    pub fn stamp(&self) -> Stamp {
+        let d = lock(&self.data);
+        (d.session.rev, d.session.items.len(), d.state, d.asks.keys().cloned().collect(), d.session.recovery.clone().or_else(|| d.note.clone()))
+    }
+
     pub fn view(&self, since: u64) -> TaskView {
         let mut guard = lock(&self.data);
         let d = &mut *guard;
@@ -1497,10 +1505,31 @@ impl Task {
 }
 
 impl Core {
-    pub fn proxy(&self, server: &str) -> Option<(String, String, Option<String>)> {
-        let saved = lock(&self.inner.server(server)?.saved).clone();
-        let to = Address::read(&saved.url).ok()?;
-        Some((to.place(), self.inner.vault.get(saved.id)?, to.pin))
+    pub fn door(&self, server: &str, port: u16) -> Result<u16, String> {
+        self.door_at(server, port, port)
+    }
+
+    pub fn door_at(&self, server: &str, port: u16, at: u16) -> Result<u16, String> {
+        let mut doors = lock(&self.inner.doors);
+        let name = (server.to_string(), port);
+        if let Some(d) = doors.get(&name) {
+            return Ok(d.at);
+        }
+        doors.retain(|(s, p), _| s == server || *p != port);
+        let (inner, id) = (Arc::downgrade(&self.inner), server.to_string());
+        let ask = move || {
+            let inner = inner.upgrade()?;
+            let saved = lock(&inner.server(&id)?.saved).clone();
+            Some((Address::read(&saved.url).ok()?, inner.vault.get(saved.id)?))
+        };
+        let door = crate::door::open(&self.inner.rt, port, at, Arc::new(ask))?;
+        let at = door.at;
+        doors.insert(name, door);
+        Ok(at)
+    }
+
+    pub fn shut_doors(&self) {
+        lock(&self.inner.doors).clear();
     }
 
     pub fn new(dir: String, vault: Arc<dyn KeyVault>, listener: Arc<dyn CoreListener>) -> CoreResult<Arc<Self>> {
@@ -1508,7 +1537,7 @@ impl Core {
         std::fs::create_dir_all(dir.join("tasks")).map_err(|e| e.to_string())?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vouy").build().map_err(|e| e.to_string())?;
         let told = Arc::new(Told { ears: listener, rev: AtomicU64::new(1) });
-        let inner = Arc::new(Inner { dir, vault, listener: told.clone(), servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default() });
+        let inner = Arc::new(Inner { dir, vault, listener: told.clone(), servers: Mutex::default(), tasks: Mutex::default(), away: Mutex::new(false), rt: rt.handle().clone(), calls: Mutex::default(), doors: Mutex::default() });
         for saved in read::<Vec<Saved>>(&inner.dir.join("servers.json")).unwrap_or_default() {
             let shelf = read(&inner.dir.join(format!("shelf-{}.json", saved.id))).unwrap_or_default();
             let server = Server::new(saved, shelf);
@@ -1649,6 +1678,7 @@ impl Core {
             play_day(None, false);
         }
         *lock(&server.gone) = true;
+        lock(&self.inner.doors).retain(|(s, _), _| *s != id);
         server.hang_up.notify_one();
         server.wake.notify_one();
         lock(&self.inner.servers).retain(|s| !Arc::ptr_eq(s, &server));
@@ -1806,8 +1836,9 @@ impl Core {
         }
     }
 
-    pub fn on_background(&self) {
-        *lock(&self.inner.away) = true;
+    pub fn on_background(&self, stay: bool) {
+        *lock(&self.inner.away) = !stay;
+        self.shut_doors();
         let tasks: Vec<Arc<Task>> = lock(&self.inner.tasks).values().cloned().collect();
         for t in tasks.iter().filter(|t| lock(&t.data).watched > 0) {
             t.save();
@@ -1815,7 +1846,7 @@ impl Core {
         let servers = lock(&self.inner.servers).clone();
         for s in servers {
             self.inner.save_shelf(&s);
-            if s.id() != demo::ID && s.online() && !s.busy() {
+            if !stay && s.id() != demo::ID && s.online() && !s.busy() {
                 s.hang_up.notify_one();
             }
         }
@@ -1887,18 +1918,6 @@ mod tests {
         fn news(&self, _: String, _: String) {}
     }
 
-    struct Kept;
-
-    impl KeyVault for Kept {
-        fn get(&self, _: String) -> Option<String> {
-            Some("k".into())
-        }
-        fn set(&self, _: String, _: String) -> bool {
-            true
-        }
-        fn remove(&self, _: String) {}
-    }
-
     #[test]
     fn a_busy_server_is_asked_again_and_other_refusals_are_not() {
         let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
@@ -1918,19 +1937,6 @@ mod tests {
     }
 
     #[test]
-    fn the_page_proxy_carries_the_pinned_certificate() {
-        let dir = std::env::temp_dir().join(format!("vouy-pin-{}", random()));
-        let core = Core::new(dir.to_string_lossy().into(), Arc::new(Kept), Arc::new(Nobody)).unwrap();
-        for (id, url) in [("mac", "vouy://10.0.0.2:7332/?pin=abc"), ("far", "https://far.example/#token=t")] {
-            let saved = Saved { id: id.into(), url: url.into(), name: "Mac".into(), provider: None, agreed: true };
-            lock(&core.inner.servers).push(Server::new(saved, Shelf::default()));
-        }
-        assert_eq!(core.proxy("mac"), Some(("10.0.0.2:7332".into(), "k".into(), Some("abc".into()))));
-        assert_eq!(core.proxy("far"), Some(("far.example:443".into(), "k".into(), None)));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
     fn a_removed_server_leaves_nothing_behind_on_the_phone() {
         let dir = std::env::temp_dir().join(format!("vouy-gone-{}", random()));
         let core = Core::new(dir.to_string_lossy().into(), Arc::new(Nobody), Arc::new(Nobody)).unwrap();
@@ -1943,7 +1949,7 @@ mod tests {
         lock(&task.data).session.queue("private words", 0, "k");
         core.remove_server("far".into());
         task.clone().unwatch();
-        core.on_background();
+        core.on_background(false);
         core.inner.save_shelf(&server);
         let left: Vec<_> = walk(&dir).into_iter().filter(|f| std::fs::read_to_string(f).unwrap_or_default().contains("private words") || f.to_string_lossy().contains("shelf-far")).collect();
         assert!(left.is_empty(), "{left:?}");

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::call::{Ask, Call, Line, Out, Phase, QUIET, To};
 use crate::app::{App, Cmd, Event, Need, Part, Route};
-use crate::core::{Task, TaskState};
+use crate::core::{Task, TaskState, TaskView};
 use crate::view::{Row, RowKind, StepIcon};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -43,12 +43,14 @@ pub struct Live {
     seen: u64,
     told: HashSet<String>,
     task: Option<Arc<Task>>,
+    drawn: Option<(crate::core::Stamp, Arc<TaskView>)>,
+    moved: u64,
     pub look: super::look::Look,
 }
 
 impl Live {
     fn new(call: Call, name: String, server: String, task: Option<Arc<Task>>) -> Self {
-        Self { call, name, server, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, told: HashSet::new(), task, look: super::look::Look::default() }
+        Self { call, name, server, armed: false, from: 0, old: None, done: HashSet::new(), seen: 0, told: HashSet::new(), task, drawn: None, moved: ms(), look: super::look::Look::default() }
     }
 }
 
@@ -133,10 +135,36 @@ pub fn end(app: &mut App) {
     run(app, out);
     app.cmd(Cmd::Call { on: false, speaker: false });
     app.cmd(Cmd::Awake { on: false });
+    if app.behind {
+        app.core.on_background(false);
+    }
     app.dirty();
 }
 
+const FORGOTTEN: u64 = 5 * 60_000;
+
+fn forgotten(quiet: u64, phase: Phase, busy: bool) -> bool {
+    quiet >= FORGOTTEN && phase == Phase::Listening && !busy
+}
+
+pub fn unseen(app: &mut App) {
+    app.soon(30_000, |app| {
+        if !app.behind || !on() {
+            return;
+        }
+        let left = live().as_ref().is_some_and(|l| forgotten(ms().saturating_sub(l.moved), l.call.phase, l.call.busy));
+        if left { end(app) } else { unseen(app) }
+    });
+}
+
 pub fn with(app: &mut App, f: impl FnOnce(&mut Call) -> Vec<Out>) {
+    if let Some(l) = live().as_mut() {
+        l.moved = ms();
+    }
+    quietly(app, f);
+}
+
+fn quietly(app: &mut App, f: impl FnOnce(&mut Call) -> Vec<Out>) {
     let out = {
         let mut g = live();
         let Some(l) = g.as_mut() else { return };
@@ -300,7 +328,12 @@ pub fn heard(event: &Event, app: &mut App) {
     match event {
         Event::Heard { text, done } => {
             let mut again = false;
-            with(app, |c| {
+            if !text.trim().is_empty()
+                && let Some(l) = live().as_mut()
+            {
+                l.moved = ms();
+            }
+            quietly(app, |c| {
                 let out = c.heard(text, *done, ms());
                 again = *done && c.listens() && !out.contains(&Out::Listen(true));
                 out
@@ -328,7 +361,7 @@ pub fn heard(event: &Event, app: &mut App) {
 fn listen_again(app: &mut App) {
     app.soon(600, |app| {
         if live().as_ref().is_some_and(|l| l.call.listens()) {
-            with(app, Call::again);
+            quietly(app, Call::again);
         }
     });
 }
@@ -395,7 +428,16 @@ fn watch_task() -> Vec<Out> {
     let mut g = live();
     let Some(l) = g.as_mut() else { return vec![] };
     let Some(task) = l.task.clone() else { return vec![] };
-    let v = task.view(0);
+    let stamp = task.stamp();
+    let v = match &l.drawn {
+        Some((was, v)) if *was == stamp => v.clone(),
+        _ => {
+            let v = Arc::new(task.view(0));
+            l.moved = ms();
+            l.drawn = Some((stamp, v.clone()));
+            v
+        }
+    };
     let busy = v.state == TaskState::Working;
     let rows = &v.changed;
     let start = if l.armed { l.from.min(rows.len()) } else { rows.len() };
@@ -529,6 +571,16 @@ mod tests {
 
     fn c(id: &str, kind: &str) -> AskChoice {
         AskChoice { id: id.into(), name: String::new(), kind: kind.into() }
+    }
+
+    #[test]
+    fn a_call_nobody_uses_ends_in_the_background() {
+        use super::{FORGOTTEN, forgotten};
+        use crate::screens::voice::call::Phase;
+        assert!(forgotten(FORGOTTEN, Phase::Listening, false));
+        assert!(!forgotten(FORGOTTEN - 1, Phase::Listening, false));
+        assert!(!forgotten(FORGOTTEN, Phase::Listening, true));
+        assert!(!forgotten(FORGOTTEN, Phase::Speaking, false));
     }
 
     #[test]

@@ -454,11 +454,13 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         s.dark = dark
         s.swipe = swipe
         s.shown = true
+        s.asker = UIAccessibility.focusedElement(using: .notificationVoiceOver) as? UIView
         s.openedAt = CACurrentMediaTime()
         stack.append(id)
         deck.view.bringSubviewToFront(s.view)
         s.view.frame = deck.view.bounds
         s.view.isHidden = false
+        s.view.accessibilityElementsHidden = false
         s.view.accessibilityViewIsModal = how.over
         if how.over && s.backdrop == nil {
             let t = UITapGestureRecognizer(target: s.view, action: #selector(SurfaceView.backdropTapped))
@@ -572,6 +574,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         let wasTop = stack.last == id
         stack.removeAll { $0 == id }
         let shown = !s.view.isHidden
+        s.view.accessibilityViewIsModal = false
+        s.view.accessibilityElementsHidden = true
         if wasTop && shown && !still {
             let now = visible(chain).compactMap { surfaces[$0] }
             for n in now { n.view.isHidden = false }
@@ -603,7 +607,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         deck.setNeedsStatusBarAppearanceUpdate()
         topScrolls()
         if user { tell(.gone(surface: id)) }
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        let back = s.asker?.window == nil ? nil : s.asker
+        UIAccessibility.post(notification: .screenChanged, argument: back)
     }
 
     func drop(_ s: Surface) {

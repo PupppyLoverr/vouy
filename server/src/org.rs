@@ -408,6 +408,7 @@ pub struct AuthenticatedUser {
     pub name: String,
     pub role: String,
     pub enabled: bool,
+    pub gate: Option<String>,
 }
 
 impl AuthenticatedUser {
@@ -1030,7 +1031,17 @@ impl OrgStore {
             name: member.name.clone(),
             role: member.role.clone(),
             enabled: member.enabled,
+            gate: None,
         })
+    }
+
+    pub fn member_by_id(&self, id: &str) -> Result<AuthenticatedUser, ApiError> {
+        let guard = self.state.lock().map_err(|_| ApiError::new(500, "State lock error"))?;
+        let member = guard.members.iter().find(|m| m.id == id).ok_or_else(|| ApiError::new(401, "Member no longer exists in this organization."))?;
+        if !member.enabled {
+            return Err(ApiError::new(403, "Account disabled by organization admin."));
+        }
+        Ok(AuthenticatedUser { id: member.id.clone(), email: member.email.clone(), name: member.name.clone(), role: member.role.clone(), enabled: true, gate: None })
     }
 
     /// Mints a signed admin token for the first active admin (used by CLI helper).
@@ -1213,6 +1224,7 @@ impl OrgStore {
             name: member.name,
             role: member.role,
             enabled: member.enabled,
+            gate: None,
         };
         Ok((user, token, broadcast))
     }

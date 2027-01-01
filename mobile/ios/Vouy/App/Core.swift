@@ -27,7 +27,13 @@ import UIKit
         phone = Phone(window: window, cache: cache)
         phone.send = { [unowned self] event in self.send(event) }
         stage = Stage(window: window) { [unowned self] event in self.send(event) }
-        bridge.onWake = { [unowned self] in self.stage.wake() }
+        bridge.onWake = { [unowned self] in
+            if UIApplication.shared.applicationState == .background {
+                self.send(.woke)
+            } else {
+                self.stage.wake()
+            }
+        }
     }
 
     @discardableResult

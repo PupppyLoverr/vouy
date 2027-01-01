@@ -34,7 +34,7 @@ impl Live {
         let news = json!({"news": area});
         self.hub.tell(&WsIdentity::GateKey(String::new()), news.clone());
         for m in self.server.org.snapshot().members {
-            let who = WsIdentity::OrgUser(AuthenticatedUser { id: m.id, email: m.email, name: m.name, role: m.role, enabled: m.enabled });
+            let who = WsIdentity::OrgUser(AuthenticatedUser { id: m.id, email: m.email, name: m.name, role: m.role, enabled: m.enabled, gate: None });
             self.hub.tell(&who, news.clone());
         }
     }

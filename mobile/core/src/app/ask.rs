@@ -77,7 +77,19 @@ fn within(key: &str, server: &str, area: &str) -> bool {
 }
 
 impl Answers {
+    pub fn empty(&self, key: &str) -> bool {
+        self.all.get(key).is_none_or(|e| e.raw.is_none() && e.error.is_none())
+    }
+
     pub fn read<T: DeserializeOwned + Send + Sync + 'static>(&mut self, key: &str, now: i64) -> (Asked<T>, bool) {
+        self.look(key, now, false)
+    }
+
+    pub fn read_once<T: DeserializeOwned + Send + Sync + 'static>(&mut self, key: &str, now: i64) -> (Asked<T>, bool) {
+        self.look(key, now, true)
+    }
+
+    fn look<T: DeserializeOwned + Send + Sync + 'static>(&mut self, key: &str, now: i64, once: bool) -> (Asked<T>, bool) {
         if self.all.len() > MOST {
             let mut ages: Vec<i64> = self.all.values().map(|e| e.at).collect();
             ages.sort_unstable();
@@ -85,7 +97,7 @@ impl Answers {
             self.all.retain(|k, e| e.busy || e.at > old || k == key);
         }
         let e = self.all.entry(key.into()).or_insert_with(|| Entry { stale: true, ..Default::default() });
-        let wants = !e.busy && (e.stale || (e.error.is_none() && now - e.at > FRESH));
+        let wants = !e.busy && (e.stale || (!once && e.error.is_none() && now - e.at > FRESH));
         if wants {
             (e.busy, e.since, e.slow) = (true, Some(Instant::now()), false);
         }
@@ -350,6 +362,19 @@ mod tests {
         a.change(key, |v| v["words"] = json!("orphan"));
         a.store(key, Ok(json!({"words": "server"})), 2);
         assert!(a.hold("s", "knows").is_empty(), "a fresh answer drops the guess it replaced");
+    }
+
+    #[test]
+    fn a_big_file_is_not_fetched_again_until_it_changes() {
+        let mut a = Answers::default();
+        let key = "s studio.read {}";
+        assert!(a.empty(key) && a.read_once::<Value>(key, 0).1);
+        a.store(key, Ok(json!({"file": "bytes"})), 0);
+        assert!(!a.empty(key) && !a.read_once::<Value>(key, FRESH * 50).1);
+        assert!(a.read::<Value>(key, FRESH * 50).1, "anything else still looks again");
+        a.store(key, Ok(json!({"file": "bytes"})), FRESH * 50);
+        a.forget("s", "studio");
+        assert!(a.read_once::<Value>(key, FRESH * 50).1);
     }
 
     #[test]

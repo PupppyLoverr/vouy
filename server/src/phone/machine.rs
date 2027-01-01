@@ -302,7 +302,7 @@ fn leave(at: &Live, ask: &Value) -> Answer {
     };
     let key = match &at.who {
         WsIdentity::GateKey(k) => at.server.gate.leave(k),
-        WsIdentity::OrgUser(_) => false,
+        WsIdentity::OrgUser(u) => u.gate.as_ref().is_some_and(|k| at.server.gate.leave(k)),
     };
     if key {
         at.tell_all("machine");

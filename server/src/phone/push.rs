@@ -153,13 +153,13 @@ pub fn forget_owner(server: &Server, me: &str) -> Result<usize, String> {
 fn gate_of(who: &crate::WsIdentity) -> Value {
     match who {
         crate::WsIdentity::GateKey(k) => json!(crate::gate::hash(k.as_bytes())),
-        crate::WsIdentity::OrgUser(_) => Value::Null,
+        crate::WsIdentity::OrgUser(u) => u.gate.as_ref().map_or(Value::Null, |k| json!(crate::gate::hash(k.as_bytes()))),
     }
 }
 
 fn still_let_in(d: &Value, key_known: impl Fn(&str) -> bool, member: impl Fn(&str) -> bool) -> bool {
     match (d["gate"].as_str(), d["owner"].as_str().unwrap_or_default()) {
-        (Some(h), _) => key_known(h),
+        (Some(h), o) => key_known(h) && (o.is_empty() || member(o)),
         (None, "") => true,
         (None, o) => member(o),
     }
@@ -194,6 +194,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
             let env = if ask["env"] == "sandbox" { "sandbox" } else { "production" };
             let topic = ask["topic"].as_str().filter(|t| !t.is_empty() && t.len() < 200 && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).unwrap_or("uy.vo.mobile").to_string();
             let tz = ask["tz"].as_i64().unwrap_or(0).clamp(-14 * 60, 14 * 60);
+            let turns = clock_turns(&ask["turns"]);
             let name: String = ask["name"].as_str().unwrap_or("Phone").chars().filter(|c| !c.is_control()).take(60).collect();
             let here = phone_label(ask["server"].as_str().unwrap_or_default());
             let v = change(server, |v| {
@@ -205,7 +206,7 @@ pub async fn live(at: &Live, verb: &str, ask: &Value) -> Answer {
                     return Err("This server has too many phones for notifications.".into());
                 }
                 devices.insert(device.clone(), json!({
-                    "owner": me, "gate": gate_of(&at.who), "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "name": name, "server": here,
+                    "owner": me, "gate": gate_of(&at.who), "token": token, "key": key, "env": env, "topic": topic, "tz": tz, "turns": turns, "name": name, "server": here,
                     "alerts": merged(&old["alerts"]), "activities": old["activities"].as_object().cloned().unwrap_or_default(), "at": now(),
                 }));
                 Ok(())
@@ -293,12 +294,22 @@ fn fallback(kind: &str) -> &'static str {
     }
 }
 
+fn clock_turns(given: &Value) -> Vec<Value> {
+    let one = |t: &Value| Some(json!([t[0].as_u64()?, t[1].as_i64()?.clamp(-14 * 60, 14 * 60)]));
+    given.as_array().into_iter().flatten().filter_map(one).take(8).collect()
+}
+
+fn zone_at(d: &Value, at: u64) -> i64 {
+    let turned = d["turns"].as_array().into_iter().flatten().rev().find(|t| t[0].as_u64().is_some_and(|from| from <= at));
+    turned.and_then(|t| t[1].as_i64()).or_else(|| d["tz"].as_i64()).unwrap_or(0)
+}
+
 fn quiet(d: &Value, at: u64) -> bool {
     let q = &merged(&d["alerts"])["quiet"];
     if q["on"] != true {
         return false;
     }
-    let local = ((at / 60) as i64 + d["tz"].as_i64().unwrap_or(0)).rem_euclid(1440) as u64;
+    let local = ((at / 60) as i64 + zone_at(d, at)).rem_euclid(1440) as u64;
     let (from, to) = (q["from"].as_u64().unwrap_or(1320), q["to"].as_u64().unwrap_or(420));
     if from <= to { local >= from && local < to } else { local >= from || local < to }
 }
@@ -589,6 +600,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quiet_hours_follow_the_clocks_when_they_change() {
+        let change = 1_805_018_400;
+        let turns = clock_turns(&json!([[change, -420], ["bad"], [change + 20_000_000, -480]]));
+        assert_eq!(turns.len(), 2);
+        let d = json!({"tz": -480, "turns": turns, "alerts": {"quiet": {"on": true, "from": 1320, "to": 420}}});
+        assert_eq!((zone_at(&d, change - 1), zone_at(&d, change), zone_at(&d, change + 20_000_000)), (-480, -420, -480));
+        let day = change - change % 86400;
+        let at = |utc_day: u64, h: u64, m: u64| day + utc_day * 86400 + h * 3600 + m * 60;
+        assert!(quiet(&d, at(1, 5, 30)), "half past ten in the evening after the change");
+        assert!(!quiet(&d, at(1, 14, 30)), "half past seven in the morning after the change");
+    }
+
+    #[test]
     fn quiet_hours_cross_midnight() {
         let d = json!({"tz": 60, "alerts": {"quiet": {"on": true, "from": 1320, "to": 420}}});
         let at = |h: u64, m: u64| (h * 60 + m) * 60;
@@ -675,6 +699,9 @@ mod tests {
         assert!(still_let_in(&json!({"owner": "", "gate": "kept"}), known, member));
         assert!(!still_let_in(&json!({"owner": "", "gate": "removed"}), known, member));
         assert!(still_let_in(&json!({"owner": "sam"}), known, member));
+        assert!(still_let_in(&json!({"owner": "sam", "gate": "kept"}), known, member));
+        assert!(!still_let_in(&json!({"owner": "sam", "gate": "removed"}), known, member));
+        assert!(!still_let_in(&json!({"owner": "lee", "gate": "kept"}), known, member));
         assert!(!still_let_in(&json!({"owner": "lee"}), known, member));
         assert!(still_let_in(&json!({"owner": ""}), known, member));
         assert_eq!(gate_of(&crate::WsIdentity::GateKey("k".into())), json!(crate::gate::hash(b"k")));

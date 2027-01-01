@@ -56,6 +56,14 @@ pub fn url(url: &str, app: &mut App) {
     home::url(url, app);
 }
 
+pub fn calling() -> bool {
+    voice::live::on()
+}
+
+pub fn unseen(app: &mut App) {
+    voice::live::unseen(app);
+}
+
 pub fn note(id: &str, action: &str, text: &str, app: &mut App) {
     let (i, a, t) = (id.to_string(), action.to_string(), text.to_string());
     if !matches!(action, "allow" | "deny" | "dismiss" | "reply") && settings::hold(app, move |app| settings::note(&i, &a, &t, app)) {

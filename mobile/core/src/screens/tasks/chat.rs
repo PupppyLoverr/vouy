@@ -45,6 +45,7 @@ pub struct Chat {
     watched: bool,
     keep: usize,
     heard: Option<i64>,
+    told: (Option<i64>, Option<String>),
 }
 
 fn fresh(heard: &mut Option<i64>, last: i64, ready: bool) -> bool {
@@ -73,6 +74,7 @@ impl Chat {
             watched: false,
             keep: KEEP,
             heard: None,
+            told: (None, None),
         }
     }
 
@@ -165,7 +167,20 @@ impl Chat {
         });
         let (id, words) = last.unwrap_or((0, String::new()));
         let ready = self.upto.is_none() && !v.opening && v.online && v.state == TaskState::Idle;
-        if fresh(&mut self.heard, id, ready) && !words.is_empty() && self.speaking.is_none() && cx.parts.get::<Phone>().aloud {
+        let answered = fresh(&mut self.told.0, id, ready) && !words.is_empty();
+        let ask = v.asks.first().filter(|_| self.upto.is_none());
+        let asked = ask.map(|a| a.id.clone());
+        if self.told.1 != asked {
+            if let Some(a) = ask {
+                cx.announce(format!("Vouy asks: {}", a.question));
+            }
+            self.told.1 = asked;
+        }
+        let aloud = cx.parts.get::<Phone>().aloud;
+        if answered && !aloud {
+            cx.announce("Vouy answered.");
+        }
+        if fresh(&mut self.heard, id, ready) && !words.is_empty() && self.speaking.is_none() && aloud {
             self.speak(cx, &words);
         }
     }

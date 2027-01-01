@@ -101,6 +101,7 @@ final class Press: UIGestureRecognizer {
 }
 
 class ItemView: UIView, UIGestureRecognizerDelegate {
+    var ours: [UIAccessibilityCustomAction] = []
     var item: Item?
     weak var surface: Surface?
     var slots: [UIView?] = [nil, nil, nil, nil, nil]
@@ -460,6 +461,34 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
         if item != nil { redress() }
     }
 
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            var all = ours
+            var up = superview
+            while let v = up {
+                if let around = v as? ItemView, !around.isAccessibilityElement { all += around.ours }
+                up = v.superview
+            }
+            return all.isEmpty ? nil : all
+        }
+        set { ours = newValue ?? [] }
+    }
+
+    override func accessibilityIncrement() {
+        slide(0.1)
+    }
+
+    override func accessibilityDecrement() {
+        slide(-0.1)
+    }
+
+    func slide(_ by: Float) {
+        guard let n = item, n.role == .slider, let now = Float(n.value.replacingOccurrences(of: "%", with: "")) else { return }
+        let to = min(max(now / 100 + by, 0), 1)
+        let x = to * max(n.w - 28, 1) + 14
+        surface?.did(n.id, .drag(drag: Drag(phase: .end, x: x, y: n.h / 2, dx: 0, dy: 0, w: n.w, h: n.h, zoom: 1, turn: 0)))
+    }
+
     func speak(_ n: Item) {
         let words = n.label.isEmpty ? spoken : n.label
         let element = !n.label.isEmpty || n.role != .none || (spoken != nil && n.acts & Acts.touchy == 0) || n.acts & Acts.tap != 0
@@ -488,6 +517,13 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
                 return true
             }
         }
+        for (i, name) in n.more.enumerated() {
+            more.append(UIAccessibilityCustomAction(name: name) { [weak self] _ in
+                guard let self, let id = self.item?.id else { return false }
+                self.surface?.did(id, .more(n: UInt8(clamping: i)))
+                return true
+            })
+        }
         if n.acts & Acts.hold != 0 {
             more.append(UIAccessibilityCustomAction(name: "More") { [weak self] _ in
                 guard let self, let id = self.item?.id else { return false }
@@ -495,7 +531,7 @@ class ItemView: UIView, UIGestureRecognizerDelegate {
                 return true
             })
         }
-        accessibilityCustomActions = more.isEmpty ? nil : more
+        accessibilityCustomActions = more
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

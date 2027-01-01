@@ -70,29 +70,38 @@ impl Gate {
     }
 
     pub fn new_code(&self) -> Result<String, String> {
+        self.code_for("")
+    }
+
+    pub fn code_for(&self, member: &str) -> Result<String, String> {
         for old in std::fs::read_dir(self.dir.join("codes")).into_iter().flatten().flatten() {
             if !self.fresh(&old.path()) {
                 let _ = std::fs::remove_file(old.path());
             }
         }
         let code = secret::<16>()?;
-        write_private(&self.dir.join("codes").join(hash(code.as_bytes())), &(now() + CODE_SECS).to_string())?;
+        write_private(&self.dir.join("codes").join(hash(code.as_bytes())), &format!("{} {member}", now() + CODE_SECS))?;
         Ok(code)
     }
 
     fn fresh(&self, path: &Path) -> bool {
-        std::fs::read_to_string(path).ok().and_then(|t| t.trim().parse::<u64>().ok()).is_some_and(|until| now() < until)
+        std::fs::read_to_string(path).ok().and_then(|t| t.split_whitespace().next()?.parse::<u64>().ok()).is_some_and(|until| now() < until)
     }
 
     pub fn pair(&self, code: &str, name: &str) -> Result<String, String> {
         let path = self.dir.join("codes").join(hash(code.as_bytes()));
         let fresh = self.fresh(&path);
+        let member = std::fs::read_to_string(&path).ok().and_then(|t| t.split_whitespace().nth(1).map(str::to_string));
         // Of two who come with the same code, only one deletes the file.
         if std::fs::remove_file(&path).is_err() || !fresh {
             return Err("This link was used already or is too old. Make a new one on the server: vouy-server link".into());
         }
         let key = secret::<32>()?;
-        write_private(&self.device(&key), &json!({"name": plain(name), "since": now()}).to_string())?;
+        let mut device = json!({"name": plain(name), "since": now()});
+        if let Some(member) = member {
+            device["member"] = json!(member);
+        }
+        write_private(&self.device(&key), &device.to_string())?;
         Ok(key)
     }
 
@@ -112,6 +121,17 @@ impl Gate {
         let text = std::fs::read_to_string(self.device(key)).ok()?;
         let v: Value = serde_json::from_str(&text).ok()?;
         v["name"].as_str().map(ToString::to_string)
+    }
+
+    pub fn device_member(&self, key: &str) -> Result<Option<String>, String> {
+        let lost = || "This device can't be read. Connect it again with a new link.".to_string();
+        let text = std::fs::read_to_string(self.device(key)).map_err(|_| lost())?;
+        let v: Value = serde_json::from_str(&text).map_err(|_| lost())?;
+        match &v["member"] {
+            Value::Null => Ok(None),
+            Value::String(id) if !id.is_empty() => Ok(Some(id.clone())),
+            _ => Err(lost()),
+        }
     }
 
     pub fn devices(&self) -> Vec<(PathBuf, String)> {

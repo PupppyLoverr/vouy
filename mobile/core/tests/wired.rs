@@ -152,3 +152,19 @@ fn a_page_that_does_not_open_says_so_and_can_be_tried_again() {
     assert!(!words(&app).contains("is not answering"));
     assert_eq!(page(&app).1, first + 1, "the page was not loaded again");
 }
+
+#[test]
+fn a_teammate_moves_without_dragging() {
+    let mut app = start("XNewTeam");
+    let surface = app.at_top().expect("a screen");
+    let grips = |app: &App| app.top_canvas().map(|c| c.list()).unwrap_or_default().into_iter().filter(|i| i.label.starts_with("Move ") && !i.more.is_empty()).collect::<Vec<_>>();
+    let order = |app: &App| grips(app).iter().map(|i| i.label.clone()).collect::<Vec<_>>();
+    let was = order(&app);
+    assert!(was.len() > 1, "{was:?}");
+    let first = grips(&app)[0].clone();
+    assert_eq!(first.more, ["Move down"]);
+    app.event(Event::Did { surface, item: first.id, what: Did::More { n: 0 } });
+    app.settle(Duration::from_millis(100));
+    let now = order(&app);
+    assert_eq!((&now[0], &now[1]), (&was[1], &was[0]), "{now:?}");
+}

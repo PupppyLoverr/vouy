@@ -634,11 +634,13 @@ Programs listening on the server that belong to a project, and a way for the pho
 - Only programs whose folder is inside the work folder are listed. `title` is the page's `<title>` when it answers within a second, else `null`.
 - Errors in the page's console come from the phone's own web view; the server has no page open to read them from.
 
-### Loading a site: the proxy
+### Loading a site
 
 The server answers `CONNECT localhost:<port> HTTP/1.1` on its own address and port (the one the app already uses, over the same TLS).
 
-- Set the web view's proxy to the server as an HTTPS CONNECT proxy (iOS 17: `ProxyConfiguration(httpCONNECTProxy:tlsOptions:)` on the `WKWebsiteDataStore`), with user `vouy` and the app's key (or a member's `vs1.` token) as password. Then load `http://localhost:3000/`. Pages, sockets and live reload work unchanged.
+- The app opens the same port on the phone (`127.0.0.1` and `::1` only) and carries each connection through its own `CONNECT`, with user `vouy` and the app's key (or a member's `vs1.` token) as password. The web view then loads `http://localhost:3000/`, so pages, sockets and live reload work unchanged and the page never sees the key. A web view can't do this with a proxy setting: WebKit skips proxies for `localhost`.
+- The port is open only while the browser is on screen and the app is in front.
+- Pages from anywhere else can't load or call `localhost` from inside the app's browser.
 - Without a password the answer is `407` with `Proxy-Authenticate: Basic realm="Vouy"`.
 - Only `localhost`, `127.0.0.1` and `[::1]` are reached, and only on a port `sites.list` shows (never the server's own port). Anything else gets `403` and the reason in one sentence.
 - A member of an organization needs both "phone app" and "browser preview" turned on.

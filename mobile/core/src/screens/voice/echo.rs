@@ -1,5 +1,40 @@
+use crate::app::hear::wide;
+
+struct Piece {
+    at: usize,
+    said: String,
+    wide: bool,
+}
+
+fn bare(word: &str) -> String {
+    word.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == '\'').collect()
+}
+
+fn pieces(text: &str) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    let mut open: Option<usize> = None;
+    let close = |out: &mut Vec<Piece>, open: &mut Option<usize>, to: usize| {
+        if let Some(at) = open.take() {
+            out.push(Piece { at, said: bare(&text[at..to]), wide: false });
+        }
+    };
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() || wide(c) {
+            close(&mut out, &mut open, i);
+            if c.is_alphanumeric() {
+                out.push(Piece { at: i, said: c.to_lowercase().collect(), wide: true });
+            }
+        } else {
+            open.get_or_insert(i);
+        }
+    }
+    close(&mut out, &mut open, text.len());
+    out
+}
+
 fn list(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_string).collect()
+    let words = text.split(|c: char| !wide(c) && !c.is_alphanumeric() && c != '\'');
+    words.flat_map(pieces).map(|p| p.said).filter(|w| !w.is_empty()).collect()
 }
 
 fn same(heard: &[String], said: &[String]) -> Vec<bool> {
@@ -25,18 +60,21 @@ fn same(heard: &[String], said: &[String]) -> Vec<bool> {
     out
 }
 
-const SHORT: [&str; 7] = ["stop", "wait", "no", "yes", "ok", "okay", "cancel"];
+const SHORT: [&str; 23] = [
+    "stop", "wait", "no", "yes", "ok", "okay", "cancel", "停", "停下", "停止", "等等", "不", "不要", "不用", "是", "是的", "好", "好的", "可以", "取消", "はい", "ไม่", "ใช่",
+];
 
 pub fn own(heard: &str, said: &str) -> String {
     let said = list(said);
-    let whole: Vec<&str> = heard.split_whitespace().collect();
+    let heard = heard.split_whitespace().collect::<Vec<_>>().join(" ");
+    let whole = pieces(&heard);
     if said.is_empty() || whole.is_empty() {
-        return heard.trim().to_string();
+        return heard;
     }
-    let bare: Vec<String> = whole.iter().map(|w| list(w).join("")).collect();
-    let said: Vec<String> = said[said.len().saturating_sub(400)..].to_vec();
+    let bare: Vec<String> = whole.iter().map(|p| p.said.clone()).collect();
+    let said = &said[said.len().saturating_sub(400)..];
     let from = bare.len().saturating_sub(400);
-    let hits = same(&bare[from..], &said);
+    let hits = same(&bare[from..], said);
     let (mut count, mut cut, mut near, mut far) = (0usize, 0, 0usize, 0usize);
     for (i, hit) in hits.iter().enumerate() {
         if !*hit {
@@ -45,16 +83,19 @@ pub fn own(heard: &str, said: &str) -> String {
         }
         count += 1;
         near += 1;
-        if count * 4 >= (i + 1) * 3 && near >= far {
+        let wide = whole[from + i].wide;
+        if count * 4 >= (i + 1) * 3 && (near > far || (near == far && !wide)) {
             (cut, near, far) = (i + 1, 0, 0);
         }
     }
     if cut == 0 && from == 0 {
-        return whole.join(" ");
+        return heard;
     }
-    let rest = &whole[from + cut..];
-    let clear = rest.len() > 1 || bare.last().is_some_and(|w| !rest.is_empty() && SHORT.contains(&w.as_str()) && !said.contains(w));
-    if clear { rest.join(" ") } else { String::new() }
+    let Some(first) = whole.get(from + cut) else { return String::new() };
+    let rest = &bare[from + cut..];
+    let size: usize = whole[from + cut..].iter().map(|p| if p.wide { 1 } else { 2 }).sum();
+    let short = || SHORT.iter().any(|s| list(s) == rest) && !said.windows(rest.len()).any(|w| w == rest);
+    if size > 2 || short() { heard[first.at..].to_string() } else { String::new() }
 }
 
 #[cfg(test)]
@@ -78,6 +119,22 @@ mod tests {
         assert_eq!(own("hold on a second", said), "hold on a second");
         assert_eq!(own("yes fix it", said), "yes fix it");
         assert_eq!(own("anything", ""), "anything");
+    }
+
+    #[test]
+    fn it_knows_its_voice_in_languages_without_spaces() {
+        let said = "第三张卡片比较短。要我修好它吗？";
+        for heard in ["第三", "第三张卡片", "第三张卡片比较短要我修好它吗", "第三章卡片比较短"] {
+            assert_eq!(own(heard, said), "", "{heard:?}");
+        }
+        assert_eq!(own("第三张卡片停", said), "停");
+        assert_eq!(own("第三张卡片比较短不要", said), "不要");
+        assert_eq!(own("第三张卡片比较短请先打开设置页面", said), "请先打开设置页面");
+        assert_eq!(own("请打开设置页面", said), "请打开设置页面");
+        let said = "3枚目のカードは短いです。直しましょうか？";
+        assert_eq!(own("3枚目のカードは短い", said), "");
+        assert_eq!(own("3枚目のカードは短いですはい", said), "はい");
+        assert_eq!(own("การ์ดใบที่สาม", "การ์ดใบที่สามสั้นกว่า"), "");
     }
 
     #[test]

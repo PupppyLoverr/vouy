@@ -75,12 +75,11 @@ jobs:
             ~/.cargo/git
             mobile/core/target
           key: core-ios-${{ hashFiles('mobile/core/Cargo.lock') }}-${{ github.run_id }}
-      - name: Sites on your computer
+      - name: Outside pages cannot reach sites on your computer
         if: matrix.part == 'touch'
-        continue-on-error: true
         run: |
-          swiftc -swift-version 5 -O scripts/ios/local-sites.swift -o local-sites -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker scripts/ios/local-sites.plist
-          python3 scripts/ios/local-sites.py ./local-sites
+          swiftc -swift-version 6 -O scripts/ios/fence/main.swift mobile/ios/Vouy/Draw/Fence.swift -o fence -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker scripts/ios/fence/Info.plist
+          python3 scripts/ios/fence/check.py ./fence
       - name: Pick a simulator
         id: sim
         run: |

@@ -349,6 +349,7 @@ struct Person {
     toasts: Vec<String>,
     sorry: Vec<String>,
     said: Vec<String>,
+    announced: Vec<String>,
     shared: Vec<String>,
     cmds: Vec<Cmd>,
     step: String,
@@ -373,7 +374,7 @@ impl Person {
 
     fn named(dir: &Path, phone: &Arc<Phone>, device: &str) -> Self {
         let app = open_app(dir, phone, device);
-        let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), shared: Vec::new(), cmds: Vec::new(), step: String::new() };
+        let mut p = Self { app, faults: Vec::new(), toasts: Vec::new(), sorry: Vec::new(), said: Vec::new(), announced: Vec::new(), shared: Vec::new(), cmds: Vec::new(), step: String::new() };
         p.settle(300);
         p
     }
@@ -384,6 +385,7 @@ impl Person {
                 Cmd::Toast { text, bad: true } => self.sorry.push(text.clone()),
                 Cmd::Toast { text, bad: false } => self.toasts.push(text.clone()),
                 Cmd::Speak { text, .. } => self.said.push(text.clone()),
+                Cmd::Announce { text } => self.announced.push(text.clone()),
                 Cmd::Share { path: Some(path), .. } => self.shared.push(path.clone()),
                 _ => {}
             }
@@ -904,6 +906,8 @@ fn j04_answer_from_needs_and_from_two_phones_at_once() {
     p.step("both phones open the same question");
     let id2 = start_task(&mut p, &ask_words("Ship it today?", "Yes", "Not yet"));
     p.see("Ship it today?", 20);
+    let times = p.announced.iter().filter(|a| *a == "Vouy asks: Ship it today?").count();
+    p.check(times == 1, &format!("the question is announced once, it was {:?}", p.announced));
     q.see("1 task is waiting for you", 15);
     q.tap("1 task is waiting for you");
     q.see("Ship it today?", 10);
@@ -1671,4 +1675,72 @@ fn j17_the_lock_screen_card_follows_a_task_that_is_not_open() {
     let sent = p.until(Duration::from_secs(70), |_| rig.pushes.lock().is_ok_and(|all| all.iter().any(|b| b.contains(&card) && b.contains("liveactivity") && b.contains("\"end\""))));
     p.check(sent, "the server ends the card");
     p.done("the lock screen card");
+}
+
+fn ask_page(at: u16, path: &str, stream: &mut Option<TcpStream>) -> String {
+    let s = match stream {
+        Some(s) => s,
+        None => {
+            let Ok(s) = TcpStream::connect(("127.0.0.1", at)) else { return "refused".into() };
+            let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+            stream.insert(s)
+        }
+    };
+    let _ = s.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost:{at}\r\n\r\n").as_bytes());
+    let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+    loop {
+        let text = String::from_utf8_lossy(&got).to_string();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let want = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
+            if body.len() >= want {
+                return body.to_string();
+            }
+        }
+        match s.read(&mut buf) {
+            Ok(0) | Err(_) => return text,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+        }
+    }
+}
+
+#[test]
+fn j18_a_site_on_the_computer_opens_on_the_phone() {
+    let Some((_l, rig, phone, dir)) = begin("a site on the computer") else { return };
+    let mut p = paired(&rig, &phone, &dir);
+    let port = free_port();
+    put(rig.aurora().join("hello.txt"), "hello from the computer");
+    put(rig.aurora().join("again.txt"), "and again");
+    let code = format!("import http.server,functools\nclass H(http.server.SimpleHTTPRequestHandler):\n    protocol_version='HTTP/1.1'\nhttp.server.ThreadingHTTPServer(('127.0.0.1',{port}),H).serve_forever()");
+    let site = Command::new("python3").args(["-c", &code]).current_dir(rig.aurora()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("a site");
+    let up = p.until(Duration::from_secs(10), |_| TcpStream::connect(("127.0.0.1", port)).is_ok());
+    p.check(up, "the site is up");
+    let server = p.app.servers()[0].id.clone();
+    p.step("a door to the site");
+    let at = p.app.core.door_at(&server, port, 0).unwrap_or(0);
+    let mut line = None;
+    let first = ask_page(at, "/hello.txt", &mut line);
+    p.check(first == "hello from the computer", &format!("the page came over the line: {first:?}"));
+    let second = ask_page(at, "/again.txt", &mut line);
+    p.check(second == "and again", &format!("the same line carries the next page: {second:?}"));
+    let same = p.app.core.door_at(&server, port, 0) == Ok(at);
+    p.check(same, "asking again keeps the door");
+    p.step("a port no project serves");
+    let none = p.app.core.door_at(&server, rig.port, 0).unwrap_or(0);
+    let got = ask_page(none, "/", &mut None);
+    p.check(got.is_empty(), &format!("the server's own port stays shut: {got:?}"));
+    p.step("the app goes to the background");
+    p.send(Event::Back);
+    let gone = p.until(Duration::from_secs(5), |_| TcpStream::connect(("127.0.0.1", at)).is_err());
+    p.check(gone, "the door is shut");
+    p.send(Event::Front);
+    p.step("the port is taken on this phone");
+    p.app.open(Route::Browser(Some(format!("http://localhost:{port}/"))));
+    p.see(&format!("is using port {port}"), 5);
+    stop(site);
+    p.until(Duration::from_secs(1), |_| false);
+    p.tap("Try again");
+    let page = p.until(Duration::from_secs(5), |p| p.app.top_canvas().is_some_and(|c| c.list().iter().any(|i| matches!(&i.kind, Kind::Web { url, .. } if url.contains(&port.to_string())))));
+    p.check(page, "the page opens once the port is free");
+    let app = p.done("a site on the computer");
+    drop(app);
 }

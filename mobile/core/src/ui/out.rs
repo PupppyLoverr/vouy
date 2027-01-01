@@ -362,13 +362,10 @@ pub enum Kind {
     Web {
         url: String,
         html: Option<String>,
-        proxy: Option<String>,
-        pass: Option<String>,
         pad_top: f32,
         pad_bottom: f32,
         rev: u32,
         dark: bool,
-        pin: Option<String>,
     },
     Camera {
         scan: bool,
@@ -438,4 +435,5 @@ pub struct Item {
     pub value: String,
     pub on: bool,
     pub swipes: Vec<SwipeView>,
+    pub more: Vec<String>,
 }
