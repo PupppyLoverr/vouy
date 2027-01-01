@@ -237,13 +237,14 @@ impl Screen for ChatScreen {
             _ => rows.push(("loading".into(), kit::loading(&t), 3)),
         }
         let room = cx.room;
+        let big = cx.grow().max(1.);
         let bottom = if self.say.open {
             let files = if cx.draft(&key).files.is_empty() { 0. } else { 76. };
-            write::low(cx) + 120. + files + if self.say.reply.is_some() { 50. } else { 0. }
+            write::low(cx) + (120. + files + if self.say.reply.is_some() { 50. } else { 0. }) * big
         } else if everyone {
-            214.
+            214. * big
         } else {
-            206.
+            206. * big
         };
         let stacked = stack(gap, rows.into_iter().map(|(k, n, rev)| one(k, rev, move || n.clone())));
         let body = col().min_h(room.h).at_end().px(20. + super::side(cx)).pt(room.top + 69.).pb(bottom).child(stacked);

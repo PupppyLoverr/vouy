@@ -281,7 +281,7 @@ impl Doc {
             }
             _ => words,
         };
-        div().mt(top.max(above)).key(("b", b.line, i)).child(body)
+        div().mt(top.max(above)).key(("b", b.line, i)).child(body).keep_look()
     }
 }
 

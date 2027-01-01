@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::app::{Cmd, CrewStyle, Cx, Event, How, Mode, Route, Screen, Source, Style, Theme, Wall};
 use crate::kit::{self, Look, Tab};
-use crate::ui::{Color, Drag, Fit, Node, Phase, Role, center, col, div, hex, icon, image, input, row, space, text, white};
+use crate::ui::{Color, Drag, Fit, Node, Phase, Role, black, center, col, div, hex, icon, image, input, row, space, text, white};
 
 use super::Seen;
 use super::side::Crew;
@@ -23,7 +23,9 @@ fn title_bar(cx: &Cx, right: Option<Node>) -> Node {
 
 fn swatch(t: &Theme, color: Color, size: f32, on: bool, label: &str) -> Node {
     let base = div().size(size).round(size / 2.).shrink0().role(Role::Button).say(label).picked(on);
-    if on { base.bg(white(1.)).child(div().abs().inset(2.).round(size / 2.).bg(t.fill)).child(div().abs().inset(4.).round(size / 2.).bg(color)) } else { base.bg(color) }
+    let (ring, edge) = if t.dark { (white(1.), 0.) } else { (t.text, 1.) };
+    let edged = |n: Node| n.when(edge > 0., |n| n.border(edge, black(0.1)));
+    if on { base.bg(ring).child(div().abs().inset(2.).round(size / 2.).bg(t.fill)).child(edged(div().abs().inset(4.).round(size / 2.).bg(color))) } else { edged(base.bg(color)) }
 }
 
 fn wheel() -> String {
@@ -221,7 +223,7 @@ impl Screen for Adjust {
         }
     }
 
-    fn dark(&self, _cx: &crate::app::App) -> bool {
+    fn night(&self) -> bool {
         true
     }
 
@@ -473,7 +475,7 @@ impl Screen for Colour {
         let second = kit::grp(
             &t,
             [
-                text("The button now springs when you press it.").font(17. * reading, 26. * reading).py(14.).px(18.),
+                text("The button now springs when you press it.").font(17. * reading, 26. * reading).keep_size().py(14.).px(18.),
                 size,
                 kit::line("Font", "").right(kit::val(&t, if style.mono { "Geist Mono" } else { "Geist" })).node(&t).role(Role::Button).does(move |cx| {
                     let fonts = vec![("geist".to_string(), "Geist".to_string()), ("mono".to_string(), "Geist Mono".to_string())];

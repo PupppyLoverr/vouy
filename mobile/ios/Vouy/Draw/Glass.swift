@@ -37,6 +37,7 @@ final class GlassView: UIView {
         unsoften()
         soft = 0
         effect.effect = nil
+        effect.overrideUserInterfaceStyle = light ? .light : .dark
         wash.backgroundColor = alphaOf(tint) > 0 ? uiColor(tint) : nil
         wash.isHidden = alphaOf(tint) == 0
         if plain {

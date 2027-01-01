@@ -179,6 +179,7 @@ struct Plan<'a> {
     path: u64,
     font: Font,
     kids: Vec<Plan<'a>>,
+    words: bool,
 }
 
 struct Pen<'c> {
@@ -231,6 +232,8 @@ pub fn base_font(color: Color) -> Font {
         wrap: Some(Wrap::Pretty),
         tabular: Some(false),
         italic: Some(false),
+        grow: None,
+        bold: None,
     }
 }
 
@@ -258,6 +261,23 @@ fn input_para(shaper: &mut Shaper, spec: &InputSpec, font: &Font) -> Para {
     shaper.para(vec![Piece { text: words, ink: ink(font), back: None }], font.line.unwrap_or(24.), Align::Left, wrap, most)
 }
 
+fn roomy(style: &Style, font: &Font, words: bool) -> Style {
+    let mut style = style.clone();
+    if words
+        && font.grow.is_some_and(|k| k > 1.)
+        && style.overflow.y == taffy::style::Overflow::Visible
+        && let Some(h) = style.size.height.into_option()
+    {
+        let least = match style.min_size.height.expand() {
+            taffy::style::ExpandedLengthPercentageAuto::Length(m) => m,
+            _ => 0.,
+        };
+        style.min_size.height = LengthPercentageAuto::length(h.max(least));
+        style.size.height = Dimension::auto();
+    }
+    style
+}
+
 impl Pen<'_> {
     fn plan<'a>(&mut self, tree: &mut TaffyTree<Leaf>, node: &'a Node, was: &Font, path: u64) -> Plan<'a> {
         let font = node.font.over(was);
@@ -275,26 +295,28 @@ impl Pen<'_> {
                     .iter()
                     .filter(|s| !s.text.is_empty())
                     .map(|s| {
-                        let f = s.font.over(&font);
+                        let f = s.font.over(&font).shown();
                         Piece { text: s.text.clone(), ink: Ink { under: s.under, strike: s.strike, ..ink(&f) }, back: s.back.clone() }
                     })
                     .collect();
                 let wrap = font.wrap.unwrap_or_default();
-                let para = self.shaper.para(pieces, font.line.unwrap_or(24.), font.align.unwrap_or_default(), wrap, *most);
+                let para = self.shaper.para(pieces, font.shown().line.unwrap_or(24.), font.align.unwrap_or_default(), wrap, *most);
                 Some(Leaf::Text(Box::new(para)))
             }
-            Inside::Input(spec) => Some(Leaf::Text(Box::new(input_para(self.shaper, spec, &font)))),
+            Inside::Input(spec) => Some(Leaf::Text(Box::new(input_para(self.shaper, spec, &font.shown())))),
             Inside::Later(l) => Some(Leaf::Later(path, l.clone(), font.clone())),
             Inside::Stack(s) => Some(Leaf::Stack(path, s.clone(), font.clone())),
             Inside::Box | Inside::Scroll(_) if !kids.is_empty() => None,
             _ => Some(Leaf::Fixed),
         };
+        let words = matches!(leaf, Some(Leaf::Text(_))) || kids.iter().any(|k| k.words);
+        let style = roomy(&node.style, &font, words);
         let id = match leaf {
-            Some(leaf) => tree.new_leaf_with_context((*node.style).clone(), leaf),
-            None => tree.new_with_children((*node.style).clone(), &kids.iter().map(|k| k.id).collect::<Vec<_>>()),
+            Some(leaf) => tree.new_leaf_with_context(style, leaf),
+            None => tree.new_with_children(style, &kids.iter().map(|k| k.id).collect::<Vec<_>>()),
         }
         .expect("a new node always fits");
-        Plan { node, id, path, font, kids }
+        Plan { node, id, path, font, kids, words }
     }
 
     fn solve(&mut self, tree: &mut TaffyTree<Leaf>, id: NodeId, space: taffy::Size<AvailableSpace>) {
@@ -373,7 +395,7 @@ impl Pen<'_> {
         let mut tree = TaffyTree::new();
         tree.disable_rounding();
         let plan = self.plan(&mut tree, &node, font, step(path, "row"));
-        let mut style = (*node.style).clone();
+        let mut style = roomy(&node.style, &plan.font, plan.words);
         style.size.width = Dimension::length(wide);
         let _ = tree.set_style(plan.id, style);
         let space = taffy::Size { width: AvailableSpace::Definite(wide), height: AvailableSpace::MaxContent };
@@ -468,10 +490,10 @@ impl Pen<'_> {
             Inside::Input(spec) => Kind::Input {
                 text: spec.text.clone(),
                 hint: spec.hint.clone(),
-                ink: ink(&plan.font),
+                ink: ink(&plan.font.shown()),
                 hint_color: spec.hint_color.unwrap_or(color.alpha(0.5)),
                 tint: spec.tint.unwrap_or(color),
-                line: plan.font.line.unwrap_or(24.),
+                line: plan.font.shown().line.unwrap_or(24.),
                 multi: spec.multi,
                 secure: spec.secure,
                 center: plan.font.align == Some(Align::Center),

@@ -205,7 +205,7 @@ pub fn grow(mut n: Node, k: f32) -> Node {
 }
 
 pub fn draw(t: &Theme, r: &Row, look: &Look) -> Node {
-    let n = shown(t, r, look);
+    let n = shown(t, r, look).keep_size();
     if look.scale == 100 || look.scale == 0 { n } else { grow(n, f32::from(look.scale) / 100.) }
 }
 
@@ -226,7 +226,7 @@ pub fn parts(blocks: &[Block]) -> Vec<(usize, usize)> {
 pub fn part(t: &Theme, r: &Row, look: &Look, (from, to): (usize, usize)) -> Node {
     let RowKind::Answer { blocks, .. } = &r.kind else { return draw(t, r, look) };
     let k = f32::from(look.scale) / 100.;
-    let n = md::answer(t, blocks.get(from..to).unwrap_or_default());
+    let n = md::answer(t, blocks.get(from..to).unwrap_or_default()).keep_size();
     let n = if look.scale == 100 || look.scale == 0 { n } else { grow(n, k) };
     if from == 0 { n } else { div().child(n.mt(-4.)) }
 }

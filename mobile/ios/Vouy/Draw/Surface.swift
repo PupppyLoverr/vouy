@@ -43,7 +43,9 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
     let view = SurfaceView()
     var items: [UInt64: ItemView] = [:]
     var how: How = .push
-    var dark = true
+    var dark = true {
+        didSet { view.overrideUserInterfaceStyle = dark ? .dark : .light }
+    }
     var swipe = true
     var shown = false
     weak var asker: UIView?
@@ -58,6 +60,7 @@ final class SurfaceView: UIView, UIGestureRecognizerDelegate {
         self.stage = stage
         view.surface = self
         view.backgroundColor = .clear
+        view.overrideUserInterfaceStyle = .dark
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }
 

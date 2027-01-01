@@ -218,7 +218,7 @@ fn layers(pic: &Pic, k: f32, tap: bool) -> Node {
             Part::Words { lines, size, weight, track } => {
                 let s = size * k;
                 let lh = line_of(s);
-                let mut d = div().abs().inset(0.).color(fill.unwrap_or(hex(0))).weight(*weight).font(s, lh).track(track * k);
+                let mut d = div().abs().inset(0.).color(fill.unwrap_or(hex(0))).weight(*weight).font(s, lh).track(track * k).keep_look();
                 for (x, y, words) in lines {
                     d = d.child(text(words.clone()).abs().left((x - pic.x) * k).top((y - pic.y) * k - baseline(s, lh)).nowrap());
                 }

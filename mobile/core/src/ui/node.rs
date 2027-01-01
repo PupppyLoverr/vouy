@@ -96,6 +96,12 @@ pub struct Font {
     pub wrap: Option<Wrap>,
     pub tabular: Option<bool>,
     pub italic: Option<bool>,
+    pub grow: Option<f32>,
+    pub bold: Option<bool>,
+}
+
+pub fn text_grow(text: f32) -> f32 {
+    if text > 0. { text.clamp(0.9, 1.3) } else { 1. }
 }
 
 impl Font {
@@ -111,7 +117,32 @@ impl Font {
             wrap: self.wrap.or(was.wrap),
             tabular: self.tabular.or(was.tabular),
             italic: self.italic.or(was.italic),
+            grow: self.grow.or(was.grow),
+            bold: self.bold.or(was.bold),
         }
+    }
+
+    pub fn shown(&self) -> Self {
+        let k = self.grow.unwrap_or(1.);
+        let bold = self.bold.unwrap_or(false);
+        if k == 1. && !bold {
+            return self.clone();
+        }
+        let mut f = self.clone();
+        if k != 1. {
+            f.size = Some(self.size.unwrap_or(16.) * k);
+            f.line = Some((self.line.unwrap_or(24.) * k).round());
+            f.track = self.track.map(|t| t * k);
+        }
+        if bold {
+            f.weight = Some(match self.weight.unwrap_or(400) {
+                0..=450 => 500,
+                451..=550 => 600,
+                551..=650 => 700,
+                w => w,
+            });
+        }
+        f
     }
 
     pub fn face(&self) -> Face {
@@ -706,6 +737,16 @@ impl Node {
         self
     }
 
+    pub fn keep_size(mut self) -> Self {
+        self.font.grow = Some(1.);
+        self
+    }
+
+    pub fn keep_look(mut self) -> Self {
+        self.font.bold = Some(false);
+        self.keep_size()
+    }
+
     pub fn tabular(mut self) -> Self {
         self.font.tabular = Some(true);
         self
@@ -1066,5 +1107,56 @@ impl From<&str> for Node {
 impl From<String> for Node {
     fn from(t: String) -> Self {
         text(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_grows_gently_with_the_phone() {
+        assert_eq!(text_grow(0.), 1.);
+        assert_eq!(text_grow(1.), 1.);
+        assert_eq!(text_grow(0.5), 0.9);
+        assert_eq!(text_grow(1.15), 1.15);
+        assert_eq!(text_grow(3.), 1.3);
+    }
+
+    #[test]
+    fn nothing_changes_at_normal_size() {
+        let f = Font { size: Some(15.), line: Some(21.), track: Some(-0.2), weight: Some(500), grow: Some(1.), bold: Some(false), ..Default::default() };
+        let s = f.shown();
+        assert_eq!((s.size, s.line, s.track, s.weight), (f.size, f.line, f.track, f.weight));
+    }
+
+    #[test]
+    fn big_text_scales_size_and_line() {
+        let f = Font { size: Some(15.), line: Some(21.), track: Some(-0.2), grow: Some(1.3), ..Default::default() };
+        let s = f.shown();
+        assert!((s.size.unwrap() - 19.5).abs() < 1e-4);
+        assert_eq!(s.line, Some(27.));
+        let kept = Font { grow: Some(1.), ..Default::default() }.over(&f).shown();
+        assert_eq!(kept.size, Some(15.));
+    }
+
+    #[test]
+    fn a_drawing_keeps_its_own_size_and_weight() {
+        let phone = Font { size: Some(15.), line: Some(21.), weight: Some(400), grow: Some(1.3), bold: Some(true), ..Default::default() };
+        let kept = div().keep_look().font.over(&phone).shown();
+        assert_eq!((kept.size, kept.line, kept.weight), (phone.size, phone.line, phone.weight));
+        let rows = div().keep_size().font.over(&phone).shown();
+        assert_eq!((rows.size, rows.weight), (phone.size, Some(500)));
+    }
+
+    #[test]
+    fn bold_text_raises_each_weight_one_step() {
+        let face = |weight: u16, mono: bool| Font { weight: Some(weight), mono: Some(mono), bold: Some(true), ..Default::default() }.shown().face();
+        assert_eq!(face(400, false), Face::Medium);
+        assert_eq!(face(500, false), Face::SemiBold);
+        assert_eq!(face(600, false), Face::Bold);
+        assert_eq!(face(700, false), Face::Bold);
+        assert_eq!(face(400, true), Face::MonoMedium);
+        assert_eq!(Font { bold: Some(true), ..Default::default() }.shown().face(), Face::Medium);
     }
 }

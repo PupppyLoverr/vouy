@@ -171,6 +171,28 @@ fn every_phone_setting_changes_what_the_app_does() {
     let _ = std::fs::remove_dir_all(dir);
     the_crew_look_switches_change_the_crew();
     every_step_shows_every_step();
+    dark_screens_stay_dark_on_a_light_phone();
+}
+
+fn dark_screens_stay_dark_on_a_light_phone() {
+    let dir = std::env::temp_dir().join(format!("vouy-night-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let at = dir.display().to_string();
+    let look = |name: &str, dark: bool| {
+        let mut app = App::new(Arc::new(Quiet), &format!("{at}/{name}-{dark}"), &format!("{at}/cache"), "Test").expect("the app opens");
+        app.event(Event::Start { room: room(), dark, still: true, tablet: false, zone: 0, screen: Some(name.into()) });
+        calm(&mut app);
+        assert_eq!(app.t.dark, dark, "{name}");
+        app.top_canvas().expect("a screen").list().iter().map(|i| format!("{:?} {:?}", i.look, i.kind)).collect::<Vec<_>>()
+    };
+    for name in ["XVoice", "XVoiceText", "XVoicePick", "XVoiceAsk", "XTalkAll", "XControl", "XScan", "XAdjust"] {
+        let (night, day) = (look(name, true), look(name, false));
+        assert_eq!(night.len(), day.len(), "{name}");
+        for (a, b) in night.iter().zip(&day) {
+            assert_eq!(a, b, "{name} takes a light colour on a light phone");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn every_step_shows_every_step() {

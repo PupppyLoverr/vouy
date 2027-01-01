@@ -143,12 +143,12 @@ impl Sheet {
         let cols = (f.cols.max(1) + 6) as f32;
         let wide = 112. + 82. * (cols - 1.) - (cx.room.w - NUM);
         let rows = (f.rows.max(1) + 60) as f32;
-        let tall = rows * ROW - (cx.room.h - cx.room.top - 57. - HEAD - 206.);
+        let tall = rows * ROW - (cx.room.h - cx.room.top - 57. - HEAD - 206. * cx.grow().max(1.));
         (wide.max(0.), tall.max(0.))
     }
 
     fn tall(cx: &Cx) -> f32 {
-        (((cx.room.h - cx.room.top - 57. - HEAD - 206.) / ROW).floor() * ROW).max(ROW * 3.)
+        (((cx.room.h - cx.room.top - 57. - HEAD - 206. * cx.grow().max(1.)) / ROW).floor() * ROW).max(ROW * 3.)
     }
 
     fn go_to(&mut self, cx: &Cx, r: usize, c: usize) {
@@ -381,7 +381,7 @@ impl Screen for Sheet {
         let r0 = (sy / ROW).floor() as usize;
         let r1 = ((sy + body_h) / ROW).ceil() as usize + 1;
 
-        let mut head = div().abs().left(0.).right(0.).top(top).h(HEAD).bg(k.head).color(t.muted).text_size(13.).clip().key("head").drag(|s: &mut Sheet, cx, d| s.pan(cx, d));
+        let mut head = div().abs().left(0.).right(0.).top(top).h(HEAD).bg(k.head).color(t.muted).text_size(13.).keep_look().clip().key("head").drag(|s: &mut Sheet, cx, d| s.pan(cx, d));
         head = head.child(div().abs().left(0.).top(0.).wh(NUM, HEAD).edge(0., 1., 0., 0., k.edge));
         for &c in &cols {
             let on = c == self.sel.1;
@@ -411,7 +411,7 @@ impl Screen for Sheet {
             let r = order.get(vr).copied().unwrap_or(vr);
             let y = vr as f32 * ROW - sy;
             let bold = r == 0 || f.text.get(r).is_some_and(|x| x.iter().any(|t| t.starts_with('=')));
-            let mut line = div().abs().left(0.).right(0.).top(y).h(ROW).text_size(15.).key(("r", vr));
+            let mut line = div().abs().left(0.).right(0.).top(y).h(ROW).text_size(15.).keep_look().key(("r", vr));
             for &c in &cols {
                 let x = NUM + left_of(c) - sx;
                 let raw = f.seen(r, c);

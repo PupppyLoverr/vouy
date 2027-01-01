@@ -236,7 +236,7 @@ pub fn notes(items: &[Value], v: &View, small: bool, dark: bool) -> Vec<Node> {
             div().abs().left(a.x as f32).top(a.y as f32).w(w * z).color(ink(dark, fill))
         };
         let n = if small { n } else { n.child(text(words).font(32. * z, 42. * z).weight(500).track(-0.01 * 32. * z)) };
-        out.push(n.key(("note", i["id"].as_str().unwrap_or(""))));
+        out.push(n.keep_look().key(("note", i["id"].as_str().unwrap_or(""))));
     }
     out
 }

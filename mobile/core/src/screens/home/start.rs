@@ -127,7 +127,7 @@ impl Screen for Scan {
         }
     }
 
-    fn dark(&self, _cx: &crate::app::App) -> bool {
+    fn night(&self) -> bool {
         true
     }
 

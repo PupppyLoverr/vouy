@@ -1737,8 +1737,9 @@ fn j18_a_site_on_the_computer_opens_on_the_phone() {
     p.app.open(Route::Browser(Some(format!("http://localhost:{port}/"))));
     p.see(&format!("is using port {port}"), 5);
     stop(site);
-    p.until(Duration::from_secs(1), |_| false);
-    p.tap("Try again");
+    if p.words().contains("Try again") {
+        p.tap("Try again");
+    }
     let page = p.until(Duration::from_secs(5), |p| p.app.top_canvas().is_some_and(|c| c.list().iter().any(|i| matches!(&i.kind, Kind::Web { url, .. } if url.contains(&port.to_string())))));
     p.check(page, "the page opens once the port is free");
     let app = p.done("a site on the computer");

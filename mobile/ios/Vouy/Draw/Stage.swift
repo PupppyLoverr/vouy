@@ -19,7 +19,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         c.addObserver(self, selector: #selector(keyboardMoved(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         c.addObserver(self, selector: #selector(motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self], action: #selector(styled))
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(resized))
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self], action: #selector(resized))
         let rest = UITapGestureRecognizer(target: self, action: #selector(restKeys))
         rest.cancelsTouchesInView = false
         rest.delegate = self
@@ -155,7 +155,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     func measure() -> Room {
         let b = deck.view.bounds.size == .zero ? window.bounds.size : deck.view.bounds.size
         let s = window.safeAreaInsets
-        return Room(w: Float(b.width), h: Float(b.height), top: Float(s.top), right: Float(s.right), bottom: Float(s.bottom), left: Float(s.left), text: Float(UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: window.traitCollection) / 17))
+        return Room(w: Float(b.width), h: Float(b.height), top: Float(s.top), right: Float(s.right), bottom: Float(s.bottom), left: Float(s.left), text: Float(UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: window.traitCollection) / 17), bold: window.traitCollection.legibilityWeight == .bold)
     }
 
     func room() -> Room {

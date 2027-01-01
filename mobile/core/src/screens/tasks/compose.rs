@@ -136,7 +136,8 @@ pub fn composer<S: Writes>(cx: &mut Cx, w: &Writing, b: Bar, tab: kit::Tab, wall
     let top = crate::screens::call_bar(cx).unwrap_or_else(|| pill::<S>(cx, w, b));
     let inside = div().child(top).child(kit::tab_row(&t, tab));
     let side = ((cx.room.w - 760.) / 2.).max(kit::edge(cx));
-    let back = if wall { kit::foot_soft(206., crate::ui::rgba(10, 10, 12, 1.)) } else { kit::foot_fade(cx, 232.) };
+    let shade = if t.dark { crate::ui::rgba(10, 10, 12, 1.) } else { crate::ui::white(1.) };
+    let back = if wall { kit::foot_soft(206., shade) } else { kit::foot_fade(cx, 232.) };
     div()
         .abs()
         .left(0.)

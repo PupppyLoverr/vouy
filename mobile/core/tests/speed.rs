@@ -28,7 +28,7 @@ impl Host for Quiet {
     fn key_remove(&self, _: String) {}
 }
 
-const ROOM: Room = Room { w: 390., h: 844., top: 47., right: 0., bottom: 34., left: 0., text: 1. };
+const ROOM: Room = Room { w: 390., h: 844., top: 47., right: 0., bottom: 34., left: 0., text: 1., bold: false };
 
 fn slow() -> f32 {
     if cfg!(debug_assertions) { 12. } else { 1. }

@@ -43,7 +43,11 @@ pub trait Screen: Any + Send {
     fn event(&mut self, _cx: &mut Cx, _event: &Event) {}
 
     fn dark(&self, cx: &App) -> bool {
-        cx.t.dark
+        cx.t.dark || self.night()
+    }
+
+    fn night(&self) -> bool {
+        false
     }
 
     fn swipes(&self) -> bool {
@@ -269,6 +273,10 @@ impl App {
     pub fn reading(&mut self) -> f32 {
         let phone = if self.room.text > 0. { self.room.text } else { 1. };
         (self.style().scale * phone).clamp(0.8, 1.6)
+    }
+
+    pub fn grow(&self) -> f32 {
+        crate::ui::text_grow(self.room.text)
     }
 
     pub fn set_style(&mut self, change: impl FnOnce(&mut Style)) {
@@ -735,18 +743,25 @@ impl App {
     fn draw(&mut self, id: u32) {
         let Some(mut s) = self.surfaces.remove(&id) else { return };
         s.dirty = false;
+        let phone = self.t;
+        if s.screen.night() {
+            self.t = phone.as_dark();
+        }
         let node = self.on_server(s.server.clone(), |app| {
             let node = s.screen.view(&mut Cx { app, at: id });
             s.server = app.on.clone();
             node
         });
+        self.t = phone;
         self.paint(id, &mut s, node);
         self.surfaces.insert(id, s);
     }
 
     fn paint(&mut self, id: u32, s: &mut Surface, node: Node) {
-        let mut font = base_font(self.t.text);
+        let mut font = base_font(if s.screen.night() { self.t.as_dark().text } else { self.t.text });
         font.mono = Some(self.t.mono);
+        font.grow = Some(self.grow());
+        font.bold = Some(self.room.bold);
         let mut patch = s.canvas.draw(&node, self.room.w, self.room.h, &font, self.epoch, &mut self.shaper);
         s.last = Some(node);
         patch.shapes = s.canvas.shapes(&patch, &mut self.sent);
@@ -1341,6 +1356,30 @@ mod tests {
     fn asking_for_the_cursor(app: &App) -> Vec<u32> {
         let asks = |c: &Canvas| c.list().iter().any(|i| matches!(i.kind, crate::ui::Kind::Input { focus: true, .. }));
         app.stack.iter().copied().filter(|id| app.surfaces.get(id).is_some_and(|s| asks(&s.canvas))).collect()
+    }
+
+    fn drawn(name: &str, text: f32, bold: bool) -> Vec<crate::ui::Item> {
+        let dir = std::env::temp_dir().join(format!("vouy-text-{}-{name}-{text}-{bold}", std::process::id()));
+        let at = dir.display().to_string();
+        let mut app = App::new(Arc::new(Quiet), &at, &format!("{at}/cache"), "Test").expect("the app opens");
+        let room = Room { w: 390., h: 844., top: 47., bottom: 34., text, bold, ..Default::default() };
+        app.event(Event::Start { room, dark: true, still: true, tablet: false, zone: 0, screen: Some(name.into()) });
+        app.settle(std::time::Duration::from_millis(300));
+        let items = app.top_canvas().map(|c| c.list().iter().map(|i| (**i).clone()).collect()).unwrap_or_default();
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+        items
+    }
+
+    #[test]
+    fn normal_text_size_changes_nothing() {
+        for name in ["XHome", "XSettings", "XTask", "XWriteNew"] {
+            let plain = drawn(name, 0., false);
+            assert!(!plain.is_empty(), "{name} draws");
+            assert!(plain == drawn(name, 1., false), "{name} moves at text size 1");
+            assert!(plain != drawn(name, 1.3, false), "{name} follows a bigger text size");
+            assert!(plain != drawn(name, 1., true), "{name} follows bold text");
+        }
     }
 
     #[test]

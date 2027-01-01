@@ -215,10 +215,17 @@ impl Check<'_> {
             }
             if (self.keyboard == 0. || matches!(i.kind, Kind::Input { .. })) && !s.sideways {
                 let window = s.window.cut(Rect { x: 0., y: -1e9, r: self.w, b: 1e9 });
-                if let Kind::Text { runs, .. } = &i.kind {
+                if let Kind::Text { runs, inks, .. } = &i.kind {
                     for r in runs.iter().filter(|r| !r.text.trim().is_empty()) {
                         let (a, b) = (s.at.x + r.x, s.at.x + r.x + r.w);
                         let y = s.at.y + r.y;
+                        let size = inks.get(usize::from(r.ink)).map_or(16., |k| k.size);
+                        let (high, low) = (y - size * 0.7, y + size * 0.2);
+                        let cut = |edge: f32| high < edge - 0.6 && low > edge + 0.6;
+                        if s.roll.is_none() && (cut(s.window.y) || cut(s.window.b)) {
+                            self.bad(format!("text \"{}\" is cut by the box around it ({high:.0} to {low:.0}, room {:.0} to {:.0})", words(i), s.window.y, s.window.b));
+                            break;
+                        }
                         if y < s.seen.y || y - 4. > s.seen.b {
                             continue;
                         }
@@ -256,6 +263,7 @@ impl Check<'_> {
         }
         self.hidden(spots);
         self.overlaps(spots);
+        self.spills(spots);
         self.wide(spots);
     }
 
@@ -363,6 +371,42 @@ impl Check<'_> {
         }
     }
 
+    fn spills(&mut self, spots: &[Spot]) {
+        let ink = |s: &Spot| -> Option<Rect> {
+            let Kind::Text { runs, inks, .. } = &s.item.kind else { return None };
+            let mut out: Option<Rect> = None;
+            for r in runs.iter().filter(|r| !r.text.trim().is_empty()) {
+                let size = inks.get(usize::from(r.ink)).map_or(16., |k| k.size);
+                let y = s.at.y + r.y;
+                let one = Rect { x: s.at.x + r.x, y: y - size * 0.7, r: s.at.x + r.x + r.w, b: y + size * 0.2 };
+                out = Some(out.map_or(one, |o| Rect { x: o.x.min(one.x), y: o.y.min(one.y), r: o.r.max(one.r), b: o.b.max(one.b) }));
+            }
+            out.map(|o| o.cut(s.seen)).filter(|o| !o.empty())
+        };
+        let texts: Vec<(&Spot, Rect)> = spots.iter().filter(|s| !s.sideways && !s.seen.empty()).filter_map(|s| Some((s, ink(s)?))).collect();
+        for (n, (a, ra)) in texts.iter().enumerate() {
+            let boxed = a.line.iter().rev().find_map(|p| spots.iter().find(|q| q.item.id == *p)).filter(|p| {
+                let l = p.item.look.as_ref();
+                taps(&p.item) || l.is_some_and(|l| !matches!(l.fill, Fill::None) || l.edge.is_some())
+            });
+            if let Some(p) = boxed
+                && !self.backdrop(p)
+                && (ra.y < p.at.y - 1. || ra.b > p.at.b + 1.)
+            {
+                self.bad(format!("text \"{}\" spills out of its box ({:.0} to {:.0}, box {:.0} to {:.0})", words(&a.item), ra.y, ra.b, p.at.y, p.at.b));
+            }
+            for (b, rb) in &texts[n + 1..] {
+                if a.roll != b.roll || a.line.contains(&b.item.id) || b.line.contains(&a.item.id) {
+                    continue;
+                }
+                let both = ra.cut(*rb);
+                if both.w() > 2. && both.h() > 2. {
+                    self.bad(format!("text \"{}\" runs into \"{}\"", words(&a.item), words(&b.item)));
+                }
+            }
+        }
+    }
+
     fn typing(&mut self, spots: &[Spot]) {
         let floor = self.h - self.keyboard;
         let inputs: Vec<&Spot> = spots.iter().filter(|s| matches!(s.item.kind, Kind::Input { .. }) && !s.seen.empty()).collect();
@@ -392,10 +436,8 @@ fn open(name: &str, size: &Size, tag: &str) -> (App, std::path::PathBuf) {
     if size.light {
         app.set_style(|s| s.mode = Mode::Light);
     }
-    if size.big {
-        app.set_style(|s| s.scale = 1.2);
-    }
-    let room = Room { w: size.w, h: size.h, top: size.top, bottom: size.bottom, ..Default::default() };
+    let text = if size.big { 1.3 } else { 0. };
+    let room = Room { w: size.w, h: size.h, top: size.top, bottom: size.bottom, text, bold: size.big, ..Default::default() };
     app.event(Event::Start { room, dark: true, still: true, tablet: size.tablet, zone: 0, screen: Some(name.into()) });
     app.settle(Duration::from_millis(300));
     (app, dir)

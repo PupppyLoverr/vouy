@@ -34,7 +34,7 @@ impl Screen for Voice {
         cx.dirty();
     }
 
-    fn dark(&self, _: &App) -> bool {
+    fn night(&self) -> bool {
         true
     }
 

@@ -1,5 +1,5 @@
 use super::live::{self, Voice};
-use crate::app::{App, Cmd, Cx, DARK, Screen};
+use crate::app::{Cmd, Cx, DARK, Screen};
 use crate::kit;
 use crate::ui::{Node, Role, act, center, col, div, icon, row, text, white};
 
@@ -9,7 +9,7 @@ const SPEEDS: [&str; 3] = ["Slow", "Normal", "Fast"];
 pub struct Pick;
 
 impl Screen for Pick {
-    fn dark(&self, _: &App) -> bool {
+    fn night(&self) -> bool {
         true
     }
 

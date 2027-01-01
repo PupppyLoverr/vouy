@@ -547,10 +547,11 @@ impl Screen for Chat {
         if let Some(a) = &ask {
             self.asking.fit(a);
         }
+        let big = cx.grow().max(1.);
         let pad = if self.writing.on {
-            crate::screens::write::low(cx) + 120. + if cx.draft(&key).files.is_empty() { 0. } else { 76. }
+            crate::screens::write::low(cx) + (120. + if cx.draft(&key).files.is_empty() { 0. } else { 76. }) * big
         } else {
-            ask.as_ref().map_or(if cx.pane { 198. } else { 206. }, ask::room)
+            ask.as_ref().map_or(if cx.pane { 198. } else { 206. }, ask::room) * big
         };
         let wall = cx.style().chat_wall.clone();
         let mut page = div().key("task");

@@ -50,7 +50,8 @@ fn main() {
             .ok()
             .and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
             .unwrap_or(if phone { (47., 34.) } else { (24., 20.) });
-        let room = Room { w, h, top, bottom, ..Default::default() };
+        let text = std::env::var("LOOK_TEXT").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.);
+        let room = Room { w, h, top, bottom, text, bold: std::env::var("LOOK_BOLD").is_ok(), ..Default::default() };
         if std::env::var("LOOK_LIGHT").is_ok() {
             app.set_style(|s| s.mode = vouy_mobile::app::Mode::Light);
         }

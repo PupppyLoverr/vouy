@@ -168,6 +168,7 @@ fn line(t: &Theme, n: usize, words: &str, lang: &str, mark: bool, wrap: bool, nu
         .mono()
         .track(0.)
         .font(14., 24.)
+        .keep_size()
         .when(mark, |r| r.child(div().abs().left(num_w - 9.).top(0.).bottom(0.).w(2.).bg(t.good)))
         .child(num)
         .child(body)
@@ -235,6 +236,7 @@ impl Screen for File {
                             .mono()
                             .track(0.)
                             .font(14., 24.)
+                            .keep_size()
                             .spec(|s| {
                                 s.tint = Some(t.info);
                                 s.keys = crate::ui::Keys::Plain;

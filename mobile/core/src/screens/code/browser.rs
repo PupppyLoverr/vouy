@@ -7,7 +7,7 @@ use serde_json::json;
 use super::look;
 use crate::app::{Attached, Cmd, Cx, DARK, How, LIGHT, Screen, Theme, WebStep};
 use crate::kit::{self, EDGE, Tab};
-use crate::ui::{Node, On, Said, Web, act, center, col, div, icon, input, row, scroll, text};
+use crate::ui::{Node, On, Said, Web, act, center, col, div, icon, input, rgba, row, scroll, text, white};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -144,7 +144,7 @@ fn demo_html() -> String {
             h1{{margin:0;font-size:40px;line-height:43px;font-weight:600;letter-spacing:-.035em}}\
             p{{margin:14px 0 0;font-size:17px;line-height:25px;color:#56524b}}\
             a{{display:inline-flex;align-items:center;height:50px;padding:0 24px;margin-top:22px;border-radius:25px;background:#1b1a18;color:#fff;font-size:17px;font-weight:500;text-decoration:none}}\
-            .pic{{flex:1;margin-top:34px;background:linear-gradient(180deg,rgba(9,10,20,0) 236px,rgba(6,7,14,.8) 314px,#000 372px),url(data:image/webp;base64,{photo}) 0 -74.87vw/100vw auto no-repeat}}\
+            .pic{{flex:1;margin-top:34px;background:url(data:image/webp;base64,{photo}) 0 -74.87vw/100vw auto no-repeat}}\
             </style></head><body><header><b>Aurora</b><span>Menu</span></header><main><h1>Notes that stay out of your way</h1>\
             <p>Write it down now, find it again later.</p><a href=\"#\">Start writing</a></main><div class=pic></div>\
             <script>console.error({:?});console.error({:?})</script></body></html>",
@@ -354,7 +354,7 @@ impl Screen for Browser {
             let cwd = s.cwd(cx);
             fix_errors(cx, &s.console, &s.shown, cwd);
         });
-        let phone = look::chip(&t, [icon("phone", 17.)].into_iter().chain((cx.room.w >= 360.).then(|| text("Phone")))).does(|cx| cx.open(crate::app::Route::Sim));
+        let phone = look::chip(&t, [icon("phone", 17.)].into_iter().chain((cx.room.w >= 360. * cx.grow().max(1.)).then(|| text("Phone")))).does(|cx| cx.open(crate::app::Route::Sim));
         let chips = row().gap(8.).mb(10.).child(console).child(fix).child(div().flex1()).child(phone);
         let pill = look::pill(&t, "Tell Vouy what to change", |cx| {
             let mut words = String::new();
@@ -372,6 +372,7 @@ impl Screen for Browser {
             .bottom(0.)
             .h(260.)
             .key("foot")
+            .child(under(&t))
             .child(kit::wave(cx, "blue"))
             .child(div().abs().left(EDGE + kit::read_side(cx)).right(EDGE + kit::read_side(cx)).bottom(kit::low(cx)).child(chips).child(pill).child(kit::tab_row(&t, Tab::More)));
         let computer = cx.servers().iter().find(|s| s.id == here).map_or("your computer".to_string(), |s| s.name.clone());
@@ -395,6 +396,11 @@ impl Screen for Browser {
         });
         div().bg(lt.bg).child(page).kids(broke).child(top).child(foot)
     }
+}
+
+fn under(t: &Theme) -> Node {
+    let stops = if t.dark { [rgba(6, 7, 14, 0.8), rgba(9, 10, 20, 0.)] } else { [white(0.84), white(0.)] };
+    div().abs().left(0.).right(0.).bottom(0.).h(198.).gradient(0., &[(0., t.bg), (0.313, t.bg), (0.606, stops[0]), (1., stops[1])])
 }
 
 pub fn why(url: &str, code: i32, server: &str) -> String {
